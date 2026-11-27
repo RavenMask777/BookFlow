@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+android/
+.playwright-cli/
+public/assets/aistudio/
+*.apk
+*.aab
+*.keystore
+*.jks
+.DS_Store
+*.log
+.env*
+!.env.example
+

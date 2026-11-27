@@ -1,0 +1,6 @@
+{
+  "name": "BookFlow",
+  "description": "Minimalist offline-first EPUB reader PWA with gesture navigation, pull-to-load chapters, custom selection annotations, term replacement glossaries, and EPUB image gallery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
