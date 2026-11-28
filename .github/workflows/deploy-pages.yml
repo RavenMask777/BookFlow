@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -52,7 +52,38 @@ jobs:
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
+      - name: Check GitHub Pages enablement
+        id: check-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMIN_TOKEN: ${{ secrets.PAGES_ADMIN_TOKEN }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -n "$ADMIN_TOKEN" ]]; then
+            echo "has_admin_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_admin_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Explain Pages setup if not enabled yet
+        if: steps.check-pages.outputs.enabled != 'true' && steps.check-pages.outputs.has_admin_token != 'true'
+        run: |
+          echo "::error title=GitHub Pages Not Enabled::Enable GitHub Pages once at https://github.com/${{ github.repository }}/settings/pages by setting Build and deployment -> Source to 'GitHub Actions', then re-run this workflow."
+          exit 1
+
+      - name: Setup Pages (auto-enable with PAT)
+        if: steps.check-pages.outputs.enabled != 'true' && steps.check-pages.outputs.has_admin_token == 'true'
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+          token: ${{ secrets.PAGES_ADMIN_TOKEN }}
+
       - name: Setup Pages
+        if: steps.check-pages.outputs.enabled == 'true'
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact

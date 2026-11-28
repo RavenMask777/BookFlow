@@ -32,7 +32,7 @@ bun x tsx --test src/utils/epubParser.test.ts src/utils/pageCurlMath.test.ts src
    git remote add origin https://github.com/<your-username>/<your-repo>.git
    git push -u origin main
    ```
-2. On GitHub, open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+2. On GitHub, open **Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (required once before the first `deploy-pages` run succeeds, unless you configure an admin PAT in `PAGES_ADMIN_TOKEN`).
 3. The included `.github/workflows/deploy-pages.yml` workflow automatically runs typechecks, unit tests, builds `dist/` with the correct repository base path (`VITE_BASE_PATH`), and publishes the installable offline PWA to `https://<your-username>.github.io/<your-repo>/`.
 
 ---

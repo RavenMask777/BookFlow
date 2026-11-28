@@ -19,12 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -52,7 +52,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Capacitor CLI & Android platform
-        run: npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+        run: npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
 
       - name: Initialize Android project & sync web bundle
         run: |
@@ -61,7 +61,6 @@ jobs:
 
       - name: Configure immersive fullscreen & BookFlow launcher icons
         run: |
-          # Replace default Capacitor icons with BookFlow PWA icons across mipmap buckets
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
             mkdir -p "android/app/src/main/res/${dir}"
             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher.png"
@@ -69,8 +68,8 @@ jobs:
             cp public/pwa-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
 
-          # Configure MainActivity for edge-to-edge immersive reading (hidden status & nav bars)
           MAIN_ACT="android/app/src/main/java/app/bookflow/reader/MainActivity.java"
+          mkdir -p "$(dirname "$MAIN_ACT")"
           cat << 'EOF' > "$MAIN_ACT"
           package app.bookflow.reader;
 
