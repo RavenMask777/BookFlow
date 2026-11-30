@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g., v1.0.0)'
+        description: 'Release tag (e.g., v1.1.0)'
         required: false
         default: ''
 
@@ -35,7 +35,7 @@ jobs:
       - name: Typecheck & run unit tests
         run: |
           bun run lint
-          bun x tsx --test src/utils/epubParser.test.ts src/utils/pageCurlMath.test.ts src/utils/pullPhysics.test.ts src/utils/readerFeatures.test.ts src/utils/textEngine.test.ts
+          bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 
       - name: Build offline web bundle
         env:
@@ -114,7 +114,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             TAG="${{ github.event.inputs.release_tag }}"
             if [[ -z "$TAG" ]]; then
-              TAG="v1.0.${{ github.run_number }}"
+              TAG="v1.1.${{ github.run_number }}"
             fi
           else
             TAG="${GITHUB_REF_NAME}"

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -10,6 +10,7 @@ import {
   List,
   Menu,
   MoreVertical,
+  Palette,
   Search,
   Shuffle,
   Star,
@@ -17,15 +18,24 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { BookRecord, BookStats, ReadingProgress } from '../types/bookflow';
+import { BookRecord, BookStats, ReaderSettings, ReadingProgress } from '../types/bookflow';
+import { resolveActiveTheme } from '../utils/themes';
+import {
+  ShelfFilter,
+  isSafeImageUrl,
+  isTiledTexturePreset,
+  toggleShelfFilter,
+} from '../utils/readerFeatures';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BookInfoModal } from './BookInfoModal';
 import { ReadingCalendarModal } from './ReadingCalendarModal';
+import { AppThemeModal } from './AppThemeModal';
 
 interface BookshelfViewProps {
   books: BookRecord[];
   progressMap: Record<string, ReadingProgress>;
   statsMap: Record<string, BookStats>;
+  settings: ReaderSettings;
   isImporting: boolean;
   importError: string | null;
   onOpenBook: (book: BookRecord) => void;
@@ -35,6 +45,8 @@ interface BookshelfViewProps {
   onUpdateStats: (stats: BookStats) => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  onUpdateSettings: (next: ReaderSettings) => void;
+  onImportError?: (message: string) => void;
   onDismissError: () => void;
 }
 
@@ -42,6 +54,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   books,
   progressMap,
   statsMap,
+  settings,
   isImporting,
   importError,
   onOpenBook,
@@ -51,20 +64,49 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   onUpdateStats,
   onExportBackup,
   onImportBackup,
+  onUpdateSettings,
+  onImportError,
   onDismissError,
 }) => {
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [filter, setFilter] = useState<'all' | 'reading' | 'favorites' | 'finished'>('all');
+  const [filter, setFilter] = useState<ShelfFilter>('all');
   const [isDragging, setIsDragging] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
   const [infoBook, setInfoBook] = useState<BookRecord | null>(null);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [showAppThemeModal, setShowAppThemeModal] = useState(false);
 
   const epubInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
+  const overflowMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showOverflowMenu && !showDrawer) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (
+        showOverflowMenu &&
+        overflowMenuRef.current &&
+        !overflowMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowOverflowMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowOverflowMenu(false);
+        setShowDrawer(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showOverflowMenu, showDrawer]);
 
   const mostRecentBook = useMemo(() => {
     if (books.length === 0) return null;
@@ -100,8 +142,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.name.toLowerCase().endsWith('.epub')) {
+    if (!file) return;
+    if (file.name.toLowerCase().endsWith('.epub')) {
       onImportEpub(file);
+    } else {
+      onImportError?.('Unsupported file format. Please drop a valid .epub file.');
     }
   };
 
@@ -117,9 +162,26 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
     onUpdateStats({ ...existing, isFavorite: !existing.isFavorite });
   };
 
+  const activeTheme = resolveActiveTheme(settings);
+  const applyBg = Boolean(settings.applyBgToLibrary);
+  const hasCustomBg = applyBg && isSafeImageUrl(activeTheme.customBgImage);
+  const customIsTiled = isTiledTexturePreset(activeTheme.customBgImage);
+  const textureClass =
+    applyBg && !hasCustomBg
+      ? activeTheme.texture === 'starry'
+        ? 'bf-texture-starry'
+        : activeTheme.texture === 'paper'
+          ? 'bf-texture-paper'
+          : ''
+      : '';
+
   return (
     <div
-      className="min-h-screen bg-[#0B0C10] text-slate-100 flex flex-col"
+      data-testid="bookshelf-root"
+      className="min-h-screen relative bf-ui-bg flex flex-col"
+      style={{
+        backgroundColor: applyBg ? activeTheme.bgColor : undefined,
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -127,55 +189,80 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
+      {applyBg && (hasCustomBg || textureClass) && settings.backgroundTextureOpacity > 0 && (
+        <div
+          aria-hidden="true"
+          data-testid="library-bg-layer"
+          className={`pointer-events-none fixed inset-0 z-0 ${
+            hasCustomBg
+              ? customIsTiled
+                ? 'bg-repeat'
+                : 'bg-cover bg-center'
+              : textureClass
+          }`}
+          style={{
+            opacity: settings.backgroundTextureOpacity,
+            filter:
+              settings.backgroundTextureBlur > 0
+                ? `blur(${settings.backgroundTextureBlur}px)`
+                : undefined,
+            backgroundImage: hasCustomBg ? `url("${activeTheme.customBgImage}")` : undefined,
+          }}
+        />
+      )}
+
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0B0C10]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b bf-ui-header backdrop-blur-md">
         <div className="mx-auto max-w-6xl px-3 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
           <div className="flex items-center gap-2">
             <button
               type="button"
               aria-label="Open library navigation drawer"
               onClick={() => setShowDrawer(true)}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-200 hover:bg-slate-800 transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bf-ui-text bf-ui-hover transition"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+            <span className="text-lg font-bold tracking-tight bf-ui-text whitespace-nowrap shrink-0">
               BookFlow
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium bf-ui-muted">
             <button
               type="button"
               onClick={() => setFilter('all')}
-              className={`hover:text-white transition whitespace-nowrap shrink-0 ${
-                filter === 'all' ? 'text-white underline underline-offset-8 decoration-sky-400' : ''
+              className={`hover:text-[var(--ui-text)] transition whitespace-nowrap shrink-0 ${
+                filter === 'all' ? 'bf-ui-text underline underline-offset-8' : ''
               }`}
+              style={filter === 'all' ? { textDecorationColor: 'var(--ui-primary)' } : undefined}
             >
               All Books
             </button>
             <button
               type="button"
               onClick={() => setFilter('reading')}
-              className={`hover:text-white transition whitespace-nowrap shrink-0 ${
-                filter === 'reading' ? 'text-white underline underline-offset-8 decoration-sky-400' : ''
+              className={`hover:text-[var(--ui-text)] transition whitespace-nowrap shrink-0 ${
+                filter === 'reading' ? 'bf-ui-text underline underline-offset-8' : ''
               }`}
+              style={filter === 'reading' ? { textDecorationColor: 'var(--ui-primary)' } : undefined}
             >
               In Progress
             </button>
             <button
               type="button"
               onClick={() => setFilter('favorites')}
-              className={`hover:text-white transition whitespace-nowrap shrink-0 ${
-                filter === 'favorites' ? 'text-white underline underline-offset-8 decoration-sky-400' : ''
+              className={`hover:text-[var(--ui-text)] transition whitespace-nowrap shrink-0 ${
+                filter === 'favorites' ? 'bf-ui-text underline underline-offset-8' : ''
               }`}
+              style={filter === 'favorites' ? { textDecorationColor: 'var(--ui-primary)' } : undefined}
             >
               Favorites
             </button>
             <button
               type="button"
               onClick={handleOpenRandomBook}
-              className="hover:text-white transition whitespace-nowrap shrink-0"
+              className="hover:text-[var(--ui-text)] transition whitespace-nowrap shrink-0"
             >
               Random Book
             </button>
@@ -188,7 +275,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               aria-label="Open reading calendar"
               data-testid="bookshelf-calendar-btn"
               onClick={() => setShowCalendarModal(true)}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 hover:text-sky-400 transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:text-[var(--ui-primary)] transition"
               title="Reading Calendar & Statistics"
             >
               <Calendar className="h-4.5 w-4.5" />
@@ -197,53 +284,63 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               type="button"
               onClick={() => epubInputRef.current?.click()}
               disabled={isImporting}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-sky-500 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-60 transition whitespace-nowrap shrink-0"
+              className="bf-ui-primary-btn min-h-[44px] inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold disabled:opacity-60 transition whitespace-nowrap shrink-0"
             >
               <FileUp className="h-4 w-4" />
               {isImporting ? 'Importing...' : 'Import EPUB'}
             </button>
 
-            <button
-              type="button"
-              aria-label="More shelf actions"
-              aria-expanded={showOverflowMenu}
-              onClick={() => setShowOverflowMenu((v) => !v)}
-              className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 transition"
-            >
-              <MoreVertical className="h-4 w-4" />
-            </button>
+            <div ref={overflowMenuRef} className="relative">
+              <button
+                type="button"
+                aria-label="More shelf actions"
+                aria-expanded={showOverflowMenu}
+                onClick={() => setShowOverflowMenu((v) => !v)}
+                className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover transition"
+              >
+                <MoreVertical className="h-4 w-4" />
+              </button>
 
-            {showOverflowMenu && (
+              {showOverflowMenu && (
               <div
-                className="absolute right-0 top-14 z-40 w-52 rounded-2xl border border-slate-700/80 bg-[#181B24] p-1.5 shadow-2xl text-xs"
+                className="absolute right-0 top-14 z-40 w-56 rounded-2xl border bf-ui-surface p-1.5 shadow-2xl text-xs"
                 onClick={() => setShowOverflowMenu(false)}
               >
                 <button
                   type="button"
-                  onClick={handleOpenRandomBook}
-                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 text-slate-200 hover:bg-slate-800 text-left"
+                  onClick={() => setShowAppThemeModal(true)}
+                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-text bf-ui-hover text-left font-medium"
                 >
-                  <Shuffle className="h-3.5 w-3.5 text-sky-400" />
+                  <Palette className="h-3.5 w-3.5 bf-ui-accent" />
+                  App Theme &amp; UI Colors
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenRandomBook}
+                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-text bf-ui-hover text-left"
+                >
+                  <Shuffle className="h-3.5 w-3.5 bf-ui-accent" />
                   Open a random book
                 </button>
                 <button
                   type="button"
                   onClick={onExportBackup}
-                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 text-slate-200 hover:bg-slate-800 text-left"
+                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-text bf-ui-hover text-left"
                 >
-                  <Download className="h-3.5 w-3.5 text-slate-400" />
+                  <Download className="h-3.5 w-3.5 bf-ui-muted" />
                   Export Backup JSON
                 </button>
                 <button
                   type="button"
                   onClick={() => backupInputRef.current?.click()}
-                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 text-slate-200 hover:bg-slate-800 text-left"
+                  className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-text bf-ui-hover text-left"
                 >
-                  <Upload className="h-3.5 w-3.5 text-slate-400" />
+                  <Upload className="h-3.5 w-3.5 bf-ui-muted" />
                   Restore Backup JSON
                 </button>
               </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -272,17 +369,25 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       />
 
       {/* Main Content */}
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 pb-24 space-y-6">
+      <main className="relative z-10 flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 pb-24 space-y-6">
         {importError && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-center justify-between gap-4"
+            className={`rounded-xl border px-4 py-3 text-sm flex items-center justify-between gap-4 ${
+              settings.uiTheme?.isLight
+                ? 'border-rose-300 bg-rose-100 text-rose-900'
+                : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
+            }`}
           >
             <span>{importError}</span>
             <button
               type="button"
               onClick={onDismissError}
-              className="text-xs font-semibold text-rose-300 hover:text-white underline shrink-0"
+              className={`text-xs font-semibold underline shrink-0 ${
+                settings.uiTheme?.isLight
+                  ? 'text-rose-700 hover:text-rose-950'
+                  : 'text-rose-300 hover:text-white'
+              }`}
             >
               Dismiss
             </button>
@@ -292,19 +397,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
         {/* Workspace Toolbar: Search, Filters, View Mode */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="h-4 w-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="h-4 w-4 bf-ui-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               aria-label="Search offline library"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search title or author..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-800 bg-[#13161E] pl-10 pr-4 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 transition"
+              className="bf-ui-input w-full min-h-[44px] border pl-10 pr-4 text-sm focus:outline-none transition"
             />
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-2">
-            <div className="flex items-center gap-1 rounded-xl bg-[#13161E] p-1 border border-slate-800/80 overflow-x-auto">
+            <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl bf-ui-card p-1 border overflow-x-auto bf-no-scrollbar min-w-0">
               {(
                 [
                   { id: 'all', label: `All (${books.length})` },
@@ -316,11 +421,15 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-medium transition whitespace-nowrap ${
+                  aria-pressed={filter === tab.id}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setFilter((prev) => toggleShelfFilter(prev, tab.id));
+                  }}
+                  className={`min-h-[36px] px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium transition whitespace-nowrap ${
                     filter === tab.id
-                      ? 'bg-slate-800 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bf-ui-primary-btn font-semibold'
+                      : 'bf-ui-muted hover:text-[var(--ui-text)]'
                   }`}
                 >
                   {tab.label}
@@ -328,14 +437,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl bg-[#13161E] p-1 border border-slate-800/80 shrink-0">
+            <div className="flex items-center gap-1 rounded-xl bf-ui-card p-1 border shrink-0">
               <button
                 type="button"
                 aria-label="Grid view"
                 aria-pressed={viewMode === 'grid'}
                 onClick={() => setViewMode('grid')}
                 className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition ${
-                  viewMode === 'grid' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                  viewMode === 'grid' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
                 <Grid className="h-4 w-4" />
@@ -346,7 +455,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                 aria-pressed={viewMode === 'list'}
                 onClick={() => setViewMode('list')}
                 className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition ${
-                  viewMode === 'list' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                  viewMode === 'list' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
                 <List className="h-4 w-4" />
@@ -357,18 +466,18 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
         {/* Books Grid / List */}
         {filteredBooks.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-[#11131A] p-12 text-center space-y-3">
-            <BookOpen className="h-9 w-9 text-slate-600 mx-auto" />
-            <h2 className="text-base font-semibold text-slate-200">
+          <div className="rounded-2xl border border-dashed bf-ui-card p-12 text-center space-y-3">
+            <BookOpen className="h-9 w-9 bf-ui-muted mx-auto" />
+            <h2 className="text-base font-semibold bf-ui-text">
               {books.length === 0 ? 'Your offline bookshelf is empty' : 'No matching books'}
             </h2>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto leading-relaxed">
+            <p className="text-xs bf-ui-muted max-w-sm mx-auto leading-relaxed">
               Import any .epub file from your device to read offline with customizable typography, pull-to-load chapters, and notes.
             </p>
             <button
               type="button"
               onClick={() => epubInputRef.current?.click()}
-              className="mt-2 min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 text-sm font-semibold text-slate-950 hover:bg-sky-400 transition"
+              className="bf-ui-primary-btn mt-2 min-h-[44px] inline-flex items-center gap-2 px-5 text-sm font-semibold transition"
             >
               <FileUp className="h-4 w-4" />
               Import .EPUB File
@@ -381,12 +490,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               const bookStats = statsMap[book.id];
               return (
                 <article key={book.id} className="group flex flex-col space-y-2.5">
-                  <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden border border-slate-800/80 bg-[#161922] shadow-lg">
+                  <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden border bf-ui-border bf-ui-card shadow-lg">
                     <button
                       type="button"
                       onClick={() => onOpenBook(book)}
                       aria-label={`Read ${book.title}`}
-                      className="w-full h-full block text-left focus-visible:outline-2 focus-visible:outline-sky-400"
+                      className="w-full h-full block text-left focus-visible:outline-2 focus-visible:outline-[var(--ui-primary)]"
                     >
                       {book.coverUrl ? (
                         <img
@@ -396,9 +505,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                           className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                         />
                       ) : (
-                        <div className="h-full w-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-[#1A1F2C] to-[#0E1016]">
-                          <BookOpen className="h-8 w-8 text-slate-500 mb-2" />
-                          <span className="text-xs font-serif font-semibold text-slate-200 line-clamp-3">
+                        <div className="h-full w-full flex flex-col items-center justify-center p-4 text-center bf-ui-card">
+                          <BookOpen className="h-8 w-8 bf-ui-muted mb-2" />
+                          <span className="text-xs font-serif font-semibold bf-ui-text line-clamp-3">
                             {book.title}
                           </span>
                         </div>
@@ -425,7 +534,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         type="button"
                         aria-label={`Book info for ${book.title}`}
                         onClick={() => setInfoBook(book)}
-                        className="h-8 w-8 rounded-lg bg-black/70 text-slate-200 hover:bg-sky-500 hover:text-slate-950 flex items-center justify-center transition"
+                        className="h-8 w-8 rounded-lg bg-black/70 text-slate-200 hover:bg-[var(--ui-primary)] hover:text-[var(--ui-on-primary)] flex items-center justify-center transition"
                       >
                         <Info className="h-3.5 w-3.5" />
                       </button>
@@ -444,7 +553,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     {/* Progress hairline bar */}
                     <div className="absolute bottom-0 inset-x-0 h-1 bg-black/50">
                       <div
-                        className="h-full bg-sky-400 transition-all"
+                        className="h-full bf-ui-accent-bg transition-all"
                         style={{ width: `${Math.max(prog > 0 ? 4 : 0, prog)}%` }}
                       />
                     </div>
@@ -457,11 +566,11 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         onClick={() => onOpenBook(book)}
                         className="text-left w-full"
                       >
-                        <h3 className="text-sm font-semibold text-slate-100 line-clamp-1 group-hover:text-sky-400 transition-colors">
+                        <h3 className="text-sm font-semibold bf-ui-text line-clamp-1 group-hover:text-[var(--ui-primary)] transition-colors">
                           {book.title}
                         </h3>
                       </button>
-                      <p className="text-xs text-slate-400 mt-0.5 truncate tabular-nums">
+                      <p className="text-xs bf-ui-muted mt-0.5 truncate tabular-nums">
                         {book.author} · {prog.toFixed(0)}%
                         {bookStats?.rating ? ` · ★${bookStats.rating}` : ''}
                       </p>
@@ -470,7 +579,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       type="button"
                       aria-label={`Inspect statistics for ${book.title}`}
                       onClick={() => setInfoBook(book)}
-                      className="h-7 w-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-slate-800 shrink-0"
+                      className="h-7 w-7 flex items-center justify-center rounded-lg bf-ui-muted hover:text-[var(--ui-text)] bf-ui-hover shrink-0"
                     >
                       <MoreVertical className="h-3.5 w-3.5" />
                     </button>
@@ -491,7 +600,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="flex-1 min-h-[34px] rounded-lg bg-slate-800 text-xs text-slate-300"
+                        className="flex-1 min-h-[34px] rounded-lg bf-ui-input border text-xs bf-ui-muted"
                       >
                         Cancel
                       </button>
@@ -502,21 +611,21 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             })}
           </div>
         ) : (
-          <div className="divide-y divide-slate-800/80 rounded-2xl border border-slate-800/80 bg-[#12151D] overflow-hidden">
+          <div className="divide-y bf-ui-border rounded-2xl border bf-ui-card overflow-hidden">
             {filteredBooks.map((book) => {
               const prog = progressMap[book.id]?.overallPercent ?? 0;
               const bookStats = statsMap[book.id];
               return (
                 <div
                   key={book.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-800/40 transition"
+                  className="flex items-center justify-between gap-3 px-4 py-3 bf-ui-hover transition"
                 >
                   <button
                     type="button"
                     onClick={() => onOpenBook(book)}
                     className="flex items-center gap-4 flex-1 min-w-0 text-left"
                   >
-                    <div className="h-16 w-12 rounded-lg overflow-hidden border border-slate-800 bg-[#191D28] shrink-0">
+                    <div className="h-16 w-12 rounded-lg overflow-hidden border bf-ui-border bf-ui-input shrink-0">
                       {book.coverUrl ? (
                         <img
                           src={book.coverUrl}
@@ -526,45 +635,69 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center">
-                          <BookOpen className="h-5 w-5 text-slate-500" />
+                          <BookOpen className="h-5 w-5 bf-ui-muted" />
                         </div>
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-semibold text-slate-100 truncate">
+                      <h3 className="text-sm font-semibold bf-ui-text truncate">
                         {book.title}
                       </h3>
-                      <p className="text-xs text-slate-400 mt-0.5 truncate tabular-nums">
+                      <p className="text-xs bf-ui-muted mt-0.5 truncate tabular-nums">
                         {book.author} · {book.chapterCount} Chapters · {prog.toFixed(1)}% read
                       </p>
                     </div>
                   </button>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      aria-label={`Book info for ${book.title}`}
-                      onClick={() => setInfoBook(book)}
-                      className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-sky-400 hover:bg-slate-800 transition"
-                    >
-                      <Info className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={bookStats?.isFavorite ? `Unfavorite ${book.title}` : `Favorite ${book.title}`}
-                      onClick={() => toggleFavorite(book)}
-                      className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition"
-                    >
-                      <Heart className={`h-4 w-4 ${bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${book.title}`}
-                      onClick={() => onDeleteBook(book.id)}
-                      className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {confirmDeleteId === book.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteBook(book.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="min-h-[34px] rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white hover:bg-rose-500"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[34px] rounded-lg bf-ui-input border px-2.5 text-xs bf-ui-muted"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Book info for ${book.title}`}
+                          onClick={() => setInfoBook(book)}
+                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-[var(--ui-primary)] bf-ui-hover transition"
+                        >
+                          <Info className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={bookStats?.isFavorite ? `Unfavorite ${book.title}` : `Favorite ${book.title}`}
+                          onClick={() => toggleFavorite(book)}
+                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-rose-400 bf-ui-hover transition"
+                        >
+                          <Heart className={`h-4 w-4 ${bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${book.title}`}
+                          onClick={() => setConfirmDeleteId(book.id)}
+                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-rose-400 bf-ui-hover transition"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -580,7 +713,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           aria-label={`Continue reading ${mostRecentBook.title}`}
           data-testid="continue-reading-fab"
           onClick={() => onOpenBook(mostRecentBook)}
-          className="fixed bottom-6 right-6 z-30 h-14 w-14 rounded-full bg-[#2B313F] hover:bg-sky-500 text-slate-100 hover:text-slate-950 border border-slate-600/70 shadow-2xl flex items-center justify-center transition-colors"
+          className="fixed bottom-6 right-6 z-30 h-14 w-14 rounded-full bf-ui-primary-btn border bf-ui-border shadow-2xl flex items-center justify-center transition-transform hover:scale-105"
           title={`Continue: ${mostRecentBook.title}`}
         >
           <BookOpen className="h-6 w-6" />
@@ -598,19 +731,19 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             aria-modal="true"
             aria-label="Library menu"
             data-testid="library-drawer"
-            className="w-72 h-full bg-[#14171F] text-slate-100 border-r border-slate-800 flex flex-col shadow-2xl"
+            className="w-72 h-full bf-ui-surface border-r flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-4 border-b border-slate-800 flex items-center justify-between">
+            <div className="px-4 py-4 border-b bf-ui-border flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-white">BookFlow</h2>
-                <p className="text-[11px] text-slate-400">Offline EPUB Library</p>
+                <h2 className="text-base font-bold bf-ui-text">BookFlow</h2>
+                <p className="text-[11px] bf-ui-muted">Offline EPUB Library</p>
               </div>
               <button
                 type="button"
                 aria-label="Close library menu"
                 onClick={() => setShowDrawer(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -624,9 +757,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                     setShowDrawer(false);
                     onOpenBook(mostRecentBook);
                   }}
-                  className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 font-medium"
+                  className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-option-active border font-medium"
                 >
-                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <BookOpen className="h-4 w-4 shrink-0 bf-ui-accent" />
                   <span className="truncate">Recent: {mostRecentBook.title}</span>
                 </button>
               )}
@@ -636,9 +769,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setFilter('all');
                   setShowDrawer(false);
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <Grid className="h-4 w-4 text-slate-400" />
+                <Grid className="h-4 w-4 bf-ui-muted" />
                 My Shelf ({books.length})
               </button>
               <button
@@ -647,7 +780,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setFilter('favorites');
                   setShowDrawer(false);
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
                 <Star className="h-4 w-4 text-amber-400" />
                 Favorites
@@ -658,9 +791,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setShowDrawer(false);
                   handleOpenRandomBook();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <Shuffle className="h-4 w-4 text-slate-400" />
+                <Shuffle className="h-4 w-4 bf-ui-muted" />
                 Open a random book
               </button>
               <button
@@ -669,13 +802,41 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setShowDrawer(false);
                   setShowCalendarModal(true);
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <Calendar className="h-4 w-4 text-sky-400" />
-                Reading Calendar & Stats
+                <Calendar className="h-4 w-4 bf-ui-accent" />
+                Reading Calendar &amp; Stats
               </button>
 
-              <div className="my-2 border-t border-slate-800" />
+              <div className="my-2 border-t bf-ui-border" />
+
+              {/* App Theme & Material UI Color Settings */}
+              <button
+                type="button"
+                data-testid="drawer-app-theme-btn"
+                onClick={() => {
+                  setShowDrawer(false);
+                  setShowAppThemeModal(true);
+                }}
+                className="w-full min-h-[46px] flex items-center justify-between gap-2 rounded-xl px-3 text-left bf-ui-card border bf-ui-hover transition"
+              >
+                <span className="flex items-center gap-3 font-medium bf-ui-text">
+                  <Palette className="h-4 w-4 bf-ui-accent shrink-0" />
+                  <span>App Theme &amp; UI Colors</span>
+                </span>
+                <span className="flex items-center gap-1 shrink-0">
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border bf-ui-border"
+                    style={{ backgroundColor: settings.uiTheme?.colors?.primary || '#38BDF8' }}
+                  />
+                  <span
+                    className="h-3.5 w-3.5 rounded-full border bf-ui-border"
+                    style={{ backgroundColor: settings.uiTheme?.colors?.surface || '#14171F' }}
+                  />
+                </span>
+              </button>
+
+              <div className="my-2 border-t bf-ui-border" />
 
               <button
                 type="button"
@@ -683,9 +844,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setShowDrawer(false);
                   epubInputRef.current?.click();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <FileUp className="h-4 w-4 text-sky-400" />
+                <FileUp className="h-4 w-4 bf-ui-accent" />
                 Import EPUB File
               </button>
               <button
@@ -694,9 +855,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setShowDrawer(false);
                   onExportBackup();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <Download className="h-4 w-4 text-slate-400" />
+                <Download className="h-4 w-4 bf-ui-muted" />
                 Export Backup JSON
               </button>
               <button
@@ -705,14 +866,28 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   setShowDrawer(false);
                   backupInputRef.current?.click();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left text-slate-200 hover:bg-slate-800"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
               >
-                <Upload className="h-4 w-4 text-slate-400" />
+                <Upload className="h-4 w-4 bf-ui-muted" />
                 Restore Backup JSON
               </button>
             </div>
           </aside>
         </div>
+      )}
+
+      {/* App Theme & Material UI Color Modal */}
+      {showAppThemeModal && (
+        <AppThemeModal
+          uiTheme={settings.uiTheme}
+          onUpdateUiTheme={(nextUiTheme) =>
+            onUpdateSettings({
+              ...settings,
+              uiTheme: nextUiTheme,
+            })
+          }
+          onClose={() => setShowAppThemeModal(false)}
+        />
       )}
 
       {/* Book Information & Reading Statistics Modal */}
@@ -744,9 +919,9 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       {/* Drag-and-drop EPUB overlay */}
       {isDragging && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-none">
-          <div className="rounded-2xl border-2 border-dashed border-sky-400 bg-[#121621] px-8 py-6 text-center">
-            <FileUp className="h-8 w-8 text-sky-400 mx-auto mb-2" />
-            <p className="text-base font-semibold text-white">Drop .EPUB file to import offline</p>
+          <div className="rounded-2xl border-2 border-dashed border-[var(--ui-primary)] bf-ui-surface px-8 py-6 text-center">
+            <FileUp className="h-8 w-8 bf-ui-accent mx-auto mb-2" />
+            <p className="text-base font-semibold bf-ui-text">Drop .EPUB file to import offline</p>
           </div>
         </div>
       )}

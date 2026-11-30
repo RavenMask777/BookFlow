@@ -32,7 +32,7 @@ jobs:
         run: bun run lint
 
       - name: Run unit tests
-        run: bun x tsx --test src/utils/epubParser.test.ts src/utils/pageCurlMath.test.ts src/utils/pullPhysics.test.ts src/utils/readerFeatures.test.ts src/utils/textEngine.test.ts
+        run: bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 
       - name: Resolve GitHub Pages base path
         id: pages-base

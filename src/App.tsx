@@ -17,6 +17,7 @@ import {
   ReadingProgress,
 } from './types/bookflow';
 import { DEFAULT_READER_SETTINGS } from './utils/themes';
+import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
 import { parseEpubFile } from './utils/epubParser';
 import { ensureSampleLibrarySeeded } from './utils/sampleBooks';
 import {
@@ -25,6 +26,7 @@ import {
   deleteBookmark,
   deleteGlossaryRule,
   exportPortableBackup,
+  flushPendingReaderSettings,
   getAllBookStats,
   getAllProgress,
   getBookAnnotations,
@@ -41,7 +43,7 @@ import {
   saveBookStats,
   saveGlossaryRule,
   saveImportedBook,
-  saveReaderSettings,
+  saveReaderSettingsDebounced,
   touchBookLastRead,
   updateBookRecord,
 } from './utils/storageDb';
@@ -68,6 +70,17 @@ export default function App() {
   const [appToast, setAppToast] = useState<string | null>(null);
 
   const isOnline = useOnlineStatus();
+
+  useEffect(() => {
+    const resolved = resolveUiTheme(settings.uiTheme);
+    const vars = buildUiThemeCssVars(resolved);
+    const rootStyle = document.documentElement.style;
+    for (const [prop, val] of Object.entries(vars)) {
+      rootStyle.setProperty(prop, val);
+    }
+    document.documentElement.dataset.uiStyle = resolved.style;
+    document.documentElement.dataset.uiMode = resolved.isLight ? 'light' : 'dark';
+  }, [settings.uiTheme]);
 
   const openBook = useCallback(async (book: BookRecord) => {
     const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
@@ -121,10 +134,21 @@ export default function App() {
     try {
       const buffer = await file.arrayBuffer();
       const parsed = await parseEpubFile(buffer, file.name);
-      await saveImportedBook(parsed.book, parsed.chapters, parsed.images);
+      const existing = books.find((b) => b.id === parsed.book.id);
+      const bookToSave: BookRecord = existing
+        ? {
+            ...parsed.book,
+            addedAt: existing.addedAt,
+            category: existing.category,
+            series: existing.series,
+            tags: existing.tags,
+            lastReadAt: Date.now(),
+          }
+        : parsed.book;
+      await saveImportedBook(bookToSave, parsed.chapters, parsed.images);
       const updatedBooks = await listBooks();
       setBooks(updatedBooks);
-      await openBook(parsed.book);
+      await openBook(bookToSave);
     } catch (err) {
       setImportError(
         err instanceof Error ? err.message : 'Unable to parse EPUB file.'
@@ -208,10 +232,10 @@ export default function App() {
     setActiveGlossary((prev) => prev.filter((r) => r.id !== id));
   };
 
-  const handleUpdateSettings = async (next: ReaderSettings) => {
+  const handleUpdateSettings = useCallback((next: ReaderSettings) => {
     setSettings(next);
-    await saveReaderSettings(next);
-  };
+    saveReaderSettingsDebounced(next);
+  }, []);
 
   const handleExportBackup = async () => {
     const payload = await exportPortableBackup();
@@ -252,7 +276,7 @@ export default function App() {
 
   if (!isReady) {
     return (
-      <div className="min-h-screen bg-[#0B0C10] text-slate-300 flex items-center justify-center text-sm">
+      <div className="min-h-screen bf-ui-bg bf-ui-muted flex items-center justify-center text-sm">
         Loading offline library...
       </div>
     );
@@ -282,6 +306,7 @@ export default function App() {
           onDeleteGlossaryRule={handleDeleteGlossaryRule}
           onUpdateSettings={handleUpdateSettings}
           onBackToLibrary={async () => {
+            await flushPendingReaderSettings();
             setActiveBook(null);
             setBooks(await listBooks());
           }}
@@ -291,6 +316,7 @@ export default function App() {
           books={books}
           progressMap={progressMap}
           statsMap={statsMap}
+          settings={settings}
           isImporting={isImporting}
           importError={importError}
           onOpenBook={openBook}
@@ -300,6 +326,8 @@ export default function App() {
           onUpdateStats={handleUpdateStats}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
+          onUpdateSettings={handleUpdateSettings}
+          onImportError={setImportError}
           onDismissError={() => setImportError(null)}
         />
       )}
@@ -311,7 +339,7 @@ export default function App() {
       )}
 
       {appToast && (
-        <div className="fixed bottom-4 right-4 z-50 rounded-xl bg-slate-900 border border-slate-700 px-4 py-2 text-xs font-medium text-white shadow-xl">
+        <div className="fixed bottom-4 right-4 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl">
           {appToast}
         </div>
       )}

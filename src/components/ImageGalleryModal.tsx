@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Images, X, ZoomIn } from 'lucide-react';
 import { BookImageAsset } from '../types/bookflow';
 
@@ -30,6 +30,17 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
     });
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selected) setSelected(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected, onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
@@ -40,16 +51,16 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
         aria-modal="true"
         aria-label="EPUB image gallery"
         data-testid="image-gallery-modal"
-        className="w-full max-w-4xl max-h-[88vh] rounded-2xl border border-slate-800 bg-[#12151D] text-slate-100 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[88vh] rounded-2xl border bf-ui-surface flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b bf-ui-border">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Images className="h-5 w-5 text-sky-400 shrink-0" />
+            <Images className="h-5 w-5 bf-ui-accent shrink-0" />
             <div className="min-w-0">
               <h2 className="text-base font-semibold truncate">EPUB Illustration Gallery</h2>
-              <p className="text-xs text-slate-400 truncate tabular-nums">
+              <p className="text-xs bf-ui-muted truncate tabular-nums">
                 {bookTitle} · {images.length} extracted visual assets
               </p>
             </div>
@@ -60,7 +71,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
               <button
                 type="button"
                 onClick={exportAllImages}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 transition whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center gap-1.5 bf-ui-primary-btn px-3.5 text-xs font-semibold transition whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" />
                 Export All
@@ -70,7 +81,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
               type="button"
               aria-label="Close image gallery"
               onClick={onClose}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:bf-ui-text transition"
             >
               <X className="h-5 w-5" />
             </button>
@@ -80,7 +91,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
         {/* Grid */}
         <div className="flex-1 overflow-y-auto p-5">
           {images.length === 0 ? (
-            <div className="py-16 text-center text-sm text-slate-400">
+            <div className="py-16 text-center text-sm bf-ui-muted">
               No embedded images were found inside this EPUB archive.
             </div>
           ) : (
@@ -88,12 +99,12 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
               {images.map((img) => (
                 <div
                   key={img.id}
-                  className="group rounded-xl border border-slate-800 bg-[#181C26] overflow-hidden flex flex-col"
+                  className="group rounded-xl border bf-ui-card overflow-hidden flex flex-col"
                 >
                   <button
                     type="button"
                     onClick={() => setSelected(img)}
-                    className="relative aspect-[3/4] w-full overflow-hidden bg-black/40"
+                    className="relative aspect-[3/4] w-full overflow-hidden bg-black/30"
                   >
                     <img
                       src={img.dataUrl}
@@ -107,10 +118,10 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
                   </button>
                   <div className="p-2.5 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-slate-200 truncate">
+                      <div className="text-xs font-medium bf-ui-text truncate">
                         {img.fileName}
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate">
+                      <div className="text-[11px] bf-ui-muted truncate">
                         {img.chapterTitle}
                       </div>
                     </div>
@@ -118,7 +129,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
                       type="button"
                       aria-label={`Export ${img.fileName}`}
                       onClick={() => downloadImage(img)}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-sky-400 transition shrink-0"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-accent transition shrink-0"
                     >
                       <Download className="h-4 w-4" />
                     </button>
@@ -146,7 +157,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
                 <button
                   type="button"
                   onClick={() => downloadImage(selected)}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 bf-ui-primary-btn px-3.5 text-xs font-semibold"
                 >
                   <Download className="h-4 w-4" />
                   Download

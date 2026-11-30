@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  classifyTextLikeImagePixels,
+  computeImageCacheKey,
+  transformTextImagePixels,
+} from './imageProcessor';
+
+function makeSolidBuffer(width: number, height: number, r: number, g: number, b: number, a = 255): Uint8ClampedArray {
+  const buf = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < buf.length; i += 4) {
+    buf[i] = r;
+    buf[i + 1] = g;
+    buf[i + 2] = b;
+    buf[i + 3] = a;
+  }
+  return buf;
+}
+
+test('classifyTextLikeImagePixels identifies text-on-white card vs colorful illustration', () => {
+  const w = 80;
+  const h = 40;
+  // White card with centered crimson horror headline pixels
+  const textCard = makeSolidBuffer(w, h, 255, 255, 255);
+  for (let y = 14; y <= 24; y++) {
+    for (let x = 18; x <= 62; x++) {
+      const idx = (y * w + x) * 4;
+      textCard[idx] = 185;
+      textCard[idx + 1] = 24;
+      textCard[idx + 2] = 28;
+    }
+  }
+  const cardStats = classifyTextLikeImagePixels(textCard, w, h);
+  assert.equal(cardStats.isTextLikeLightBg, true);
+  assert.equal(cardStats.isTextLikeDarkBg, false);
+
+  // Full colorful painting (saturated sky/emerald pixels everywhere including borders)
+  const photo = makeSolidBuffer(w, h, 42, 130, 195);
+  const photoStats = classifyTextLikeImagePixels(photo, w, h);
+  assert.equal(photoStats.isTextLikeLightBg, false);
+  assert.equal(photoStats.isTextLikeDarkBg, false);
+});
+
+test('transformTextImagePixels strips paper white background and adapts dark ink while preserving crimson color', () => {
+  // 4 pixels: pure white paper, black ink, crimson red ink, transparent pixel
+  const pixels = new Uint8ClampedArray([
+    255, 255, 255, 255,
+    18, 18, 20, 255,
+    190, 22, 26, 255,
+    0, 0, 0, 0,
+  ]);
+
+  const darkResult = transformTextImagePixels(pixels, {
+    targetDarkBg: true,
+    transparentBg: true,
+    sourceBgMode: 'light',
+  });
+
+  // Pixel 0 (paper white) becomes transparent
+  assert.equal(darkResult[3], 0);
+  // Pixel 1 (black ink) lightens above 180 luminance so it is legible on OLED/Starry Night
+  assert.ok(darkResult[4] > 180 && darkResult[7] === 255);
+  // Pixel 2 (crimson red) remains predominantly red (R >> G & B) and opaque
+  assert.ok(darkResult[8] > 180 && darkResult[8] > darkResult[9] * 3 && darkResult[11] === 255);
+  // Pixel 3 remains transparent
+  assert.equal(darkResult[15], 0);
+});
+
+test('computeImageCacheKey differentiates same-length data URLs with identical prefix/suffix', () => {
+  const prefix = 'data:image/png;base64,' + 'A'.repeat(130);
+  const srcA = prefix + 'XYZ12345' + 'B'.repeat(40);
+  const srcB = prefix + 'QRS98765' + 'B'.repeat(40);
+  assert.equal(srcA.length, srcB.length);
+  const keyA = computeImageCacheKey(srcA, {
+    transparentImageBackground: true,
+    invertImageInDarkMode: false,
+    isDarkTheme: true,
+  });
+  const keyB = computeImageCacheKey(srcB, {
+    transparentImageBackground: true,
+    invertImageInDarkMode: false,
+    isDarkTheme: true,
+  });
+  assert.notEqual(keyA, keyB);
+});

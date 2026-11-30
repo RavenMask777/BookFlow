@@ -19,6 +19,7 @@ import {
 } from '../types/bookflow';
 import { HIGHLIGHT_SWATCHES } from '../utils/themes';
 import { buildExternalLookupUrls } from '../utils/textEngine';
+import { UiToggleSwitch } from './UiToggleSwitch';
 
 export interface SelectionState {
   text: string;
@@ -130,7 +131,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   const clampedLeft = Math.max(12, Math.min(viewportW - menuWidth - 12, centerX - menuWidth / 2));
 
   const placeAbove = selection.anchorRect.top > 195;
-  const estMenuHeight = showMore ? 305 : 152;
+  const estMenuHeight = showCustomize ? 360 : showMore ? 305 : 152;
   const rawTop = placeAbove
     ? selection.anchorRect.top - estMenuHeight - 10
     : selection.anchorRect.bottom + 30;
@@ -175,7 +176,13 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
             : preferredLookupApp === 'grok'
               ? urls.grok
               : urls.googleDefine;
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    const anchor = document.createElement('a');
+    anchor.href = targetUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
     onDismiss();
   };
 
@@ -192,7 +199,13 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         // Ignore cancellation
       }
     }
-    window.open(urls.googleSearch, '_blank', 'noopener,noreferrer');
+    const anchor = document.createElement('a');
+    anchor.href = urls.googleSearch;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
     onDismiss();
   };
 
@@ -306,9 +319,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
-        <Languages className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+        <Languages className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
         <span className="truncate">Translate</span>
       </a>
     ),
@@ -319,9 +332,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
-        <Globe className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+        <Globe className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
         <span className="truncate">Google Search</span>
       </a>
     ),
@@ -332,7 +345,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
         <Sparkles className="h-3.5 w-3.5 text-orange-400 shrink-0" />
         <span className="truncate">Ask Claude</span>
@@ -345,7 +358,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
         <ExternalLink className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
         <span className="truncate">Ask ChatGPT</span>
@@ -358,9 +371,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
-        <Sparkles className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+        <Sparkles className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
         <span className="truncate">Ask Gemini</span>
       </a>
     ),
@@ -371,9 +384,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
       >
-        <ExternalLink className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+        <ExternalLink className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
         <span className="truncate">Ask Grok</span>
       </a>
     ),
@@ -382,9 +395,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         key="replace"
         type="button"
         onClick={() => onOpenReplaceTerm(selection.text)}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors text-left"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors text-left"
       >
-        <Replace className="h-3.5 w-3.5 text-rose-300 shrink-0" />
+        <Replace className="h-3.5 w-3.5 text-rose-400 shrink-0" />
         <span className="truncate">Names replace</span>
       </button>
     ),
@@ -393,9 +406,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         key="share"
         type="button"
         onClick={handleShareToInstalledApp}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 text-slate-200 hover:bg-[#2F333C] transition-colors text-left"
+        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors text-left"
       >
-        <Share2 className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+        <Share2 className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
         <span className="truncate">Share / AI App</span>
       </button>
     ),
@@ -406,9 +419,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={onDismiss}
-        className="col-span-2 min-h-[36px] flex items-center gap-2 rounded-lg px-2.5 text-slate-300 hover:bg-[#2F333C] transition-colors"
+        className="col-span-2 min-h-[36px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-muted bf-ui-hover transition-colors"
       >
-        <BookOpen className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+        <BookOpen className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
         <span className="truncate">Wikipedia: "{selection.text.slice(0, 24)}"</span>
       </a>
     ),
@@ -416,7 +429,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
 
   return (
     <>
-      {/* Interactive Draggable Blue Teardrop Selection Handles (Moon+ style) */}
+      {/* Interactive Draggable Teardrop Selection Handles */}
       {selection.startHandle && (
         <button
           type="button"
@@ -433,7 +446,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
           }}
         >
           <svg width="20" height="24" viewBox="0 0 20 24" className="drop-shadow-md">
-            <path d="M10 0 L19 10 C19 16 15 22 10 22 C5 22 1 16 1 10 Z" fill="#1D88E5" />
+            <path d="M10 0 L19 10 C19 16 15 22 10 22 C5 22 1 16 1 10 Z" style={{ fill: 'var(--ui-primary)' }} />
           </svg>
         </button>
       )}
@@ -453,7 +466,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
           }}
         >
           <svg width="20" height="24" viewBox="0 0 20 24" className="drop-shadow-md">
-            <path d="M10 0 L19 10 C19 16 15 22 10 22 C5 22 1 16 1 10 Z" fill="#1D88E5" />
+            <path d="M10 0 L19 10 C19 16 15 22 10 22 C5 22 1 16 1 10 Z" style={{ fill: 'var(--ui-primary)' }} />
           </svg>
         </button>
       )}
@@ -462,13 +475,14 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       {loupeState && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[70] h-20 w-20 -translate-x-1/2 rounded-full border-2 border-sky-400 bg-[#1B1F2A]/95 shadow-2xl flex items-center justify-center p-2 text-center overflow-hidden"
+          className="pointer-events-none fixed z-[70] h-20 w-20 -translate-x-1/2 rounded-full border-2 bf-ui-surface shadow-2xl flex items-center justify-center p-2 text-center overflow-hidden"
           style={{
             left: Math.max(48, Math.min(viewportW - 48, loupeState.x)),
             top: Math.max(16, loupeState.y - 106),
+            borderColor: 'var(--ui-primary)',
           }}
         >
-          <span className="text-[15px] font-semibold text-white leading-tight break-words">
+          <span className="text-[15px] font-semibold bf-ui-text leading-tight break-words">
             {loupeState.snippet}
           </span>
         </div>
@@ -479,7 +493,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         role="toolbar"
         aria-label="Text selection menu"
         data-testid="selection-context-menu"
-        className="fixed z-50 rounded-xl border border-[#3B404A] bg-[#22252B] text-slate-100 shadow-2xl overflow-hidden"
+        className="fixed z-50 rounded-xl border bf-ui-surface overflow-hidden"
         style={{
           left: clampedLeft,
           top: topPos,
@@ -489,7 +503,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Row 1: Style icons + Share Quote Card */}
-        <div className="grid grid-cols-5 items-center border-b border-[#343842] px-1.5 py-1">
+        <div className="grid grid-cols-5 items-center border-b bf-ui-border px-1.5 py-1">
           {styleOptions.map((opt) => {
             const selected = activeStyle === opt.id;
             return (
@@ -499,10 +513,10 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 aria-label={opt.label}
                 aria-pressed={selected}
                 onClick={() => handleStylePick(opt.id)}
-                className={`min-h-[44px] flex items-center justify-center rounded-lg transition-colors ${
+                className={`min-h-[44px] flex items-center justify-center rounded-lg border transition-colors ${
                   selected
-                    ? 'bg-[#3C414B] text-white'
-                    : 'text-slate-300 hover:bg-[#2F333C] hover:text-white'
+                    ? 'bf-ui-option-active'
+                    : 'border-transparent bf-ui-muted bf-ui-hover hover:bf-ui-text'
                 }`}
               >
                 {opt.glyph}
@@ -513,7 +527,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
             type="button"
             aria-label="Share quote card"
             onClick={() => onShareQuote(selection.text)}
-            className="min-h-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:bg-[#2F333C] hover:text-white transition-colors"
+            className="min-h-[44px] flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-text transition-colors"
             title="Share Quote Card"
           >
             <GitFork className="h-4 w-4 rotate-180" />
@@ -521,7 +535,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         </div>
 
         {/* Row 2: 5 Highlight Color Swatches (updates saved highlight in-place if selected) */}
-        <div className="grid grid-cols-5 items-center gap-2 border-b border-[#343842] px-3 py-2">
+        <div className="grid grid-cols-5 items-center gap-2 border-b bf-ui-border px-3 py-2">
           {HIGHLIGHT_SWATCHES.map((swatch) => {
             const isActive = activeColor.toLowerCase() === swatch.hex.toLowerCase();
             return (
@@ -531,15 +545,18 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 aria-label={`Color ${swatch.label}`}
                 aria-pressed={isActive}
                 onClick={() => handleColorPick(swatch.hex)}
-                className="min-h-[36px] flex items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-400"
+                className="min-h-[36px] flex items-center justify-center rounded-full focus-visible:outline-2"
               >
                 <span
                   className={`block h-5 w-11 rounded-full transition-transform ${
                     isActive
-                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#22252B] scale-105'
+                      ? 'scale-105 ring-2'
                       : 'opacity-90 hover:opacity-100'
                   }`}
-                  style={{ backgroundColor: swatch.hex }}
+                  style={{
+                    backgroundColor: swatch.hex,
+                    boxShadow: isActive ? '0 0 0 2px var(--ui-primary)' : undefined,
+                  }}
                 />
               </button>
             );
@@ -555,7 +572,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 onCopy(selection.text);
                 onDismiss();
               }}
-              className="min-h-[44px] flex items-center justify-center text-slate-100 hover:bg-[#2F333C] transition-colors"
+              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
             >
               Copy
             </button>
@@ -571,7 +588,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 onDeleteHighlight(existingAnnotationId);
                 onDismiss();
               }}
-              className="min-h-[44px] flex items-center justify-center text-rose-300 hover:bg-rose-500/20 transition-colors"
+              className="min-h-[44px] flex items-center justify-center text-rose-400 hover:bg-rose-500/20 transition-colors"
               title="Delete Highlight"
             >
               <Trash2 className="h-4 w-4" />
@@ -583,7 +600,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 onHighlight(selection.text, activeStyle, activeColor);
                 onDismiss();
               }}
-              className="min-h-[44px] flex items-center justify-center text-slate-100 hover:bg-[#2F333C] transition-colors"
+              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
             >
               Highlight
             </button>
@@ -595,7 +612,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
             <button
               type="button"
               onClick={() => onOpenNote(selection.text, activeStyle, activeColor)}
-              className="min-h-[44px] flex items-center justify-center text-slate-100 hover:bg-[#2F333C] transition-colors"
+              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
             >
               Note
             </button>
@@ -607,7 +624,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
             <button
               type="button"
               onClick={handleDictionaryLookup}
-              className="min-h-[44px] flex items-center justify-center text-slate-100 hover:bg-[#2F333C] transition-colors"
+              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
             >
               Dict.
             </button>
@@ -623,7 +640,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
               setShowMore((prev) => !prev);
             }}
             className={`min-h-[44px] flex items-center justify-center transition-colors ${
-              showMore ? 'bg-[#3C414B] text-sky-300' : 'text-slate-100 hover:bg-[#2F333C]'
+              showMore ? 'bf-ui-option-active bf-ui-accent' : 'bf-ui-text bf-ui-hover'
             }`}
           >
             More
@@ -632,15 +649,15 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
 
         {/* Expandable More Actions + Customize Checklist */}
         {showMore && (
-          <div className="border-t border-[#343842] bg-[#1C1E24] p-1.5 space-y-1.5 text-xs">
+          <div className="border-t bf-ui-border bf-ui-card p-1.5 space-y-1.5 text-xs rounded-none">
             {showCustomize ? (
               <div className="p-1.5 space-y-2 max-h-48 overflow-y-auto">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+                <div className="flex items-center justify-between text-[11px] font-semibold bf-ui-muted">
                   <span>Customize Context Menu</span>
                   <button
                     type="button"
                     onClick={() => setShowCustomize(false)}
-                    className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    className="inline-flex items-center gap-1 bf-ui-accent hover:underline"
                   >
                     <Check className="h-3 w-3" />
                     Done
@@ -650,23 +667,22 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                   {CUSTOMIZE_ACTION_ITEMS.map((item) => {
                     const checked = isEnabled(item.id);
                     return (
-                      <label
+                      <div
                         key={item.id}
-                        className="flex items-center gap-2 rounded-lg bg-[#252830] px-2 py-1.5 cursor-pointer"
+                        className="flex items-center justify-between gap-2 rounded-lg border bf-ui-input px-2 py-1.5"
                       >
-                        <input
-                          type="checkbox"
+                        <span className="text-[11px] bf-ui-text truncate">{item.label}</span>
+                        <UiToggleSwitch
                           checked={checked}
+                          ariaLabel={item.label}
                           onChange={() => {
                             const next = checked
                               ? enabledActions.filter((a) => a !== item.id)
                               : [...enabledActions, item.id];
                             onUpdateEnabledActions(next.length > 0 ? next : ['copy']);
                           }}
-                          className="h-3.5 w-3.5 accent-sky-400"
                         />
-                        <span className="text-[11px] text-slate-200 truncate">{item.label}</span>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
@@ -677,9 +693,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCustomize(true)}
-                  className="w-full min-h-[34px] flex items-center justify-center gap-1.5 rounded-lg border border-slate-700/70 bg-[#252932] text-[11px] font-medium text-slate-300 hover:text-white transition"
+                  className="w-full min-h-[34px] flex items-center justify-center gap-1.5 rounded-lg border bf-ui-option text-[11px] font-medium transition"
                 >
-                  <Settings2 className="h-3.5 w-3.5 text-sky-400" />
+                  <Settings2 className="h-3.5 w-3.5 bf-ui-accent" />
                   Customize...
                 </button>
               </>

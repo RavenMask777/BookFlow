@@ -15,7 +15,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={install}
-        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-400 hover:bg-sky-500/20 transition whitespace-nowrap shrink-0"
+        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border bf-ui-option-active bf-ui-accent px-3.5 py-2 text-xs font-semibold transition whitespace-nowrap shrink-0"
       >
         <Download className="w-4 h-4" />
         Install App
@@ -29,7 +29,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition whitespace-nowrap shrink-0"
+          className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border bf-ui-option px-3 py-2 text-xs font-medium transition whitespace-nowrap shrink-0"
         >
           <Download className="w-4 h-4" />
           Install iOS
@@ -37,16 +37,16 @@ export const PWAInstallButton: React.FC = () => {
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-[#13161E] p-6 text-slate-100 shadow-2xl">
-              <h3 className="text-base font-semibold">Install BookFlow on iOS</h3>
-              <p className="mt-2 text-sm text-slate-300 leading-relaxed">
-                1. Tap the <strong>Share</strong> icon in Safari.<br />
-                2. Scroll down and select <strong>Add to Home Screen</strong> for full-screen offline reading.
+            <div className="w-full max-w-sm rounded-2xl border bf-ui-surface p-6">
+              <h3 className="text-base font-semibold bf-ui-text">Install BookFlow on iOS</h3>
+              <p className="mt-2 text-sm bf-ui-muted leading-relaxed">
+                1. Tap the <strong className="bf-ui-text">Share</strong> icon in Safari.<br />
+                2. Scroll down and select <strong className="bf-ui-text">Add to Home Screen</strong> for full-screen offline reading.
               </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-sky-500 text-slate-950 font-semibold text-sm hover:bg-sky-400 transition"
+                className="mt-5 w-full min-h-[44px] bf-ui-primary-btn font-semibold text-sm transition"
               >
                 Got it
               </button>

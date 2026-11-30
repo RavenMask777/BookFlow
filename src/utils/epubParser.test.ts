@@ -8,7 +8,13 @@ import {
   resolveRelativePath,
   sanitizeChapterHtml,
   parseEpubFile,
+  decodeXmlEntities,
 } from './epubParser';
+
+test('decodeXmlEntities decodes named, decimal, and hex entities accurately', () => {
+  assert.equal(decodeXmlEntities('Tom &amp; Jerry&#8217;s &mdash; &ldquo;hi&rdquo;&#x2026;'), 'Tom & Jerry’s — “hi”…');
+  assert.equal(decodeXmlEntities('A&nbsp;B &copy; 2026 &ndash; &lt;tag&gt;'), 'A B © 2026 – <tag>');
+});
 
 test('resolveRelativePath handles nested OEBPS and parent directory traversal', () => {
   assert.equal(resolveRelativePath('OEBPS/Text', '../Images/cover.jpg'), 'OEBPS/Images/cover.jpg');
@@ -112,3 +118,131 @@ test('parseEpubFile unpacks a complete EPUB binary archive end-to-end', async ()
   assert.equal(parsed.images.length, 1);
   assert.equal(parsed.images[0].chapterTitle, 'Prologue');
 });
+
+test('parseEpubFile resolves case-mismatched and URL-encoded ZIP entries safely', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/Content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+  );
+  zip.file(
+    'oebps/content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <metadata><dc:title>Encoded Archive</dc:title><dc:creator>L. Poe</dc:creator></metadata>
+      <manifest>
+        <item id="c1" href="Chapter%20One.xhtml" media-type="application/xhtml+xml"/>
+      </manifest>
+      <spine><itemref idref="c1"/></spine>
+    </package>`
+  );
+  zip.file('OEBPS/Chapter One.xhtml', `<html><body><h1>Start</h1><p>Content here.</p></body></html>`);
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'encoded.epub');
+  assert.equal(parsed.book.title, 'Encoded Archive');
+  assert.equal(parsed.chapters.length, 1);
+  assert.equal(parsed.chapters[0].title, 'Start');
+});
+
+test('parseEpubFile synthesizes Cover at index 0 when missing from spine and extracts scoped CSS + fonts', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+  );
+  zip.file(
+    'OEBPS/content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <metadata>
+        <dc:title>Crimson Rules</dc:title>
+        <dc:creator>N. Author</dc:creator>
+        <meta name="cover" content="cover-img"/>
+      </metadata>
+      <manifest>
+        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+        <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+        <item id="style1" href="styles/main.css" media-type="text/css"/>
+        <item id="font1" href="fonts/CustomBook.woff2" media-type="font/woff2"/>
+        <item id="tocpage" href="text/toc.xhtml" media-type="application/xhtml+xml"/>
+        <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+      </manifest>
+      <spine toc="ncx">
+        <itemref idref="tocpage"/>
+        <itemref idref="c1"/>
+      </spine>
+    </package>`
+  );
+  zip.file(
+    'OEBPS/styles/main.css',
+    `@font-face { font-family: "BookCustomSerif"; src: url("../fonts/CustomBook.woff2") format("woff2"); }
+     body { background-color: #ffffff; font-family: "BookCustomSerif", serif; }
+     p.callout { color: #b91c1c; }`
+  );
+  zip.file('OEBPS/fonts/CustomBook.woff2', new Uint8Array([119, 79, 70, 50, 0, 1]));
+  zip.file('OEBPS/images/cover.png', new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+  zip.file(
+    'OEBPS/toc.ncx',
+    `<ncx><navMap><navPoint id="1"><navLabel><text>Chapter 1</text></navLabel><content src="text/ch1.xhtml"/></navPoint></navMap></ncx>`
+  );
+  zip.file(
+    'OEBPS/text/toc.xhtml',
+    `<html><head><link rel="stylesheet" href="../styles/main.css"/></head><body><h1>Contents</h1><p><a href="ch1.xhtml#start">Chapter 1</a></p></body></html>`
+  );
+  zip.file(
+    'OEBPS/text/ch1.xhtml',
+    `<html><body><h2 id="start">Chapter 1</h2><p class="callout">Note<a href="#fn1">[1]</a></p><aside id="fn1"><p>Footnote body</p></aside></body></html>`
+  );
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'crimson.epub');
+
+  // Index 0 must be synthesized Cover
+  assert.equal(parsed.chapters[0].title, 'Cover');
+  assert.equal(parsed.chapters[0].htmlContent.includes('data-bf-cover="true"'), true);
+  // TOC link is rewritten safely to data-epub-href (no broken relative navigation)
+  assert.equal(parsed.chapters[1].htmlContent.includes('data-epub-href="OEBPS/text/ch1.xhtml#start"'), true);
+  assert.equal(parsed.chapters[1].htmlContent.includes('href="#"'), true);
+  // CSS scoped cleanly without leaking body background, while preserving @font-face
+  assert.ok(parsed.book.embeddedCss);
+  assert.equal(parsed.book.embeddedCss!.includes('.bookflow-reader-prose.bf-epub-css'), true);
+  assert.equal(parsed.book.embeddedCss!.includes('@font-face'), true);
+  assert.equal(parsed.book.embeddedCss!.includes('background-color: #ffffff'), false);
+  assert.deepEqual(parsed.book.epubFontFamilies, ['BookCustomSerif']);
+});
+
+test('parseEpubFile extracts multiple dc:creator authors and produces deterministic content IDs', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`
+  );
+  zip.file(
+    'content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <metadata>
+        <dc:title>Co-Authored Book</dc:title>
+        <dc:creator>Ada Lovelace</dc:creator>
+        <dc:creator>Charles Babbage</dc:creator>
+      </metadata>
+      <manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+      <spine><itemref idref="c1"/></spine>
+    </package>`
+  );
+  zip.file('ch1.xhtml', '<html><body><p>Analytical Engine</p></body></html>');
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+
+  const first = await parseEpubFile(buf, 'a.epub');
+  const second = await parseEpubFile(buf, 'b.epub');
+  assert.equal(first.book.author, 'Ada Lovelace, Charles Babbage');
+  assert.equal(first.book.id, second.book.id);
+  assert.match(first.book.id, /^epub_[0-9a-f]{16}_/);
+
+  await assert.rejects(
+    () => parseEpubFile(new TextEncoder().encode('garbage').buffer, 'bad.epub'),
+    /valid EPUB archive/i
+  );
+});
+

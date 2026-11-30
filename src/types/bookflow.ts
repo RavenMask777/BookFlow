@@ -1,6 +1,7 @@
 export type ReadingMode = 'vertical' | 'paged';
 export type PageAnimation = 'curl' | 'slide' | 'cover' | 'fade' | 'shift' | 'instant';
-export type TextAlignMode = 'left' | 'justify' | 'center';
+export type TextAlignMode = 'epub-default' | 'left' | 'justify' | 'center';
+export type UiThemeStyle = 'material-you' | 'tonal' | 'crisp';
 export type HighlightStyle = 'fill' | 'underline' | 'strike' | 'wavy';
 export type TextureMode = 'none' | 'starry' | 'paper' | 'custom';
 export type PreferredLookupApp = 'share' | 'google' | 'gemini' | 'chatgpt' | 'claude' | 'grok';
@@ -72,6 +73,8 @@ export interface BookRecord {
   category?: string;
   series?: string;
   tags?: string[];
+  embeddedCss?: string;
+  epubFontFamilies?: string[];
 }
 
 export interface BookStats {
@@ -169,6 +172,24 @@ export interface StatusBarSettings {
   tapRightAction: StatusBarTapAction;
 }
 
+export interface UiThemeColors {
+  primary: string;
+  onPrimary: string;
+  background: string;
+  surface: string;
+  surfaceCard: string;
+  text: string;
+  textMuted: string;
+  border: string;
+}
+
+export interface UiThemeConfig {
+  presetId: string;
+  style: UiThemeStyle;
+  isLight: boolean;
+  colors: UiThemeColors;
+}
+
 export interface ReaderSettings {
   readingMode: ReadingMode;
   pageAnimation: PageAnimation;
@@ -198,6 +219,11 @@ export interface ReaderSettings {
   customFonts: CustomFontAsset[];
   backgroundTextureOpacity: number;
   backgroundTextureBlur: number;
+  applyBgToLibrary: boolean;
+  usePublisherStyles: boolean;
+  overrideBookColor: boolean;
+  invertImageInDarkMode: boolean;
+  transparentImageBackground: boolean;
   defaultHighlightStyle: HighlightStyle;
   defaultHighlightColor: string;
   preferredLookupApp: PreferredLookupApp;
@@ -218,6 +244,7 @@ export interface ReaderSettings {
   tapZones: TapZoneAction[]; // 9-grid (3x3 row-major)
   contextMenuActions: ContextMenuActionId[];
   statusBar: StatusBarSettings;
+  uiTheme: UiThemeConfig;
 }
 
 export interface BookBackupPayload {

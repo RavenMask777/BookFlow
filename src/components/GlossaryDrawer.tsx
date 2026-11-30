@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Replace, Trash2, X } from 'lucide-react';
 import { GlossaryRule } from '../types/bookflow';
+import { UiToggleSwitch } from './UiToggleSwitch';
 
 interface GlossaryDrawerProps {
   bookId: string;
@@ -41,6 +42,14 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
     setReplaceText('');
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
@@ -51,15 +60,15 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
         aria-modal="true"
         aria-label="Term and name replacement glossary"
         data-testid="glossary-drawer"
-        className="w-full max-w-md h-full bg-[#12151D] text-slate-100 border-l border-slate-800 flex flex-col shadow-2xl"
+        className="w-full max-w-md h-full bf-ui-surface border-l flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b bf-ui-border">
           <div className="flex items-center gap-2.5">
-            <Replace className="h-5 w-5 text-sky-400" />
+            <Replace className="h-5 w-5 bf-ui-accent" />
             <div>
-              <h2 className="text-sm font-semibold">Term &amp; Name Replacement</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-sm font-semibold bf-ui-text">Term &amp; Name Replacement</h2>
+              <p className="text-xs bf-ui-muted">
                 Non-destructive live glossary across all chapters
               </p>
             </div>
@@ -68,17 +77,17 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
             type="button"
             aria-label="Close glossary drawer"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:bf-ui-text transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Add Rule Form */}
-        <form onSubmit={handleAdd} className="p-4 border-b border-slate-800 space-y-3 bg-[#0E1117]">
+        <form onSubmit={handleAdd} className="p-4 border-b bf-ui-border bf-ui-card rounded-none space-y-3">
           <div className="grid grid-cols-1 gap-2.5">
             <div>
-              <label htmlFor="glossary-find" className="text-xs text-slate-400 block mb-1">
+              <label htmlFor="glossary-find" className="text-xs bf-ui-muted block mb-1">
                 Original Term / Name
               </label>
               <input
@@ -87,11 +96,11 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
                 value={findText}
                 onChange={(e) => setFindText(e.target.value)}
                 placeholder="e.g. Han Fei"
-                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-[#171B24] px-3 text-sm text-slate-100 focus:outline-none focus:border-sky-400"
+                className="w-full min-h-[42px] rounded-xl border bf-ui-input px-3 text-sm focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="glossary-replace" className="text-xs text-slate-400 block mb-1">
+              <label htmlFor="glossary-replace" className="text-xs bf-ui-muted block mb-1">
                 Display As (Replacement)
               </label>
               <input
@@ -100,36 +109,34 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
                 placeholder="e.g. Arthur Fei"
-                className="w-full min-h-[42px] rounded-xl border border-slate-700 bg-[#171B24] px-3 text-sm text-slate-100 focus:outline-none focus:border-sky-400"
+                className="w-full min-h-[42px] rounded-xl border bf-ui-input px-3 text-sm focus:outline-none"
               />
             </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-4 text-xs text-slate-300">
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
+            <div className="flex items-center gap-3 text-xs bf-ui-text">
+              <div className="inline-flex items-center gap-2">
+                <UiToggleSwitch
                   checked={wholeWord}
-                  onChange={(e) => setWholeWord(e.target.checked)}
-                  className="h-4 w-4 accent-sky-400"
+                  onChange={setWholeWord}
+                  ariaLabel="Whole word"
                 />
-                Whole word
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
+                <span>Whole word</span>
+              </div>
+              <div className="inline-flex items-center gap-2">
+                <UiToggleSwitch
                   checked={matchCase}
-                  onChange={(e) => setMatchCase(e.target.checked)}
-                  className="h-4 w-4 accent-sky-400"
+                  onChange={setMatchCase}
+                  ariaLabel="Match case"
                 />
-                Match case
-              </label>
+                <span>Match case</span>
+              </div>
             </div>
             <button
               type="submit"
               disabled={!findText.trim()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40 transition"
+              className="min-h-[40px] inline-flex items-center gap-1.5 bf-ui-primary-btn px-4 text-xs font-semibold disabled:opacity-40 transition"
             >
               <Plus className="h-4 w-4" />
               Add Rule
@@ -138,41 +145,40 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
         </form>
 
         {/* Active Rules List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-800/70">
+        <div className="flex-1 overflow-y-auto divide-y bf-ui-border">
           {rules.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400 leading-relaxed">
+            <div className="p-8 text-center text-xs bf-ui-muted leading-relaxed">
               No replacement rules yet. Add character names or translated terms above to customize how they appear throughout this book.
             </div>
           ) : (
             rules.map((rule) => (
               <div
                 key={rule.id}
-                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-800/35"
+                className="px-4 py-3 flex items-center justify-between gap-3 bf-ui-hover"
               >
-                <label className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <UiToggleSwitch
                     checked={rule.enabled}
-                    onChange={(e) => onSaveRule({ ...rule, enabled: e.target.checked })}
-                    className="h-4 w-4 accent-sky-400 shrink-0"
+                    onChange={(enabled) => onSaveRule({ ...rule, enabled })}
+                    ariaLabel={`Enable rule ${rule.findText}`}
                   />
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-100 truncate">
-                      <span className="text-slate-400">{rule.findText}</span>
-                      <span className="mx-2 text-sky-400">→</span>
+                    <div className="text-sm font-medium bf-ui-text truncate">
+                      <span className="bf-ui-muted">{rule.findText}</span>
+                      <span className="mx-2 bf-ui-accent">→</span>
                       <span>{rule.replaceText}</span>
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] bf-ui-muted">
                       {rule.wholeWord ? 'Whole word' : 'Substring'} ·{' '}
                       {rule.matchCase ? 'Case-sensitive' : 'Case-insensitive'}
                     </div>
                   </div>
-                </label>
+                </div>
                 <button
                   type="button"
                   aria-label={`Delete rule ${rule.findText}`}
                   onClick={() => onDeleteRule(rule.id)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 transition"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bf-ui-muted hover:text-rose-400 transition"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>

@@ -1,14 +1,5 @@
 import { ReaderSettings, ReaderTheme } from '../types/bookflow';
-
-export const FONT_FAMILIES = [
-  { id: 'Source Serif 4', label: 'Source Serif', stack: "'Source Serif 4', Georgia, serif", category: 'Serif' },
-  { id: 'Lora', label: 'Lora', stack: "'Lora', Georgia, serif", category: 'Serif' },
-  { id: 'Crimson Pro', label: 'Crimson Pro', stack: "'Crimson Pro', Georgia, serif", category: 'Serif' },
-  { id: 'Plus Jakarta Sans', label: 'Jakarta Sans', stack: "'Plus Jakarta Sans', system-ui, sans-serif", category: 'Sans' },
-  { id: 'DM Sans', label: 'DM Sans', stack: "'DM Sans', system-ui, sans-serif", category: 'Sans' },
-  { id: 'Atkinson Hyperlegible', label: 'Atkinson', stack: "'Atkinson Hyperlegible', system-ui, sans-serif", category: 'Legible' },
-  { id: 'JetBrains Mono', label: 'JetBrains Mono', stack: "'JetBrains Mono', monospace", category: 'Mono' },
-] as const;
+import { DEFAULT_UI_THEME, resolveUiTheme } from './uiThemes';
 
 export const HIGHLIGHT_SWATCHES = [
   { id: 'sage', label: 'Sage Green', hex: '#A5C48D', textBg: 'rgba(165, 196, 141, 0.28)' },
@@ -116,7 +107,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   readingMode: 'vertical',
   pageAnimation: 'curl',
   animationSpeedMs: 320,
-  fontFamily: 'Plus Jakarta Sans',
+  fontFamily: 'epub-default',
   fontSize: 18,
   fontScale: 1,
   fontWeightBold: false,
@@ -126,8 +117,8 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   hyphenation: false,
   lineHeight: 1.7,
   paragraphSpacing: 1.15,
-  letterSpacing: 0.01,
-  textAlign: 'left',
+  letterSpacing: 0,
+  textAlign: 'epub-default',
   marginX: 22,
   marginY: 28,
   marginLeft: 24,
@@ -141,6 +132,11 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   customFonts: [],
   backgroundTextureOpacity: 0.85,
   backgroundTextureBlur: 0,
+  applyBgToLibrary: false,
+  usePublisherStyles: true,
+  overrideBookColor: false,
+  invertImageInDarkMode: false,
+  transparentImageBackground: true,
   defaultHighlightStyle: 'fill',
   defaultHighlightColor: '#38BDF8',
   preferredLookupApp: 'google',
@@ -199,9 +195,114 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
     tapLeftAction: 'bookInfo',
     tapRightAction: 'bookmarks',
   },
+  uiTheme: DEFAULT_UI_THEME,
 };
 
 export function resolveActiveTheme(settings: ReaderSettings): ReaderTheme {
   const allThemes = [...PRESET_THEMES, ...settings.customThemes];
   return allThemes.find((t) => t.id === settings.themeId) || PRESET_THEMES[0];
+}
+
+function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.min(max, Math.max(min, val));
+}
+
+export function sanitizeReaderSettings(
+  raw?: Partial<ReaderSettings> | null
+): ReaderSettings {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...DEFAULT_READER_SETTINGS,
+      statusBar: { ...DEFAULT_READER_SETTINGS.statusBar },
+      uiTheme: resolveUiTheme(DEFAULT_READER_SETTINGS.uiTheme),
+    };
+  }
+
+  const d = DEFAULT_READER_SETTINGS;
+  const rawTapZones = raw.tapZones;
+  const tapZones =
+    Array.isArray(rawTapZones) && rawTapZones.length === 9 ? rawTapZones : d.tapZones;
+
+  const rawActions = raw.contextMenuActions;
+  const contextMenuActions =
+    Array.isArray(rawActions) && rawActions.length > 0
+      ? rawActions
+      : d.contextMenuActions;
+
+  const isLegacyUnmigrated = typeof raw.usePublisherStyles !== 'boolean';
+  const fontFamily =
+    !raw.fontFamily ||
+    typeof raw.fontFamily !== 'string' ||
+    (isLegacyUnmigrated && raw.fontFamily === 'Plus Jakarta Sans')
+      ? d.fontFamily
+      : raw.fontFamily;
+
+  const rawStatus =
+    raw.statusBar && typeof raw.statusBar === 'object' ? raw.statusBar : undefined;
+
+  return {
+    ...d,
+    ...raw,
+    readingMode: raw.readingMode === 'paged' ? 'paged' : 'vertical',
+    pageAnimation:
+      raw.pageAnimation === 'curl' ||
+      raw.pageAnimation === 'slide' ||
+      raw.pageAnimation === 'cover' ||
+      raw.pageAnimation === 'fade' ||
+      raw.pageAnimation === 'shift' ||
+      raw.pageAnimation === 'instant'
+        ? raw.pageAnimation
+        : d.pageAnimation,
+    textAlign:
+      raw.textAlign === 'epub-default' ||
+      raw.textAlign === 'left' ||
+      raw.textAlign === 'justify' ||
+      raw.textAlign === 'center'
+        ? raw.textAlign
+        : d.textAlign,
+    fontFamily,
+    fontSize: clampNumber(raw.fontSize, 10, 36, d.fontSize),
+    fontScale: clampNumber(raw.fontScale, 0.7, 2.0, d.fontScale),
+    lineHeight: clampNumber(raw.lineHeight, 1.0, 3.0, d.lineHeight),
+    paragraphSpacing: clampNumber(raw.paragraphSpacing, 0, 3.0, d.paragraphSpacing),
+    letterSpacing: clampNumber(raw.letterSpacing, -0.05, 0.5, d.letterSpacing),
+    marginX: clampNumber(raw.marginX, 0, 96, d.marginX),
+    marginY: clampNumber(raw.marginY, 0, 96, d.marginY),
+    marginLeft: clampNumber(raw.marginLeft, 0, 96, d.marginLeft),
+    marginRight: clampNumber(raw.marginRight, 0, 96, d.marginRight),
+    marginTop: clampNumber(raw.marginTop, 0, 96, d.marginTop),
+    marginBottom: clampNumber(raw.marginBottom, 0, 96, d.marginBottom),
+    animationSpeedMs: Math.round(clampNumber(raw.animationSpeedMs, 80, 1000, d.animationSpeedMs)),
+    backgroundTextureOpacity: clampNumber(
+      raw.backgroundTextureOpacity,
+      0,
+      1,
+      d.backgroundTextureOpacity
+    ),
+    backgroundTextureBlur: clampNumber(raw.backgroundTextureBlur, 0, 24, d.backgroundTextureBlur),
+    readingRulerHeight: clampNumber(raw.readingRulerHeight, 20, 140, d.readingRulerHeight),
+    readingRulerOpacity: clampNumber(raw.readingRulerOpacity, 0.05, 0.95, d.readingRulerOpacity),
+    bluelightFilter: clampNumber(raw.bluelightFilter, 0, 60, d.bluelightFilter),
+    screenDimmer: clampNumber(raw.screenDimmer, 0, 70, d.screenDimmer),
+    autoScrollSpeed: Math.round(clampNumber(raw.autoScrollSpeed, 1, 10, d.autoScrollSpeed)),
+    tapZones,
+    contextMenuActions,
+    customFonts: Array.isArray(raw.customFonts) ? raw.customFonts : d.customFonts,
+    customThemes: Array.isArray(raw.customThemes) ? raw.customThemes : d.customThemes,
+    statusBar: {
+      ...d.statusBar,
+      ...(rawStatus || {}),
+      position: rawStatus?.position === 'top' ? 'top' : 'bottom',
+      align:
+        rawStatus?.align === 'left' ||
+        rawStatus?.align === 'right' ||
+        rawStatus?.align === 'center'
+          ? rawStatus.align
+          : d.statusBar.align,
+      fontSize: Math.round(clampNumber(rawStatus?.fontSize, 8, 18, d.statusBar.fontSize)),
+      margin: Math.round(clampNumber(rawStatus?.margin, 0, 48, d.statusBar.margin)),
+    },
+    uiTheme: resolveUiTheme(raw.uiTheme),
+  };
 }

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -121,6 +121,17 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
     setEditingMetadata(false);
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (editingMetadata) setEditingMetadata(false);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingMetadata, onClose]);
+
   const searchQuery = encodeURIComponent(`${book.title} ${book.author}`.trim());
 
   return (
@@ -133,21 +144,31 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
         aria-modal="true"
         aria-label={`Book information for ${book.title}`}
         data-testid="book-info-modal"
-        className="w-full max-w-lg rounded-2xl border border-slate-700/80 bg-[#14171F] text-slate-100 shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
+        className="w-full max-w-lg rounded-2xl border bf-ui-surface overflow-hidden max-h-[88vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-          <h2 className="text-sm font-semibold">
+        <div className="flex items-center justify-between px-4 py-3 border-b bf-ui-border">
+          <h2 className="text-sm font-semibold bf-ui-text">
             {editingMetadata ? 'Edit Book Details' : 'Book Information & Statistics'}
           </h2>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setEditingMetadata((v) => !v)}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition ${
+              onClick={() => {
+                if (!editingMetadata) {
+                  setDraftTitle(book.title);
+                  setDraftAuthor(book.author);
+                  setDraftCategory(book.category || '');
+                  setDraftSeries(book.series || '');
+                  setDraftTags((book.tags || []).join(', '));
+                  setDraftDesc(book.description || '');
+                }
+                setEditingMetadata((v) => !v);
+              }}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                 editingMetadata
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'bg-[#1D222E] text-sky-400 hover:bg-slate-800'
+                  ? 'bf-ui-primary-btn border-transparent'
+                  : 'bf-ui-option bf-ui-accent'
               }`}
             >
               <Edit3 className="h-3.5 w-3.5" />
@@ -157,7 +178,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
               type="button"
               aria-label="Close book information"
               onClick={onClose}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:bf-ui-text"
             >
               <X className="h-4 w-4" />
             </button>
@@ -168,7 +189,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
           {editingMetadata ? (
             <form onSubmit={handleSaveMetadata} className="space-y-3.5 text-xs">
               <div className="flex items-center gap-4">
-                <div className="relative w-20 h-28 rounded-xl overflow-hidden border border-slate-700 bg-[#1B1F2A] shrink-0">
+                <div className="relative w-20 h-28 rounded-xl overflow-hidden border bf-ui-border bf-ui-card shrink-0">
                   {book.coverUrl ? (
                     <img
                       src={book.coverUrl}
@@ -178,14 +199,14 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                     />
                   ) : (
                     <div className="h-full w-full flex items-center justify-center">
-                      <BookOpen className="h-6 w-6 text-slate-500" />
+                      <BookOpen className="h-6 w-6 bf-ui-muted" />
                     </div>
                   )}
                 </div>
                 <button
                   type="button"
                   onClick={() => coverInputRef.current?.click()}
-                  className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#1B1F2A] px-3.5 text-xs font-medium text-sky-400 hover:border-sky-500"
+                  className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border bf-ui-option px-3.5 text-xs font-medium bf-ui-accent transition"
                 >
                   <ImagePlus className="h-4 w-4" />
                   Select Cover Image
@@ -193,66 +214,66 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
               </div>
 
               <label className="block space-y-1">
-                <span className="text-slate-400">Book Title</span>
+                <span className="bf-ui-muted">Book Title</span>
                 <input
                   type="text"
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-[#0E1117] px-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                  className="w-full min-h-[40px] rounded-xl border bf-ui-input px-3 focus:outline-none"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-slate-400">Book Author</span>
+                <span className="bf-ui-muted">Book Author</span>
                 <input
                   type="text"
                   value={draftAuthor}
                   onChange={(e) => setDraftAuthor(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-[#0E1117] px-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                  className="w-full min-h-[40px] rounded-xl border bf-ui-input px-3 focus:outline-none"
                 />
               </label>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-slate-400">Category</span>
+                  <span className="bf-ui-muted">Category</span>
                   <input
                     type="text"
                     value={draftCategory}
                     onChange={(e) => setDraftCategory(e.target.value)}
                     placeholder="e.g. Fiction, Sci-Fi"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-[#0E1117] px-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                    className="w-full min-h-[40px] rounded-xl border bf-ui-input px-3 focus:outline-none"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-slate-400">Series</span>
+                  <span className="bf-ui-muted">Series</span>
                   <input
                     type="text"
                     value={draftSeries}
                     onChange={(e) => setDraftSeries(e.target.value)}
                     placeholder="Series name"
-                    className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-[#0E1117] px-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                    className="w-full min-h-[40px] rounded-xl border bf-ui-input px-3 focus:outline-none"
                   />
                 </label>
               </div>
 
               <label className="block space-y-1">
-                <span className="text-slate-400">Tags (comma separated)</span>
+                <span className="bf-ui-muted">Tags (comma separated)</span>
                 <input
                   type="text"
                   value={draftTags}
                   onChange={(e) => setDraftTags(e.target.value)}
                   placeholder="classic, mystery, favorite"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-700 bg-[#0E1117] px-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                  className="w-full min-h-[40px] rounded-xl border bf-ui-input px-3 focus:outline-none"
                 />
               </label>
 
               <label className="block space-y-1">
-                <span className="text-slate-400">Description</span>
+                <span className="bf-ui-muted">Description</span>
                 <textarea
                   rows={3}
                   value={draftDesc}
                   onChange={(e) => setDraftDesc(e.target.value)}
-                  className="w-full rounded-xl border border-slate-700 bg-[#0E1117] p-3 text-slate-100 focus:outline-none focus:border-sky-400"
+                  className="w-full rounded-xl border bf-ui-input p-3 focus:outline-none"
                 />
               </label>
 
@@ -260,13 +281,13 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingMetadata(false)}
-                  className="min-h-[40px] px-4 rounded-xl bg-slate-800 text-slate-300 hover:text-white"
+                  className="min-h-[40px] px-4 rounded-xl border bf-ui-option transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-sky-500 text-slate-950 font-semibold hover:bg-sky-400"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 bf-ui-primary-btn font-semibold transition"
                 >
                   <Check className="h-3.5 w-3.5" />
                   Save Changes
@@ -277,7 +298,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
             <>
               {/* Header: Cover + Title + Favorite & Rating */}
               <div className="flex gap-4">
-                <div className="relative w-24 h-34 rounded-xl overflow-hidden border border-slate-700 bg-[#1B1F2A] shrink-0">
+                <div className="relative w-24 h-34 rounded-xl overflow-hidden border bf-ui-border bf-ui-card shrink-0">
                   {book.coverUrl ? (
                     <img
                       src={book.coverUrl}
@@ -287,14 +308,14 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                     />
                   ) : (
                     <div className="h-full w-full flex items-center justify-center">
-                      <BookOpen className="h-7 w-7 text-slate-500" />
+                      <BookOpen className="h-7 w-7 bf-ui-muted" />
                     </div>
                   )}
                   <button
                     type="button"
                     aria-label="Upload custom cover image"
                     onClick={() => coverInputRef.current?.click()}
-                    className="absolute bottom-1.5 right-1.5 h-7 w-7 rounded-lg bg-black/75 text-slate-200 hover:bg-sky-500 hover:text-slate-950 flex items-center justify-center transition"
+                    className="absolute bottom-1.5 right-1.5 h-7 w-7 rounded-lg bg-black/75 text-white hover:opacity-90 flex items-center justify-center transition"
                     title="Change Cover"
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
@@ -303,10 +324,10 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
 
                 <div className="flex-1 min-w-0 space-y-2">
                   <div>
-                    <h3 className="text-base font-bold text-white leading-snug">{book.title}</h3>
-                    <p className="text-xs text-slate-400 mt-0.5">{book.author}</p>
+                    <h3 className="text-base font-bold bf-ui-text leading-snug">{book.title}</h3>
+                    <p className="text-xs bf-ui-muted mt-0.5">{book.author}</p>
                     {(book.category || book.series) && (
-                      <p className="text-[11px] text-sky-400 mt-1 truncate">
+                      <p className="text-[11px] bf-ui-accent mt-1 truncate">
                         {[book.category, book.series].filter(Boolean).join(' · ')}
                       </p>
                     )}
@@ -326,13 +347,13 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                               rating: currentStats.rating === star ? 0 : star,
                             })
                           }
-                          className="p-1 rounded hover:bg-slate-800 transition"
+                          className="p-1 rounded bf-ui-hover transition"
                         >
                           <Star
                             className={`h-4 w-4 ${
                               star <= currentStats.rating
                                 ? 'fill-amber-400 text-amber-400'
-                                : 'text-slate-600'
+                                : 'bf-ui-muted opacity-50'
                             }`}
                           />
                         </button>
@@ -347,8 +368,8 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                       }
                       className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
                         currentStats.isFavorite
-                          ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
-                          : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:text-white'
+                          ? 'border-rose-500/60 bg-rose-500/15 text-rose-400'
+                          : 'bf-ui-option'
                       }`}
                     >
                       <Heart
@@ -360,15 +381,15 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
 
                   {/* Progress Strip */}
                   <div className="space-y-1 pt-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                    <div className="flex items-center justify-between text-[11px] bf-ui-muted tabular-nums">
                       <span>
                         Page {currentPageEst} / {estPages}
                       </span>
-                      <span className="text-sky-400 font-semibold">{pct.toFixed(1)}%</span>
+                      <span className="bf-ui-accent font-semibold">{pct.toFixed(1)}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-1.5 rounded-full bf-ui-input overflow-hidden">
                       <div
-                        className="h-full bg-sky-400 transition-all"
+                        className="h-full bf-ui-accent-bg transition-all"
                         style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                       />
                     </div>
@@ -381,7 +402,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                   {book.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-md bg-[#1D222E] border border-slate-700/80 px-2 py-0.5 text-[11px] text-slate-300"
+                      className="rounded-md bf-ui-card border px-2 py-0.5 text-[11px] bf-ui-muted"
                     >
                       #{tag}
                     </span>
@@ -390,16 +411,16 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
               )}
 
               {book.description && (
-                <p className="text-xs text-slate-300 leading-relaxed bg-[#0E1117] border border-slate-800/80 rounded-xl p-3">
+                <p className="text-xs bf-ui-text leading-relaxed bf-ui-card border rounded-xl p-3">
                   {book.description}
                 </p>
               )}
 
               {/* Reading Statistics Grid */}
-              <div className="rounded-xl border border-slate-800 bg-[#0E1117] p-3.5 space-y-3">
+              <div className="rounded-xl border bf-ui-card p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                    <Clock className="h-3.5 w-3.5 text-sky-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold bf-ui-text">
+                    <Clock className="h-3.5 w-3.5 bf-ui-accent" />
                     Reading Statistics
                   </div>
                   <button
@@ -411,7 +432,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                         dailySeconds: {},
                       })
                     }
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400 transition"
+                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:text-rose-400 transition"
                   >
                     <RotateCcw className="h-3 w-3" />
                     Clear Statistics
@@ -419,49 +440,49 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {formatDuration(currentStats.readingSeconds)}
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Reading Time</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Reading Time</div>
                   </div>
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {currentStats.lastWpm || 220} wpm
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Reading Speed</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Reading Speed</div>
                   </div>
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {timeRem.minsLeftInChapter}m / {timeRem.minsLeftInBook}m
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Left (Ch / Book)</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Left (Ch / Book)</div>
                   </div>
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {book.chapterCount} ch · {estPages} p
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Length</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Length</div>
                   </div>
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {(book.totalWords || 0).toLocaleString()}
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Words</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Words</div>
                   </div>
-                  <div className="rounded-lg bg-[#161A23] p-2.5">
-                    <div className="text-xs font-bold text-white tabular-nums">
+                  <div className="rounded-lg bf-ui-input border p-2.5">
+                    <div className="text-xs font-bold bf-ui-text tabular-nums">
                       {estChars.toLocaleString()} ({formatBytes(book.fileSizeBytes)})
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Chars / Size</div>
+                    <div className="text-[10px] bf-ui-muted mt-0.5">Chars / Size</div>
                   </div>
                 </div>
 
                 {recentDays.length > 0 && (
-                  <div className="pt-1 border-t border-slate-800/80 space-y-1">
-                    <div className="text-[11px] font-medium text-slate-400">Recent Daily History</div>
+                  <div className="pt-1 border-t bf-ui-border space-y-1">
+                    <div className="text-[11px] font-medium bf-ui-muted">Recent Daily History</div>
                     {recentDays.map(([day, secs]) => (
-                      <div key={day} className="flex items-center justify-between text-xs text-slate-300 tabular-nums">
+                      <div key={day} className="flex items-center justify-between text-xs bf-ui-text tabular-nums">
                         <span>{day}</span>
                         <span>{formatDuration(secs)}</span>
                       </div>
@@ -470,36 +491,36 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                 )}
               </div>
 
-              {/* External Book Information Links (Moon+ style) */}
+              {/* External Book Information Links */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-medium text-slate-400">External Book Information</div>
+                <div className="text-[11px] font-medium bf-ui-muted">External Book Information</div>
                 <div className="grid grid-cols-3 gap-2">
                   <a
                     href={`https://www.google.com/search?q=${searchQuery}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-[#1A1E28] text-xs font-medium text-slate-200 hover:border-sky-500/60 transition"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border bf-ui-option text-xs font-medium transition"
                   >
                     Google
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
+                    <ExternalLink className="h-3 w-3 bf-ui-muted" />
                   </a>
                   <a
                     href={`https://en.wikipedia.org/w/index.php?search=${searchQuery}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-[#1A1E28] text-xs font-medium text-slate-200 hover:border-sky-500/60 transition"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border bf-ui-option text-xs font-medium transition"
                   >
                     Wikipedia
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
+                    <ExternalLink className="h-3 w-3 bf-ui-muted" />
                   </a>
                   <a
                     href={`https://www.goodreads.com/search?q=${searchQuery}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-[#1A1E28] text-xs font-medium text-slate-200 hover:border-sky-500/60 transition"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border bf-ui-option text-xs font-medium transition"
                   >
                     Goodreads
-                    <ExternalLink className="h-3 w-3 text-slate-400" />
+                    <ExternalLink className="h-3 w-3 bf-ui-muted" />
                   </a>
                 </div>
               </div>
@@ -516,14 +537,14 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
         </div>
 
         {onOpenBook && !editingMetadata && (
-          <div className="px-4 py-3 border-t border-slate-800 bg-[#0E1117] flex justify-end">
+          <div className="px-4 py-3 border-t bf-ui-border bf-ui-card rounded-none flex justify-end">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onOpenBook(book);
               }}
-              className="min-h-[44px] w-full sm:w-auto px-6 rounded-xl bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition"
+              className="min-h-[44px] w-full sm:w-auto px-6 bf-ui-primary-btn text-xs font-semibold transition"
             >
               Read Book
             </button>

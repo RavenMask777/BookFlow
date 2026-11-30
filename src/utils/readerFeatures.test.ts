@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BACKGROUND_TEXTURE_PRESETS,
   buildAnnualReadingSummary,
   buildReadingCalendarMonth,
   estimateRemainingReadingMinutes,
   hexToRgb,
   hsvToRgb,
+  isSafeImageUrl,
+  isValidFontBinary,
   resolveTapZoneAction,
   rgbToHex,
   rgbToHsv,
+  toggleBackgroundPreset,
+  toggleFontFamily,
+  toggleShelfFilter,
+  toggleTextAlign,
 } from './readerFeatures';
 import { BookRecord, BookStats, TapZoneAction } from '../types/bookflow';
 
@@ -115,3 +122,59 @@ test('HSV <-> RGB <-> Hex roundtrip preserves primary and muted colors', () => {
   const hsv = rgbToHsv(parsed.r, parsed.g, parsed.b);
   assert.ok(Math.abs(hsv.h - 210) < 2);
 });
+
+test('All SVG texture presets pass isSafeImageUrl validation without raw parentheses', () => {
+  for (const preset of BACKGROUND_TEXTURE_PRESETS) {
+    if (preset.dataUrl) {
+      assert.equal(isSafeImageUrl(preset.dataUrl), true, `Preset ${preset.id} URL failed safety check`);
+    }
+  }
+});
+
+test('isValidFontBinary validates TTF/OTF/WOFF/WOFF2 magic bytes and rejects invalid payloads', () => {
+  assert.equal(isValidFontBinary(new Uint8Array([0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0])), true);
+  assert.equal(isValidFontBinary(new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 0, 0, 0, 0, 0, 0, 0, 0])), true);
+  assert.equal(isValidFontBinary(new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0, 0, 0, 0, 0])), true);
+  assert.equal(isValidFontBinary(new TextEncoder().encode('not a real font binary')), false);
+  assert.equal(isValidFontBinary(new Uint8Array([1, 2, 3])), false);
+
+  const mist = BACKGROUND_TEXTURE_PRESETS.find((p) => p.id === 'slate-mist');
+  const parchment = BACKGROUND_TEXTURE_PRESETS.find((p) => p.id === 'parchment-grain');
+  assert.equal(Boolean(mist?.isTiled), false);
+  assert.equal(Boolean(parchment?.isTiled), false);
+});
+
+test('toggle helpers unselect active options back to default on re-click', () => {
+  assert.equal(toggleTextAlign('epub-default', 'left'), 'left');
+  assert.equal(toggleTextAlign('left', 'left'), 'epub-default');
+  assert.equal(toggleTextAlign('center', 'left'), 'left');
+  assert.equal(toggleTextAlign('epub-default', 'epub-default'), 'epub-default');
+
+  assert.equal(toggleFontFamily('epub-default', 'Georgia'), 'Georgia');
+  assert.equal(toggleFontFamily('Georgia', 'Georgia'), 'epub-default');
+  assert.equal(toggleFontFamily('Georgia', 'Inter'), 'Inter');
+
+  const starry = BACKGROUND_TEXTURE_PRESETS.find((p) => p.id === 'starry')!;
+  const applied = toggleBackgroundPreset({ texture: 'none', opacity: 0 }, starry);
+  assert.equal(applied.texture, 'starry');
+  assert.equal(applied.opacity, 0.85);
+  const cleared = toggleBackgroundPreset(applied, starry);
+  assert.equal(cleared.texture, 'none');
+  assert.equal(cleared.customBgImage, undefined);
+  assert.equal(cleared.opacity, 0);
+
+  const linen = BACKGROUND_TEXTURE_PRESETS.find((p) => p.id === 'linen')!;
+  const appliedLinen = toggleBackgroundPreset({ texture: 'none', opacity: 0 }, linen);
+  assert.equal(appliedLinen.texture, 'custom');
+  assert.equal(appliedLinen.customBgImage, linen.dataUrl);
+  const clearedLinen = toggleBackgroundPreset(appliedLinen, linen);
+  assert.equal(clearedLinen.texture, 'none');
+  assert.equal(clearedLinen.customBgImage, undefined);
+  assert.equal(clearedLinen.opacity, 0);
+
+  assert.equal(toggleShelfFilter('all', 'reading'), 'reading');
+  assert.equal(toggleShelfFilter('reading', 'reading'), 'all');
+});
+
+
+

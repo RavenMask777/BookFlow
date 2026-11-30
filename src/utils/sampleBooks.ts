@@ -27,9 +27,44 @@ function assetUrl(relativePath: string): string {
   return `${normalizedBase}${relativePath.replace(/^\//, '')}`;
 }
 
+const SAMPLE_1_EMBEDDED_CSS = `
+.bookflow-reader-prose.bf-epub-css .bf-toc-card {
+  border-left: 2px solid currentColor;
+  padding-left: 1rem;
+  margin: 1.25rem 0;
+}
+.bookflow-reader-prose.bf-epub-css a[data-epub-href] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.bookflow-reader-prose.bf-epub-css sup a[data-epub-href] {
+  font-weight: 700;
+  padding: 0 2px;
+}
+.bookflow-reader-prose.bf-epub-css aside[epub\\:type="footnote"] {
+  margin-top: 2rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+`;
+
 export async function ensureSampleLibrarySeeded(): Promise<void> {
   const existing = await listBooks();
-  if (existing.length > 0) return;
+  const hasBook1 = existing.some((b) => b.id === SAMPLE_BOOK_1_ID);
+
+  // If sample book 1 already exists from an earlier version without Cover chapter, upgrade sample data cleanly
+  if (existing.length > 0 && !hasBook1) {
+    return;
+  }
+  if (hasBook1) {
+    const existingChaps = await getBookChapters(SAMPLE_BOOK_1_ID);
+    if (existingChaps[0]?.title === 'Cover' && existing.find((b) => b.id === SAMPLE_BOOK_1_ID)?.embeddedCss) {
+      return;
+    }
+  }
 
   const now = Date.now();
 
@@ -40,13 +75,15 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
     description:
       'A nocturnal psychological mystery following Han Fei and Xu Qin through rain-slicked courtyards and forgotten urban legends.',
     coverUrl: assetUrl('src/assets/images/cover_midnight_chronicle_1795794809012.jpg'),
-    chapterCount: 3,
-    totalWords: 890,
-    totalChars: 5340,
+    chapterCount: 5,
+    totalWords: 910,
+    totalChars: 5480,
     fileSizeBytes: 248_000,
     addedAt: now - 3600_000,
     lastReadAt: now,
     isSample: true,
+    embeddedCss: SAMPLE_1_EMBEDDED_CSS,
+    epubFontFamilies: ['Source Serif 4'],
   };
 
   const book1Chapters: ChapterData[] = [
@@ -54,6 +91,33 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
       id: `${SAMPLE_BOOK_1_ID}::0`,
       bookId: SAMPLE_BOOK_1_ID,
       index: 0,
+      href: '__cover__.xhtml',
+      title: 'Cover',
+      wordCount: 0,
+      plainText: '',
+      htmlContent: `<div class="bf-cover-page"><img src="${assetUrl('src/assets/images/cover_midnight_chronicle_1795794809012.jpg')}" data-bf-cover="true" alt="Records of Midnight Lane Cover" /></div>`,
+    },
+    {
+      id: `${SAMPLE_BOOK_1_ID}::1`,
+      bookId: SAMPLE_BOOK_1_ID,
+      index: 1,
+      href: 'contents.xhtml',
+      title: 'Contents',
+      wordCount: 32,
+      plainText: 'Table of Contents Chapter 1 Chapter 2 Chapter 3',
+      htmlContent: `
+        <h2>Contents</h2>
+        <div class="bf-toc-card">
+          <p><a href="#" data-epub-href="ch1.xhtml">Chapter 1: A Name Given by the Dead</a></p>
+          <p><a href="#" data-epub-href="ch2.xhtml">Chapter 2: The Alien Shop</a></p>
+          <p><a href="#" data-epub-href="ch3.xhtml">Chapter 3: Lanterns on the Threshold</a></p>
+        </div>
+      `,
+    },
+    {
+      id: `${SAMPLE_BOOK_1_ID}::2`,
+      bookId: SAMPLE_BOOK_1_ID,
+      index: 2,
       href: 'ch1.xhtml',
       title: 'Chapter 1: A Name Given by the Dead',
       wordCount: 320,
@@ -69,13 +133,13 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
         <p>At the end of the corridor stood Xu Qin, holding a porcelain bowl still warm from the hearth. Even in the faint lantern glow, Xu Qin's presence felt sharper than the winter wind.</p>
         <blockquote>"Based on Xu Qin's passion in cooking, if I can provide her with finer ingredients, she might prepare something even stranger," Han Fei thought, offering Xu Qin another measured compliment.</blockquote>
         <p>Ultimately, every failed attempt ended with the same note: the app's navigation could not be shared. Whoever fell behind simply vanished from the ledger.</p>
-        <p>Scroll down and pull upward at the bottom boundary to experience BookFlow's vertical pull-to-load chapter transition into Chapter 2.</p>
+        <p>Continue to <a href="#" data-epub-href="ch2.xhtml">Chapter 2: The Alien Shop</a> or pull upward at the bottom boundary in vertical mode.</p>
       `,
     },
     {
-      id: `${SAMPLE_BOOK_1_ID}::1`,
+      id: `${SAMPLE_BOOK_1_ID}::3`,
       bookId: SAMPLE_BOOK_1_ID,
-      index: 1,
+      index: 3,
       href: 'ch2.xhtml',
       title: 'Chapter 2: The Alien Shop',
       wordCount: 295,
@@ -90,15 +154,17 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
         <p>"Great."</p>
         <p>Once home, I locked the brass latch immediately. It was the weekend, so it looked like Baek Saheon wasn't around. Judging by his comings and goings, he probably went back to his family's estate.</p>
         <p>"It's time to log into the Alien Shop."</p>
-        <p>I pulled up the encrypted link. On the screen, rare curiosities carried prices far higher than ordinary antiques—a classic Veblen effect in an underground market where scarcity itself dictated value.</p>
+        <p>I pulled up the encrypted link. On the screen, rare curiosities carried prices far higher than ordinary antiques—a classic Veblen effect<sup><a id="fnref1" href="#" data-epub-href="ch2.xhtml#fn1" epub:type="noteref">[1]</a></sup> in an underground market where scarcity itself dictated value.</p>
         <p>Beside the glowing monitor sat Xu Qin's ledger, its margins filled with neat ink notes and sketches of midnight visitors.</p>
-        <blockquote>Notes: [1] Veblen effect — abnormal market behavior where consumers purchase higher-priced goods when similar lower-priced substitutes are available.</blockquote>
+        <aside id="fn1" epub:type="footnote">
+          <p><strong>[1] Veblen effect</strong> — abnormal market behavior where consumers purchase higher-priced goods when similar lower-priced substitutes are available, named after economist Thorstein Veblen. <a href="#" data-epub-href="ch2.xhtml#fnref1">↩</a></p>
+        </aside>
       `,
     },
     {
-      id: `${SAMPLE_BOOK_1_ID}::2`,
+      id: `${SAMPLE_BOOK_1_ID}::4`,
       bookId: SAMPLE_BOOK_1_ID,
-      index: 2,
+      index: 4,
       href: 'ch3.xhtml',
       title: 'Chapter 3: Lanterns on the Threshold',
       wordCount: 275,
@@ -111,7 +177,7 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
         <p>"Notice how the shadows fall toward the well," Xu Qin said softly, resting a pale hand on the cedar balustrade. "They never point toward the street."</p>
         <p>Han Fei opened his notebook and underlined the observation twice. Every clue in Death Lane followed an inverted geometry—mirrors reflected rooms that hadn't been built yet, and clocks ran backward whenever rain struck the tiles.</p>
         <p>Down below, a distant bell tolled once, clear as struck glass, signaling the third watch of the night.</p>
-        <p>You have reached the end of this sample chapter. Open the Glossary drawer to test live term replacement (e.g., replacing "Han Fei" or "Death Lane"), or open the Gallery to inspect and export all embedded illustrations.</p>
+        <p>Return to <a href="#" data-epub-href="contents.xhtml">Contents</a> or open Glossary to test live term replacement.</p>
       `,
     },
   ];
@@ -121,7 +187,7 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
       id: `img_${SAMPLE_BOOK_1_ID}_cover`,
       bookId: SAMPLE_BOOK_1_ID,
       chapterIndex: 0,
-      chapterTitle: 'Cover Art',
+      chapterTitle: 'Cover',
       href: 'cover.jpg',
       fileName: 'midnight_lane_cover.jpg',
       mimeType: 'image/jpeg',
@@ -130,7 +196,7 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
     {
       id: `img_${SAMPLE_BOOK_1_ID}_alley`,
       bookId: SAMPLE_BOOK_1_ID,
-      chapterIndex: 0,
+      chapterIndex: 2,
       chapterTitle: 'Chapter 1: A Name Given by the Dead',
       href: 'alley.jpg',
       fileName: 'courtyard_gate_plate.jpg',
@@ -140,7 +206,7 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
     {
       id: `img_${SAMPLE_BOOK_1_ID}_portrait`,
       bookId: SAMPLE_BOOK_1_ID,
-      chapterIndex: 2,
+      chapterIndex: 4,
       chapterTitle: 'Chapter 3: Lanterns on the Threshold',
       href: 'xu_qin.jpg',
       fileName: 'xu_qin_portrait.jpg',
@@ -156,13 +222,14 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
     description:
       'An architectural chronicle of celestial clockmakers, coastal glasshouses, and the letters found inside a nineteenth-century astrolabe.',
     coverUrl: assetUrl('src/assets/images/cover_glass_observatory_1795794809668.jpg'),
-    chapterCount: 2,
+    chapterCount: 3,
     totalWords: 440,
     totalChars: 2640,
     fileSizeBytes: 142_000,
     addedAt: now - 86400_000,
     lastReadAt: now - 43200_000,
     isSample: true,
+    epubFontFamilies: ['Lora'],
   };
 
   const book2Chapters: ChapterData[] = [
@@ -170,6 +237,16 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
       id: `${SAMPLE_BOOK_2_ID}::0`,
       bookId: SAMPLE_BOOK_2_ID,
       index: 0,
+      href: '__cover__.xhtml',
+      title: 'Cover',
+      wordCount: 0,
+      plainText: '',
+      htmlContent: `<div class="bf-cover-page"><img src="${assetUrl('src/assets/images/cover_glass_observatory_1795794809668.jpg')}" data-bf-cover="true" alt="The Glass Observatory Cover" /></div>`,
+    },
+    {
+      id: `${SAMPLE_BOOK_2_ID}::1`,
+      bookId: SAMPLE_BOOK_2_ID,
+      index: 1,
       href: 'obs1.xhtml',
       title: 'Chapter 1: Brass & Conservatory Glass',
       wordCount: 230,
@@ -183,9 +260,9 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
       `,
     },
     {
-      id: `${SAMPLE_BOOK_2_ID}::1`,
+      id: `${SAMPLE_BOOK_2_ID}::2`,
       bookId: SAMPLE_BOOK_2_ID,
-      index: 1,
+      index: 2,
       href: 'obs2.xhtml',
       title: 'Chapter 2: Meridian Notes',
       wordCount: 210,
@@ -204,7 +281,7 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
       id: `img_${SAMPLE_BOOK_2_ID}_cover`,
       bookId: SAMPLE_BOOK_2_ID,
       chapterIndex: 0,
-      chapterTitle: 'Cover Art',
+      chapterTitle: 'Cover',
       href: 'cover_obs.jpg',
       fileName: 'glass_observatory_cover.jpg',
       mimeType: 'image/jpeg',
@@ -215,63 +292,64 @@ export async function ensureSampleLibrarySeeded(): Promise<void> {
   await saveImportedBook(book1, book1Chapters, book1Images);
   await saveImportedBook(book2, book2Chapters, book2Images);
 
-  // Seed initial demo illustrated term note (matching Moon+ screenshot) & initial progress
-  const initialAnno1: AnnotationItem = {
-    id: 'anno_demo_xuqin',
-    bookId: SAMPLE_BOOK_1_ID,
-    chapterIndex: 0,
-    quote: 'Xu Qin',
-    noteText: 'Female Lead',
-    style: 'fill',
-    color: '#38BDF8',
-    highlightAllTerm: true,
-    attachedImageId: `img_${SAMPLE_BOOK_1_ID}_portrait`,
-    attachedImageDataUrl: assetUrl('src/assets/images/illus_character_portrait_1795794810371.jpg'),
-    createdAt: now - 10000,
-    updatedAt: now - 10000,
-  };
+  if (!hasBook1) {
+    // Seed initial demo illustrated term note & starting Cover progress for fresh installs
+    const initialAnno1: AnnotationItem = {
+      id: 'anno_demo_xuqin',
+      bookId: SAMPLE_BOOK_1_ID,
+      chapterIndex: 2,
+      quote: 'Xu Qin',
+      noteText: 'Female Lead',
+      style: 'fill',
+      color: '#38BDF8',
+      highlightAllTerm: true,
+      attachedImageId: `img_${SAMPLE_BOOK_1_ID}_portrait`,
+      attachedImageDataUrl: assetUrl('src/assets/images/illus_character_portrait_1795794810371.jpg'),
+      createdAt: now - 10000,
+      updatedAt: now - 10000,
+    };
 
-  const initialAnno2: AnnotationItem = {
-    id: 'anno_demo_hanfei',
-    bookId: SAMPLE_BOOK_1_ID,
-    chapterIndex: 0,
-    quote: 'Han Fei',
-    noteText: 'Protagonist — Former actor navigating Death Lane',
-    style: 'fill',
-    color: '#94A3B8',
-    highlightAllTerm: true,
-    createdAt: now - 9000,
-    updatedAt: now - 9000,
-  };
+    const initialAnno2: AnnotationItem = {
+      id: 'anno_demo_hanfei',
+      bookId: SAMPLE_BOOK_1_ID,
+      chapterIndex: 2,
+      quote: 'Han Fei',
+      noteText: 'Protagonist — Former actor navigating Death Lane',
+      style: 'fill',
+      color: '#94A3B8',
+      highlightAllTerm: true,
+      createdAt: now - 9000,
+      updatedAt: now - 9000,
+    };
 
-  const sampleGlossary: GlossaryRule = {
-    id: 'gloss_demo_1',
-    bookId: SAMPLE_BOOK_1_ID,
-    findText: 'Death Lane',
-    replaceText: 'Death Lane',
-    matchCase: false,
-    wholeWord: true,
-    enabled: false,
-    createdAt: now - 5000,
-  };
+    const sampleGlossary: GlossaryRule = {
+      id: 'gloss_demo_1',
+      bookId: SAMPLE_BOOK_1_ID,
+      findText: 'Death Lane',
+      replaceText: 'Death Lane',
+      matchCase: false,
+      wholeWord: true,
+      enabled: false,
+      createdAt: now - 5000,
+    };
 
-  const progress1: ReadingProgress = {
-    bookId: SAMPLE_BOOK_1_ID,
-    chapterIndex: 0,
-    scrollRatio: 0,
-    pageIndex: 1,
-    totalPagesInChapter: 2,
-    overallPercent: 5.1,
-    updatedAt: now,
-  };
+    const progress1: ReadingProgress = {
+      bookId: SAMPLE_BOOK_1_ID,
+      chapterIndex: 0,
+      scrollRatio: 0,
+      pageIndex: 1,
+      totalPagesInChapter: 1,
+      overallPercent: 0,
+      updatedAt: now,
+    };
 
-  await Promise.all([
-    saveAnnotation(initialAnno1),
-    saveAnnotation(initialAnno2),
-    saveGlossaryRule(sampleGlossary),
-    saveBookProgress(progress1),
-  ]);
+    await Promise.all([
+      saveAnnotation(initialAnno1),
+      saveAnnotation(initialAnno2),
+      saveGlossaryRule(sampleGlossary),
+      saveBookProgress(progress1),
+    ]);
+  }
 
-  // Verify chapters persisted cleanly
   await getBookChapters(SAMPLE_BOOK_1_ID);
 }

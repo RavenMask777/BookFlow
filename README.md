@@ -16,7 +16,7 @@ bun run build     # Builds offline production PWA into dist/
 Run unit tests:
 
 ```bash
-bun x tsx --test src/utils/epubParser.test.ts src/utils/pageCurlMath.test.ts src/utils/pullPhysics.test.ts src/utils/readerFeatures.test.ts src/utils/textEngine.test.ts
+bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 ```
 
 ---
@@ -41,10 +41,10 @@ bun x tsx --test src/utils/epubParser.test.ts src/utils/pageCurlMath.test.ts src
 
 The included `.github/workflows/release-apk.yml` workflow wraps the offline `dist/` bundle in Capacitor Android (`app.bookflow.reader`) with immersive edge-to-edge full-screen reading and publishes an `.apk` directly to **GitHub Releases**:
 
-- **Option A — Tag Push**:
+- **Option A — Tag Push (`v1.1.0`)**:
   ```bash
-  git tag v1.0.0
-  git push origin v1.0.0
+  git tag v1.1.0
+  git push origin v1.1.0
   ```
 - **Option B — Manual Run**:
   Open **Actions → Build & Release Android APK → Run workflow** on GitHub.

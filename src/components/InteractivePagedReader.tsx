@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { computePageCurlGeometry, shouldCommitPageTurn } from '../utils/pageCurlMath';
-import { isSafeImageUrl, resolveTapZoneAction } from '../utils/readerFeatures';
+import { isSafeImageUrl, isTiledTexturePreset, resolveTapZoneAction } from '../utils/readerFeatures';
 
 interface InteractivePagedReaderProps {
   currentChapterHtml: string;
@@ -13,7 +13,7 @@ interface InteractivePagedReaderProps {
   pagedTotalPages: number;
   settings: ReaderSettings;
   activeTheme: ReaderTheme;
-  activeFontStack: string;
+  activeFontStack: string | null;
   textureClass: string;
   showChrome: boolean;
   isModalOpen?: boolean;
@@ -22,6 +22,8 @@ interface InteractivePagedReaderProps {
   onToggleChrome: () => void;
   onDismissChrome: () => void;
   onTapAnnotation: (annoId: string, rect: { top: number; bottom: number; left: number; width: number }) => void;
+  onTapLink: (anchor: HTMLAnchorElement) => void;
+  onUpdateRulerY?: (yPercent: number) => void;
   onInspectSelection: () => void;
   onEdgeSwipeUpdate: (hud: string | null) => void;
   onUpdateSettings: (next: ReaderSettings) => void;
@@ -56,6 +58,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   onToggleChrome,
   onDismissChrome,
   onTapAnnotation,
+  onTapLink,
+  onUpdateRulerY,
   onInspectSelection,
   onEdgeSwipeUpdate,
   onUpdateSettings,
@@ -93,6 +97,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     velocityX: number;
     mode: 'pending' | 'curl' | 'edge-left' | 'edge-right' | 'select';
     edgeStartValue: number;
+    isDoubleTap: boolean;
   }>({
     active: false,
     pointerId: null,
@@ -104,6 +109,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     velocityX: 0,
     mode: 'pending',
     edgeStartValue: 0,
+    isDoubleTap: false,
   });
 
   // Measure viewport container dynamically
@@ -122,17 +128,28 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Measure total pages in current chapter
+  // Measure total pages in current chapter (including after image/font loads)
   useEffect(() => {
     const el = measureProseRef.current;
     if (!el || containerSize.width <= 0) return;
+    let cancelled = false;
     const calc = () => {
-      const pages = Math.max(1, Math.round(el.scrollWidth / containerSize.width));
+      if (cancelled || !measureProseRef.current) return;
+      const pages = Math.max(1, Math.round(measureProseRef.current.scrollWidth / containerSize.width));
       onPagedTotalPagesChange(pages);
     };
     calc();
     const t = window.setTimeout(calc, 80);
-    return () => window.clearTimeout(t);
+    const onImgLoad = () => calc();
+    el.addEventListener('load', onImgLoad, true);
+    document.fonts?.ready.then(() => {
+      if (!cancelled) calc();
+    });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      el.removeEventListener('load', onImgLoad, true);
+    };
   }, [
     currentChapterHtml,
     containerSize.width,
@@ -140,12 +157,15 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     settings.fontSize,
     settings.fontScale,
     settings.lineHeight,
+    settings.paragraphSpacing,
+    settings.letterSpacing,
     settings.marginLeft,
     settings.marginRight,
     settings.marginTop,
     settings.marginBottom,
     settings.twoColumnOnWide,
     settings.fontFamily,
+    settings.usePublisherStyles,
     onPagedTotalPagesChange,
   ]);
 
@@ -156,12 +176,34 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       setPrevChapterTotalPages(1);
       return;
     }
-    const t = window.setTimeout(() => {
-      const pages = Math.max(1, Math.round(el.scrollWidth / containerSize.width));
+    const calcPrev = () => {
+      if (!prevChapterMeasureRef.current) return;
+      const pages = Math.max(1, Math.round(prevChapterMeasureRef.current.scrollWidth / containerSize.width));
       setPrevChapterTotalPages(pages);
-    }, 60);
-    return () => window.clearTimeout(t);
-  }, [prevChapterHtml, containerSize.width, containerSize.height, settings.fontSize, settings.fontScale]);
+    };
+    const t = window.setTimeout(calcPrev, 60);
+    el.addEventListener('load', calcPrev, true);
+    return () => {
+      window.clearTimeout(t);
+      el.removeEventListener('load', calcPrev, true);
+    };
+  }, [
+    prevChapterHtml,
+    containerSize.width,
+    containerSize.height,
+    settings.fontSize,
+    settings.fontScale,
+    settings.lineHeight,
+    settings.paragraphSpacing,
+    settings.letterSpacing,
+    settings.marginLeft,
+    settings.marginRight,
+    settings.marginTop,
+    settings.marginBottom,
+    settings.twoColumnOnWide,
+    settings.fontFamily,
+    settings.usePublisherStyles,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -350,6 +392,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       velocityX: 0,
       mode: e.shiftKey ? 'select' : isLeftEdge ? 'edge-left' : isRightEdge ? 'edge-right' : 'pending',
       edgeStartValue: isLeftEdge ? settings.screenDimmer : settings.fontSize,
+      isDoubleTap: e.detail >= 2 || now - lastTapTimeRef.current < 280,
     };
   };
 
@@ -402,8 +445,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     if (g.mode === 'edge-right') {
       const deltaY = g.startY - e.clientY;
       const nextSize = Math.max(
-        11,
-        Math.min(34, Number((g.edgeStartValue + deltaY * 0.04).toFixed(1)))
+        10,
+        Math.min(36, Number((g.edgeStartValue + deltaY * 0.04).toFixed(1)))
       );
       onUpdateSettings({ ...settings, fontSize: nextSize });
       onEdgeSwipeUpdate(`Font Size: ${nextSize.toFixed(1)}`);
@@ -457,9 +500,39 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       return;
     }
 
-    // Double-Tap Detection FIRST so tapping directly on prose words never gets hijacked by native double-click selection
+    // Check if user tapped an EPUB internal TOC link or footnote reference BEFORE turning page
+    const target = e.target as HTMLElement;
+    const anchorEl = target.closest('a') as HTMLAnchorElement | null;
+    if (anchorEl) {
+      if (!anchorEl.hasAttribute('data-epub-external')) {
+        onTapLink(anchorEl);
+      }
+      return;
+    }
+
+    // Check if user tapped an interactive annotated term
+    const annoEl = target.closest('[data-anno-id]') as HTMLElement | null;
+    if (annoEl) {
+      const annoId = annoEl.getAttribute('data-anno-id');
+      if (annoId) {
+        const rect = annoEl.getBoundingClientRect();
+        onTapAnnotation(annoId, {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          width: rect.width,
+        });
+        return;
+      }
+    }
+
+    if (settings.readingRuler && onUpdateRulerY) {
+      onUpdateRulerY(Math.max(15, Math.min(82, Math.round((e.clientY / window.innerHeight) * 100))));
+    }
+
+    // Double-Tap Detection so tapping directly on prose words never gets hijacked by native double-click selection
     const now = performance.now();
-    if (now - lastTapTimeRef.current < 280 || e.detail >= 2) {
+    if (g.isDoubleTap || now - lastTapTimeRef.current < 280 || e.detail >= 2) {
       lastTapTimeRef.current = 0;
       if (tapTimerRef.current) {
         window.clearTimeout(tapTimerRef.current);
@@ -477,22 +550,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       return;
     }
 
-    // Check if user tapped an interactive annotated term
-    const target = e.target as HTMLElement;
-    const annoEl = target.closest('[data-anno-id]') as HTMLElement | null;
-    if (annoEl) {
-      const annoId = annoEl.getAttribute('data-anno-id');
-      if (annoId) {
-        const rect = annoEl.getBoundingClientRect();
-        onTapAnnotation(annoId, {
-          top: rect.top,
-          bottom: rect.bottom,
-          left: rect.left,
-          width: rect.width,
-        });
-        return;
-      }
-    }
+    lastTapTimeRef.current = now;
 
     // If reader menus are open, single tap dismisses chrome cleanly
     if (showChrome) {
@@ -500,7 +558,6 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       return;
     }
 
-    lastTapTimeRef.current = now;
     const clickX = e.clientX;
     const clickY = e.clientY;
     const rect = containerRef.current?.getBoundingClientRect();
@@ -542,6 +599,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       ? Math.floor((containerSize.width - padSum * 1.5) / 2)
       : Math.max(120, containerSize.width - padSum);
 
+  const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
+
   const sharedProseStyle: React.CSSProperties = useMemo(
     () => ({
       columnWidth: `${colWidth}px`,
@@ -550,23 +609,39 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       height: '100%',
       paddingLeft: `${settings.marginLeft}px`,
       paddingRight: `${settings.marginRight}px`,
-      fontFamily: activeFontStack,
       fontSize: `${(settings.fontSize * settings.fontScale).toFixed(1)}px`,
-      fontWeight: settings.fontWeightBold ? 700 : 400,
-      fontStyle: settings.fontItalic ? 'italic' : 'normal',
-      textDecoration: settings.fontUnderline ? 'underline' : 'none',
-      textShadow: settings.textShadow ? '0 1px 2px rgba(0,0,0,0.45)' : 'none',
-      hyphens: settings.hyphenation ? 'auto' : 'none',
+      fontWeight: settings.fontWeightBold ? 700 : undefined,
+      fontStyle: settings.fontItalic ? 'italic' : undefined,
+      textDecoration: settings.fontUnderline ? 'underline' : undefined,
+      textShadow: settings.textShadow ? '0 1px 2px rgba(0,0,0,0.45)' : undefined,
+      hyphens: settings.hyphenation ? 'auto' : undefined,
       lineHeight: settings.lineHeight,
-      letterSpacing: activeTheme.isDark
-        ? `${Math.max(0.01, settings.letterSpacing)}em`
-        : `${settings.letterSpacing}em`,
-      textAlign: settings.textAlign,
+      letterSpacing: `${settings.letterSpacing}em`,
+      ...(hasAlignOverride
+        ? {
+            textAlign: settings.textAlign as React.CSSProperties['textAlign'],
+            ['--bf-align-override' as string]: settings.textAlign,
+          }
+        : {}),
+      ...(activeFontStack ? { ['--bf-forced-font' as string]: activeFontStack } : {}),
       ['--bf-para-spacing' as string]: `${settings.paragraphSpacing}em`,
       ['--bf-para-indent' as string]: settings.indentFirstLine ? '1.6em' : '0em',
     }),
-    [colWidth, padSum, settings, activeFontStack, activeTheme.isDark]
+    [colWidth, padSum, settings, activeFontStack, hasAlignOverride]
   );
+
+  const proseClassNames = [
+    'bookflow-reader-prose',
+    settings.usePublisherStyles ? 'bf-epub-css' : '',
+    settings.overrideBookColor ? 'bf-override-color' : '',
+    activeFontStack ? 'bf-force-font' : '',
+    hasAlignOverride ? 'bf-align-override' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const hasCustomBgImg = isSafeImageUrl(activeTheme.customBgImage);
+  const customBgIsTiled = isTiledTexturePreset(activeTheme.customBgImage);
 
   const renderPageSlice = (html: string, pageIdx: number, isMirroredFlap = false) => (
     <div
@@ -578,12 +653,16 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       }}
     >
       {!isMirroredFlap &&
-        (textureClass || isSafeImageUrl(activeTheme.customBgImage)) &&
+        (textureClass || hasCustomBgImg) &&
         settings.backgroundTextureOpacity > 0 && (
           <div
             aria-hidden="true"
             className={`pointer-events-none absolute inset-0 ${
-              isSafeImageUrl(activeTheme.customBgImage) ? 'bg-cover bg-center' : textureClass
+              hasCustomBgImg
+                ? customBgIsTiled
+                  ? 'bg-repeat'
+                  : 'bg-cover bg-center'
+                : textureClass
             }`}
             style={{
               opacity: settings.backgroundTextureOpacity,
@@ -591,14 +670,12 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
                 settings.backgroundTextureBlur > 0
                   ? `blur(${settings.backgroundTextureBlur}px)`
                   : undefined,
-              backgroundImage: isSafeImageUrl(activeTheme.customBgImage)
-                ? `url(${activeTheme.customBgImage})`
-                : undefined,
+              backgroundImage: hasCustomBgImg ? `url("${activeTheme.customBgImage}")` : undefined,
             }}
           />
         )}
       <div
-        className="bookflow-reader-prose relative z-10 h-full"
+        className={`${proseClassNames} relative z-10 h-full`}
         style={{
           ...sharedProseStyle,
           width: `${containerSize.width}px`,
@@ -637,6 +714,12 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         gestureRef.current.active = false;
         setActiveTurn(null);
       }}
+      onClick={(e) => {
+        const a = (e.target as HTMLElement).closest('a');
+        if (a && !a.hasAttribute('data-epub-external')) {
+          e.preventDefault();
+        }
+      }}
       className="relative z-10 flex-1 overflow-hidden touch-pan-y select-none"
       style={{ touchAction: 'none' }}
     >
@@ -653,7 +736,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       >
         <div
           ref={measureProseRef}
-          className="bookflow-reader-prose h-full"
+          className={`${proseClassNames} h-full`}
           style={sharedProseStyle}
           dangerouslySetInnerHTML={{ __html: currentChapterHtml }}
         />
@@ -671,7 +754,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         >
           <div
             ref={prevChapterMeasureRef}
-            className="bookflow-reader-prose h-full"
+            className={`${proseClassNames} h-full`}
             style={sharedProseStyle}
             dangerouslySetInnerHTML={{ __html: prevChapterHtml }}
           />
@@ -690,7 +773,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         >
           <div
             data-testid="active-paged-prose"
-            className="bookflow-reader-prose h-full"
+            className={`${proseClassNames} h-full`}
             style={{
               ...sharedProseStyle,
               width: `${containerSize.width}px`,

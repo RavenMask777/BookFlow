@@ -1,13 +1,186 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --ui-primary: #38BDF8;
+  --ui-on-primary: #06131F;
+  --ui-primary-soft: rgba(56, 189, 248, 0.16);
+  --ui-primary-border: rgba(56, 189, 248, 0.65);
+  --ui-bg: #0B0C10;
+  --ui-header-bg: rgba(11, 12, 16, 0.88);
+  --ui-surface: #14171F;
+  --ui-sheet-bg: rgba(20, 23, 31, 0.96);
+  --ui-surface-card: #181C26;
+  --ui-surface-input: #11141C;
+  --ui-text: #F1F5F9;
+  --ui-text-muted: #94A3B8;
+  --ui-border: #262B38;
+  --ui-hover: #212634;
+  --ui-radius-card: 18px;
+  --ui-radius-btn: 14px;
+  --ui-radius-pill: 9999px;
+  --ui-elevation: 0 14px 36px -12px rgba(0, 0, 0, 0.62);
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--ui-bg);
+    color: var(--ui-text);
   }
+
+  input[type="range"] {
+    accent-color: var(--ui-primary);
+  }
+
+  button,
+  [role="button"],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus:not(:focus-visible),
+  [role="button"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+/* Global App UI Theme semantic chrome classes */
+.bf-ui-bg {
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.bf-ui-header {
+  background-color: var(--ui-header-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.bf-ui-surface {
+  background-color: var(--ui-surface);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: var(--ui-elevation);
+}
+
+.bf-ui-sheet {
+  background-color: var(--ui-sheet-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: var(--ui-elevation);
+}
+
+.bf-ui-card {
+  background-color: var(--ui-surface-card);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-card);
+}
+
+.bf-ui-input {
+  background-color: var(--ui-surface-input);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-btn);
+}
+
+.bf-ui-input::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.bf-ui-input:focus {
+  border-color: var(--ui-primary);
+}
+
+.bf-ui-primary-btn {
+  background-color: var(--ui-primary);
+  color: var(--ui-on-primary);
+  border-radius: var(--ui-radius-btn);
+}
+
+.bf-ui-option-active {
+  border-color: var(--ui-primary);
+  background-color: var(--ui-primary-soft);
+  color: var(--ui-text);
+  box-shadow: inset 0 0 0 1px var(--ui-primary);
+}
+
+.bf-ui-option {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface-input);
+  color: var(--ui-text-muted);
+  box-shadow: none;
+}
+
+.bf-ui-text {
+  color: var(--ui-text);
+}
+
+.bf-ui-muted {
+  color: var(--ui-text-muted);
+}
+
+.bf-ui-accent {
+  color: var(--ui-primary);
+}
+
+.bf-ui-accent-bg {
+  background-color: var(--ui-primary);
+}
+
+.bf-ui-border {
+  border-color: var(--ui-border);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bf-ui-primary-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  .bf-ui-option:hover {
+    border-color: var(--ui-text-muted);
+  }
+
+  .bf-ui-hover:hover {
+    background-color: var(--ui-hover);
+  }
+}
+
+/* Material 3 Toggle Switch driven by --ui-primary */
+.bf-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-surface-input);
+  border: 1.5px solid var(--ui-border);
+  transition: background-color 180ms ease, border-color 180ms ease;
+  flex-shrink: 0;
+}
+
+.bf-switch-track[data-checked="true"] {
+  background-color: var(--ui-primary);
+  border-color: var(--ui-primary);
+}
+
+.bf-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--ui-text-muted);
+  transform: translateX(3px);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, width 150ms ease;
+}
+
+.bf-switch-track[data-checked="true"] .bf-switch-thumb {
+  background-color: var(--ui-on-primary);
+  transform: translateX(22px);
 }
 
 /* Suppress native OS / Android contextmenu & touch callout inside reading canvas */
@@ -16,9 +189,39 @@
   -webkit-user-select: text;
   user-select: text;
   overscroll-behavior-y: contain;
+  font-family: 'Source Serif 4', Georgia, serif;
 }
 
-.bookflow-reader-prose img {
+.bookflow-reader-prose [align="center"],
+.bookflow-reader-prose center {
+  text-align: center;
+}
+
+.bookflow-reader-prose.bf-align-override,
+.bookflow-reader-prose.bf-align-override p,
+.bookflow-reader-prose.bf-align-override div,
+.bookflow-reader-prose.bf-align-override h1,
+.bookflow-reader-prose.bf-align-override h2,
+.bookflow-reader-prose.bf-align-override h3,
+.bookflow-reader-prose.bf-align-override blockquote {
+  text-align: var(--bf-align-override) !important;
+}
+
+.bookflow-reader-prose.bf-force-font,
+.bookflow-reader-prose.bf-force-font p,
+.bookflow-reader-prose.bf-force-font div,
+.bookflow-reader-prose.bf-force-font span,
+.bookflow-reader-prose.bf-force-font h1,
+.bookflow-reader-prose.bf-force-font h2,
+.bookflow-reader-prose.bf-force-font h3,
+.bookflow-reader-prose.bf-force-font blockquote,
+.bookflow-reader-prose.bf-force-font li,
+.bookflow-reader-prose.bf-force-font a {
+  font-family: var(--bf-forced-font, inherit) !important;
+}
+
+.bookflow-reader-prose img,
+.bookflow-reader-prose svg {
   -webkit-touch-callout: none !important;
   user-select: none;
   border-radius: 6px;
@@ -26,6 +229,36 @@
   height: auto;
   display: block;
   margin: 1.5rem auto;
+}
+
+.bookflow-reader-prose img[data-bf-invert="true"] {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+.bookflow-reader-prose img[data-bf-processed="transparent"] {
+  border-radius: 0;
+  background: transparent !important;
+}
+
+.bookflow-reader-prose .bf-cover-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+}
+
+.bookflow-reader-prose .bf-cover-page img,
+.bookflow-reader-prose .bf-cover-page svg {
+  max-height: 78vh;
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 8px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+}
+
+.bookflow-reader-prose a[data-epub-href] {
+  cursor: pointer;
 }
 
 .bookflow-reader-prose p {
@@ -69,7 +302,7 @@
 .bf-first-word {
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: rgba(56, 189, 248, 0.45);
+  text-decoration-color: var(--ui-primary-border);
   text-underline-offset: 3px;
 }
 

@@ -99,6 +99,14 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
     ctx.putImageData(img, 0, 0);
   }, [val]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const pickWheelAt = (clientX: number, clientY: number) => {
     const canvas = wheelCanvasRef.current;
     if (!canvas) return;
@@ -131,16 +139,16 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
         aria-modal="true"
         aria-label={title}
         data-testid="color-picker-modal"
-        className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-[#181B24] text-slate-100 shadow-2xl overflow-hidden"
+        className="w-full max-w-sm rounded-2xl border bf-ui-surface overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-          <h3 className="text-sm font-semibold">{title}</h3>
+        <div className="flex items-center justify-between px-4 py-3 border-b bf-ui-border">
+          <h3 className="text-sm font-semibold bf-ui-text">{title}</h3>
           <button
             type="button"
             aria-label="Close color picker"
             onClick={onClose}
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="h-8 w-8 flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-text"
           >
             <X className="h-4 w-4" />
           </button>
@@ -176,7 +184,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
 
             <div className="flex flex-col gap-2 flex-1">
               <div
-                className="h-14 w-full rounded-xl border border-slate-600 shadow-inner"
+                className="h-14 w-full rounded-xl border bf-ui-border shadow-inner"
                 style={{ backgroundColor: currentHex }}
               />
               <input
@@ -191,7 +199,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                     syncFromRgb(parsed.r, parsed.g, parsed.b);
                   }
                 }}
-                className="w-full rounded-lg border border-slate-700 bg-[#0F1219] px-2.5 py-1.5 font-mono text-xs text-white uppercase focus:outline-none focus:border-sky-400"
+                className="w-full rounded-lg border bf-ui-input px-2.5 py-1.5 font-mono text-xs uppercase focus:outline-none"
               />
             </div>
           </div>
@@ -199,7 +207,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
           {/* Brightness (Value) + R / G / B Sliders */}
           <div className="space-y-2 text-xs">
             <label className="flex items-center gap-2">
-              <span className="w-10 text-slate-400">Light</span>
+              <span className="w-10 bf-ui-muted">Light</span>
               <input
                 type="range"
                 min={0.05}
@@ -207,9 +215,9 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                 step={0.02}
                 value={val}
                 onChange={(e) => syncFromHsv(hue, sat, Number(e.target.value))}
-                className="flex-1 accent-slate-200 h-2 cursor-pointer"
+                className="flex-1 h-2 cursor-pointer"
               />
-              <span className="w-9 text-right font-mono tabular-nums">{Math.round(val * 100)}%</span>
+              <span className="w-9 text-right font-mono tabular-nums bf-ui-text">{Math.round(val * 100)}%</span>
             </label>
             <label className="flex items-center gap-2">
               <span className="w-10 text-rose-400 font-semibold">R</span>
@@ -261,19 +269,23 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                   syncFromRgb(parsed.r, parsed.g, parsed.b);
                 }}
                 className={`h-7 rounded-lg border transition ${
-                  currentHex === swatch ? 'border-white scale-105 ring-1 ring-sky-400' : 'border-slate-700'
+                  currentHex === swatch ? 'scale-105 ring-2' : 'bf-ui-border'
                 }`}
-                style={{ backgroundColor: swatch }}
+                style={{
+                  backgroundColor: swatch,
+                  borderColor: currentHex === swatch ? 'var(--ui-primary)' : undefined,
+                  boxShadow: currentHex === swatch ? '0 0 0 1px var(--ui-primary)' : undefined,
+                }}
               />
             ))}
           </div>
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-800 bg-[#10131B] flex items-center justify-end gap-2">
+        <div className="px-4 py-3 border-t bf-ui-border bf-ui-card rounded-none flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-4 rounded-xl bg-slate-800 text-xs font-medium text-slate-300 hover:text-white"
+            className="min-h-[38px] px-4 rounded-xl border bf-ui-option text-xs font-medium transition"
           >
             Cancel
           </button>
@@ -283,7 +295,7 @@ export const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
               onApply(currentHex);
               onClose();
             }}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-sky-500 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-4 bf-ui-primary-btn text-xs font-semibold transition"
           >
             <Check className="h-3.5 w-3.5" />
             OK

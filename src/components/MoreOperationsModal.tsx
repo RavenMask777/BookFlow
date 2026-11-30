@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Bookmark,
   Eye,
@@ -44,6 +44,14 @@ export const MoreOperationsModal: React.FC<MoreOperationsModalProps> = ({
   onTrigger,
   onClose,
 }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const ops = [
     {
       id: 'tts' as const,
@@ -84,16 +92,16 @@ export const MoreOperationsModal: React.FC<MoreOperationsModalProps> = ({
         aria-modal="true"
         aria-label="More reader operations"
         data-testid="more-operations-modal"
-        className="w-full max-w-sm rounded-2xl border border-slate-700/80 bg-[#181B24] text-slate-100 shadow-2xl overflow-hidden"
+        className="w-full max-w-sm rounded-2xl border bf-ui-surface overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-          <h3 className="text-sm font-semibold">More Operations</h3>
+        <div className="flex items-center justify-between px-4 py-3 border-b bf-ui-border">
+          <h3 className="text-sm font-semibold bf-ui-text">More Operations</h3>
           <button
             type="button"
             aria-label="Close more operations"
             onClick={onClose}
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="h-8 w-8 flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-text"
           >
             <X className="h-4 w-4" />
           </button>
@@ -111,9 +119,7 @@ export const MoreOperationsModal: React.FC<MoreOperationsModalProps> = ({
                   onTrigger(op.id);
                 }}
                 className={`min-h-[68px] rounded-xl border p-2 flex flex-col items-center justify-center gap-1.5 text-center transition ${
-                  op.active
-                    ? 'border-sky-400 bg-sky-500/15 text-sky-300'
-                    : 'border-slate-800 bg-[#11141C] text-slate-200 hover:border-slate-700 hover:bg-slate-800/60'
+                  op.active ? 'bf-ui-option-active bf-ui-accent' : 'bf-ui-option'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />

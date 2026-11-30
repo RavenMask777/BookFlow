@@ -1,4 +1,4 @@
-import { AnnotationItem, GlossaryRule } from '../types/bookflow';
+import { AnnotationItem, ChapterData, GlossaryRule } from '../types/bookflow';
 import { sanitizeHexColor } from './readerFeatures';
 
 export function escapeRegExp(value: string): string {
@@ -37,7 +37,7 @@ export function applyGlossaryToText(text: string, rules: GlossaryRule[]): string
 
 /**
  * Applies term/name replacement rules strictly to visible prose text segments
- * without altering HTML tags, attributes, or image URLs.
+ * without altering HTML tags, attributes, entities, or image URLs.
  */
 export function applyGlossaryToHtml(html: string, rules: GlossaryRule[]): string {
   const activeRules = rules.filter((r) => r.enabled && r.findText.trim().length > 0);
@@ -54,7 +54,14 @@ export function applyGlossaryToHtml(html: string, rules: GlossaryRule[]): string
       if (segment.startsWith('<') && segment.endsWith('>')) {
         return segment;
       }
-      return applyGlossaryToText(segment, escapedRules);
+      const tokens = segment.split(/(&[a-z0-9#]+;)/gi);
+      return tokens
+        .map((token) =>
+          token.startsWith('&') && token.endsWith(';')
+            ? token
+            : applyGlossaryToText(token, escapedRules)
+        )
+        .join('');
     })
     .join('');
 }
@@ -114,19 +121,43 @@ export function injectAnnotationsIntoHtml(
           continue;
         }
         const escaped = escapeRegExp(anno.quote);
-        const flags = anno.highlightAllTerm ? 'gi' : 'i';
-        const regex = new RegExp(`(?![^<]*>)(${escaped})`, flags);
-        if (!regex.test(current)) continue;
-
         const styleAttr = buildAnnotationStyleAttr(anno);
         const titleAttr = anno.noteText ? ` title="${escapeHtmlAttr(anno.noteText)}"` : '';
         const makeReplacement = (matched: string) =>
           `<span class="bf-anno-span" data-anno-id="${escapeHtmlAttr(anno.id)}" style="${styleAttr}"${titleAttr}>${matched}</span>`;
 
-        if (anno.highlightAllTerm) {
-          current = current.replace(new RegExp(`(?![^<]*>)(${escaped})`, 'gi'), makeReplacement);
-        } else {
-          current = current.replace(new RegExp(`(?![^<]*>)(${escaped})`, 'i'), makeReplacement);
+        // Skip any span already wrapped by an earlier (longer/higher-priority) annotation
+        const parts = current.split(/(<span\b[^>]*\bbf-anno-span\b[^>]*>[\s\S]*?<\/span>)/gi);
+        let didMatch = false;
+        current = parts
+          .map((part) => {
+            if (part.startsWith('<span') && /\bbf-anno-span\b/i.test(part)) {
+              return part;
+            }
+            if (!anno.highlightAllTerm && didMatch) {
+              return part;
+            }
+            const tokens = part.split(/(&[a-z0-9#]+;)/gi);
+            return tokens
+              .map((token) => {
+                if (token.startsWith('&') && token.endsWith(';')) return token;
+                if (!anno.highlightAllTerm && didMatch) return token;
+                const re = new RegExp(
+                  `(${escaped})`,
+                  anno.highlightAllTerm ? 'gi' : 'i'
+                );
+                if (!re.test(token)) return token;
+                didMatch = true;
+                return token.replace(
+                  new RegExp(`(${escaped})`, anno.highlightAllTerm ? 'gi' : 'i'),
+                  makeReplacement
+                );
+              })
+              .join('');
+          })
+          .join('');
+
+        if (didMatch && !anno.highlightAllTerm) {
           matchedSingleIds.add(anno.id);
         }
       }
@@ -176,7 +207,10 @@ export function applyFocusAndTypesettingToHtml(
 
           let out = token;
           if (options.highlightFirstWord) {
-            out = out.replace(/(^|[.!?]\s+)([A-Za-z][A-Za-z'’-]*)/g, '$1<span class="bf-first-word">$2</span>');
+            out = out.replace(
+              /(^|[.!?]\s+)(["'“‘(\[]*)([A-Za-z][A-Za-z'’-]*)/g,
+              '$1$2<span class="bf-first-word">$3</span>'
+            );
           }
           if (options.bionicReading) {
             out = out.replace(/(?![^<]*>)\b([A-Za-z]{2,})\b/g, (word) => {
@@ -259,4 +293,57 @@ export function buildExternalLookupUrls(selectedText: string) {
     grok: `https://grok.com/?q=${prompt}`,
     wikipedia: `https://en.wikipedia.org/w/index.php?search=${q}`,
   };
+}
+
+export interface ChapterSearchHit {
+  chapterIndex: number;
+  title: string;
+  snippet: string;
+  matchCount: number;
+  ratioHint: number;
+}
+
+export function searchChapters(
+  chapters: ChapterData[],
+  rawQuery: string,
+  glossaryRules: GlossaryRule[] = []
+): ChapterSearchHit[] {
+  const q = rawQuery.trim();
+  if (q.length < 2) return [];
+  const escaped = escapeRegExp(q);
+  const matcher = new RegExp(escaped, 'gi');
+  const results: ChapterSearchHit[] = [];
+
+  for (const ch of chapters) {
+    const searchable =
+      glossaryRules.length > 0 ? applyGlossaryToText(ch.plainText, glossaryRules) : ch.plainText;
+    if (!searchable) continue;
+
+    matcher.lastIndex = 0;
+    let firstIdx = -1;
+    let count = 0;
+    let m: RegExpExecArray | null;
+    while ((m = matcher.exec(searchable)) !== null) {
+      if (firstIdx === -1) firstIdx = m.index;
+      count += 1;
+      if (count >= 999) break;
+    }
+
+    if (firstIdx !== -1 && count > 0) {
+      const start = Math.max(0, firstIdx - 32);
+      const end = Math.min(searchable.length, firstIdx + q.length + 64);
+      const ratioHint =
+        searchable.length > 0
+          ? Math.min(0.96, Math.max(0, firstIdx / searchable.length))
+          : 0;
+      results.push({
+        chapterIndex: ch.index,
+        title: ch.title,
+        snippet: searchable.slice(start, end),
+        matchCount: count,
+        ratioHint,
+      });
+    }
+  }
+  return results;
 }

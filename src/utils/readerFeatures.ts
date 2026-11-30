@@ -1,4 +1,4 @@
-import { BookRecord, BookStats, TapZoneAction } from '../types/bookflow';
+import { BookRecord, BookStats, TapZoneAction, TextAlignMode, TextureMode } from '../types/bookflow';
 
 export interface CalendarDayBookEntry {
   book: BookRecord;
@@ -277,7 +277,13 @@ export function rgbToHsv(r: number, g: number, b: number): { h: number; s: numbe
 
 function makeSvgPatternDataUrl(svgBody: string, width: number, height: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${svgBody}</svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const encoded = encodeURIComponent(svg)
+    .replace(/\(/g, '%28')
+    .replace(/\)/g, '%29')
+    .replace(/'/g, '%27')
+    .replace(/!/g, '%21')
+    .replace(/\*/g, '%2A');
+  return `data:image/svg+xml;utf8,${encoded}`;
 }
 
 export interface BackgroundTexturePreset {
@@ -286,6 +292,7 @@ export interface BackgroundTexturePreset {
   textureMode: 'none' | 'starry' | 'paper' | 'custom';
   previewBg: string;
   dataUrl?: string;
+  isTiled?: boolean;
 }
 
 export const BACKGROUND_TEXTURE_PRESETS: BackgroundTexturePreset[] = [
@@ -312,6 +319,7 @@ export const BACKGROUND_TEXTURE_PRESETS: BackgroundTexturePreset[] = [
     label: 'Woven Linen',
     textureMode: 'custom',
     previewBg: '#DED7C8',
+    isTiled: true,
     dataUrl: makeSvgPatternDataUrl(
       '<rect width="120" height="120" fill="#DDD5C3"/><path d="M0 10H120M0 30H120M0 50H120M0 70H120M0 90H120M0 110H120" stroke="#B7AD96" stroke-width="0.8" opacity="0.35"/><path d="M10 0V120M30 0V120M50 0V120M70 0V120M90 0V120M110 0V120" stroke="#9F947E" stroke-width="0.7" opacity="0.28"/>',
       120,
@@ -342,6 +350,11 @@ export const BACKGROUND_TEXTURE_PRESETS: BackgroundTexturePreset[] = [
   },
 ];
 
+export function isTiledTexturePreset(url?: string): boolean {
+  if (!url) return false;
+  return BACKGROUND_TEXTURE_PRESETS.some((p) => p.isTiled && p.dataUrl === url);
+}
+
 export function sanitizeHexColor(hex?: string, fallback = '#38BDF8'): string {
   if (typeof hex !== 'string') return fallback;
   const trimmed = hex.trim();
@@ -351,13 +364,90 @@ export function sanitizeHexColor(hex?: string, fallback = '#38BDF8'): string {
 export function isSafeImageUrl(url?: string): boolean {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
-  if (!trimmed || /["'()\\<>\r\n;]/.test(trimmed)) return false;
+  if (!trimmed || /["'()\\<>\r\n]/.test(trimmed)) return false;
   if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);(base64|utf8),/i.test(trimmed)) {
-    return true;
+    const payload = trimmed.slice(trimmed.indexOf(',') + 1);
+    return payload.length > 0 && !/;/.test(payload);
   }
+  if (/;/.test(trimmed)) return false;
   if (/^(\/|\.\/|https:\/\/|http:\/\/)/i.test(trimmed)) {
     return true;
   }
   return false;
 }
+
+export function isValidFontBinary(bytes: Uint8Array): boolean {
+  if (bytes.length < 12) return false;
+  const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  // TTF sfnt (00 01 00 00, 'true', 'typ1'), OTF ('OTTO'), WOFF ('wOFF'), WOFF2 ('wOF2'), TTC ('ttcf')
+  if (
+    (bytes[0] === 0x00 && bytes[1] === 0x01 && bytes[2] === 0x00 && bytes[3] === 0x00) ||
+    tag === 'true' ||
+    tag === 'typ1' ||
+    tag === 'OTTO' ||
+    tag === 'wOFF' ||
+    tag === 'wOF2' ||
+    tag === 'ttcf'
+  ) {
+    return true;
+  }
+  // EOT magic bytes 0x50 0x4C ('LP') at offset 34
+  if (bytes.length > 36 && bytes[34] === 0x50 && bytes[35] === 0x4c) {
+    return true;
+  }
+  return false;
+}
+
+export function toggleTextAlign(current: TextAlignMode, target: TextAlignMode): TextAlignMode {
+  if (target !== 'epub-default' && current === target) {
+    return 'epub-default';
+  }
+  return target;
+}
+
+export function toggleFontFamily(current: string | undefined, target: string): string {
+  if (target !== 'epub-default' && current === target) {
+    return 'epub-default';
+  }
+  return target;
+}
+
+export function toggleBackgroundPreset(
+  current: { texture: TextureMode; customBgImage?: string; opacity: number },
+  preset: BackgroundTexturePreset
+): { texture: TextureMode; customBgImage?: string; opacity: number } {
+  const isAlreadyActive =
+    preset.textureMode === 'custom'
+      ? current.texture === 'custom' && current.customBgImage === preset.dataUrl
+      : current.texture === preset.textureMode && !isSafeImageUrl(current.customBgImage);
+
+  if (isAlreadyActive && preset.textureMode !== 'none') {
+    return {
+      texture: 'none',
+      customBgImage: undefined,
+      opacity: 0,
+    };
+  }
+
+  return {
+    texture: preset.textureMode,
+    customBgImage: preset.dataUrl,
+    opacity:
+      preset.textureMode === 'none'
+        ? 0
+        : current.opacity <= 0.05
+          ? 0.85
+          : current.opacity,
+  };
+}
+
+export type ShelfFilter = 'all' | 'reading' | 'favorites' | 'finished';
+
+export function toggleShelfFilter(current: ShelfFilter, target: ShelfFilter): ShelfFilter {
+  if (target !== 'all' && current === target) {
+    return 'all';
+  }
+  return target;
+}
+
 

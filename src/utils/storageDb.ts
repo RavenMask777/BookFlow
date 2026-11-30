@@ -10,7 +10,8 @@ import {
   ReaderSettings,
   ReadingProgress,
 } from '../types/bookflow';
-import { DEFAULT_READER_SETTINGS } from './themes';
+import { DEFAULT_READER_SETTINGS, sanitizeReaderSettings } from './themes';
+import { resolveUiTheme } from './uiThemes';
 
 const DB_NAME = 'bookflow_offline_db';
 const DB_VERSION = 2;
@@ -125,6 +126,20 @@ export async function saveImportedBook(
   chapters: ChapterData[],
   images: BookImageAsset[]
 ): Promise<void> {
+  const nextChapterIds = new Set(chapters.map((c) => c.id));
+  const nextImageIds = new Set(images.map((img) => img.id));
+  const [existingChapters, existingImages] = await Promise.all([
+    getAllFromStore<ChapterData>('chapters'),
+    getAllFromStore<BookImageAsset>('images'),
+  ]);
+  await Promise.all([
+    ...existingChapters
+      .filter((c) => c.bookId === book.id && !nextChapterIds.has(c.id))
+      .map((c) => deleteFromStore('chapters', c.id)),
+    ...existingImages
+      .filter((img) => img.bookId === book.id && !nextImageIds.has(img.id))
+      .map((img) => deleteFromStore('images', img.id)),
+  ]);
   await putManyToStore('books', [book as unknown as Record<string, unknown>]);
   await putManyToStore('chapters', chapters as unknown as Record<string, unknown>[]);
   await putManyToStore('images', images as unknown as Record<string, unknown>[]);
@@ -237,35 +252,63 @@ export async function deleteGlossaryRule(id: string): Promise<void> {
 export async function getReaderSettings(): Promise<ReaderSettings> {
   const all = await getAllFromStore<{ id: string; value: ReaderSettings }>('settings');
   const found = all.find((item) => item.id === 'reader_settings');
-  if (!found) return DEFAULT_READER_SETTINGS;
-  const rawTapZones = found.value.tapZones;
-  const tapZones =
-    Array.isArray(rawTapZones) && rawTapZones.length === 9
-      ? rawTapZones
-      : DEFAULT_READER_SETTINGS.tapZones;
-  const rawActions = found.value.contextMenuActions;
-  const contextMenuActions =
-    Array.isArray(rawActions) && rawActions.length > 0
-      ? rawActions
-      : DEFAULT_READER_SETTINGS.contextMenuActions;
+  return sanitizeReaderSettings(found?.value);
+}
 
-  return {
-    ...DEFAULT_READER_SETTINGS,
-    ...found.value,
-    tapZones,
-    contextMenuActions,
-    statusBar: {
-      ...DEFAULT_READER_SETTINGS.statusBar,
-      ...(found.value.statusBar || {}),
-    },
+let pendingSettingsTimer: number | null = null;
+let pendingSettingsSnapshot: ReaderSettings | null = null;
+let flushListenersAttached = false;
+
+function ensureSettingsFlushListeners(): void {
+  if (flushListenersAttached || typeof window === 'undefined') return;
+  flushListenersAttached = true;
+  const flush = () => {
+    void flushPendingReaderSettings();
   };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush();
+  });
+}
+
+export async function flushPendingReaderSettings(): Promise<void> {
+  if (pendingSettingsTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingSettingsTimer);
+    pendingSettingsTimer = null;
+  }
+  if (!pendingSettingsSnapshot) return;
+  const toSave = pendingSettingsSnapshot;
+  pendingSettingsSnapshot = null;
+  await putManyToStore('settings', [{ id: 'reader_settings', value: toSave }]);
+}
+
+export function saveReaderSettingsDebounced(settings: ReaderSettings, delayMs = 180): void {
+  pendingSettingsSnapshot = settings;
+  ensureSettingsFlushListeners();
+  if (typeof window === 'undefined') {
+    void flushPendingReaderSettings();
+    return;
+  }
+  if (pendingSettingsTimer !== null) {
+    window.clearTimeout(pendingSettingsTimer);
+  }
+  pendingSettingsTimer = window.setTimeout(() => {
+    pendingSettingsTimer = null;
+    void flushPendingReaderSettings();
+  }, delayMs);
 }
 
 export async function saveReaderSettings(settings: ReaderSettings): Promise<void> {
+  if (pendingSettingsTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingSettingsTimer);
+    pendingSettingsTimer = null;
+  }
+  pendingSettingsSnapshot = null;
   await putManyToStore('settings', [{ id: 'reader_settings', value: settings }]);
 }
 
 export async function exportPortableBackup(): Promise<BookBackupPayload> {
+  await flushPendingReaderSettings();
   const [progress, annotations, bookmarks, glossary, stats, settings] = await Promise.all([
     getAllFromStore<ReadingProgress>('progress'),
     getAllFromStore<AnnotationItem>('annotations'),
@@ -377,8 +420,7 @@ export async function importPortableBackup(payload: BookBackupPayload): Promise<
         })
       : DEFAULT_READER_SETTINGS.customThemes;
 
-    settingsToSave = {
-      ...DEFAULT_READER_SETTINGS,
+    settingsToSave = sanitizeReaderSettings({
       ...(cleanSettings as Partial<ReaderSettings>),
       customFonts: safeCustomFonts as ReaderSettings['customFonts'],
       customThemes: safeCustomThemes as unknown as ReaderSettings['customThemes'],
@@ -386,7 +428,12 @@ export async function importPortableBackup(payload: BookBackupPayload): Promise<
         ...DEFAULT_READER_SETTINGS.statusBar,
         ...(isPlainObject(cleanSettings.statusBar) ? stripProtoKeys(cleanSettings.statusBar) : {}),
       },
-    };
+      uiTheme: resolveUiTheme(
+        isPlainObject(cleanSettings.uiTheme)
+          ? (stripProtoKeys(cleanSettings.uiTheme) as Partial<ReaderSettings['uiTheme']>)
+          : undefined
+      ),
+    });
   }
 
   await Promise.all([

@@ -1,7 +1,12 @@
-import React, { useRef } from 'react';
-import { Check, ImagePlus, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, ImagePlus, Trash2, X } from 'lucide-react';
 import { TextureMode } from '../types/bookflow';
-import { BACKGROUND_TEXTURE_PRESETS, isSafeImageUrl } from '../utils/readerFeatures';
+import {
+  BACKGROUND_TEXTURE_PRESETS,
+  isSafeImageUrl,
+  isTiledTexturePreset,
+  toggleBackgroundPreset,
+} from '../utils/readerFeatures';
 
 interface BackgroundGalleryModalProps {
   bgColor: string;
@@ -10,6 +15,8 @@ interface BackgroundGalleryModalProps {
   customBgImage?: string;
   opacity: number;
   blur: number;
+  applyBgToLibrary: boolean;
+  onToggleApplyBgToLibrary: (value: boolean) => void;
   onUpdateBackground: (patch: {
     texture?: TextureMode;
     customBgImage?: string;
@@ -26,26 +33,49 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
   customBgImage,
   opacity,
   blur,
+  applyBgToLibrary,
+  onToggleApplyBgToLibrary,
   onUpdateBackground,
   onClose,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
-      e.target.value = '';
+    e.target.value = '';
+    setUploadError(null);
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
+      setUploadError('Please select a valid image file under 8 MB.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string' && isSafeImageUrl(reader.result)) {
-        onUpdateBackground({ texture: 'custom', customBgImage: reader.result });
+        onUpdateBackground({
+          texture: 'custom',
+          customBgImage: reader.result,
+          opacity: opacity <= 0.05 ? 0.9 : opacity,
+        });
+      } else {
+        setUploadError('Unsupported or invalid image file.');
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
+
+  const hasCustomImage = isSafeImageUrl(customBgImage);
+  const customIsTiled = isTiledTexturePreset(customBgImage);
+  const previewVisible = (texture !== 'none' || hasCustomImage) && opacity > 0;
 
   return (
     <div
@@ -57,16 +87,16 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
         aria-modal="true"
         aria-label="Background Image and Transparency"
         data-testid="background-gallery-modal"
-        className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#181B24] text-slate-100 shadow-2xl overflow-hidden max-h-[88vh] flex flex-col"
+        className="w-full max-w-md rounded-2xl border bf-ui-surface overflow-hidden max-h-[88vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
-          <h3 className="text-sm font-semibold">Background Image & Texture</h3>
+        <div className="flex items-center justify-between px-4 py-3 border-b bf-ui-border">
+          <h3 className="text-sm font-semibold bf-ui-text">Background Image &amp; Texture</h3>
           <button
             type="button"
             aria-label="Close background gallery"
             onClick={onClose}
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="h-8 w-8 flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-text"
           >
             <X className="h-4 w-4" />
           </button>
@@ -75,15 +105,17 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
         <div className="overflow-y-auto p-4 space-y-4">
           {/* Live Preview Card */}
           <div
-            className="relative h-28 rounded-xl border border-slate-700 overflow-hidden p-4 flex items-center"
+            className="relative h-28 rounded-xl border bf-ui-border overflow-hidden p-4 flex items-center"
             style={{ backgroundColor: bgColor, color: textColor }}
           >
-            {(texture !== 'none' || isSafeImageUrl(customBgImage)) && opacity > 0 && (
+            {previewVisible && (
               <div
                 aria-hidden="true"
                 className={`absolute inset-0 ${
-                  isSafeImageUrl(customBgImage)
-                    ? 'bg-cover bg-center'
+                  hasCustomImage
+                    ? customIsTiled
+                      ? 'bg-repeat'
+                      : 'bg-cover bg-center'
                     : texture === 'starry'
                       ? 'bf-texture-starry'
                       : 'bf-texture-paper'
@@ -91,7 +123,7 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 style={{
                   opacity,
                   filter: blur > 0 ? `blur(${blur}px)` : undefined,
-                  backgroundImage: isSafeImageUrl(customBgImage) ? `url(${customBgImage})` : undefined,
+                  backgroundImage: hasCustomImage ? `url("${customBgImage}")` : undefined,
                 }}
               />
             )}
@@ -100,18 +132,61 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             </p>
           </div>
 
-          {/* Preset Textures & Gallery */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">Built-in Paper & Patterns</span>
+          {/* Apply Scope: Reader vs Library & Reader */}
+          <div className="flex items-center justify-between rounded-xl border bf-ui-card px-3 py-2">
+            <span className="text-xs font-medium bf-ui-text">Apply Background To</span>
+            <div className="grid grid-cols-2 rounded-lg bf-ui-input p-0.5 border">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-400 hover:underline"
+                onClick={() => onToggleApplyBgToLibrary(true)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
+                  applyBgToLibrary ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:bf-ui-text'
+                }`}
               >
-                <ImagePlus className="h-3.5 w-3.5" />
-                Select Local Image
+                Library
               </button>
+              <button
+                type="button"
+                onClick={() => onToggleApplyBgToLibrary(false)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
+                  !applyBgToLibrary ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:bf-ui-text'
+                }`}
+              >
+                Reader
+              </button>
+            </div>
+          </div>
+
+          {/* Preset Textures & Gallery */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium bf-ui-muted">Built-in Paper &amp; Patterns</span>
+              <div className="flex items-center gap-2">
+                {hasCustomImage && !customIsTiled && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateBackground({
+                        texture: 'none',
+                        customBgImage: undefined,
+                        opacity: 0,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-400 hover:underline"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium bf-ui-accent hover:underline"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Select Local Image
+                </button>
+              </div>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -126,21 +201,24 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 const isSelected =
                   preset.textureMode === 'custom'
                     ? texture === 'custom' && customBgImage === preset.dataUrl
-                    : texture === preset.textureMode && !customBgImage;
+                    : texture === preset.textureMode && !hasCustomImage;
                 return (
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() =>
-                      onUpdateBackground({
-                        texture: preset.textureMode,
-                        customBgImage: preset.dataUrl,
-                      })
-                    }
+                    data-testid={`bg-preset-${preset.id}`}
+                    aria-pressed={isSelected}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onUpdateBackground(
+                        toggleBackgroundPreset(
+                          { texture, customBgImage, opacity },
+                          preset
+                        )
+                      );
+                    }}
                     className={`rounded-xl border p-1.5 text-left transition ${
-                      isSelected
-                        ? 'border-sky-400 ring-1 ring-sky-400 bg-sky-500/10'
-                        : 'border-slate-800 bg-[#11141C] hover:border-slate-700'
+                      isSelected ? 'bf-ui-option-active' : 'bf-ui-option'
                     }`}
                   >
                     <div
@@ -149,18 +227,24 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                           ? 'bf-texture-starry'
                           : preset.textureMode === 'paper'
                             ? 'bf-texture-paper'
-                            : 'bg-cover bg-center'
+                            : preset.isTiled
+                              ? 'bg-repeat'
+                              : 'bg-cover bg-center'
                       }`}
                       style={{
                         backgroundColor: preset.previewBg,
-                        backgroundImage: preset.dataUrl ? `url(${preset.dataUrl})` : undefined,
+                        backgroundImage: preset.dataUrl ? `url("${preset.dataUrl}")` : undefined,
                       }}
                     />
                     <div className="mt-1 flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-medium text-slate-200 truncate">
+                      <span
+                        className={`text-[11px] truncate ${
+                          isSelected ? 'font-semibold bf-ui-text' : 'font-medium bf-ui-muted'
+                        }`}
+                      >
                         {preset.label}
                       </span>
-                      {isSelected && <Check className="h-3 w-3 text-sky-400 shrink-0" />}
+                      {isSelected && <Check className="h-3 w-3 bf-ui-accent shrink-0" />}
                     </div>
                   </button>
                 );
@@ -168,12 +252,18 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
             </div>
           </div>
 
+          {uploadError && (
+            <p role="alert" className="text-xs font-medium text-rose-500 px-1">
+              {uploadError}
+            </p>
+          )}
+
           {/* Transparency & Blur Sliders */}
-          <div className="rounded-xl border border-slate-800 bg-[#11141C] p-3 space-y-3">
+          <div className="rounded-xl border bf-ui-card p-3 space-y-3">
             <label className="space-y-1 block">
-              <div className="flex items-center justify-between text-xs text-slate-300">
+              <div className="flex items-center justify-between text-xs bf-ui-muted">
                 <span>Transparency</span>
-                <span className="font-mono text-sky-400 tabular-nums">
+                <span className="font-mono bf-ui-accent tabular-nums">
                   {Math.round(opacity * 100)}%
                 </span>
               </div>
@@ -184,14 +274,14 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 step={0.05}
                 value={opacity}
                 onChange={(e) => onUpdateBackground({ opacity: Number(e.target.value) })}
-                className="w-full accent-sky-400 h-2 cursor-pointer"
+                className="w-full h-2 cursor-pointer"
               />
             </label>
 
             <label className="space-y-1 block">
-              <div className="flex items-center justify-between text-xs text-slate-300">
+              <div className="flex items-center justify-between text-xs bf-ui-muted">
                 <span>Blur</span>
-                <span className="font-mono text-sky-400 tabular-nums">{blur}px</span>
+                <span className="font-mono bf-ui-accent tabular-nums">{blur}px</span>
               </div>
               <input
                 type="range"
@@ -200,17 +290,17 @@ export const BackgroundGalleryModal: React.FC<BackgroundGalleryModalProps> = ({
                 step={1}
                 value={blur}
                 onChange={(e) => onUpdateBackground({ blur: Number(e.target.value) })}
-                className="w-full accent-sky-400 h-2 cursor-pointer"
+                className="w-full h-2 cursor-pointer"
               />
             </label>
           </div>
         </div>
 
-        <div className="px-4 py-3 border-t border-slate-800 bg-[#10131B] flex justify-end">
+        <div className="px-4 py-3 border-t bf-ui-border bf-ui-card rounded-none flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[38px] px-5 rounded-xl bg-sky-500 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+            className="min-h-[38px] px-5 bf-ui-primary-btn text-xs font-semibold transition"
           >
             Done
           </button>
