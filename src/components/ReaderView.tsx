@@ -57,6 +57,7 @@ import {
 import { resolveEpubInternalLink, ResolvedFootnotePopup } from '../utils/footnoteEngine';
 import { processChapterHtmlImages } from '../utils/imageProcessor';
 import { useFullscreen } from '../hooks/useFullscreen';
+import { useSystemBars } from '../hooks/useSystemBars';
 import { computeVerticalPull } from '../utils/pullPhysics';
 import { PullToLoadIndicator } from './PullToLoadIndicator';
 import { SelectionContextMenu, SelectionState } from './SelectionContextMenu';
@@ -330,7 +331,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     formatClock(settings.statusBar.use12Hour)
   );
 
-  const { isFullscreen, exitFullscreen, toggleFullscreen } = useFullscreen(rootRef);
+  const { isFullscreen, canFullscreen, exitFullscreen, toggleFullscreen } = useFullscreen(rootRef);
+
+  // Android shell: hide the system bars only while actually reading, and bring
+  // the status bar and navigation buttons back together with the reader's own
+  // top and bottom bars.
+  const { isNativeShell: isNativeApp, setImmersive } = useSystemBars();
+
+  useEffect(() => {
+    if (!isNativeApp) return;
+    setImmersive(!showChrome);
+  }, [isNativeApp, setImmersive, showChrome]);
+
+  // Leaving the reader returns to the library, which is always a normal window.
+  useEffect(() => {
+    if (!isNativeApp) return;
+    return () => setImmersive(false);
+  }, [isNativeApp, setImmersive]);
 
   const activeTheme = resolveActiveTheme(settings);
   const currentChapter = chapters[chapterIndex] || chapters[0];
@@ -1287,6 +1304,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       style={{
         backgroundColor: activeTheme.bgColor,
         color: activeTheme.textColor,
+        paddingTop: 'var(--bf-safe-top)',
+        paddingRight: 'var(--bf-safe-right)',
+        paddingBottom: 'var(--bf-safe-bottom)',
+        paddingLeft: 'var(--bf-safe-left)',
       }}
     >
       {customFontCss && <style>{customFontCss}</style>}
@@ -1329,6 +1350,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             backgroundColor: `${activeTheme.surfaceColor}E6`,
             borderColor: activeTheme.borderColor,
             color: activeTheme.textColor,
+            height: 'calc(3.5rem + var(--bf-safe-top))',
+            paddingTop: 'var(--bf-safe-top)',
           }}
         >
           <div className="flex items-center gap-1 min-w-0">
@@ -1375,14 +1398,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <Bookmark className="h-4 w-4" />
               )}
             </button>
-            <button
-              type="button"
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              onClick={toggleFullscreen}
-              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            </button>
+            {canFullscreen && (
+              <button
+                type="button"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                onClick={toggleFullscreen}
+                className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+            )}
             <div ref={overflowMenuRef} className="relative">
               <button
                 type="button"
@@ -1476,6 +1501,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <div
           data-testid="reader-search-overlay"
           className="fixed top-14 inset-x-0 z-40 border-b bf-ui-surface p-3 shadow-xl backdrop-blur-lg"
+          style={{ top: 'calc(3.5rem + var(--bf-safe-top))' }}
         >
           <div className="mx-auto max-w-2xl space-y-2">
             <div className="flex items-center gap-2">
@@ -1779,7 +1805,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       {/* Auto-Scroll Floating Controls */}
       {settings.autoScrollEnabled && settings.readingMode === 'vertical' && (
-        <div className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-2.5 py-1 text-xs bf-ui-text shadow-xl backdrop-blur-md">
+        <div
+          className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-2.5 py-1 text-xs bf-ui-text shadow-xl backdrop-blur-md"
+          style={{ bottom: 'calc(2.5rem + var(--bf-safe-bottom))' }}
+        >
           <button
             type="button"
             aria-label={autoScrollPlaying ? 'Pause auto-scroll' : 'Resume auto-scroll'}
@@ -1797,6 +1826,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <div
           data-testid="tts-bar"
           className="fixed bottom-10 left-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-3 py-1.5 text-xs shadow-xl backdrop-blur-md"
+          style={{ bottom: 'calc(2.5rem + var(--bf-safe-bottom))' }}
         >
           <Volume2 className="h-3.5 w-3.5 bf-ui-accent" />
           <button
@@ -1854,6 +1884,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             backgroundColor: `${activeTheme.surfaceColor}F0`,
             borderColor: activeTheme.borderColor,
             color: activeTheme.textColor,
+            paddingBottom: 'calc(0.625rem + var(--bf-safe-bottom))',
           }}
         >
           <div className="mx-auto max-w-2xl flex items-center gap-3 px-2">
@@ -2198,7 +2229,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       {/* Subtle Toast */}
       {toastMessage && (
-        <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium bf-ui-text shadow-xl">
+        <div
+          className="fixed bottom-12 left-1/2 -translate-x-1/2 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium bf-ui-text shadow-xl"
+          style={{ bottom: 'calc(3rem + var(--bf-safe-bottom))' }}
+        >
           {toastMessage}
         </div>
       )}
