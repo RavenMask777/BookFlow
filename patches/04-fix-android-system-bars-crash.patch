@@ -1,0 +1,384 @@
+diff --git a/.github/workflows/release-apk.yml b/.github/workflows/release-apk.yml
+index 6c3093b..7170b50 100644
+--- a/.github/workflows/release-apk.yml
++++ b/.github/workflows/release-apk.yml
+@@ -59,8 +59,10 @@ jobs:
+           npx cap add android
+           npx cap sync android
+ 
+-      - name: Configure system bars & BookFlow launcher icons
++      - name: Configure BookFlow launcher icons
+         run: |
++          # System bars are handled by Capacitor's built-in SystemBars plugin
++          # (see src/utils/systemBars.ts); no custom MainActivity is generated.
+           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+             mkdir -p "android/app/src/main/res/${dir}"
+             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher.png"
+@@ -68,147 +70,6 @@ jobs:
+             cp public/pwa-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
+           done
+ 
+-          MAIN_SRC="android/app/src/main/java/app/bookflow/reader"
+-          mkdir -p "$MAIN_SRC"
+-
+-          cat << 'EOF' > "$MAIN_SRC/MainActivity.java"
+-          package app.bookflow.reader;
+-
+-          import android.os.Bundle;
+-          import androidx.core.view.WindowCompat;
+-          import androidx.core.view.WindowInsetsCompat;
+-          import androidx.core.view.WindowInsetsControllerCompat;
+-          import com.getcapacitor.BridgeActivity;
+-
+-          /**
+-           * BookFlow is a normal window everywhere; only the reader asks for immersive
+-           * mode, and only while its own top and bottom bars are hidden.
+-           */
+-          public class MainActivity extends BridgeActivity {
+-            private boolean immersive = false;
+-
+-            @Override
+-            protected void onCreate(Bundle savedInstanceState) {
+-              registerPlugin(SystemBarsPlugin.class);
+-              super.onCreate(savedInstanceState);
+-              applySystemBars(false);
+-            }
+-
+-            @Override
+-            public void onWindowFocusChanged(boolean hasFocus) {
+-              super.onWindowFocusChanged(hasFocus);
+-              if (hasFocus) {
+-                applySystemBars(immersive);
+-              }
+-            }
+-
+-            public boolean isImmersive() {
+-              return immersive;
+-            }
+-
+-            public void applySystemBars(boolean wantImmersive) {
+-              immersive = wantImmersive;
+-              // Always edge-to-edge, so the web layer receives real insets in both modes
+-              // and can keep its controls clear of the navigation bar.
+-              WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+-              WindowInsetsControllerCompat controller =
+-                  WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+-              if (controller == null) {
+-                return;
+-              }
+-              if (wantImmersive) {
+-                controller.setSystemBarsBehavior(
+-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+-                controller.hide(WindowInsetsCompat.Type.systemBars());
+-              } else {
+-                controller.show(WindowInsetsCompat.Type.systemBars());
+-              }
+-            }
+-          }
+-          EOF
+-
+-          cat << 'EOF' > "$MAIN_SRC/SystemBarsPlugin.java"
+-          package app.bookflow.reader;
+-
+-          import android.view.View;
+-          import androidx.core.graphics.Insets;
+-          import androidx.core.view.ViewCompat;
+-          import androidx.core.view.WindowInsetsCompat;
+-          import com.getcapacitor.JSObject;
+-          import com.getcapacitor.Plugin;
+-          import com.getcapacitor.PluginCall;
+-          import com.getcapacitor.PluginMethod;
+-          import com.getcapacitor.annotation.CapacitorPlugin;
+-
+-          /** Lets the web layer drive the Android system bars (src/utils/systemBars.ts). */
+-          @CapacitorPlugin(name = "SystemBars")
+-          public class SystemBarsPlugin extends Plugin {
+-
+-            /** enabled = true hides the status and navigation bars while reading. */
+-            @PluginMethod
+-            public void setImmersive(PluginCall call) {
+-              Boolean requested = call.getBoolean("enabled");
+-              final boolean enabled = requested != null && requested;
+-              if (getActivity() instanceof MainActivity) {
+-                ((MainActivity) getActivity()).applySystemBars(enabled);
+-              }
+-              // Insets are dispatched a frame later, so answer once they have landed.
+-              getActivity()
+-                  .getWindow()
+-                  .getDecorView()
+-                  .postDelayed(
+-                      new Runnable() {
+-                        @Override
+-                        public void run() {
+-                          call.resolve(readInsets());
+-                        }
+-                      },
+-                      64L);
+-            }
+-
+-            @PluginMethod
+-            public void getInsets(PluginCall call) {
+-              call.resolve(readInsets());
+-            }
+-
+-            private JSObject readInsets() {
+-              JSObject result = new JSObject();
+-              result.put("top", 0);
+-              result.put("right", 0);
+-              result.put("bottom", 0);
+-              result.put("left", 0);
+-
+-              if (getActivity() instanceof MainActivity && ((MainActivity) getActivity()).isImmersive()) {
+-                // Bars are hidden, so there is nothing to stay clear of.
+-                return result;
+-              }
+-
+-              View decor = getActivity().getWindow().getDecorView();
+-              WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+-              if (insets == null) {
+-                return result;
+-              }
+-
+-              float density = getActivity().getResources().getDisplayMetrics().density;
+-              if (density <= 0f) {
+-                density = 1f;
+-              }
+-
+-              Insets status = insets.getInsets(WindowInsetsCompat.Type.statusBars());
+-              Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+-              Insets sides =
+-                  insets.getInsets(
+-                      WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.statusBars());
+-
+-              result.put("top", Math.round(status.top / density));
+-              result.put("bottom", Math.round(navigation.bottom / density));
+-              result.put("left", Math.round(sides.left / density));
+-              result.put("right", Math.round(sides.right / density));
+-              return result;
+-            }
+-          }
+-          EOF
+-
+       - name: Determine release version tag
+         id: meta
+         run: |
+diff --git a/src/components/ReaderView.tsx b/src/components/ReaderView.tsx
+index 71ab498..21bf678 100644
+--- a/src/components/ReaderView.tsx
++++ b/src/components/ReaderView.tsx
+@@ -336,18 +336,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
+   // Android shell: hide the system bars only while actually reading, and bring
+   // the status bar and navigation buttons back together with the reader's own
+   // top and bottom bars.
+-  const { isNativeShell: isNativeApp, setImmersive } = useSystemBars();
++  const { isNativeShell: isNativeApp, setBarsHidden } = useSystemBars();
+ 
+   useEffect(() => {
+     if (!isNativeApp) return;
+-    setImmersive(!showChrome);
+-  }, [isNativeApp, setImmersive, showChrome]);
++    setBarsHidden(!showChrome);
++  }, [isNativeApp, setBarsHidden, showChrome]);
+ 
+-  // Leaving the reader returns to the library, which is always a normal window.
++  // Leaving the reader returns to the library, which always shows the bars.
+   useEffect(() => {
+     if (!isNativeApp) return;
+-    return () => setImmersive(false);
+-  }, [isNativeApp, setImmersive]);
++    return () => setBarsHidden(false);
++  }, [isNativeApp, setBarsHidden]);
+ 
+   const activeTheme = resolveActiveTheme(settings);
+   const currentChapter = chapters[chapterIndex] || chapters[0];
+diff --git a/src/hooks/useSystemBars.ts b/src/hooks/useSystemBars.ts
+index a7ac415..054d754 100644
+--- a/src/hooks/useSystemBars.ts
++++ b/src/hooks/useSystemBars.ts
+@@ -1,37 +1,25 @@
+-import { useCallback, useEffect, useRef } from 'react';
+-import { isNativeShell, refreshNativeInsets, setNativeImmersive } from '../utils/systemBars';
++import { useCallback, useRef } from 'react';
++import { isNativeShell, setNativeBarsHidden } from '../utils/systemBars';
+ 
+ /**
+  * Ties the Android system bars to whatever the current screen wants.
+  *
+  * Outside the APK this does nothing at all — a browser page cannot show or hide
+- * the phone's system bars, so the web build relies on the fullscreen rules in
++ * the phone's system bars, so the web build relies on the rules in
+  * `useFullscreen` instead.
+  */
+ export function useSystemBars() {
+   const native = isNativeShell();
+   const lastApplied = useRef<boolean | null>(null);
+ 
+-  useEffect(() => {
+-    if (!native) return;
+-    void refreshNativeInsets();
+-    const onResize = () => void refreshNativeInsets();
+-    window.addEventListener('resize', onResize);
+-    window.addEventListener('orientationchange', onResize);
+-    return () => {
+-      window.removeEventListener('resize', onResize);
+-      window.removeEventListener('orientationchange', onResize);
+-    };
+-  }, [native]);
+-
+-  const setImmersive = useCallback(
+-    (enabled: boolean) => {
+-      if (!native || lastApplied.current === enabled) return;
+-      lastApplied.current = enabled;
+-      void setNativeImmersive(enabled);
++  const setBarsHidden = useCallback(
++    (hidden: boolean) => {
++      if (!native || lastApplied.current === hidden) return;
++      lastApplied.current = hidden;
++      void setNativeBarsHidden(hidden);
+     },
+     [native]
+   );
+ 
+-  return { isNativeShell: native, setImmersive };
++  return { isNativeShell: native, setBarsHidden };
+ }
+diff --git a/src/index.css b/src/index.css
+index 7b69491..2c28b54 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -21,17 +21,13 @@
+   --ui-radius-pill: 9999px;
+   --ui-elevation: 0 14px 36px -12px rgba(0, 0, 0, 0.62);
+ 
+-  /* System-bar safe area. The browser reports it through env(); the Android
+-     shell measures it and publishes --bf-nav-inset-*. Taking the larger of the
+-     two keeps one code path working in both, with no double counting. */
+-  --bf-nav-inset-top: 0px;
+-  --bf-nav-inset-bottom: 0px;
+-  --bf-nav-inset-left: 0px;
+-  --bf-nav-inset-right: 0px;
+-  --bf-safe-top: max(env(safe-area-inset-top, 0px), var(--bf-nav-inset-top));
+-  --bf-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--bf-nav-inset-bottom));
+-  --bf-safe-left: max(env(safe-area-inset-left, 0px), var(--bf-nav-inset-left));
+-  --bf-safe-right: max(env(safe-area-inset-right, 0px), var(--bf-nav-inset-right));
++  /* System-bar safe area. The browser reports it through env(); inside the APK
++     Capacitor's built-in SystemBars plugin pads the WebView, so env() is 0 there
++     and nothing is added twice. */
++  --bf-safe-top: env(safe-area-inset-top, 0px);
++  --bf-safe-bottom: env(safe-area-inset-bottom, 0px);
++  --bf-safe-left: env(safe-area-inset-left, 0px);
++  --bf-safe-right: env(safe-area-inset-right, 0px);
+ }
+ 
+ @layer base {
+diff --git a/src/utils/systemBars.ts b/src/utils/systemBars.ts
+index c6fb16f..dbbedeb 100644
+--- a/src/utils/systemBars.ts
++++ b/src/utils/systemBars.ts
+@@ -1,21 +1,17 @@
+ /**
+- * Bridge to the BookFlow Android shell (see `.github/workflows/release-apk.yml`,
+- * which generates `MainActivity.java` and `SystemBarsPlugin.java`).
++ * Android system bars, driven through Capacitor 9's built-in `SystemBars` plugin.
+  *
+- * The web build has no `window.Capacitor`, so every helper here is a no-op in a
+- * browser and the app keeps working exactly as before.
++ * Do not add a custom Capacitor plugin called `SystemBars`: Capacitor already
++ * ships one under that name, and a second registration fights its window-insets
++ * handling (that combination crashed the APK).
++ *
++ * The built-in plugin also keeps page content clear of the bars on its own, so
++ * nothing here needs to measure or publish insets.
+  */
+ 
+-export interface SystemBarInsets {
+-  top: number;
+-  right: number;
+-  bottom: number;
+-  left: number;
+-}
+-
+-interface SystemBarsBridge {
+-  setImmersive: (options: { enabled: boolean }) => Promise<Partial<SystemBarInsets> | undefined>;
+-  getInsets: () => Promise<Partial<SystemBarInsets> | undefined>;
++interface SystemBarsPlugin {
++  hide: (options: { bar: string }) => Promise<void>;
++  show: (options: { bar: string }) => Promise<void>;
+ }
+ 
+ interface CapacitorGlobal {
+@@ -29,55 +25,34 @@ declare global {
+   }
+ }
+ 
+-function readBridge(): SystemBarsBridge | null {
++/** An empty bar name means "both the status bar and the navigation bar". */
++const BOTH_BARS = '';
++
++function readPlugin(): SystemBarsPlugin | null {
+   if (typeof window === 'undefined') return null;
+   const cap = window.Capacitor;
+   if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+-  const plugin = cap.Plugins?.SystemBars as Partial<SystemBarsBridge> | undefined;
+-  if (!plugin || typeof plugin.setImmersive !== 'function') return null;
+-  return plugin as SystemBarsBridge;
++  const plugin = cap.Plugins?.SystemBars as Partial<SystemBarsPlugin> | undefined;
++  if (!plugin || typeof plugin.hide !== 'function' || typeof plugin.show !== 'function') return null;
++  return plugin as SystemBarsPlugin;
+ }
+ 
+-/** True only inside the Android APK that ships the SystemBars plugin. */
++/** True only inside the Android APK. */
+ export function isNativeShell(): boolean {
+-  return readBridge() !== null;
+-}
+-
+-function applyInsetsToCssVars(insets: Partial<SystemBarInsets> | undefined): void {
+-  if (!insets || typeof document === 'undefined') return;
+-  const root = document.documentElement;
+-  const set = (name: string, value: unknown) => {
+-    if (typeof value !== 'number' || !Number.isFinite(value)) return;
+-    root.style.setProperty(name, `${Math.max(0, Math.round(value))}px`);
+-  };
+-  set('--bf-nav-inset-top', insets.top);
+-  set('--bf-nav-inset-right', insets.right);
+-  set('--bf-nav-inset-bottom', insets.bottom);
+-  set('--bf-nav-inset-left', insets.left);
+-}
+-
+-/**
+- * Hide (reading) or reveal (reader chrome visible) the Android status and
+- * navigation bars, and publish the resulting insets so the layout can stay
+- * clear of the navigation bar.
+- */
+-export async function setNativeImmersive(enabled: boolean): Promise<void> {
+-  const bridge = readBridge();
+-  if (!bridge) return;
+-  try {
+-    applyInsetsToCssVars(await bridge.setImmersive({ enabled }));
+-  } catch {
+-    // Shell without the plugin: leave the windowed layout untouched.
+-  }
++  return readPlugin() !== null;
+ }
+ 
+-/** Refresh the published insets without changing bar visibility (rotation, resize). */
+-export async function refreshNativeInsets(): Promise<void> {
+-  const bridge = readBridge();
+-  if (!bridge || typeof bridge.getInsets !== 'function') return;
++/** Hide both system bars (reading) or bring them back (reader chrome visible). */
++export async function setNativeBarsHidden(hidden: boolean): Promise<void> {
++  const plugin = readPlugin();
++  if (!plugin) return;
+   try {
+-    applyInsetsToCssVars(await bridge.getInsets());
++    if (hidden) {
++      await plugin.hide({ bar: BOTH_BARS });
++    } else {
++      await plugin.show({ bar: BOTH_BARS });
++    }
+   } catch {
+-    // Keep the CSS env() fallbacks.
++    // Shell without the plugin: leave the layout exactly as it is.
+   }
+ }

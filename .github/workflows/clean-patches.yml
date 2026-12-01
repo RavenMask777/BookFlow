@@ -1,0 +1,137 @@
+name: Clean patches folder
+
+# Keeps patches/ holding only real patch files: no empty files, no placeholders
+# with prose instead of a diff. Anything that fails those two checks is deleted
+# and the deletion is committed back to the branch that triggered the run.
+#
+# Install as .github/workflows/clean-patches.yml
+
+on:
+  push:
+    paths:
+      - 'patches/**'
+  workflow_dispatch:
+    inputs:
+      sweep_root:
+        description: 'Also move any *.patch sitting in the repo root into patches/'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clean-patches-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Move root-level patches into patches/ (optional)
+        if: ${{ inputs.sweep_root }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p patches
+          moved=0
+          for f in *.patch *.diff; do
+            [ -f "$f" ] || continue
+            mv "$f" "patches/$f"
+            moved=$((moved + 1))
+            echo "moved $f -> patches/$f"
+          done
+          echo "moved $moved file(s)"
+
+      - name: Drop empty and placeholder files
+        id: clean
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          mkdir -p patches
+
+          removed=()
+          kept=0
+          warned=()
+
+          for f in patches/*; do
+            [ -f "$f" ] || continue
+
+            # Only .patch / .diff are candidates; leave anything else alone.
+            case "$f" in
+              *.patch|*.diff) ;;
+              *) echo "not a patch file, leaving alone: $f"; continue ;;
+            esac
+
+            if [ ! -s "$f" ]; then
+              echo "::warning file=$f::empty file removed"
+              rm -f "$f"
+              removed+=("$f (empty)")
+              continue
+            fi
+
+            # A real unified diff carries at least one of these headers.
+            if ! grep -qE '^(diff --git |--- |\+\+\+ |Index: )' "$f"; then
+              echo "::warning file=$f::no diff header, placeholder removed"
+              rm -f "$f"
+              removed+=("$f (no diff header)")
+              continue
+            fi
+
+            # Structural check only. A stacked patch (03 needs 01 and 02) will
+            # not apply on its own, so this is reported, never deleted.
+            if ! git apply --check "$f" >/dev/null 2>&1; then
+              echo "::notice file=$f::does not apply standalone (kept)"
+              warned+=("$f")
+            fi
+
+            kept=$((kept + 1))
+          done
+
+          {
+            echo "removed_count=${#removed[@]}"
+            echo "kept_count=$kept"
+            echo "warned_count=${#warned[@]}"
+          } >> "${GITHUB_OUTPUT:-/dev/null}"
+
+          {
+            echo "### patches/ check"
+            echo ""
+            echo "| | count |"
+            echo "|---|---|"
+            echo "| valid patches kept | $kept |"
+            echo "| files removed | ${#removed[@]} |"
+            echo "| kept but not standalone-applicable | ${#warned[@]} |"
+            if [ ${#removed[@]} -gt 0 ]; then
+              echo ""
+              echo "**Removed:**"
+              printf -- '- %s\n' "${removed[@]}"
+            fi
+            if [ ${#warned[@]} -gt 0 ]; then
+              echo ""
+              echo "**Kept, does not apply on its own:**"
+              printf -- '- %s\n' "${warned[@]}"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      - name: Commit the cleanup
+        run: |
+          set -euo pipefail
+          # The checkout is fresh at the triggering commit, so every change in the
+          # working tree came from this run: staging everything is safe here.
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "patches/ is already clean, nothing to commit"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(patches): drop empty or placeholder patch files"
+          git push origin "HEAD:${{ github.ref_name }}"

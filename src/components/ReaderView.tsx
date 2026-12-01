@@ -336,18 +336,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // Android shell: hide the system bars only while actually reading, and bring
   // the status bar and navigation buttons back together with the reader's own
   // top and bottom bars.
-  const { isNativeShell: isNativeApp, setImmersive } = useSystemBars();
+  const { isNativeShell: isNativeApp, setBarsHidden } = useSystemBars();
 
   useEffect(() => {
     if (!isNativeApp) return;
-    setImmersive(!showChrome);
-  }, [isNativeApp, setImmersive, showChrome]);
+    setBarsHidden(!showChrome);
+  }, [isNativeApp, setBarsHidden, showChrome]);
 
-  // Leaving the reader returns to the library, which is always a normal window.
+  // Leaving the reader returns to the library, which always shows the bars.
   useEffect(() => {
     if (!isNativeApp) return;
-    return () => setImmersive(false);
-  }, [isNativeApp, setImmersive]);
+    return () => setBarsHidden(false);
+  }, [isNativeApp, setBarsHidden]);
 
   const activeTheme = resolveActiveTheme(settings);
   const currentChapter = chapters[chapterIndex] || chapters[0];
