@@ -193,13 +193,11 @@ jobs:
 
           git commit -m "chore: apply ${APPLIED}"
 
+          # actions/checkout already configured the credential (the PUSH_TOKEN when the
+          # secret is set), so a plain push uses it. Adding a second Authorization
+          # header here makes GitHub reject the request with "Duplicate header".
           push_with_token() {
-            if [ -n "${PUSH_TOKEN}" ]; then
-              # Never echo the token; pass it per-command so it is not stored in config.
-              git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)" push "$@"
-            else
-              git push "$@"
-            fi
+            git push "$@"
           }
 
           if [ "$OPEN_PR" = "true" ]; then
