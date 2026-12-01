@@ -1,0 +1,207 @@
+name: Apply patches
+
+# Applies patch files from the repo onto the code — the `git apply` step, run for
+# you. Nothing is committed unless the patched tree still typechecks.
+#
+# Manual only: Actions → Apply patches → Run workflow.
+# Install as .github/workflows/apply-patches.yml
+
+on:
+  workflow_dispatch:
+    inputs:
+      patches:
+        description: 'Patch files to apply, in order, space separated. Leave empty for every patches/*.patch sorted by name.'
+        type: string
+        default: ''
+      open_pr:
+        description: 'Open a pull request instead of committing straight to the branch'
+        type: boolean
+        default: true
+      dry_run:
+        description: 'Only check that the patches apply; change nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: apply-patches-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Work out which patches to apply
+        id: list
+        env:
+          REQUESTED: ${{ inputs.patches }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          if [ -n "${REQUESTED// /}" ]; then
+            files="$REQUESTED"
+          else
+            files=$(printf '%s\n' patches/*.patch patches/*.diff | sort | tr '\n' ' ')
+          fi
+
+          if [ -z "${files// /}" ]; then
+            echo "::error title=No patches found::Put patch files in patches/ or list them in the 'patches' input."
+            exit 1
+          fi
+
+          echo "will try, in this order:"
+          for f in $files; do echo "  - $f"; done
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+
+      - name: Apply the patches
+        id: apply
+        env:
+          FILES: ${{ steps.list.outputs.files }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+
+          applied=()
+          skipped=()
+          failed=()
+
+          for f in $FILES; do
+            if [ ! -f "$f" ]; then
+              echo "::error file=$f::file not found"
+              failed+=("$f (missing)")
+              continue
+            fi
+
+            # Already in the tree? A reverse check succeeding means exactly that.
+            if git apply --check --reverse "$f" >/dev/null 2>&1; then
+              echo "already applied, skipping: $f"
+              skipped+=("$f")
+              continue
+            fi
+
+            if ! git apply --check "$f" >/dev/null 2>&1; then
+              echo "::error file=$f::does not apply to this tree"
+              git apply --check "$f" 2>&1 | head -5 | sed 's/^/    /' || true
+              failed+=("$f (does not apply)")
+              continue
+            fi
+
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "would apply: $f"
+            else
+              git apply "$f"
+              echo "applied: $f"
+            fi
+            applied+=("$f")
+          done
+
+          {
+            echo "applied_count=${#applied[@]}"
+            echo "skipped_count=${#skipped[@]}"
+            echo "failed_count=${#failed[@]}"
+            echo "applied_list=$(printf '%s ' "${applied[@]:-}")"
+            echo "skipped_list=$(printf '%s ' "${skipped[@]:-}")"
+            echo "failed_list=$(printf '%s ' "${failed[@]:-}")"
+          } >> "${GITHUB_OUTPUT:-/dev/null}"
+
+          {
+            echo "### Apply patches"
+            echo ""
+            echo "| result | count |"
+            echo "|---|---|"
+            echo "| applied | ${#applied[@]} |"
+            echo "| already applied, skipped | ${#skipped[@]} |"
+            echo "| failed | ${#failed[@]} |"
+            for f in "${applied[@]:-}"; do [ -n "$f" ] && echo "- applied: \`$f\`"; done
+            for f in "${skipped[@]:-}"; do [ -n "$f" ] && echo "- skipped: \`$f\`"; done
+            for f in "${failed[@]:-}"; do [ -n "$f" ] && echo "- **failed**: \`$f\`"; done
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error title=Patch did not apply::Nothing was committed. Fix the patch or its base, then re-run."
+            exit 1
+          fi
+
+          if [ ${#applied[@]} -eq 0 ]; then
+            echo "nothing to apply — every patch is already in the tree"
+            exit 0
+          fi
+
+      - name: Nothing to do
+        if: ${{ steps.apply.outputs.applied_count == '0' || inputs.dry_run }}
+        run: echo "No changes made (already applied, or dry run)."
+
+      - name: Set up Bun
+        if: ${{ steps.apply.outputs.applied_count != '0' && !inputs.dry_run }}
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify the patched tree still builds
+        if: ${{ steps.apply.outputs.applied_count != '0' && !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          bun run lint
+          echo "typecheck passed — safe to commit"
+
+      - name: Commit
+        id: commit
+        if: ${{ steps.apply.outputs.applied_count != '0' && !inputs.dry_run }}
+        env:
+          APPLIED: ${{ steps.apply.outputs.applied_list }}
+          BRANCH: ${{ github.ref_name }}
+          OPEN_PR: ${{ inputs.open_pr }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes staged"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git commit -m "chore: apply ${APPLIED}"
+
+          if [ "$OPEN_PR" = "true" ]; then
+            target="apply-patches-${RUN_NUMBER}"
+            git checkout -b "$target"
+            git push -u origin "$target"
+            echo "branch=$target" >> "$GITHUB_OUTPUT"
+          else
+            git push origin "HEAD:${BRANCH}"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request
+        if: ${{ steps.commit.outputs.changed == 'true' && inputs.open_pr && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.commit.outputs.branch }}
+          APPLIED: ${{ steps.apply.outputs.applied_list }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh pr create \
+            --base "$BASE" \
+            --head "$BRANCH" \
+            --title "chore: apply ${APPLIED}" \
+            --body "Applied by the **Apply patches** workflow from \`patches/\`.
+
+          Files: \`${APPLIED}\`
+
+          The patched tree passed \`bun run lint\` before this commit was made.
+          Merge it, then tag a release to rebuild the APK."
