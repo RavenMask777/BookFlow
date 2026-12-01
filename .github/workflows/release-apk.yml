@@ -59,7 +59,7 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Configure immersive fullscreen & BookFlow launcher icons
+      - name: Configure system bars & BookFlow launcher icons
         run: |
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
             mkdir -p "android/app/src/main/res/${dir}"
@@ -68,9 +68,10 @@ jobs:
             cp public/pwa-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
 
-          MAIN_ACT="android/app/src/main/java/app/bookflow/reader/MainActivity.java"
-          mkdir -p "$(dirname "$MAIN_ACT")"
-          cat << 'EOF' > "$MAIN_ACT"
+          MAIN_SRC="android/app/src/main/java/app/bookflow/reader"
+          mkdir -p "$MAIN_SRC"
+
+          cat << 'EOF' > "$MAIN_SRC/MainActivity.java"
           package app.bookflow.reader;
 
           import android.os.Bundle;
@@ -79,31 +80,131 @@ jobs:
           import androidx.core.view.WindowInsetsControllerCompat;
           import com.getcapacitor.BridgeActivity;
 
+          /**
+           * BookFlow is a normal window everywhere; only the reader asks for immersive
+           * mode, and only while its own top and bottom bars are hidden.
+           */
           public class MainActivity extends BridgeActivity {
+            private boolean immersive = false;
+
             @Override
             protected void onCreate(Bundle savedInstanceState) {
+              registerPlugin(SystemBarsPlugin.class);
               super.onCreate(savedInstanceState);
-              applyImmersiveMode();
+              applySystemBars(false);
             }
 
             @Override
             public void onWindowFocusChanged(boolean hasFocus) {
               super.onWindowFocusChanged(hasFocus);
               if (hasFocus) {
-                applyImmersiveMode();
+                applySystemBars(immersive);
               }
             }
 
-            private void applyImmersiveMode() {
+            public boolean isImmersive() {
+              return immersive;
+            }
+
+            public void applySystemBars(boolean wantImmersive) {
+              immersive = wantImmersive;
+              // Always edge-to-edge, so the web layer receives real insets in both modes
+              // and can keep its controls clear of the navigation bar.
               WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
               WindowInsetsControllerCompat controller =
                   WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-              if (controller != null) {
-                controller.setSystemBarsBehavior(
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                );
-                controller.hide(WindowInsetsCompat.Type.systemBars());
+              if (controller == null) {
+                return;
               }
+              if (wantImmersive) {
+                controller.setSystemBarsBehavior(
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsetsCompat.Type.systemBars());
+              } else {
+                controller.show(WindowInsetsCompat.Type.systemBars());
+              }
+            }
+          }
+          EOF
+
+          cat << 'EOF' > "$MAIN_SRC/SystemBarsPlugin.java"
+          package app.bookflow.reader;
+
+          import android.view.View;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          /** Lets the web layer drive the Android system bars (src/utils/systemBars.ts). */
+          @CapacitorPlugin(name = "SystemBars")
+          public class SystemBarsPlugin extends Plugin {
+
+            /** enabled = true hides the status and navigation bars while reading. */
+            @PluginMethod
+            public void setImmersive(PluginCall call) {
+              Boolean requested = call.getBoolean("enabled");
+              final boolean enabled = requested != null && requested;
+              if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).applySystemBars(enabled);
+              }
+              // Insets are dispatched a frame later, so answer once they have landed.
+              getActivity()
+                  .getWindow()
+                  .getDecorView()
+                  .postDelayed(
+                      new Runnable() {
+                        @Override
+                        public void run() {
+                          call.resolve(readInsets());
+                        }
+                      },
+                      64L);
+            }
+
+            @PluginMethod
+            public void getInsets(PluginCall call) {
+              call.resolve(readInsets());
+            }
+
+            private JSObject readInsets() {
+              JSObject result = new JSObject();
+              result.put("top", 0);
+              result.put("right", 0);
+              result.put("bottom", 0);
+              result.put("left", 0);
+
+              if (getActivity() instanceof MainActivity && ((MainActivity) getActivity()).isImmersive()) {
+                // Bars are hidden, so there is nothing to stay clear of.
+                return result;
+              }
+
+              View decor = getActivity().getWindow().getDecorView();
+              WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+              if (insets == null) {
+                return result;
+              }
+
+              float density = getActivity().getResources().getDisplayMetrics().density;
+              if (density <= 0f) {
+                density = 1f;
+              }
+
+              Insets status = insets.getInsets(WindowInsetsCompat.Type.statusBars());
+              Insets navigation = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+              Insets sides =
+                  insets.getInsets(
+                      WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.statusBars());
+
+              result.put("top", Math.round(status.top / density));
+              result.put("bottom", Math.round(navigation.bottom / density));
+              result.put("left", Math.round(sides.left / density));
+              result.put("right", Math.round(sides.right / density));
+              return result;
             }
           }
           EOF
