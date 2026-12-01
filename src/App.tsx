@@ -333,19 +333,13 @@ export default function App() {
       )}
 
       {!isOnline && !activeBook && (
-        <div
-          className="fixed bottom-4 left-4 z-50 rounded-xl bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-lg"
-          style={{ bottom: 'calc(1rem + var(--bf-safe-bottom))' }}
-        >
+        <div className="fixed bottom-4 left-4 z-50 rounded-xl bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-lg">
           Offline Mode — Reading from local storage
         </div>
       )}
 
       {appToast && (
-        <div
-          className="fixed bottom-4 right-4 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl"
-          style={{ bottom: 'calc(1rem + var(--bf-safe-bottom))' }}
-        >
+        <div className="fixed bottom-4 right-4 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl">
           {appToast}
         </div>
       )}

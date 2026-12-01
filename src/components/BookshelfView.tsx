@@ -181,10 +181,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       className="min-h-screen relative bf-ui-bg flex flex-col"
       style={{
         backgroundColor: applyBg ? activeTheme.bgColor : undefined,
-        paddingTop: 'var(--bf-safe-top)',
-        paddingRight: 'var(--bf-safe-right)',
-        paddingBottom: 'var(--bf-safe-bottom)',
-        paddingLeft: 'var(--bf-safe-left)',
       }}
       onDragOver={(e) => {
         e.preventDefault();
@@ -718,7 +714,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           data-testid="continue-reading-fab"
           onClick={() => onOpenBook(mostRecentBook)}
           className="fixed bottom-6 right-6 z-30 h-14 w-14 rounded-full bf-ui-primary-btn border bf-ui-border shadow-2xl flex items-center justify-center transition-transform hover:scale-105"
-          style={{ bottom: 'calc(1.5rem + var(--bf-safe-bottom))' }}
           title={`Continue: ${mostRecentBook.title}`}
         >
           <BookOpen className="h-6 w-6" />

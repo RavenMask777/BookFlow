@@ -20,18 +20,6 @@
   --ui-radius-btn: 14px;
   --ui-radius-pill: 9999px;
   --ui-elevation: 0 14px 36px -12px rgba(0, 0, 0, 0.62);
-
-  /* System-bar safe area. The browser reports it through env(); the Android
-     shell measures it and publishes --bf-nav-inset-*. Taking the larger of the
-     two keeps one code path working in both, with no double counting. */
-  --bf-nav-inset-top: 0px;
-  --bf-nav-inset-bottom: 0px;
-  --bf-nav-inset-left: 0px;
-  --bf-nav-inset-right: 0px;
-  --bf-safe-top: max(env(safe-area-inset-top, 0px), var(--bf-nav-inset-top));
-  --bf-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--bf-nav-inset-bottom));
-  --bf-safe-left: max(env(safe-area-inset-left, 0px), var(--bf-nav-inset-left));
-  --bf-safe-right: max(env(safe-area-inset-right, 0px), var(--bf-nav-inset-right));
 }
 
 @layer base {
