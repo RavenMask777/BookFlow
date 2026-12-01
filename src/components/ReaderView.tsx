@@ -5,7 +5,6 @@ import {
   BookmarkCheck,
   ChevronLeft,
   ChevronRight,
-  Grid3X3,
   Images,
   Info,
   List,
@@ -13,7 +12,6 @@ import {
   Minimize2,
   Moon,
   MoreVertical,
-  Palette,
   Pause,
   Play,
   Replace,
@@ -49,6 +47,7 @@ import {
   searchChapters,
 } from '../utils/textEngine';
 import {
+  decideChromeTapAction,
   formatLocalDateKey,
   isSafeImageUrl,
   isTiledTexturePreset,
@@ -56,8 +55,18 @@ import {
 } from '../utils/readerFeatures';
 import { resolveEpubInternalLink, ResolvedFootnotePopup } from '../utils/footnoteEngine';
 import { processChapterHtmlImages } from '../utils/imageProcessor';
+import {
+  dataUrlToBlob,
+  extractEpubImagePathsFromHtml,
+  hydrateChapterHtmlWithImageUrls,
+} from '../utils/imageAssetUrl';
+import { getBookImagesByHrefs } from '../utils/storageDb';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { useSystemBars } from '../hooks/useSystemBars';
+import {
+  computeReaderSystemBarsVisibility,
+  setNativeBarsVisibility,
+} from '../utils/systemBars';
 import { computeVerticalPull } from '../utils/pullPhysics';
 import { PullToLoadIndicator } from './PullToLoadIndicator';
 import { SelectionContextMenu, SelectionState } from './SelectionContextMenu';
@@ -71,7 +80,6 @@ import { ImageGalleryModal } from './ImageGalleryModal';
 import { QuoteShareModal } from './QuoteShareModal';
 import { BookInfoModal } from './BookInfoModal';
 import { InteractivePagedReader } from './InteractivePagedReader';
-import { MoreOperationsModal } from './MoreOperationsModal';
 
 interface ReaderViewProps {
   book: BookRecord;
@@ -124,6 +132,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
   const verticalLastTapRef = useRef<number>(0);
+  const chromeDismissedAtRef = useRef<number>(0);
 
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const didRestoreInitialScrollRef = useRef(false);
@@ -139,7 +148,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const [showChrome, setShowChrome] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
-  const [showMoreOpsModal, setShowMoreOpsModal] = useState(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>('visual');
   const [showTocDrawer, setShowTocDrawer] = useState(false);
@@ -333,23 +341,34 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const { isFullscreen, canFullscreen, exitFullscreen, toggleFullscreen } = useFullscreen(rootRef);
 
-  // Android shell: hide the system bars only while actually reading, and bring
-  // the status bar and navigation buttons back together with the reader's own
-  // top and bottom bars.
-  const { isNativeShell: isNativeApp, setBarsHidden } = useSystemBars();
+  // Android shell: hide/show system bars according to chrome visibility and the user's
+  // notification panel preference; always restore both bars when returning to Library.
+  const { isNativeShell: isNativeApp, setBarsVisibility, setBarsStyle } = useSystemBars();
+  const activeTheme = resolveActiveTheme(settings);
 
   useEffect(() => {
     if (!isNativeApp) return;
-    setBarsHidden(!showChrome);
-  }, [isNativeApp, setBarsHidden, showChrome]);
+    setBarsVisibility(
+      computeReaderSystemBarsVisibility({
+        inReader: true,
+        showChrome,
+        hideNotificationPanel: settings.hideNotificationPanel,
+      })
+    );
+  }, [isNativeApp, setBarsVisibility, showChrome, settings.hideNotificationPanel]);
+
+  useEffect(() => {
+    if (!isNativeApp) return;
+    setBarsStyle(!activeTheme.isDark);
+  }, [isNativeApp, setBarsStyle, activeTheme.isDark]);
 
   // Leaving the reader returns to the library, which always shows the bars.
   useEffect(() => {
     if (!isNativeApp) return;
-    return () => setBarsHidden(false);
-  }, [isNativeApp, setBarsHidden]);
-
-  const activeTheme = resolveActiveTheme(settings);
+    return () => {
+      void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
+    };
+  }, [isNativeApp]);
   const currentChapter = chapters[chapterIndex] || chapters[0];
   const chapterWordCounts = useMemo(
     () => chapters.map((c) => c.wordCount || 300),
@@ -538,12 +557,113 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       .join('\n');
   }, [settings.customFonts]);
 
-  // Apply non-destructive glossary replacement + annotations + Bionic/Focus/Trimming
+  // Lazily hydrate binary Blobs -> blob: URLs for ONLY [prev, current, next] chapters
+  const windowImagePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const idx of [chapterIndex - 1, chapterIndex, chapterIndex + 1]) {
+      const ch = chapters[idx];
+      if (ch) {
+        for (const p of extractEpubImagePathsFromHtml(ch.htmlContent)) {
+          paths.add(p);
+        }
+      }
+    }
+    return Array.from(paths);
+  }, [chapters, chapterIndex]);
+
+  const activeWindowBlobUrlsRef = useRef<Map<string, string>>(new Map());
+  const [hydratedImageUrls, setHydratedImageUrls] = useState<Record<string, string>>({});
+  const windowImagePathsKey = windowImagePaths.join('|');
+
+  useEffect(() => {
+    let cancelled = false;
+    const wanted = new Set(windowImagePaths);
+
+    for (const [href, objUrl] of Array.from(activeWindowBlobUrlsRef.current.entries())) {
+      if (!wanted.has(href)) {
+        URL.revokeObjectURL(objUrl);
+        activeWindowBlobUrlsRef.current.delete(href);
+      }
+    }
+
+    if (wanted.size === 0) {
+      setHydratedImageUrls({});
+      return;
+    }
+
+    const metaByHref = new Map(images.map((img) => [img.href, img]));
+    const immediate: Record<string, string> = {};
+    const missingHrefs: string[] = [];
+
+    for (const href of wanted) {
+      const cachedBlobUrl = activeWindowBlobUrlsRef.current.get(href);
+      if (cachedBlobUrl) {
+        immediate[href] = cachedBlobUrl;
+        continue;
+      }
+      const meta = metaByHref.get(href);
+      if (meta?.dataUrl) {
+        immediate[href] = meta.dataUrl;
+      } else {
+        missingHrefs.push(href);
+      }
+    }
+
+    setHydratedImageUrls(immediate);
+
+    if (missingHrefs.length === 0) {
+      return;
+    }
+
+    (async () => {
+      try {
+        const fetched = await getBookImagesByHrefs(book.id, missingHrefs);
+        if (cancelled) return;
+        const nextMap: Record<string, string> = { ...immediate };
+        for (const rec of fetched) {
+          let blob = rec.blob;
+          if (!blob && rec.dataUrl && /^data:image\//i.test(rec.dataUrl) && rec.dataUrl.length > 16384) {
+            blob = dataUrlToBlob(rec.dataUrl) || undefined;
+          }
+          if (blob && typeof URL !== 'undefined') {
+            let objUrl = activeWindowBlobUrlsRef.current.get(rec.href);
+            if (!objUrl) {
+              objUrl = URL.createObjectURL(blob);
+              activeWindowBlobUrlsRef.current.set(rec.href, objUrl);
+            }
+            nextMap[rec.href] = objUrl;
+          } else if (rec.dataUrl) {
+            nextMap[rec.href] = rec.dataUrl;
+          }
+        }
+        setHydratedImageUrls(nextMap);
+      } catch {
+        // Ignore race if book closed while hydrating
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, windowImagePathsKey, images]);
+
+  useEffect(() => {
+    const mapRef = activeWindowBlobUrlsRef.current;
+    return () => {
+      for (const objUrl of mapRef.values()) {
+        URL.revokeObjectURL(objUrl);
+      }
+      mapRef.clear();
+    };
+  }, [book.id]);
+
+  // Apply lazy image URLs + glossary replacement + annotations + Bionic/Focus/Trimming
   const renderChapterHtml = useCallback(
     (targetIdx: number): string | null => {
       const ch = chapters[targetIdx];
       if (!ch) return null;
-      const afterGlossary = applyGlossaryToHtml(ch.htmlContent, glossaryRules);
+      const hydrated = hydrateChapterHtmlWithImageUrls(ch.htmlContent, hydratedImageUrls);
+      const afterGlossary = applyGlossaryToHtml(hydrated, glossaryRules);
       const afterAnnotations = injectAnnotationsIntoHtml(afterGlossary, annotations, targetIdx);
       return applyFocusAndTypesettingToHtml(afterAnnotations, {
         bionicReading: settings.bionicReading,
@@ -553,6 +673,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     },
     [
       chapters,
+      hydratedImageUrls,
       glossaryRules,
       annotations,
       settings.bionicReading,
@@ -824,9 +945,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         onUpdateSettings({ ...settings, screenDimmer: nextDim });
         setEdgeGestureHud(`Brightness: ${100 - nextDim}%`);
       } else {
-        const nextSize = Math.max(10, Math.min(36, Number((edgeSwipeRef.current.startValue + dy * 0.04).toFixed(1))));
+        const nextSize = Math.max(10, Math.min(36, Math.round(edgeSwipeRef.current.startValue + dy * 0.04)));
         onUpdateSettings({ ...settings, fontSize: nextSize });
-        setEdgeGestureHud(`Font Size: ${nextSize.toFixed(1)}`);
+        setEdgeGestureHud(`Font Size: ${nextSize}`);
       }
       return;
     }
@@ -1020,9 +1141,33 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
 
     const now = performance.now();
-    const isDoubleTap = now - verticalLastTapRef.current < 300 || e.detail >= 2;
-    if (isDoubleTap && !showChrome) {
-      verticalLastTapRef.current = 0;
+    const isDoubleTap = e.detail >= 2;
+    const chromeDecision = decideChromeTapAction({
+      showChrome,
+      isDoubleTap,
+      now,
+      lastTapAt: verticalLastTapRef.current,
+      lastDismissedAt: chromeDismissedAtRef.current,
+    });
+
+    if (chromeDecision.action === 'dismiss') {
+      verticalLastTapRef.current = chromeDecision.nextLastTapAt;
+      chromeDismissedAtRef.current = chromeDecision.nextDismissedAt;
+      setShowChrome(false);
+      setShowOverflowMenu(false);
+      return;
+    }
+
+    if (chromeDecision.action === 'absorb') {
+      verticalLastTapRef.current = chromeDecision.nextLastTapAt;
+      chromeDismissedAtRef.current = chromeDecision.nextDismissedAt;
+      window.getSelection()?.removeAllRanges();
+      return;
+    }
+
+    if (chromeDecision.action === 'open') {
+      verticalLastTapRef.current = chromeDecision.nextLastTapAt;
+      chromeDismissedAtRef.current = chromeDecision.nextDismissedAt;
       window.getSelection()?.removeAllRanges();
       setSelectionState(null);
       setShowChrome(true);
@@ -1050,12 +1195,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
     }
 
-    if (showChrome) {
-      setShowChrome(false);
-      setShowOverflowMenu(false);
-      verticalLastTapRef.current = 0;
-      return;
-    }
+    verticalLastTapRef.current = chromeDecision.nextLastTapAt;
+    chromeDismissedAtRef.current = chromeDecision.nextDismissedAt;
 
     // Check custom 9-grid tap zones in vertical mode when configured
     const zoneAction = resolveTapZoneAction(
@@ -1065,8 +1206,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     );
     if (zoneAction !== 'default') {
       const scroller = scrollContainerRef.current;
-      if (zoneAction === 'toggleChrome') setShowChrome(true);
-      else if (zoneAction === 'nextPage' && scroller) {
+      if (zoneAction === 'toggleChrome') {
+        setShowChrome((prev) => {
+          if (prev) chromeDismissedAtRef.current = performance.now();
+          return !prev;
+        });
+      } else if (zoneAction === 'nextPage' && scroller) {
         scroller.scrollBy({ top: Math.round(scroller.clientHeight * 0.85), behavior: 'smooth' });
       } else if (zoneAction === 'prevPage' && scroller) {
         scroller.scrollBy({ top: -Math.round(scroller.clientHeight * 0.85), behavior: 'smooth' });
@@ -1080,8 +1225,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       else if (zoneAction === 'tts') startOrToggleTts();
       return;
     }
-
-    verticalLastTapRef.current = now;
   };
 
   const currentBookmark = bookmarks.find(
@@ -1143,8 +1286,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const executeTapZoneAction = useCallback(
     (action: TapZoneAction) => {
-      if (action === 'toggleChrome') setShowChrome((p) => !p);
-      else if (action === 'nextChapter' && chapterIndex + 1 < chapters.length) jumpToChapter(chapterIndex + 1, 0);
+      if (action === 'toggleChrome') {
+        setShowChrome((p) => {
+          if (p) chromeDismissedAtRef.current = performance.now();
+          return !p;
+        });
+      } else if (action === 'nextChapter' && chapterIndex + 1 < chapters.length) jumpToChapter(chapterIndex + 1, 0);
       else if (action === 'prevChapter' && chapterIndex > 0) jumpToChapter(chapterIndex - 1, 0);
       else if (action === 'bookmarks') handleToggleBookmark();
       else if (action === 'toc') setShowTocDrawer(true);
@@ -1345,6 +1492,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Floating Top Bar */}
       {showChrome && (
         <header
+          data-testid="reader-top-bar"
           className="fixed top-0 inset-x-0 z-40 h-14 px-2 sm:px-4 flex items-center justify-between gap-2 backdrop-blur-md border-b transition-opacity duration-150"
           style={{
             backgroundColor: `${activeTheme.surfaceColor}E6`,
@@ -1352,6 +1500,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             color: activeTheme.textColor,
             height: 'calc(3.5rem + var(--bf-safe-top))',
             paddingTop: 'var(--bf-safe-top)',
+            paddingLeft: 'max(0.5rem, var(--bf-safe-left))',
+            paddingRight: 'max(0.5rem, var(--bf-safe-right))',
           }}
         >
           <div className="flex items-center gap-1 min-w-0">
@@ -1398,7 +1548,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <Bookmark className="h-4 w-4" />
               )}
             </button>
-            {canFullscreen && (
+            {!isNativeApp && canFullscreen && (
               <button
                 type="button"
                 aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
@@ -1429,46 +1579,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => openSettingsTab('visual')}
-                    className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left"
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5 bf-ui-accent" />
-                    Visual Options
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openSettingsTab('control')}
-                    className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left"
-                  >
-                    <Grid3X3 className="h-3.5 w-3.5 bf-ui-accent" />
-                    Control Options (9-Grid)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openSettingsTab('theme')}
-                    className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left"
-                  >
-                    <Palette className="h-3.5 w-3.5 text-amber-400" />
-                    Themes Studio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGlossaryInitialFind('');
-                      setShowGlossaryDrawer(true);
-                    }}
-                    className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left"
-                  >
-                    <Replace className="h-3.5 w-3.5 text-rose-400" />
-                    Names replacement
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowMoreOpsModal(true)}
+                    onClick={() => startOrToggleTts()}
                     className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left font-medium bf-ui-accent"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    More Operations...
+                    {ttsActive ? 'Stop Speak (TTS)' : 'Speak (TTS)'}
                   </button>
                   <div className="my-1 border-t bf-ui-border" />
                   <button
@@ -1501,7 +1616,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <div
           data-testid="reader-search-overlay"
           className="fixed top-14 inset-x-0 z-40 border-b bf-ui-surface p-3 shadow-xl backdrop-blur-lg"
-          style={{ top: 'calc(3.5rem + var(--bf-safe-top))' }}
+          style={{
+            top: 'calc(3.5rem + var(--bf-safe-top))',
+            paddingLeft: 'max(0.75rem, var(--bf-safe-left))',
+            paddingRight: 'max(0.75rem, var(--bf-safe-right))',
+          }}
         >
           <div className="mx-auto max-w-2xl space-y-2">
             <div className="flex items-center gap-2">
@@ -1666,7 +1785,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               showGlossaryDrawer ||
               showGalleryModal ||
               showBookInfoModal ||
-              showMoreOpsModal ||
               quoteToShare ||
               showSearchBar
           )}
@@ -1807,7 +1925,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {settings.autoScrollEnabled && settings.readingMode === 'vertical' && (
         <div
           className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-2.5 py-1 text-xs bf-ui-text shadow-xl backdrop-blur-md"
-          style={{ bottom: 'calc(2.5rem + var(--bf-safe-bottom))' }}
+          style={{
+            bottom: 'calc(2.5rem + var(--bf-safe-bottom))',
+            right: 'calc(1rem + var(--bf-safe-right))',
+          }}
         >
           <button
             type="button"
@@ -1826,7 +1947,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <div
           data-testid="tts-bar"
           className="fixed bottom-10 left-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-3 py-1.5 text-xs shadow-xl backdrop-blur-md"
-          style={{ bottom: 'calc(2.5rem + var(--bf-safe-bottom))' }}
+          style={{
+            bottom: 'calc(2.5rem + var(--bf-safe-bottom))',
+            left: 'calc(1rem + var(--bf-safe-left))',
+          }}
         >
           <Volume2 className="h-3.5 w-3.5 bf-ui-accent" />
           <button
@@ -1879,12 +2003,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Floating Bottom Toolbar */}
       {showChrome && (
         <div
+          data-testid="reader-bottom-bar"
           className="fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md px-3 py-2.5 space-y-2"
           style={{
             backgroundColor: `${activeTheme.surfaceColor}F0`,
             borderColor: activeTheme.borderColor,
             color: activeTheme.textColor,
             paddingBottom: 'calc(0.625rem + var(--bf-safe-bottom))',
+            paddingLeft: 'max(0.75rem, var(--bf-safe-left))',
+            paddingRight: 'max(0.75rem, var(--bf-safe-right))',
           }}
         >
           <div className="mx-auto max-w-2xl flex items-center gap-3 px-2">
@@ -2116,35 +2243,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         />
       )}
 
-      {/* Moon+ More Operations Popup */}
-      {showMoreOpsModal && (
-        <MoreOperationsModal
-          autoScrollEnabled={settings.autoScrollEnabled}
-          readingRuler={settings.readingRuler}
-          ttsActive={ttsActive}
-          onTrigger={(action) => {
-            if (action === 'tts') startOrToggleTts();
-            else if (action === 'search') setShowSearchBar(true);
-            else if (action === 'chapters') setShowTocDrawer(true);
-            else if (action === 'autoscroll')
-              onUpdateSettings({ ...settings, autoScrollEnabled: !settings.autoScrollEnabled });
-            else if (action === 'bookmark') handleToggleBookmark();
-            else if (action === 'visual') openSettingsTab('visual');
-            else if (action === 'control') openSettingsTab('control');
-            else if (action === 'ruler')
-              onUpdateSettings({ ...settings, readingRuler: !settings.readingRuler });
-            else if (action === 'glossary') {
-              setGlossaryInitialFind('');
-              setShowGlossaryDrawer(true);
-            } else if (action === 'gallery') setShowGalleryModal(true);
-            else if (action === 'share')
-              setQuoteToShare(currentChapter?.plainText.slice(0, 180) || book.title);
-            else if (action === 'bookInfo') setShowBookInfoModal(true);
-          }}
-          onClose={() => setShowMoreOpsModal(false)}
-        />
-      )}
-
       {/* 4-Tab Contents, Bookmarks, Notes & Images Drawer */}
       {showTocDrawer && (
         <TocAndNotesDrawer
@@ -2167,8 +2265,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             })
           }
           onDeleteAnnotation={onDeleteAnnotation}
-          onOpenSearch={() => setShowSearchBar(true)}
-          onOpenSettings={() => setShowSettingsSheet(true)}
           onOpenFullGallery={() => setShowGalleryModal(true)}
           onClose={() => setShowTocDrawer(false)}
         />

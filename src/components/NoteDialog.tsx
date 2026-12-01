@@ -1,8 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Settings, Trash2, X } from 'lucide-react';
 import { AnnotationItem, BookImageAsset, HighlightStyle } from '../types/bookflow';
 import { HIGHLIGHT_SWATCHES } from '../utils/themes';
 import { isSafeImageUrl } from '../utils/readerFeatures';
+import { useBookImageUrls } from '../hooks/useBookImageUrls';
+import { getBookImagesByIds } from '../utils/storageDb';
+import { downscaleImageBlobToDataUrl } from '../utils/imageAssetUrl';
 import { UiToggleSwitch } from './UiToggleSwitch';
 
 interface NoteDialogProps {
@@ -49,7 +52,23 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
   );
   const [showStyleSettings, setShowStyleSettings] = useState(false);
   const [showImagePicker, setShowImagePicker] = useState(false);
+  const [pickerPage, setPickerPage] = useState(0);
   const [imageError, setImageError] = useState<string | null>(null);
+
+  const pickerPerPage = 16;
+  const totalPickerPages = Math.max(1, Math.ceil(bookImages.length / pickerPerPage));
+  const clampedPickerPage = Math.min(pickerPage, totalPickerPages - 1);
+  const visiblePickerImages = useMemo(
+    () =>
+      showImagePicker
+        ? bookImages.slice(
+            clampedPickerPage * pickerPerPage,
+            (clampedPickerPage + 1) * pickerPerPage
+          )
+        : [],
+    [showImagePicker, bookImages, clampedPickerPage]
+  );
+  const pickerUrlMap = useBookImageUrls(bookImages[0]?.bookId || '', visiblePickerImages);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const quote = initialAnnotation?.quote || initialQuote;
@@ -242,27 +261,72 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
                 <p className="text-[11px] text-rose-400">{imageError}</p>
               )}
               {bookImages.length > 0 ? (
-                <div className="grid grid-cols-4 gap-2 max-h-32 overflow-y-auto">
-                  {bookImages.map((img) => (
-                    <button
-                      key={img.id}
-                      type="button"
-                      onClick={() => {
-                        setAttachedImageId(img.id);
-                        setAttachedImageDataUrl(img.dataUrl);
-                        setShowImagePicker(false);
-                      }}
-                      className="aspect-square rounded border bf-ui-border overflow-hidden transition hover:opacity-90"
-                    >
-                      <img
-                        src={img.dataUrl}
-                        alt={img.fileName}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="grid grid-cols-4 gap-2 max-h-32 overflow-y-auto">
+                    {visiblePickerImages.map((img) => {
+                      const srcUrl = pickerUrlMap[img.id] || img.dataUrl;
+                      return (
+                        <button
+                          key={img.id}
+                          type="button"
+                          onClick={async () => {
+                            let finalUrl = img.dataUrl;
+                            if (!finalUrl && img.bookId) {
+                              const fetched = await getBookImagesByIds(img.bookId, [img.id]);
+                              const match = fetched[0];
+                              if (match?.blob) {
+                                finalUrl = await downscaleImageBlobToDataUrl(match.blob, 640, 640, 0.84);
+                              } else if (match?.dataUrl) {
+                                finalUrl = match.dataUrl;
+                              }
+                            }
+                            setAttachedImageId(img.id);
+                            if (finalUrl) setAttachedImageDataUrl(finalUrl);
+                            setShowImagePicker(false);
+                          }}
+                          className="aspect-square rounded border bf-ui-border overflow-hidden transition hover:opacity-90"
+                        >
+                          {srcUrl ? (
+                            <img
+                              src={srcUrl}
+                              alt={img.fileName}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="h-full w-full flex items-center justify-center text-[9px] bf-ui-muted">
+                              ...
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {totalPickerPages > 1 && (
+                    <div className="flex items-center justify-between text-[11px] pt-1">
+                      <button
+                        type="button"
+                        disabled={clampedPickerPage <= 0}
+                        onClick={() => setPickerPage((p) => Math.max(0, p - 1))}
+                        className="px-2 py-0.5 rounded border bf-ui-option disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <span className="bf-ui-muted tabular-nums">
+                        {clampedPickerPage + 1} / {totalPickerPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={clampedPickerPage + 1 >= totalPickerPages}
+                        onClick={() => setPickerPage((p) => Math.min(totalPickerPages - 1, p + 1))}
+                        className="px-2 py-0.5 rounded border bf-ui-option disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </>
               ) : (
                 <p className="text-xs bf-ui-muted">No embedded images in this book yet.</p>
               )}

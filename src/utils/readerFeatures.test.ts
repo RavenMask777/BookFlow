@@ -4,7 +4,10 @@ import {
   BACKGROUND_TEXTURE_PRESETS,
   buildAnnualReadingSummary,
   buildReadingCalendarMonth,
+  clampFontSizeInt,
+  decideChromeTapAction,
   estimateRemainingReadingMinutes,
+  fontSizeFromScrollTop,
   hexToRgb,
   hsvToRgb,
   isSafeImageUrl,
@@ -12,6 +15,7 @@ import {
   resolveTapZoneAction,
   rgbToHex,
   rgbToHsv,
+  scrollTopForFontSize,
   toggleBackgroundPreset,
   toggleFontFamily,
   toggleShelfFilter,
@@ -174,6 +178,86 @@ test('toggle helpers unselect active options back to default on re-click', () =>
 
   assert.equal(toggleShelfFilter('all', 'reading'), 'reading');
   assert.equal(toggleShelfFilter('reading', 'reading'), 'all');
+});
+
+test('decideChromeTapAction toggles option menu cleanly without bouncing back open on double-tap dismiss', () => {
+  // Single tap while closed: waits for second tap
+  const tap1 = decideChromeTapAction({
+    showChrome: false,
+    isDoubleTap: false,
+    now: 1000,
+    lastTapAt: 0,
+    lastDismissedAt: 0,
+  });
+  assert.equal(tap1.action, 'none');
+  assert.equal(tap1.nextLastTapAt, 1000);
+
+  // Second tap within 320ms: opens menu
+  const tap2 = decideChromeTapAction({
+    showChrome: false,
+    isDoubleTap: false,
+    now: 1180,
+    lastTapAt: tap1.nextLastTapAt,
+    lastDismissedAt: tap1.nextDismissedAt,
+  });
+  assert.equal(tap2.action, 'open');
+  assert.equal(tap2.nextLastTapAt, 0);
+
+  // First click of double-tap while menu is open: dismisses menu and records dismissedAt
+  const dismiss1 = decideChromeTapAction({
+    showChrome: true,
+    isDoubleTap: false,
+    now: 2000,
+    lastTapAt: 0,
+    lastDismissedAt: 0,
+  });
+  assert.equal(dismiss1.action, 'dismiss');
+  assert.equal(dismiss1.nextDismissedAt, 2000);
+
+  // Second click of that double-tap arriving 140ms later while showChrome is now false: absorbed, never bounces open
+  const dismiss2 = decideChromeTapAction({
+    showChrome: false,
+    isDoubleTap: true,
+    now: 2140,
+    lastTapAt: dismiss1.nextLastTapAt,
+    lastDismissedAt: dismiss1.nextDismissedAt,
+  });
+  assert.equal(dismiss2.action, 'absorb');
+
+  // After cooldown (>380ms), a new double-tap opens the menu again
+  const reopen = decideChromeTapAction({
+    showChrome: false,
+    isDoubleTap: true,
+    now: 2600,
+    lastTapAt: 0,
+    lastDismissedAt: dismiss2.nextDismissedAt,
+  });
+  assert.equal(reopen.action, 'open');
+});
+
+test('integer font size wheel helpers clamp and map scroll offsets accurately', () => {
+  assert.equal(clampFontSizeInt(18.5), 19);
+  assert.equal(clampFontSizeInt(18.2), 18);
+  assert.equal(clampFontSizeInt(5), 10);
+  assert.equal(clampFontSizeInt(99), 36);
+  assert.equal(clampFontSizeInt(Number.NaN), 18);
+
+  assert.equal(scrollTopForFontSize(10, 32), 0);
+  assert.equal(scrollTopForFontSize(18, 32), 256);
+  assert.equal(scrollTopForFontSize(36, 32), 832);
+
+  assert.equal(fontSizeFromScrollTop(0, 32), 10);
+  assert.equal(fontSizeFromScrollTop(256, 32), 18);
+  assert.equal(fontSizeFromScrollTop(270, 32), 18);
+  assert.equal(fontSizeFromScrollTop(275, 32), 19);
+  assert.equal(fontSizeFromScrollTop(9999, 32), 36);
+});
+
+test('toggleTextAlign supports left, center, right, and resetting to epub-default', () => {
+  assert.equal(toggleTextAlign('epub-default', 'right'), 'right');
+  assert.equal(toggleTextAlign('right', 'right'), 'epub-default');
+  assert.equal(toggleTextAlign('left', 'right'), 'right');
+  assert.equal(toggleTextAlign('center', 'epub-default'), 'epub-default');
 });
 
 

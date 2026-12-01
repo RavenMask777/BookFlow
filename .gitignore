@@ -5,7 +5,10 @@ dev-dist/
 coverage/
 android/
 .playwright-cli/
+.aistudio/
+QA/test-results/
 public/assets/aistudio/
+walkthrough.md
 *.apk
 *.aab
 *.keystore

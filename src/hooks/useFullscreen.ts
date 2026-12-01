@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isNativeShell } from '../utils/systemBars';
 
 /**
  * How much room the OS reserves at the bottom of the viewport for its own
@@ -30,7 +31,16 @@ export function supportsElementFullscreen(): boolean {
 }
 
 /** A reserved strip this tall at the bottom is a real navigation bar, not a rounding artefact. */
-const NAV_BAR_MIN_INSET_PX = 20;
+export const NAV_BAR_MIN_INSET_PX = 20;
+
+export function shouldAllowElementFullscreen(options: {
+  supportsFullscreen: boolean;
+  bottomInsetPx: number;
+  nativeShell: boolean;
+}): boolean {
+  if (options.nativeShell || !options.supportsFullscreen) return false;
+  return options.bottomInsetPx < NAV_BAR_MIN_INSET_PX;
+}
 
 export function useFullscreen(targetRef: React.RefObject<HTMLElement | null>) {
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -49,9 +59,16 @@ export function useFullscreen(targetRef: React.RefObject<HTMLElement | null>) {
   // appears, disappears or the device is rotated.
   useEffect(() => {
     const measure = () => {
-      const hasNavBar = measureBottomSystemInset() >= NAV_BAR_MIN_INSET_PX;
+      const bottomInsetPx = measureBottomSystemInset();
+      const hasNavBar = bottomInsetPx >= NAV_BAR_MIN_INSET_PX;
       setHasSystemNavigationBar(hasNavBar);
-      setCanFullscreen(supportsElementFullscreen() && !hasNavBar);
+      setCanFullscreen(
+        shouldAllowElementFullscreen({
+          supportsFullscreen: supportsElementFullscreen(),
+          bottomInsetPx,
+          nativeShell: isNativeShell(),
+        })
+      );
     };
     measure();
     window.addEventListener('resize', measure);

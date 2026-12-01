@@ -4,17 +4,20 @@ interface UiToggleSwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   ariaLabel?: string;
+  dataTestId?: string;
 }
 
 export const UiToggleSwitch: React.FC<UiToggleSwitchProps> = ({
   checked,
   onChange,
   ariaLabel,
+  dataTestId,
 }) => {
   return (
     <span className="relative inline-flex items-center shrink-0">
       <input
         type="checkbox"
+        data-testid={dataTestId}
         aria-label={ariaLabel}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}

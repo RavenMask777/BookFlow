@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { computePageCurlGeometry, shouldCommitPageTurn } from '../utils/pageCurlMath';
-import { isSafeImageUrl, isTiledTexturePreset, resolveTapZoneAction } from '../utils/readerFeatures';
+import {
+  decideChromeTapAction,
+  isSafeImageUrl,
+  isTiledTexturePreset,
+  resolveTapZoneAction,
+} from '../utils/readerFeatures';
 
 interface InteractivePagedReaderProps {
   currentChapterHtml: string;
@@ -77,6 +82,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   const rafRef = useRef<number | null>(null);
   const tapTimerRef = useRef<number | null>(null);
   const lastTapTimeRef = useRef<number>(0);
+  const chromeDismissedAtRef = useRef<number>(0);
   const activeTurnRef = useRef<ActiveTurnState | null>(null);
   activeTurnRef.current = activeTurn;
   const pendingCommitRef = useRef<{
@@ -446,10 +452,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       const deltaY = g.startY - e.clientY;
       const nextSize = Math.max(
         10,
-        Math.min(36, Number((g.edgeStartValue + deltaY * 0.04).toFixed(1)))
+        Math.min(36, Math.round(g.edgeStartValue + deltaY * 0.04))
       );
       onUpdateSettings({ ...settings, fontSize: nextSize });
-      onEdgeSwipeUpdate(`Font Size: ${nextSize.toFixed(1)}`);
+      onEdgeSwipeUpdate(`Font Size: ${nextSize}`);
       return;
     }
 
@@ -530,10 +536,38 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       onUpdateRulerY(Math.max(15, Math.min(82, Math.round((e.clientY / window.innerHeight) * 100))));
     }
 
-    // Double-Tap Detection so tapping directly on prose words never gets hijacked by native double-click selection
+    // Coordinate tap / double-tap transitions so dismissing chrome never bounces back open
     const now = performance.now();
-    if (g.isDoubleTap || now - lastTapTimeRef.current < 280 || e.detail >= 2) {
-      lastTapTimeRef.current = 0;
+    const isDoubleTap = g.isDoubleTap || e.detail >= 2;
+    const chromeDecision = decideChromeTapAction({
+      showChrome,
+      isDoubleTap,
+      now,
+      lastTapAt: lastTapTimeRef.current,
+      lastDismissedAt: chromeDismissedAtRef.current,
+    });
+    lastTapTimeRef.current = chromeDecision.nextLastTapAt;
+    chromeDismissedAtRef.current = chromeDecision.nextDismissedAt;
+
+    if (chromeDecision.action === 'dismiss') {
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      onDismissChrome();
+      return;
+    }
+
+    if (chromeDecision.action === 'absorb') {
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      window.getSelection()?.removeAllRanges();
+      return;
+    }
+
+    if (chromeDecision.action === 'open') {
       if (tapTimerRef.current) {
         window.clearTimeout(tapTimerRef.current);
         tapTimerRef.current = null;
@@ -547,14 +581,6 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
       onInspectSelection();
-      return;
-    }
-
-    lastTapTimeRef.current = now;
-
-    // If reader menus are open, single tap dismisses chrome cleanly
-    if (showChrome) {
-      onDismissChrome();
       return;
     }
 

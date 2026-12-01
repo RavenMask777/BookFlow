@@ -3,12 +3,11 @@ import {
   AlignCenter,
   AlignJustify,
   AlignLeft,
-  BookOpen,
+  AlignRight,
   Check,
   Eye,
   FileUp,
   Grid3X3,
-  Image as ImageIcon,
   Minus,
   Palette,
   PanelBottom,
@@ -46,16 +45,16 @@ import {
 } from '../utils/deviceFonts';
 import {
   BACKGROUND_TEXTURE_PRESETS,
+  clampFontSizeInt,
   isSafeImageUrl,
-  isTiledTexturePreset,
   isValidFontBinary,
   toggleBackgroundPreset,
   toggleFontFamily,
   toggleTextAlign,
 } from '../utils/readerFeatures';
 import { ColorPickerModal } from './ColorPickerModal';
-import { BackgroundGalleryModal } from './BackgroundGalleryModal';
 import { UiToggleSwitch } from './UiToggleSwitch';
+import { FontSizeScrollWheel } from './FontSizeScrollWheel';
 
 export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control';
 
@@ -120,7 +119,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   const [colorModalTarget, setColorModalTarget] = useState<
     null | { key: 'bgColor' | 'textColor' | 'accentColor' | 'footerColor'; label: string; value: string }
   >(null);
-  const [showBgGalleryModal, setShowBgGalleryModal] = useState(false);
 
   const activeTheme = resolveActiveTheme(settings);
 
@@ -176,13 +174,13 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !colorModalTarget && !showBgGalleryModal) {
+      if (e.key === 'Escape' && !colorModalTarget) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [colorModalTarget, showBgGalleryModal, onClose]);
+  }, [colorModalTarget, onClose]);
 
   const handleScanSystemFonts = async () => {
     setIsScanningFonts(true);
@@ -448,6 +446,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         aria-label="Reader customization"
         data-testid="reader-settings-sheet"
         className="w-full max-w-2xl mx-auto rounded-t-3xl border-t border-x bf-ui-sheet backdrop-blur-xl shadow-2xl max-h-[75vh] flex flex-col"
+        style={{ paddingBottom: 'var(--bf-safe-bottom)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drag Handle + 5 Moon+ Tabs */}
@@ -825,191 +824,52 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     Reset to Default
                   </button>
                 </div>
-                {(() => {
-                  const whole = Math.floor(settings.fontSize);
-                  const decimal = Math.round((settings.fontSize - whole) * 10) >= 5 ? 5 : 0;
-                  const setSize = (w: number, d: number) => {
-                    const clamped = Math.max(10, Math.min(36, Number(`${w}.${d}`)));
-                    onUpdate({ ...settings, fontSize: clamped });
-                  };
-                  return (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <span className="text-xs font-semibold bf-ui-text block">Font Size</span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            aria-label="Decrease font size"
-                            onClick={() =>
-                              onUpdate({
-                                ...settings,
-                                fontSize: Math.max(10, Number((settings.fontSize - 0.5).toFixed(1))),
-                              })
-                            }
-                            className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Increase font size"
-                            onClick={() =>
-                              onUpdate({
-                                ...settings,
-                                fontSize: Math.min(36, Number((settings.fontSize + 0.5).toFixed(1))),
-                              })
-                            }
-                            className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Moon+ Dual-Column Drum Wheel (18 / 19 / 20 . 0 / 5) */}
-                      <div
-                        data-testid="font-size-drum-wheel"
-                        className="flex items-center gap-2 rounded-xl bf-ui-input border px-3 py-1.5 select-none"
-                        onWheel={(e) => {
-                          e.preventDefault();
-                          const delta = e.deltaY > 0 ? 0.5 : -0.5;
-                          const next = Math.max(10, Math.min(36, Number((settings.fontSize + delta).toFixed(1))));
-                          onUpdate({ ...settings, fontSize: next });
-                        }}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold bf-ui-text">Font Size</span>
+                      <span
+                        data-testid="font-size-value"
+                        className="font-mono text-xs font-semibold bf-ui-accent tabular-nums"
                       >
-                        <div className="flex flex-col items-center w-11">
-                          <button
-                            type="button"
-                            aria-label="Previous integer font size"
-                            onClick={() => setSize(Math.max(10, whole - 1), decimal)}
-                            className="text-[11px] bf-ui-muted hover:text-[var(--ui-text)] leading-4"
-                          >
-                            {whole > 10 ? whole - 1 : ''}
-                          </button>
-                          <div className="w-full text-center font-mono text-sm font-bold bf-ui-text border-y border-[var(--ui-primary)] py-0.5 tabular-nums">
-                            {whole}
-                          </div>
-                          <button
-                            type="button"
-                            aria-label="Next integer font size"
-                            onClick={() => setSize(Math.min(36, whole + 1), decimal)}
-                            className="text-[11px] bf-ui-muted hover:text-[var(--ui-text)] leading-4"
-                          >
-                            {whole < 36 ? whole + 1 : ''}
-                          </button>
-                        </div>
-
-                        <span className="font-mono font-bold bf-ui-muted">.</span>
-
-                        <div className="flex flex-col items-center w-9">
-                          <button
-                            type="button"
-                            onClick={() => setSize(whole, decimal === 0 ? 5 : 0)}
-                            className="text-[11px] bf-ui-muted hover:text-[var(--ui-text)] leading-4"
-                          >
-                            {decimal === 5 ? '0' : ''}
-                          </button>
-                          <div className="w-full text-center font-mono text-sm font-bold bf-ui-text border-y border-[var(--ui-primary)] py-0.5 tabular-nums">
-                            {decimal}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setSize(whole, decimal === 0 ? 5 : 0)}
-                            className="text-[11px] bf-ui-muted hover:text-[var(--ui-text)] leading-4"
-                          >
-                            {decimal === 0 ? '5' : ''}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Quick Moon+ Color & Background Rows */}
-                <div className="grid grid-cols-3 gap-2 pt-1 border-t bf-ui-border">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setColorModalTarget({
-                        key: 'textColor',
-                        label: 'Font Color',
-                        value: draftText,
-                      })
-                    }
-                    className="rounded-xl border bf-ui-input p-2 text-left bf-ui-hover transition"
-                  >
-                    <div className="text-[10px] bf-ui-muted">Font Color</div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <span
-                        className="h-4 w-4 rounded border bf-ui-border shrink-0"
-                        style={{ backgroundColor: draftText }}
-                      />
-                      <span className="font-mono text-[10px] bf-ui-text uppercase truncate">
-                        {draftText}
+                        {clampFontSizeInt(settings.fontSize)}px
                       </span>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setColorModalTarget({
-                        key: 'bgColor',
-                        label: 'Background Color',
-                        value: draftBg,
-                      })
-                    }
-                    className="rounded-xl border bf-ui-input p-2 text-left bf-ui-hover transition"
-                  >
-                    <div className="text-[10px] bf-ui-muted">Background</div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <span
-                        className="h-4 w-4 rounded border bf-ui-border shrink-0"
-                        style={{ backgroundColor: draftBg }}
-                      />
-                      <span className="font-mono text-[10px] bf-ui-text uppercase truncate">
-                        {draftBg}
-                      </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Decrease font size"
+                        onClick={() =>
+                          onUpdate({
+                            ...settings,
+                            fontSize: clampFontSizeInt(settings.fontSize - 1),
+                          })
+                        }
+                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Increase font size"
+                        onClick={() =>
+                          onUpdate({
+                            ...settings,
+                            fontSize: clampFontSizeInt(settings.fontSize + 1),
+                          })
+                        }
+                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowBgGalleryModal(true)}
-                    className="rounded-xl border bf-ui-input p-2 text-left bf-ui-hover transition"
-                  >
-                    <div className="text-[10px] bf-ui-muted">Bg Texture</div>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <ImageIcon className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
-                      <span className="text-[10px] font-medium bf-ui-text capitalize truncate">
-                        {isSafeImageUrl(draftCustomBgImg)
-                          ? isTiledTexturePreset(draftCustomBgImg)
-                            ? 'Pattern'
-                            : 'Custom Image'
-                          : draftTexture === 'none'
-                            ? 'Solid Flat'
-                            : draftTexture}
-                      </span>
-                    </div>
-                  </button>
-                </div>
-
-                {/* Font Scale */}
-                <label className="space-y-1.5 block">
-                  <div className="flex items-center justify-between text-xs bf-ui-text">
-                    <span>Font Scale</span>
-                    <span className="font-mono tabular-nums bf-ui-accent">
-                      {Math.round(settings.fontScale * 100)}%
-                    </span>
                   </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={1.5}
-                    step={0.05}
-                    value={settings.fontScale}
-                    onChange={(e) => onUpdate({ ...settings, fontScale: Number(e.target.value) })}
-                    className="w-full h-2 cursor-pointer"
+
+                  <FontSizeScrollWheel
+                    value={clampFontSizeInt(settings.fontSize)}
+                    onChange={(nextSize) => onUpdate({ ...settings, fontSize: nextSize })}
                   />
-                </label>
+                </div>
 
                 {/* Typography Style Toggles: Bold, Italic, Underline, Shadow, Hyphenation, Justify */}
                 <div className="flex flex-wrap gap-2" data-testid="typography-style-toggles">
@@ -1062,17 +922,17 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   </button>
                 </div>
 
-                {/* Text Alignment (Original EPUB + Left + Center) */}
-                <div className="space-y-1.5 pt-1" data-testid="text-alignment-section">
+                {/* Text Alignment (Left + Center + Right, with Reset to Original EPUB Default sub-option) */}
+                <div className="space-y-2 pt-1" data-testid="text-alignment-section">
                   <span className="text-[11px] font-medium bf-ui-muted block">
                     Text Alignment
                   </span>
                   <div className="grid grid-cols-3 gap-2">
                     {(
                       [
-                        { id: 'epub-default', label: 'Original', icon: BookOpen },
                         { id: 'left', label: 'Left', icon: AlignLeft },
                         { id: 'center', label: 'Center', icon: AlignCenter },
+                        { id: 'right', label: 'Right', icon: AlignRight },
                       ] as Array<{
                         id: TextAlignMode;
                         label: string;
@@ -1094,7 +954,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                               textAlign: toggleTextAlign(settings.textAlign, item.id),
                             });
                           }}
-                          className={`min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition px-1.5 ${
+                          className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-semibold transition px-2 ${
                             active ? 'bf-ui-option-active' : 'bf-ui-option'
                           }`}
                         >
@@ -1104,6 +964,29 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       );
                     })}
                   </div>
+                  <button
+                    type="button"
+                    data-testid="align-epub-default-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onUpdate({
+                        ...settings,
+                        textAlign: 'epub-default',
+                      });
+                    }}
+                    className={`w-full min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-medium transition px-3 ${
+                      settings.textAlign === 'epub-default'
+                        ? 'bf-ui-input bf-ui-muted opacity-75'
+                        : 'bf-ui-option bf-ui-accent hover:opacity-100'
+                    }`}
+                  >
+                    <RotateCcw className="h-3 w-3 shrink-0" />
+                    <span>
+                      {settings.textAlign === 'epub-default'
+                        ? 'Using Original EPUB Default'
+                        : 'Reset to Original EPUB Default'}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -1636,19 +1519,28 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs bf-ui-muted whitespace-nowrap">Background Image</span>
                     <div className="flex items-center gap-3 shrink-0">
+                      {isSafeImageUrl(draftCustomBgImg) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyLiveCustomColors({
+                              texture: 'none',
+                              customBgImage: undefined,
+                              textureOpacity: 0,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400 hover:underline whitespace-nowrap"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Clear
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => bgImgInputRef.current?.click()}
                         className="text-[11px] bf-ui-accent hover:underline font-medium whitespace-nowrap"
                       >
                         + Custom Image
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowBgGalleryModal(true)}
-                        className="text-[11px] font-medium bf-ui-text hover:underline whitespace-nowrap"
-                      >
-                        Full Gallery...
                       </button>
                     </div>
                     <input
@@ -1838,6 +1730,45 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     <span className="mx-auto opacity-60">Mini Status Bar Hidden</span>
                   )}
                 </div>
+              </div>
+
+              {/* Phone Notification Panel (System Status Bar) Control */}
+              <div className="bf-ui-card border divide-y bf-ui-border">
+                <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+                  <span className="text-xs font-semibold bf-ui-text">Phone System Bars</span>
+                  <button
+                    type="button"
+                    data-testid="reset-systembars-section-btn"
+                    onClick={() =>
+                      onUpdate({
+                        ...settings,
+                        hideNotificationPanel: DEFAULT_READER_SETTINGS.hideNotificationPanel,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset to Default
+                  </button>
+                </div>
+                <label className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-medium bf-ui-text">
+                      Hide Phone Notification Panel
+                    </div>
+                    <div className="text-[11px] bf-ui-muted">
+                      Hide device status bar while reading; double-tap center reveals it with menu &amp; nav buttons
+                    </div>
+                  </div>
+                  <UiToggleSwitch
+                    dataTestId="toggle-hide-notification-panel"
+                    checked={settings.hideNotificationPanel}
+                    ariaLabel="Hide phone notification panel while reading"
+                    onChange={(checked) =>
+                      onUpdate({ ...settings, hideNotificationPanel: checked })
+                    }
+                  />
+                </label>
               </div>
 
               {/* Toggles */}
@@ -2424,38 +2355,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
           initialHex={colorModalTarget.value}
           onApply={(hex) => applyLiveCustomColors({ [colorModalTarget.key]: hex })}
           onClose={() => setColorModalTarget(null)}
-        />
-      )}
-
-      {/* Moon+ Background Texture & Blur Modal */}
-      {showBgGalleryModal && (
-        <BackgroundGalleryModal
-          bgColor={draftBg}
-          textColor={draftText}
-          texture={draftTexture}
-          customBgImage={draftCustomBgImg}
-          opacity={settings.backgroundTextureOpacity}
-          blur={settings.backgroundTextureBlur}
-          applyBgToLibrary={settings.applyBgToLibrary}
-          onToggleApplyBgToLibrary={(val) => onUpdate({ ...settings, applyBgToLibrary: val })}
-          onUpdateBackground={(patch) => {
-            if ('texture' in patch || 'customBgImage' in patch) {
-              applyLiveCustomColors({
-                texture: patch.texture ?? draftTexture,
-                customBgImage:
-                  'customBgImage' in patch ? patch.customBgImage : draftCustomBgImg,
-                textureOpacity: patch.opacity,
-                textureBlur: patch.blur,
-              });
-            } else {
-              onUpdate({
-                ...settings,
-                backgroundTextureOpacity: patch.opacity ?? settings.backgroundTextureOpacity,
-                backgroundTextureBlur: patch.blur ?? settings.backgroundTextureBlur,
-              });
-            }
-          }}
-          onClose={() => setShowBgGalleryModal(false)}
         />
       )}
     </div>

@@ -61,6 +61,11 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
         aria-label="Term and name replacement glossary"
         data-testid="glossary-drawer"
         className="w-full max-w-md h-full bf-ui-surface border-l flex flex-col"
+        style={{
+          paddingTop: 'var(--bf-safe-top)',
+          paddingBottom: 'var(--bf-safe-bottom)',
+          paddingRight: 'var(--bf-safe-right)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b bf-ui-border">

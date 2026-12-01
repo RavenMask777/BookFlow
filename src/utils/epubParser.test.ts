@@ -10,6 +10,11 @@ import {
   parseEpubFile,
   decodeXmlEntities,
 } from './epubParser';
+import {
+  LAZY_IMAGE_PLACEHOLDER_SRC,
+  hydrateChapterHtmlWithImageUrls,
+  stripInlineEpubImagesFromHtml,
+} from './imageAssetUrl';
 
 test('decodeXmlEntities decodes named, decimal, and hex entities accurately', () => {
   assert.equal(decodeXmlEntities('Tom &amp; Jerry&#8217;s &mdash; &ldquo;hi&rdquo;&#x2026;'), 'Tom & Jerry’s — “hi”…');
@@ -244,5 +249,71 @@ test('parseEpubFile extracts multiple dc:creator authors and produces determinis
     () => parseEpubFile(new TextEncoder().encode('garbage').buffer, 'bad.epub'),
     /valid EPUB archive/i
   );
+});
+
+test('parseEpubFile with inlineChapterImages: false stores binary Blobs and lazily hydrates chapter images', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`
+  );
+  zip.file(
+    'OEBPS/content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <metadata>
+        <dc:title>Illustrated Archive</dc:title>
+        <dc:creator>G. Doré</dc:creator>
+        <meta name="cover" content="cover-img"/>
+      </metadata>
+      <manifest>
+        <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+        <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+        <item id="plate1" href="images/plate1.png" media-type="image/png"/>
+      </manifest>
+      <spine><itemref idref="c1"/></spine>
+    </package>`
+  );
+  const fakePng = new Uint8Array(256);
+  fakePng.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  zip.file('OEBPS/images/cover.png', fakePng);
+  zip.file('OEBPS/images/plate1.png', fakePng);
+  zip.file(
+    'OEBPS/text/ch1.xhtml',
+    `<html><body><h1>Plate Gallery</h1><p><img src="../images/plate1.png" alt="Plate 1"/></p></body></html>`
+  );
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'illustrated.epub', { inlineChapterImages: false });
+
+  // Cover & plate stored as binary Blobs with empty dataUrl to avoid 1.33x base64 duplication
+  assert.ok(parsed.images.length >= 2);
+  for (const img of parsed.images) {
+    assert.equal(img.dataUrl, '');
+    assert.ok(img.blob instanceof Blob);
+    assert.equal(img.blob.size, 256);
+    assert.equal(img.byteSize, 256);
+  }
+
+  // Chapter HTML must carry placeholder src + data-epub-path (not bloated inline base64)
+  const plateChapter = parsed.chapters.find((c) => c.title === 'Plate Gallery');
+  assert.ok(plateChapter);
+  assert.equal(plateChapter.htmlContent.includes(LAZY_IMAGE_PLACEHOLDER_SRC), true);
+  assert.equal(plateChapter.htmlContent.includes('data-epub-path="OEBPS/images/plate1.png"'), true);
+
+  // Hydrate with an active blob: URL
+  const hydrated = hydrateChapterHtmlWithImageUrls(plateChapter.htmlContent, {
+    'OEBPS/images/plate1.png': 'blob:https://reader.local/plate1',
+  });
+  assert.equal(hydrated.includes('src="blob:https://reader.local/plate1"'), true);
+  assert.equal(hydrated.includes(LAZY_IMAGE_PLACEHOLDER_SRC), false);
+
+  // Strip oversized legacy inline data:image/... URIs from chapter HTML cleanly
+  const oversized = 'A'.repeat(2600);
+  const legacyHtml = `<p><img src="data:image/png;base64,${oversized}" data-epub-path="OEBPS/images/plate1.png" alt="Legacy"/></p>`;
+  const stripped = stripInlineEpubImagesFromHtml(legacyHtml);
+  assert.equal(stripped.changed, true);
+  assert.equal(stripped.html.includes(LAZY_IMAGE_PLACEHOLDER_SRC), true);
+  assert.equal(stripped.html.includes(oversized), false);
 });
 

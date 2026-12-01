@@ -1,5 +1,10 @@
-import { useCallback, useRef } from 'react';
-import { isNativeShell, setNativeBarsHidden } from '../utils/systemBars';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  isNativeShell,
+  setNativeBarsStyle,
+  setNativeBarsVisibility,
+  SystemBarsVisibility,
+} from '../utils/systemBars';
 
 /**
  * Ties the Android system bars to whatever the current screen wants.
@@ -10,16 +15,49 @@ import { isNativeShell, setNativeBarsHidden } from '../utils/systemBars';
  */
 export function useSystemBars() {
   const native = isNativeShell();
-  const lastApplied = useRef<boolean | null>(null);
+  const desiredVisibilityRef = useRef<SystemBarsVisibility | null>(null);
+  const lastAppliedLight = useRef<boolean | null>(null);
 
-  const setBarsHidden = useCallback(
-    (hidden: boolean) => {
-      if (!native || lastApplied.current === hidden) return;
-      lastApplied.current = hidden;
-      void setNativeBarsHidden(hidden);
+  const setBarsVisibility = useCallback(
+    (visibility: SystemBarsVisibility) => {
+      if (!native) return;
+      desiredVisibilityRef.current = visibility;
+      void setNativeBarsVisibility(visibility);
     },
     [native]
   );
 
-  return { isNativeShell: native, setBarsHidden };
+  const setBarsHidden = useCallback(
+    (hidden: boolean) => {
+      setBarsVisibility({ hideStatusBar: hidden, hideNavigationBar: hidden });
+    },
+    [setBarsVisibility]
+  );
+
+  const setBarsStyle = useCallback(
+    (isLightSurface: boolean) => {
+      if (!native || lastAppliedLight.current === isLightSurface) return;
+      lastAppliedLight.current = isLightSurface;
+      void setNativeBarsStyle(isLightSurface);
+    },
+    [native]
+  );
+
+  // Re-apply desired bars visibility when app resumes/regains focus (e.g. after Android shade pull)
+  useEffect(() => {
+    if (!native || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const resync = () => {
+      if (document.visibilityState === 'visible' && desiredVisibilityRef.current) {
+        void setNativeBarsVisibility(desiredVisibilityRef.current);
+      }
+    };
+    window.addEventListener('focus', resync);
+    document.addEventListener('visibilitychange', resync);
+    return () => {
+      window.removeEventListener('focus', resync);
+      document.removeEventListener('visibilitychange', resync);
+    };
+  }, [native]);
+
+  return { isNativeShell: native, setBarsVisibility, setBarsHidden, setBarsStyle };
 }

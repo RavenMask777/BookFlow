@@ -258,7 +258,7 @@ export async function processImageSrcForReader(
 
     const w = img.naturalWidth;
     const h = img.naturalHeight;
-    if (w < 8 || h < 8 || w > 3200 || h > 3200) {
+    if (w < 8 || h < 8 || w > 2400 || h > 2400 || w * h > 4_000_000) {
       return { src, mode: 'original' };
     }
 
@@ -284,7 +284,7 @@ export async function processImageSrcForReader(
       imgData.data.set(transformed);
       ctx.putImageData(imgData, 0, 0);
       const outUrl = canvas.toDataURL('image/png');
-      if (processedImageCache.size > 60) {
+      if (processedImageCache.size > 24) {
         const firstKey = processedImageCache.keys().next().value;
         if (firstKey) processedImageCache.delete(firstKey);
       }

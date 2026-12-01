@@ -13,8 +13,10 @@ import {
 import { DEFAULT_READER_SETTINGS, sanitizeReaderSettings } from './themes';
 import { resolveUiTheme } from './uiThemes';
 
+import { stripInlineEpubImagesFromHtml } from './imageAssetUrl';
+
 const DB_NAME = 'bookflow_offline_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORES = [
   'books',
@@ -27,6 +29,14 @@ const STORES = [
   'stats',
   'settings',
 ] as const;
+
+const BOOK_SCOPED_STORES: ReadonlySet<StoreName> = new Set([
+  'chapters',
+  'images',
+  'annotations',
+  'bookmarks',
+  'glossary',
+]);
 
 type StoreName = (typeof STORES)[number];
 
@@ -42,13 +52,23 @@ function openDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      for (const store of STORES) {
-        if (!db.objectStoreNames.contains(store)) {
-          if (store === 'progress' || store === 'stats') {
-            db.createObjectStore(store, { keyPath: 'bookId' });
+      const tx = req.transaction;
+      for (const storeName of STORES) {
+        let store: IDBObjectStore;
+        if (!db.objectStoreNames.contains(storeName)) {
+          if (storeName === 'progress' || storeName === 'stats') {
+            store = db.createObjectStore(storeName, { keyPath: 'bookId' });
           } else {
-            db.createObjectStore(store, { keyPath: 'id' });
+            store = db.createObjectStore(storeName, { keyPath: 'id' });
           }
+        } else if (tx) {
+          store = tx.objectStore(storeName);
+        } else {
+          continue;
+        }
+
+        if (BOOK_SCOPED_STORES.has(storeName) && !store.indexNames.contains('by_bookId')) {
+          store.createIndex('by_bookId', 'bookId', { unique: false });
         }
       }
     };
@@ -73,29 +93,76 @@ async function getAllFromStore<T>(storeName: StoreName): Promise<T[]> {
   }
 }
 
+async function getByBookIdFromStore<T extends { bookId: string }>(
+  storeName: StoreName,
+  bookId: string
+): Promise<T[]> {
+  try {
+    const db = await openDb();
+    return await new Promise<T[]>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+      if (store.indexNames.contains('by_bookId')) {
+        const req = store.index('by_bookId').getAll(IDBKeyRange.only(bookId));
+        req.onsuccess = () => resolve((req.result as T[]) || []);
+        req.onerror = () => reject(req.error);
+      } else {
+        const out: T[] = [];
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) {
+            resolve(out);
+            return;
+          }
+          const val = cursor.value as T;
+          if (val && val.bookId === bookId) out.push(val);
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      }
+    });
+  } catch {
+    const all = await getAllFromStore<T>(storeName);
+    return all.filter((item) => item.bookId === bookId);
+  }
+}
+
 async function putManyToStore<T extends Record<string, unknown>>(
   storeName: StoreName,
-  items: T[]
+  items: T[],
+  chunkSize = 0
 ): Promise<void> {
   if (items.length === 0) return;
   try {
     const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      for (const item of items) {
-        store.put(item);
+    const effectiveChunk = chunkSize > 0 ? chunkSize : items.length;
+    for (let offset = 0; offset < items.length; offset += effectiveChunk) {
+      const slice = items.slice(offset, offset + effectiveChunk);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const item of slice) {
+          store.put(item);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      if (offset + effectiveChunk < items.length) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    }
   } catch {
-    const existing = await getAllFromStore<T>(storeName);
-    const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
-    const map = new Map<string, T>();
-    for (const item of existing) map.set(String(item[key]), item);
-    for (const item of items) map.set(String(item[key]), item);
-    localStorage.setItem(`bf_${storeName}`, JSON.stringify(Array.from(map.values())));
+    try {
+      const existing = await getAllFromStore<T>(storeName);
+      const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
+      const map = new Map<string, T>();
+      for (const item of existing) map.set(String(item[key]), item);
+      for (const item of items) map.set(String(item[key]), item);
+      localStorage.setItem(`bf_${storeName}`, JSON.stringify(Array.from(map.values())));
+    } catch {
+      // Ignore localStorage quota failures in fallback environments
+    }
   }
 }
 
@@ -116,6 +183,44 @@ async function deleteFromStore(storeName: StoreName, keyVal: string): Promise<vo
   }
 }
 
+async function deleteByBookIdFromStore(storeName: StoreName, bookId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      if (store.indexNames.contains('by_bookId')) {
+        const req = store.index('by_bookId').openKeyCursor(IDBKeyRange.only(bookId));
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) return;
+          store.delete(cursor.primaryKey);
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      } else {
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) return;
+          const val = cursor.value as { bookId?: string };
+          if (val?.bookId === bookId) {
+            cursor.delete();
+          }
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    const existing = await getAllFromStore<Record<string, unknown>>(storeName);
+    const next = existing.filter((item) => String(item.bookId) !== bookId);
+    localStorage.setItem(`bf_${storeName}`, JSON.stringify(next));
+  }
+}
+
 export async function listBooks(): Promise<BookRecord[]> {
   const books = await getAllFromStore<BookRecord>('books');
   return books.sort((a, b) => b.lastReadAt - a.lastReadAt);
@@ -128,21 +233,22 @@ export async function saveImportedBook(
 ): Promise<void> {
   const nextChapterIds = new Set(chapters.map((c) => c.id));
   const nextImageIds = new Set(images.map((img) => img.id));
-  const [existingChapters, existingImages] = await Promise.all([
-    getAllFromStore<ChapterData>('chapters'),
-    getAllFromStore<BookImageAsset>('images'),
+  const [existingChapters, existingImageMetas] = await Promise.all([
+    getByBookIdFromStore<ChapterData>('chapters', book.id),
+    getBookImageMetas(book.id),
   ]);
   await Promise.all([
     ...existingChapters
-      .filter((c) => c.bookId === book.id && !nextChapterIds.has(c.id))
+      .filter((c) => !nextChapterIds.has(c.id))
       .map((c) => deleteFromStore('chapters', c.id)),
-    ...existingImages
-      .filter((img) => img.bookId === book.id && !nextImageIds.has(img.id))
+    ...existingImageMetas
+      .filter((img) => !nextImageIds.has(img.id))
       .map((img) => deleteFromStore('images', img.id)),
   ]);
   await putManyToStore('books', [book as unknown as Record<string, unknown>]);
-  await putManyToStore('chapters', chapters as unknown as Record<string, unknown>[]);
-  await putManyToStore('images', images as unknown as Record<string, unknown>[]);
+  // Chunk large chapter & binary image writes so 150MB EPUB imports stay well under IPC transaction limits
+  await putManyToStore('chapters', chapters as unknown as Record<string, unknown>[], 20);
+  await putManyToStore('images', images as unknown as Record<string, unknown>[], 10);
 }
 
 export async function updateBookRecord(book: BookRecord): Promise<void> {
@@ -157,35 +263,177 @@ export async function touchBookLastRead(bookId: string): Promise<void> {
 }
 
 export async function deleteBookAndAssets(bookId: string): Promise<void> {
-  await deleteFromStore('books', bookId);
-  await deleteFromStore('progress', bookId);
-  await deleteFromStore('stats', bookId);
-
-  const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
-    getAllFromStore<ChapterData>('chapters'),
-    getAllFromStore<BookImageAsset>('images'),
-    getAllFromStore<AnnotationItem>('annotations'),
-    getAllFromStore<BookmarkItem>('bookmarks'),
-    getAllFromStore<GlossaryRule>('glossary'),
-  ]);
-
   await Promise.all([
-    ...chapters.filter((c) => c.bookId === bookId).map((c) => deleteFromStore('chapters', c.id)),
-    ...images.filter((img) => img.bookId === bookId).map((img) => deleteFromStore('images', img.id)),
-    ...annotations.filter((a) => a.bookId === bookId).map((a) => deleteFromStore('annotations', a.id)),
-    ...bookmarks.filter((b) => b.bookId === bookId).map((b) => deleteFromStore('bookmarks', b.id)),
-    ...glossary.filter((g) => g.bookId === bookId).map((g) => deleteFromStore('glossary', g.id)),
+    deleteFromStore('books', bookId),
+    deleteFromStore('progress', bookId),
+    deleteFromStore('stats', bookId),
+    deleteByBookIdFromStore('chapters', bookId),
+    deleteByBookIdFromStore('images', bookId),
+    deleteByBookIdFromStore('annotations', bookId),
+    deleteByBookIdFromStore('bookmarks', bookId),
+    deleteByBookIdFromStore('glossary', bookId),
   ]);
 }
 
 export async function getBookChapters(bookId: string): Promise<ChapterData[]> {
-  const all = await getAllFromStore<ChapterData>('chapters');
-  return all.filter((c) => c.bookId === bookId).sort((a, b) => a.index - b.index);
+  const chapters = await getByBookIdFromStore<ChapterData>('chapters', bookId);
+  const sorted = chapters.sort((a, b) => a.index - b.index);
+  const slimmedUpdates: ChapterData[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const ch = sorted[i];
+    if (ch.htmlContent.includes('data:image/') && ch.htmlContent.includes('data-epub-path=')) {
+      const { html, changed } = stripInlineEpubImagesFromHtml(ch.htmlContent);
+      if (changed) {
+        const updated = { ...ch, htmlContent: html };
+        sorted[i] = updated;
+        slimmedUpdates.push(updated);
+      }
+    }
+  }
+  if (slimmedUpdates.length > 0) {
+    // Lazily persist stripped chapters back to IDB so legacy heavy imports never OOM again
+    void putManyToStore('chapters', slimmedUpdates as unknown as Record<string, unknown>[], 15);
+  }
+  return sorted;
 }
 
 export async function getBookImages(bookId: string): Promise<BookImageAsset[]> {
-  const all = await getAllFromStore<BookImageAsset>('images');
-  return all.filter((img) => img.bookId === bookId).sort((a, b) => a.chapterIndex - b.chapterIndex);
+  const imgs = await getByBookIdFromStore<BookImageAsset>('images', bookId);
+  return imgs.sort((a, b) => a.chapterIndex - b.chapterIndex);
+}
+
+/**
+ * Loads lightweight image metadata without materializing binary Blobs or multi-MB base64 strings
+ * in React state. Ideal for opening heavily illustrated 150MB+ EPUBs without OOM crashes.
+ */
+export async function getBookImageMetas(bookId: string): Promise<BookImageAsset[]> {
+  try {
+    const db = await openDb();
+    const metas = await new Promise<BookImageAsset[]>((resolve, reject) => {
+      const tx = db.transaction('images', 'readonly');
+      const store = tx.objectStore('images');
+      const out: BookImageAsset[] = [];
+      const req = store.indexNames.contains('by_bookId')
+        ? store.index('by_bookId').openCursor(IDBKeyRange.only(bookId))
+        : store.openCursor();
+
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve(out);
+          return;
+        }
+        const rec = cursor.value as BookImageAsset;
+        if (rec && rec.bookId === bookId) {
+          const keepSmallDataUrl =
+            !rec.blob && typeof rec.dataUrl === 'string' && rec.dataUrl.length <= 4096
+              ? rec.dataUrl
+              : '';
+          out.push({
+            id: rec.id,
+            bookId: rec.bookId,
+            chapterIndex: rec.chapterIndex,
+            chapterTitle: rec.chapterTitle,
+            href: rec.href,
+            fileName: rec.fileName,
+            mimeType: rec.mimeType,
+            dataUrl: keepSmallDataUrl,
+            byteSize: rec.byteSize,
+            width: rec.width,
+            height: rec.height,
+          });
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return metas.sort((a, b) => a.chapterIndex - b.chapterIndex);
+  } catch {
+    const list = await getBookImages(bookId);
+    return list.map((rec) => ({
+      id: rec.id,
+      bookId: rec.bookId,
+      chapterIndex: rec.chapterIndex,
+      chapterTitle: rec.chapterTitle,
+      href: rec.href,
+      fileName: rec.fileName,
+      mimeType: rec.mimeType,
+      dataUrl: !rec.blob && rec.dataUrl.length <= 4096 ? rec.dataUrl : '',
+      byteSize: rec.byteSize,
+      width: rec.width,
+      height: rec.height,
+    }));
+  }
+}
+
+export async function getBookImagesByHrefs(
+  bookId: string,
+  hrefs: string[]
+): Promise<BookImageAsset[]> {
+  const wanted = new Set(hrefs.filter(Boolean));
+  if (wanted.size === 0) return [];
+  try {
+    const db = await openDb();
+    return await new Promise<BookImageAsset[]>((resolve, reject) => {
+      const tx = db.transaction('images', 'readonly');
+      const store = tx.objectStore('images');
+      const out: BookImageAsset[] = [];
+      const req = store.indexNames.contains('by_bookId')
+        ? store.index('by_bookId').openCursor(IDBKeyRange.only(bookId))
+        : store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve(out);
+          return;
+        }
+        const rec = cursor.value as BookImageAsset;
+        if (rec && rec.bookId === bookId && wanted.has(rec.href)) {
+          out.push(rec);
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    const all = await getBookImages(bookId);
+    return all.filter((img) => wanted.has(img.href));
+  }
+}
+
+export async function getBookImagesByIds(
+  bookId: string,
+  ids: string[]
+): Promise<BookImageAsset[]> {
+  const wanted = new Set(ids.filter(Boolean));
+  if (wanted.size === 0) return [];
+  try {
+    const db = await openDb();
+    return await new Promise<BookImageAsset[]>((resolve, reject) => {
+      const tx = db.transaction('images', 'readonly');
+      const store = tx.objectStore('images');
+      const out: BookImageAsset[] = [];
+      const req = store.indexNames.contains('by_bookId')
+        ? store.index('by_bookId').openCursor(IDBKeyRange.only(bookId))
+        : store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          resolve(out);
+          return;
+        }
+        const rec = cursor.value as BookImageAsset;
+        if (rec && rec.bookId === bookId && wanted.has(rec.id)) {
+          out.push(rec);
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    const all = await getBookImages(bookId);
+    return all.filter((img) => wanted.has(img.id));
+  }
 }
 
 export async function getAllProgress(): Promise<Record<string, ReadingProgress>> {
@@ -211,8 +459,8 @@ export async function saveBookStats(stats: BookStats): Promise<void> {
 }
 
 export async function getBookAnnotations(bookId: string): Promise<AnnotationItem[]> {
-  const all = await getAllFromStore<AnnotationItem>('annotations');
-  return all.filter((a) => a.bookId === bookId).sort((a, b) => b.updatedAt - a.updatedAt);
+  const all = await getByBookIdFromStore<AnnotationItem>('annotations', bookId);
+  return all.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function saveAnnotation(item: AnnotationItem): Promise<void> {
@@ -224,8 +472,8 @@ export async function deleteAnnotation(id: string): Promise<void> {
 }
 
 export async function getBookBookmarks(bookId: string): Promise<BookmarkItem[]> {
-  const all = await getAllFromStore<BookmarkItem>('bookmarks');
-  return all.filter((b) => b.bookId === bookId).sort((a, b) => b.createdAt - a.createdAt);
+  const all = await getByBookIdFromStore<BookmarkItem>('bookmarks', bookId);
+  return all.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export async function saveBookmark(item: BookmarkItem): Promise<void> {
@@ -237,8 +485,8 @@ export async function deleteBookmark(id: string): Promise<void> {
 }
 
 export async function getBookGlossary(bookId: string): Promise<GlossaryRule[]> {
-  const all = await getAllFromStore<GlossaryRule>('glossary');
-  return all.filter((g) => g.bookId === bookId).sort((a, b) => a.createdAt - b.createdAt);
+  const all = await getByBookIdFromStore<GlossaryRule>('glossary', bookId);
+  return all.sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function saveGlossaryRule(rule: GlossaryRule): Promise<void> {

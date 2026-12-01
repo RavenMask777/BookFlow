@@ -1,5 +1,14 @@
 import JSZip from 'jszip';
 import { BookImageAsset, BookRecord, ChapterData } from '../types/bookflow';
+import {
+  downscaleImageBlobToDataUrl,
+  LAZY_IMAGE_PLACEHOLDER_SRC,
+  LAZY_IMAGE_SENTINEL,
+} from './imageAssetUrl';
+
+export interface ParseEpubOptions {
+  inlineChapterImages?: boolean;
+}
 
 export interface ParsedOpfManifestItem {
   id: string;
@@ -377,7 +386,7 @@ export function sanitizeAndScopeEpubCss(
       imageUrlByPath[resolved] ||
       fontUrlByPath[rawUrl] ||
       imageUrlByPath[rawUrl];
-    if (mapped && !/["'()\\<>\r\n]/.test(mapped)) {
+    if (mapped && mapped !== LAZY_IMAGE_SENTINEL && !/["'()\\<>\r\n]/.test(mapped)) {
       return `url("${mapped}")`;
     }
     return 'none';
@@ -485,35 +494,39 @@ export function sanitizeChapterHtml(
     return `<${tagName}${cleaned}>`;
   });
 
-  // Rewrite <img src="..."> to extracted safe offline data URLs
+  // Rewrite <img src="..."> to extracted safe offline data URLs or lazy asset placeholders
   html = html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
     const src = getAttr(attrs, 'src');
     if (!src) return full;
     const resolved = resolveRelativePath(chapterBaseDir, safeDecodeUriComponent(src));
-    const mapped = imageUrlByPath[resolved] || imageUrlByPath[src];
+    const matchedKey = imageUrlByPath[resolved] ? resolved : imageUrlByPath[src] ? src : null;
+    const mapped = matchedKey ? imageUrlByPath[matchedKey] : undefined;
     if (mapped) {
       const cleanedAttrs = attrs
         .replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '')
         .trim();
-      return `<img ${cleanedAttrs} src="${escapeAttrValue(mapped)}" data-epub-path="${escapeAttrValue(resolved)}" loading="lazy" />`.replace(/\s+/g, ' ');
+      const emitSrc = mapped === LAZY_IMAGE_SENTINEL ? LAZY_IMAGE_PLACEHOLDER_SRC : mapped;
+      return `<img ${cleanedAttrs} src="${escapeAttrValue(emitSrc)}" data-epub-path="${escapeAttrValue(matchedKey!)}" loading="lazy" />`.replace(/\s+/g, ' ');
     }
     return full;
   });
 
-  // Rewrite <svg><image xlink:href="..." / href="..."> to extracted offline data URLs
+  // Rewrite <svg><image xlink:href="..." / href="..."> to extracted offline data URLs or lazy placeholders
   html = html.replace(/<image\b([^>]*)>/gi, (full, attrs: string) => {
     const xlinkHref = getAttr(attrs, 'xlink:href');
     const plainHref = getAttr(attrs, 'href');
     const rawRef = xlinkHref || plainHref;
     if (!rawRef) return full;
     const resolved = resolveRelativePath(chapterBaseDir, safeDecodeUriComponent(rawRef));
-    const mapped = imageUrlByPath[resolved] || imageUrlByPath[rawRef];
+    const matchedKey = imageUrlByPath[resolved] ? resolved : imageUrlByPath[rawRef] ? rawRef : null;
+    const mapped = matchedKey ? imageUrlByPath[matchedKey] : undefined;
     if (mapped) {
       const stripped = attrs
         .replace(/\bxlink:href\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .replace(/\bhref\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .trim();
-      return `<image ${stripped} href="${escapeAttrValue(mapped)}" xlink:href="${escapeAttrValue(mapped)}" data-epub-path="${escapeAttrValue(resolved)}" />`.replace(/\s+/g, ' ');
+      const emitSrc = mapped === LAZY_IMAGE_SENTINEL ? LAZY_IMAGE_PLACEHOLDER_SRC : mapped;
+      return `<image ${stripped} href="${escapeAttrValue(emitSrc)}" xlink:href="${escapeAttrValue(emitSrc)}" data-epub-path="${escapeAttrValue(matchedKey!)}" />`.replace(/\s+/g, ' ');
     }
     return full;
   });
@@ -620,7 +633,9 @@ function computeEpubContentId(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  for (let i = 0; i < bytes.length; i++) {
+  // Exact byte hashing up to 512KB; strided uniform sampling above 512KB keeps 150MB EPUB IDs <2ms
+  const step = bytes.length > 512 * 1024 ? Math.max(1, Math.floor(bytes.length / 262144)) : 1;
+  for (let i = 0; i < bytes.length; i += step) {
     const b = bytes[i];
     h1 ^= b;
     h1 = Math.imul(h1, 0x01000193) >>> 0;
@@ -630,14 +645,40 @@ function computeEpubContentId(buffer: ArrayBuffer): string {
   return `epub_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${bytes.length.toString(36)}`;
 }
 
+async function resolveCssSmallImageUrls(
+  rawCss: string,
+  cssBaseDir: string,
+  imageAssetsMap: Record<string, BookImageAsset>,
+  baseMap: Record<string, string>,
+  cache: Record<string, string>
+): Promise<Record<string, string>> {
+  if (!rawCss || !/url\(/i.test(rawCss)) return baseMap;
+  const urlMatches = rawCss.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi);
+  for (const m of urlMatches) {
+    const rawUrl = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!rawUrl || /^(data:|https?:|mailto:|javascript:)/i.test(rawUrl)) continue;
+    const resolved = resolveRelativePath(cssBaseDir, safeDecodeUriComponent(rawUrl));
+    if (!resolved || cache[resolved]) continue;
+    const asset = imageAssetsMap[resolved] || imageAssetsMap[rawUrl];
+    if (asset && asset.blob && asset.blob.size <= 256 * 1024) {
+      const buf = await asset.blob.arrayBuffer();
+      cache[resolved] = arrayBufferToDataUrl(buf, asset.mimeType || inferMimeType(resolved));
+    }
+  }
+  return Object.keys(cache).length > 0 ? { ...baseMap, ...cache } : baseMap;
+}
+
 export async function parseEpubFile(
   buffer: ArrayBuffer,
-  fileName: string
+  fileName: string,
+  options?: ParseEpubOptions
 ): Promise<{
   book: BookRecord;
   chapters: ChapterData[];
   images: BookImageAsset[];
 }> {
+  const inlineChapterImages = options?.inlineChapterImages ?? true;
+
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(buffer);
@@ -672,6 +713,8 @@ export async function parseEpubFile(
   // 1. Extract all image resources referenced in manifest
   const imageUrlByPath: Record<string, string> = {};
   const imageAssetsMap: Record<string, BookImageAsset> = {};
+  const cssImageCache: Record<string, string> = {};
+  let extractedImgCount = 0;
 
   for (const item of Object.values(opf.manifestById)) {
     if (item.mediaType.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(item.href)) {
@@ -679,19 +722,45 @@ export async function parseEpubFile(
       if (zipFile) {
         const imgBuf = await zipFile.async('arraybuffer');
         const mime = item.mediaType || inferMimeType(item.href);
-        const dataUrl = arrayBufferToDataUrl(imgBuf, mime);
-        imageUrlByPath[item.href] = dataUrl;
+        const safeBuf = mime === 'image/svg+xml' ? sanitizeSvgBuffer(imgBuf) : imgBuf;
         const shortName = item.href.split('/').pop() || 'illustration';
-        imageAssetsMap[item.href] = {
-          id: `img_${bookId}_${Object.keys(imageAssetsMap).length}`,
-          bookId,
-          chapterIndex: 0,
-          chapterTitle: 'Book Asset',
-          href: item.href,
-          fileName: shortName,
-          mimeType: mime,
-          dataUrl,
-        };
+        const canUseBlob = !inlineChapterImages && typeof Blob !== 'undefined';
+
+        if (canUseBlob) {
+          const blob = new Blob([safeBuf], { type: mime });
+          imageUrlByPath[item.href] = LAZY_IMAGE_SENTINEL;
+          imageAssetsMap[item.href] = {
+            id: `img_${bookId}_${extractedImgCount}`,
+            bookId,
+            chapterIndex: 0,
+            chapterTitle: 'Book Asset',
+            href: item.href,
+            fileName: shortName,
+            mimeType: mime,
+            dataUrl: '',
+            blob,
+            byteSize: safeBuf.byteLength,
+          };
+        } else {
+          const dataUrl = arrayBufferToDataUrl(safeBuf, mime);
+          imageUrlByPath[item.href] = dataUrl;
+          imageAssetsMap[item.href] = {
+            id: `img_${bookId}_${extractedImgCount}`,
+            bookId,
+            chapterIndex: 0,
+            chapterTitle: 'Book Asset',
+            href: item.href,
+            fileName: shortName,
+            mimeType: mime,
+            dataUrl,
+            byteSize: safeBuf.byteLength,
+          };
+        }
+
+        extractedImgCount++;
+        if (extractedImgCount % 15 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
       }
     }
   }
@@ -723,10 +792,20 @@ export async function parseEpubFile(
       const zipFile = findZipEntry(zip, item.href);
       if (zipFile) {
         const rawCss = await zipFile.async('text');
+        const cssBaseDir = getParentDir(item.href);
+        const cssImgMap = inlineChapterImages
+          ? imageUrlByPath
+          : await resolveCssSmallImageUrls(
+              rawCss,
+              cssBaseDir,
+              imageAssetsMap,
+              imageUrlByPath,
+              cssImageCache
+            );
         const { css, fontFamilies } = sanitizeAndScopeEpubCss(
           rawCss,
-          getParentDir(item.href),
-          imageUrlByPath,
+          cssBaseDir,
+          cssImgMap,
           fontUrlByPath
         );
         if (css) cssSegments.push(css);
@@ -756,10 +835,19 @@ export async function parseEpubFile(
     );
 
     if (extractedStyleCss) {
+      const cssImgMap = inlineChapterImages
+        ? imageUrlByPath
+        : await resolveCssSmallImageUrls(
+            extractedStyleCss,
+            chapterBaseDir,
+            imageAssetsMap,
+            imageUrlByPath,
+            cssImageCache
+          );
       const { css, fontFamilies } = sanitizeAndScopeEpubCss(
         extractedStyleCss,
         chapterBaseDir,
-        imageUrlByPath,
+        cssImgMap,
         fontUrlByPath
       );
       if (css) cssSegments.push(css);
@@ -790,7 +878,7 @@ export async function parseEpubFile(
     // Tag images discovered inside this chapter with their chapter index & title
     const imgPathMatches = finalHtml.matchAll(/data-epub-path="([^"]+)"/g);
     for (const m of imgPathMatches) {
-      const pathKey = m[1];
+      const pathKey = decodeXmlEntities(m[1]);
       if (imageAssetsMap[pathKey]) {
         imageAssetsMap[pathKey].chapterIndex = chapterIndex;
         imageAssetsMap[pathKey].chapterTitle = chapterTitle;
@@ -807,6 +895,10 @@ export async function parseEpubFile(
       plainText,
       wordCount,
     });
+
+    if (i > 0 && i % 15 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   if (chapters.length === 0) {
@@ -815,30 +907,37 @@ export async function parseEpubFile(
 
   // Ensure a Cover Page chapter starts the book when cover image exists in OPF
   const coverImagePath =
-    (opf.coverHref && imageUrlByPath[opf.coverHref] ? opf.coverHref : null) ||
-    Object.keys(imageUrlByPath).find((k) => /cover/i.test(k)) ||
+    (opf.coverHref && imageAssetsMap[opf.coverHref] ? opf.coverHref : null) ||
+    Object.keys(imageAssetsMap).find((k) => /cover/i.test(k)) ||
     null;
-  const coverUrl =
-    (coverImagePath && imageUrlByPath[coverImagePath]) ||
-    Object.values(imageAssetsMap)[0]?.dataUrl ||
-    '';
+  const coverAsset =
+    (coverImagePath && imageAssetsMap[coverImagePath]) ||
+    Object.values(imageAssetsMap)[0] ||
+    null;
+
+  let coverUrl = coverAsset?.dataUrl || '';
+  if (!coverUrl && coverAsset?.blob) {
+    coverUrl = await downscaleImageBlobToDataUrl(coverAsset.blob, 420, 620, 0.82);
+  }
 
   const firstChapterHasCover =
     Boolean(coverImagePath && chapters[0].htmlContent.includes(coverImagePath)) ||
     /^cover$/i.test(chapters[0].title.trim());
 
-  if (coverImagePath && coverUrl && !firstChapterHasCover) {
+  if (coverImagePath && coverAsset && !firstChapterHasCover) {
     const cleanTitleAttr = escapeAttrValue(
       opf.title !== 'Untitled Book' ? opf.title : fileName.replace(/\.epub$/i, '')
     );
     const coverPathAttr = coverImagePath ? ` data-epub-path="${escapeAttrValue(coverImagePath)}"` : '';
+    const coverChapterImgSrc =
+      !inlineChapterImages && coverAsset.blob ? LAZY_IMAGE_PLACEHOLDER_SRC : coverUrl;
     const coverChapter: ChapterData = {
       id: `${bookId}::0`,
       bookId,
       index: 0,
       href: '__cover__.xhtml',
       title: 'Cover',
-      htmlContent: `<div class="bf-cover-page"><img src="${escapeAttrValue(coverUrl)}"${coverPathAttr} data-bf-cover="true" alt="${cleanTitleAttr} Cover" /></div>`,
+      htmlContent: `<div class="bf-cover-page"><img src="${escapeAttrValue(coverChapterImgSrc)}"${coverPathAttr} data-bf-cover="true" alt="${cleanTitleAttr} Cover" /></div>`,
       plainText: '',
       wordCount: 0,
     };

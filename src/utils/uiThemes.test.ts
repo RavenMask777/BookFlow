@@ -150,4 +150,11 @@ test('sanitizeReaderSettings clamps out-of-range numbers, rejects NaN, and valid
   assert.equal(dirty.statusBar.align, 'center');
   assert.equal(dirty.statusBar.position, 'bottom');
   assert.equal(dirty.statusBar.fontSize, 18);
+
+  const decimalAndRight = sanitizeReaderSettings({
+    fontSize: 19.5,
+    textAlign: 'right',
+  });
+  assert.equal(decimalAndRight.fontSize, 20);
+  assert.equal(decimalAndRight.textAlign, 'right');
 });

@@ -450,4 +450,86 @@ export function toggleShelfFilter(current: ShelfFilter, target: ShelfFilter): Sh
   return target;
 }
 
+export interface ChromeTapDecision {
+  action: 'dismiss' | 'open' | 'absorb' | 'none';
+  nextLastTapAt: number;
+  nextDismissedAt: number;
+}
+
+/**
+ * Coordinates center tap / double-tap transitions for the reader chrome menu & system bars.
+ * Guarantees that double-clicking/tapping to dismiss an open menu never re-opens it on click #2.
+ */
+export function decideChromeTapAction(params: {
+  showChrome: boolean;
+  isDoubleTap: boolean;
+  now: number;
+  lastTapAt: number;
+  lastDismissedAt: number;
+  doubleTapWindowMs?: number;
+  dismissCooldownMs?: number;
+}): ChromeTapDecision {
+  const doubleWindow = params.doubleTapWindowMs ?? 320;
+  const dismissCooldown = params.dismissCooldownMs ?? 380;
+
+  if (params.showChrome) {
+    return {
+      action: 'dismiss',
+      nextLastTapAt: 0,
+      nextDismissedAt: params.now,
+    };
+  }
+
+  if (params.lastDismissedAt > 0 && params.now - params.lastDismissedAt < dismissCooldown) {
+    return {
+      action: 'absorb',
+      nextLastTapAt: 0,
+      nextDismissedAt: params.lastDismissedAt,
+    };
+  }
+
+  const rapidRepeat =
+    params.isDoubleTap ||
+    (params.lastTapAt > 0 && params.now - params.lastTapAt < doubleWindow);
+
+  if (rapidRepeat) {
+    return {
+      action: 'open',
+      nextLastTapAt: 0,
+      nextDismissedAt: params.lastDismissedAt,
+    };
+  }
+
+  return {
+    action: 'none',
+    nextLastTapAt: params.now,
+    nextDismissedAt: params.lastDismissedAt,
+  };
+}
+
+export function clampFontSizeInt(val: number, min = 10, max = 36): number {
+  if (!Number.isFinite(val)) return 18;
+  return Math.min(max, Math.max(min, Math.round(val)));
+}
+
+export function fontSizeFromScrollTop(
+  scrollTop: number,
+  itemHeight: number,
+  min = 10,
+  max = 36
+): number {
+  const safeHeight = Math.max(1, itemHeight);
+  const offsetIndex = Math.round((Number.isFinite(scrollTop) ? scrollTop : 0) / safeHeight);
+  return Math.min(max, Math.max(min, min + offsetIndex));
+}
+
+export function scrollTopForFontSize(
+  value: number,
+  itemHeight: number,
+  min = 10,
+  max = 36
+): number {
+  const clamped = clampFontSizeInt(value, min, max);
+  return (clamped - min) * Math.max(1, itemHeight);
+}
 

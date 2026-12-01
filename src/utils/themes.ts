@@ -127,6 +127,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   marginBottom: 32,
   twoColumnOnWide: false,
   fullScreenOnRead: true,
+  hideNotificationPanel: true,
   themeId: 'starry-night',
   customThemes: [],
   customFonts: [],
@@ -244,6 +245,10 @@ export function sanitizeReaderSettings(
   return {
     ...d,
     ...raw,
+    hideNotificationPanel:
+      typeof raw.hideNotificationPanel === 'boolean'
+        ? raw.hideNotificationPanel
+        : d.hideNotificationPanel,
     readingMode: raw.readingMode === 'paged' ? 'paged' : 'vertical',
     pageAnimation:
       raw.pageAnimation === 'curl' ||
@@ -257,12 +262,13 @@ export function sanitizeReaderSettings(
     textAlign:
       raw.textAlign === 'epub-default' ||
       raw.textAlign === 'left' ||
-      raw.textAlign === 'justify' ||
-      raw.textAlign === 'center'
+      raw.textAlign === 'center' ||
+      raw.textAlign === 'right' ||
+      raw.textAlign === 'justify'
         ? raw.textAlign
         : d.textAlign,
     fontFamily,
-    fontSize: clampNumber(raw.fontSize, 10, 36, d.fontSize),
+    fontSize: Math.round(clampNumber(raw.fontSize, 10, 36, d.fontSize)),
     fontScale: clampNumber(raw.fontScale, 0.7, 2.0, d.fontScale),
     lineHeight: clampNumber(raw.lineHeight, 1.0, 3.0, d.lineHeight),
     paragraphSpacing: clampNumber(raw.paragraphSpacing, 0, 3.0, d.paragraphSpacing),

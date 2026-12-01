@@ -211,6 +211,11 @@
 .bookflow-reader-prose.bf-align-override h1,
 .bookflow-reader-prose.bf-align-override h2,
 .bookflow-reader-prose.bf-align-override h3,
+.bookflow-reader-prose.bf-align-override h4,
+.bookflow-reader-prose.bf-align-override h5,
+.bookflow-reader-prose.bf-align-override h6,
+.bookflow-reader-prose.bf-align-override li,
+.bookflow-reader-prose.bf-align-override figcaption,
 .bookflow-reader-prose.bf-align-override blockquote {
   text-align: var(--bf-align-override) !important;
 }

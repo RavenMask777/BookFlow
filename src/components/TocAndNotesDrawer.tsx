@@ -8,8 +8,6 @@ import {
   Download,
   Highlighter,
   Image as ImageIcon,
-  Search,
-  Settings,
   Trash2,
 } from 'lucide-react';
 import {
@@ -18,6 +16,8 @@ import {
   BookmarkItem,
   ChapterData,
 } from '../types/bookflow';
+import { useBookImageUrls } from '../hooks/useBookImageUrls';
+import { getBookImagesByIds } from '../utils/storageDb';
 
 interface TocAndNotesDrawerProps {
   bookTitle: string;
@@ -32,8 +32,6 @@ interface TocAndNotesDrawerProps {
   onJumpToAnnotation: (annotation: AnnotationItem) => void;
   onEditAnnotation: (annotation: AnnotationItem) => void;
   onDeleteAnnotation: (id: string) => void;
-  onOpenSearch: () => void;
-  onOpenSettings: () => void;
   onOpenFullGallery: () => void;
   onClose: () => void;
 }
@@ -51,13 +49,12 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
   onJumpToAnnotation,
   onEditAnnotation,
   onDeleteAnnotation,
-  onOpenSearch,
-  onOpenSettings,
   onOpenFullGallery,
   onClose,
 }) => {
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'notes' | 'images'>('toc');
   const [reverseOrder, setReverseOrder] = useState(false);
+  const [imagesPage, setImagesPage] = useState(0);
 
   const displayedChapters = useMemo(
     () => (reverseOrder ? [...chapters].reverse() : chapters),
@@ -66,13 +63,43 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
 
   const currentChapter = chapters[currentChapterIndex];
 
-  const handleExportImage = (img: BookImageAsset) => {
+  const imagesPerPage = 12;
+  const totalImagePages = Math.max(1, Math.ceil(images.length / imagesPerPage));
+  const clampedImagePage = Math.min(imagesPage, totalImagePages - 1);
+  const visibleImages = useMemo(
+    () =>
+      tab === 'images'
+        ? images.slice(clampedImagePage * imagesPerPage, (clampedImagePage + 1) * imagesPerPage)
+        : [],
+    [tab, images, clampedImagePage]
+  );
+  const imageBookId = images[0]?.bookId || '';
+  const imageUrlMap = useBookImageUrls(imageBookId, visibleImages);
+
+  const handleExportImage = async (img: BookImageAsset) => {
+    let href = imageUrlMap[img.id] || img.dataUrl;
+    let revokeLater: string | null = null;
+    if (!href && img.bookId) {
+      const fetched = await getBookImagesByIds(img.bookId, [img.id]);
+      const match = fetched[0];
+      if (match?.blob && typeof URL !== 'undefined') {
+        href = URL.createObjectURL(match.blob);
+        revokeLater = href;
+      } else if (match?.dataUrl) {
+        href = match.dataUrl;
+      }
+    }
+    if (!href) return;
+
     const a = document.createElement('a');
-    a.href = img.dataUrl;
+    a.href = href;
     a.download = img.fileName || `bookflow-${img.id}.jpg`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    if (revokeLater) {
+      window.setTimeout(() => URL.revokeObjectURL(revokeLater!), 2000);
+    }
   };
 
   useEffect(() => {
@@ -94,6 +121,11 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
         aria-label="Contents and notes"
         data-testid="toc-drawer"
         className="w-full max-w-sm h-full bf-ui-surface border-r flex flex-col"
+        style={{
+          paddingTop: 'var(--bf-safe-top)',
+          paddingBottom: 'var(--bf-safe-bottom)',
+          paddingLeft: 'var(--bf-safe-left)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header with Back Arrow, Book Title, and Reverse Sort */}
@@ -318,42 +350,75 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-2.5">
-                    {images.map((img) => (
-                      <div
-                        key={img.id}
-                        className="rounded-xl border bf-ui-card overflow-hidden flex flex-col"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onOpenFullGallery();
-                          }}
-                          className="aspect-square w-full overflow-hidden bg-black/30"
+                    {visibleImages.map((img) => {
+                      const thumbUrl = imageUrlMap[img.id] || img.dataUrl;
+                      return (
+                        <div
+                          key={img.id}
+                          className="rounded-xl border bf-ui-card overflow-hidden flex flex-col"
                         >
-                          <img
-                            src={img.dataUrl}
-                            alt={img.fileName}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover hover:scale-105 transition-transform"
-                          />
-                        </button>
-                        <div className="px-2 py-1.5 flex items-center justify-between gap-1">
-                          <span className="text-[10px] bf-ui-muted truncate">
-                            {img.fileName}
-                          </span>
                           <button
                             type="button"
-                            aria-label={`Export ${img.fileName}`}
-                            onClick={() => handleExportImage(img)}
-                            className="h-7 w-7 flex items-center justify-center rounded bf-ui-muted bf-ui-hover hover:bf-ui-accent shrink-0"
+                            onClick={() => {
+                              onClose();
+                              onOpenFullGallery();
+                            }}
+                            className="aspect-square w-full overflow-hidden bg-black/30"
                           >
-                            <Download className="h-3.5 w-3.5" />
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={img.fileName}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover hover:scale-105 transition-transform"
+                              />
+                            ) : (
+                              <div className="h-full w-full flex items-center justify-center text-[10px] bf-ui-muted">
+                                Loading...
+                              </div>
+                            )}
                           </button>
+                          <div className="px-2 py-1.5 flex items-center justify-between gap-1">
+                            <span className="text-[10px] bf-ui-muted truncate">
+                              {img.fileName}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Export ${img.fileName}`}
+                              onClick={() => void handleExportImage(img)}
+                              className="h-7 w-7 flex items-center justify-center rounded bf-ui-muted bf-ui-hover hover:bf-ui-accent shrink-0"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                  {totalImagePages > 1 && (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        disabled={clampedImagePage <= 0}
+                        onClick={() => setImagesPage((p) => Math.max(0, p - 1))}
+                        className="px-2.5 py-1 rounded-lg border bf-ui-option disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <span className="text-[11px] bf-ui-muted tabular-nums">
+                        {clampedImagePage + 1} / {totalImagePages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={clampedImagePage + 1 >= totalImagePages}
+                        onClick={() => setImagesPage((p) => Math.min(totalImagePages - 1, p + 1))}
+                        className="px-2.5 py-1 rounded-lg border bf-ui-option disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -370,34 +435,10 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
           )}
         </div>
 
-        {/* Drawer Footer: Current chapter summary + Search + Settings */}
-        <div className="px-3 py-2 border-t bf-ui-border bf-ui-card rounded-none flex items-center justify-between gap-2">
+        {/* Drawer Footer: Current chapter summary */}
+        <div className="px-4 py-2.5 border-t bf-ui-border bf-ui-card rounded-none flex items-center justify-between gap-2">
           <div className="text-xs bf-ui-muted truncate tabular-nums">
             {currentChapter?.title || 'Chapter'} ({currentChapterIndex + 1}/{chapters.length})
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              aria-label="Search book from drawer"
-              onClick={() => {
-                onClose();
-                onOpenSearch();
-              }}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:bf-ui-text transition"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Open reader options from drawer"
-              onClick={() => {
-                onClose();
-                onOpenSettings();
-              }}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover hover:bf-ui-text transition"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
           </div>
         </div>
       </aside>

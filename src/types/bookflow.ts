@@ -1,6 +1,6 @@
 export type ReadingMode = 'vertical' | 'paged';
 export type PageAnimation = 'curl' | 'slide' | 'cover' | 'fade' | 'shift' | 'instant';
-export type TextAlignMode = 'epub-default' | 'left' | 'justify' | 'center';
+export type TextAlignMode = 'epub-default' | 'left' | 'center' | 'right' | 'justify';
 export type UiThemeStyle = 'material-you' | 'tonal' | 'crisp';
 export type HighlightStyle = 'fill' | 'underline' | 'strike' | 'wavy';
 export type TextureMode = 'none' | 'starry' | 'paper' | 'custom';
@@ -106,6 +106,8 @@ export interface BookImageAsset {
   fileName: string;
   mimeType: string;
   dataUrl: string;
+  blob?: Blob;
+  byteSize?: number;
   width?: number;
   height?: number;
 }
@@ -214,6 +216,7 @@ export interface ReaderSettings {
   marginBottom: number;
   twoColumnOnWide: boolean;
   fullScreenOnRead: boolean;
+  hideNotificationPanel: boolean;
   themeId: string;
   customThemes: ReaderTheme[];
   customFonts: CustomFontAsset[];

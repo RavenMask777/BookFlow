@@ -33,7 +33,7 @@ import {
   getBookBookmarks,
   getBookChapters,
   getBookGlossary,
-  getBookImages,
+  getBookImageMetas,
   getReaderSettings,
   importPortableBackup,
   listBooks,
@@ -48,6 +48,7 @@ import {
   updateBookRecord,
 } from './utils/storageDb';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars';
 import { BookshelfView } from './components/BookshelfView';
 import { ReaderView } from './components/ReaderView';
 
@@ -80,12 +81,25 @@ export default function App() {
     }
     document.documentElement.dataset.uiStyle = resolved.style;
     document.documentElement.dataset.uiMode = resolved.isLight ? 'light' : 'dark';
-  }, [settings.uiTheme]);
+    if (!activeBook) {
+      const showHomeBars = () => {
+        void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
+        void setNativeBarsStyle(resolved.isLight);
+      };
+      showHomeBars();
+      window.addEventListener('focus', showHomeBars);
+      document.addEventListener('visibilitychange', showHomeBars);
+      return () => {
+        window.removeEventListener('focus', showHomeBars);
+        document.removeEventListener('visibilitychange', showHomeBars);
+      };
+    }
+  }, [settings.uiTheme, activeBook]);
 
   const openBook = useCallback(async (book: BookRecord) => {
     const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
       getBookChapters(book.id),
-      getBookImages(book.id),
+      getBookImageMetas(book.id),
       getBookAnnotations(book.id),
       getBookBookmarks(book.id),
       getBookGlossary(book.id),
@@ -133,7 +147,7 @@ export default function App() {
     setImportError(null);
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = await parseEpubFile(buffer, file.name);
+      const parsed = await parseEpubFile(buffer, file.name, { inlineChapterImages: false });
       const existing = books.find((b) => b.id === parsed.book.id);
       const bookToSave: BookRecord = existing
         ? {
@@ -308,6 +322,12 @@ export default function App() {
           onBackToLibrary={async () => {
             await flushPendingReaderSettings();
             setActiveBook(null);
+            setActiveChapters([]);
+            setActiveImages([]);
+            setActiveAnnotations([]);
+            setActiveBookmarks([]);
+            setActiveGlossary([]);
+            void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
             setBooks(await listBooks());
           }}
         />
@@ -335,7 +355,10 @@ export default function App() {
       {!isOnline && !activeBook && (
         <div
           className="fixed bottom-4 left-4 z-50 rounded-xl bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-lg"
-          style={{ bottom: 'calc(1rem + var(--bf-safe-bottom))' }}
+          style={{
+            bottom: 'calc(1rem + var(--bf-safe-bottom))',
+            left: 'calc(1rem + var(--bf-safe-left))',
+          }}
         >
           Offline Mode — Reading from local storage
         </div>
@@ -344,7 +367,10 @@ export default function App() {
       {appToast && (
         <div
           className="fixed bottom-4 right-4 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl"
-          style={{ bottom: 'calc(1rem + var(--bf-safe-bottom))' }}
+          style={{
+            bottom: 'calc(1rem + var(--bf-safe-bottom))',
+            right: 'calc(1rem + var(--bf-safe-right))',
+          }}
         >
           {appToast}
         </div>

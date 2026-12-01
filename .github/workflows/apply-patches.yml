@@ -55,20 +55,36 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
 
+          files=()
           if [ -n "${REQUESTED// /}" ]; then
-            files="$REQUESTED"
+            read -r -a requested_arr <<< "$REQUESTED"
+            for f in "${requested_arr[@]}"; do
+              case "$f" in
+                /*|*..*|*'*'*|*'?'*)
+                  echo "::error title=Invalid patch path::Unsafe patch path '$f'"
+                  exit 1
+                  ;;
+              esac
+              files+=("$f")
+            done
           else
-            files=$(printf '%s\n' patches/*.patch patches/*.diff | sort | tr '\n' ' ')
+            while IFS= read -r line; do
+              [ -n "$line" ] && files+=("$line")
+            done < <(printf '%s\n' patches/*.patch patches/*.diff | sort)
           fi
 
-          if [ -z "${files// /}" ]; then
+          if [ ${#files[@]} -eq 0 ]; then
             echo "::error title=No patches found::Put patch files in patches/ or list them in the 'patches' input."
             exit 1
           fi
 
           echo "will try, in this order:"
-          for f in $files; do echo "  - $f"; done
-          echo "files=$files" >> "$GITHUB_OUTPUT"
+          for f in "${files[@]}"; do echo "  - $f"; done
+          {
+            echo "files<<EOF_PATCH_LIST"
+            printf '%s\n' "${files[@]}"
+            echo "EOF_PATCH_LIST"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Apply the patches
         id: apply
@@ -83,7 +99,8 @@ jobs:
           skipped=()
           failed=()
 
-          for f in $FILES; do
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
             if [ ! -f "$f" ]; then
               echo "::error file=$f::file not found"
               failed+=("$f (missing)")
@@ -111,15 +128,19 @@ jobs:
               echo "applied: $f"
             fi
             applied+=("$f")
-          done
+          done <<< "$FILES"
+
+          applied_str="${applied[*]:-}"
+          skipped_str="${skipped[*]:-}"
+          failed_str="${failed[*]:-}"
 
           {
             echo "applied_count=${#applied[@]}"
             echo "skipped_count=${#skipped[@]}"
             echo "failed_count=${#failed[@]}"
-            echo "applied_list=$(printf '%s ' "${applied[@]:-}")"
-            echo "skipped_list=$(printf '%s ' "${skipped[@]:-}")"
-            echo "failed_list=$(printf '%s ' "${failed[@]:-}")"
+            echo "applied_list=${applied_str}"
+            echo "skipped_list=${skipped_str}"
+            echo "failed_list=${failed_str}"
           } >> "${GITHUB_OUTPUT:-/dev/null}"
 
           {
@@ -159,7 +180,9 @@ jobs:
           set -euo pipefail
           bun install --frozen-lockfile
           bun run lint
-          echo "typecheck passed — safe to commit"
+          bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
+          bun run build
+          echo "typecheck, tests, and build passed — safe to commit"
 
       - name: Commit
         id: commit
@@ -219,13 +242,9 @@ jobs:
           BASE: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          pr_body=$(printf 'Applied by the **Apply patches** workflow from `patches/`.\n\nFiles: `%s`\n\nThe patched tree passed typecheck, unit tests, and build before this commit was made.\nMerge it, then tag a release to rebuild the APK.\n' "$APPLIED")
           gh pr create \
             --base "$BASE" \
             --head "$BRANCH" \
             --title "chore: apply ${APPLIED}" \
-            --body "Applied by the **Apply patches** workflow from \`patches/\`.
-
-          Files: \`${APPLIED}\`
-
-          The patched tree passed \`bun run lint\` before this commit was made.
-          Merge it, then tag a release to rebuild the APK."
+            --body "$pr_body"
