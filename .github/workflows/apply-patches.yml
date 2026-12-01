@@ -5,6 +5,12 @@ name: Apply patches
 #
 # Manual only: Actions → Apply patches → Run workflow.
 # Install as .github/workflows/apply-patches.yml
+#
+# If a patch touches anything under .github/workflows/, GitHub refuses the push
+# made with the default GITHUB_TOKEN — no `permissions:` value can grant that.
+# Add a secret named PUSH_TOKEN (fine-grained PAT: Contents + Workflows = write,
+# or classic PAT with the `workflow` scope) and this workflow uses it instead.
+# Without it, the run stops before committing and says so.
 
 on:
   workflow_dispatch:
@@ -39,6 +45,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
 
       - name: Work out which patches to apply
         id: list
@@ -162,6 +169,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           OPEN_PR: ${{ inputs.open_pr }}
           RUN_NUMBER: ${{ github.run_number }}
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -174,15 +182,33 @@ jobs:
             exit 0
           fi
 
+          # GitHub blocks pushes that touch workflow files unless the token carries
+          # the Workflows permission, which GITHUB_TOKEN can never have. Stop here
+          # rather than fail at the push with a confusing message.
+          touches_workflows=$(git diff --cached --name-only | grep -c '^\.github/workflows/' || true)
+          if [ "${touches_workflows:-0}" -gt 0 ] && [ -z "${PUSH_TOKEN}" ]; then
+            echo "::error title=Needs a token with Workflows permission::This patch edits .github/workflows/ ($(git diff --cached --name-only | grep '^\.github/workflows/' | tr '\n' ' ')). Add a repository secret PUSH_TOKEN with Contents and Workflows write, or apply this patch from your own machine instead. Nothing was committed."
+            exit 1
+          fi
+
           git commit -m "chore: apply ${APPLIED}"
+
+          push_with_token() {
+            if [ -n "${PUSH_TOKEN}" ]; then
+              # Never echo the token; pass it per-command so it is not stored in config.
+              git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 -w0)" push "$@"
+            else
+              git push "$@"
+            fi
+          }
 
           if [ "$OPEN_PR" = "true" ]; then
             target="apply-patches-${RUN_NUMBER}"
             git checkout -b "$target"
-            git push -u origin "$target"
+            push_with_token -u origin "$target"
             echo "branch=$target" >> "$GITHUB_OUTPUT"
           else
-            git push origin "HEAD:${BRANCH}"
+            push_with_token origin "HEAD:${BRANCH}"
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
