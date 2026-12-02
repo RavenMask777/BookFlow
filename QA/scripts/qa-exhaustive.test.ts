@@ -563,3 +563,53 @@ test('QA-PROG-01: Calendar & remaining minutes utilities handle month/year rollo
   const prog = calculateChapterAndOverallProgress(0, 2, 0.5, [500, 500]);
   assert.equal(prog.overallPercent, 25);
 });
+
+test('QA-EPUB-07: onImageAsset streams blobs out during parse and releases non-cover memory', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+  );
+  zip.file(
+    'OEBPS/content.opf',
+    `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Streamed Gallery</dc:title>
+    <dc:creator>QA</dc:creator>
+  </metadata>
+  <manifest>
+    <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="scene-1" href="images/scene1.png" media-type="image/png"/>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>`
+  );
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+  zip.file('OEBPS/images/cover.png', pngBytes);
+  zip.file('OEBPS/images/scene1.png', pngBytes);
+  zip.file(
+    'OEBPS/text/ch1.xhtml',
+    `<html><body><img src="../images/scene1.png" alt="Scene 1"/><p>Illustrated story.</p></body></html>`
+  );
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+
+  const streamed: Array<{ href: string; hadBlobAtCallback: boolean }> = [];
+  const parsed = await parseEpubFile(buf, 'streamed.epub', {
+    inlineChapterImages: false,
+    onImageAsset: async (asset) => {
+      streamed.push({ href: asset.href, hadBlobAtCallback: asset.blob instanceof Blob });
+    },
+  });
+
+  assert.equal(streamed.length, 2);
+  assert.equal(streamed.every((s) => s.hadBlobAtCallback), true);
+
+  const coverAsset = parsed.images.find((i) => i.href.endsWith('images/cover.png'));
+  const sceneAsset = parsed.images.find((i) => i.href.endsWith('images/scene1.png'));
+  assert.ok(coverAsset?.blob instanceof Blob, 'Cover blob should stay available for thumbnailing');
+  assert.equal(sceneAsset?.blob, undefined, 'Non-cover blob should be released after streaming');
+});
+

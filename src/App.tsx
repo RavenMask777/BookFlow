@@ -21,10 +21,12 @@ import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
 import { parseEpubFile } from './utils/epubParser';
 import { ensureSampleLibrarySeeded } from './utils/sampleBooks';
 import {
+  appendBookImage,
   deleteAnnotation,
   deleteBookAndAssets,
   deleteBookmark,
   deleteGlossaryRule,
+  deleteImageAsset,
   exportPortableBackup,
   flushPendingReaderSettings,
   getAllBookStats,
@@ -51,6 +53,39 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars';
 import { BookshelfView } from './components/BookshelfView';
 import { ReaderView } from './components/ReaderView';
+
+const formatMb = (bytes: number) =>
+  `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
+
+/**
+ * An import holds the whole archive in memory while it is parsed, then writes every
+ * image to IndexedDB — a 150 MB EPUB therefore needs roughly twice its size in free
+ * space before it starts. Ask the browser for its real quota and fail with a readable
+ * message instead of letting a half-written import fill the origin's storage.
+ */
+async function assertRoomForImport(file: File): Promise<void> {
+  if (file.size === 0) throw new Error('That file is empty.');
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
+  let quota: number | undefined;
+  let usage = 0;
+  try {
+    const estimate = await navigator.storage.estimate();
+    quota = estimate.quota;
+    usage = estimate.usage ?? 0;
+  } catch {
+    return;
+  }
+  if (!quota) return;
+  const free = quota - usage;
+  const needed = file.size * 2.2;
+  if (needed > free) {
+    throw new Error(
+      `Not enough storage for this ${formatMb(file.size)} EPUB — it needs about ${formatMb(
+        needed
+      )} free and only ${formatMb(Math.max(free, 0))} is available. Delete a book or free up device space, then try again.`
+    );
+  }
+}
 
 export default function App() {
   const [isReady, setIsReady] = useState(false);
@@ -82,15 +117,22 @@ export default function App() {
     document.documentElement.dataset.uiStyle = resolved.style;
     document.documentElement.dataset.uiMode = resolved.isLight ? 'light' : 'dark';
     if (!activeBook) {
+      // The library is never immersive: the Android status bar and the bottom
+      // navigation buttons must always be reachable here. Re-assert on every way the
+      // screen can come back to the foreground, because a WebView that was hidden
+      // mid-hide (or restored from the recents list) can otherwise keep the bars off.
       const showHomeBars = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
         void setNativeBarsStyle(resolved.isLight);
       };
       showHomeBars();
       window.addEventListener('focus', showHomeBars);
+      window.addEventListener('pageshow', showHomeBars);
       document.addEventListener('visibilitychange', showHomeBars);
       return () => {
         window.removeEventListener('focus', showHomeBars);
+        window.removeEventListener('pageshow', showHomeBars);
         document.removeEventListener('visibilitychange', showHomeBars);
       };
     }
@@ -145,9 +187,28 @@ export default function App() {
   const handleImportEpub = async (file: File) => {
     setIsImporting(true);
     setImportError(null);
+    const streamedImageIds: string[] = [];
+    let streamedBookId: string | null = null;
     try {
-      const buffer = await file.arrayBuffer();
-      const parsed = await parseEpubFile(buffer, file.name, { inlineChapterImages: false });
+      await assertRoomForImport(file);
+      // Parse inside its own scope: the ArrayBuffer is the size of the EPUB itself, and
+      // holding it while the chapters/images are written to IndexedDB peaks at roughly
+      // three times the file size — enough to have the Android WebView killed on a
+      // 150 MB import. Letting the buffer go first keeps the write phase at one copy.
+      const parsed = await (async () => {
+        const buffer = await file.arrayBuffer();
+        return parseEpubFile(buffer, file.name, {
+          inlineChapterImages: false,
+          // Every image is written to IndexedDB the moment it is read out of the archive,
+          // which lets the parser drop its bytes straight away instead of holding a whole
+          // illustrated library in memory until the import finishes.
+          onImageAsset: async (asset) => {
+            streamedBookId = asset.bookId;
+            await appendBookImage(asset);
+            streamedImageIds.push(asset.id);
+          },
+        });
+      })();
       const existing = books.find((b) => b.id === parsed.book.id);
       const bookToSave: BookRecord = existing
         ? {
@@ -159,13 +220,26 @@ export default function App() {
             lastReadAt: Date.now(),
           }
         : parsed.book;
-      await saveImportedBook(bookToSave, parsed.chapters, parsed.images);
+      await saveImportedBook(bookToSave, parsed.chapters, parsed.images, {
+        imagesAlreadyStored: true,
+      });
       const updatedBooks = await listBooks();
       setBooks(updatedBooks);
       await openBook(bookToSave);
     } catch (err) {
+      // A failed import of a brand-new book would otherwise leave its images in storage
+      // with no book pointing at them. Never touch the images of a book already on the
+      // shelf — those belong to the copy the reader can still open.
+      const isNewBook = streamedBookId !== null && !books.some((b) => b.id === streamedBookId);
+      if (isNewBook) {
+        await Promise.all(streamedImageIds.map((id) => deleteImageAsset(id)));
+      }
+      const raw = err instanceof Error ? err.message : '';
+      const outOfMemory = err instanceof RangeError || /alloc|memory|array buffer/i.test(raw);
       setImportError(
-        err instanceof Error ? err.message : 'Unable to parse EPUB file.'
+        outOfMemory
+          ? 'This EPUB is too large to open on this device. Try a smaller file, or close other apps to free memory.'
+          : raw || 'Unable to parse EPUB file.'
       );
     } finally {
       setIsImporting(false);

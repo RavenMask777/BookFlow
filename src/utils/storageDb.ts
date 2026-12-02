@@ -153,6 +153,16 @@ async function putManyToStore<T extends Record<string, unknown>>(
       }
     }
   } catch {
+    // Chapters and images are large, partly binary records (an illustrated EPUB can
+    // easily be 150 MB). Mirroring them into localStorage means reading the whole
+    // store back, JSON.stringify-ing it and then failing the ~5 MB quota anyway —
+    // several hundred MB of extra allocation at the exact moment the device is
+    // already out of space. Surface the failure instead of crashing the tab.
+    if (!supportsLocalStorageMirror(storeName)) {
+      throw new Error(
+        'Not enough storage space to save this book. Free up device storage, then import the EPUB again.'
+      );
+    }
     try {
       const existing = await getAllFromStore<T>(storeName);
       const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
@@ -164,6 +174,16 @@ async function putManyToStore<T extends Record<string, unknown>>(
       // Ignore localStorage quota failures in fallback environments
     }
   }
+}
+
+/**
+ * Only small, text-shaped stores may be mirrored into localStorage when
+ * IndexedDB is unavailable. `chapters` (whole XHTML documents) and `images`
+ * (binary blobs) are excluded: serialising them is what exhausted memory on
+ * large imports.
+ */
+function supportsLocalStorageMirror(storeName: StoreName): boolean {
+  return storeName !== 'chapters' && storeName !== 'images';
 }
 
 async function deleteFromStore(storeName: StoreName, keyVal: string): Promise<void> {
@@ -215,6 +235,7 @@ async function deleteByBookIdFromStore(storeName: StoreName, bookId: string): Pr
       tx.onerror = () => reject(tx.error);
     });
   } catch {
+    if (!supportsLocalStorageMirror(storeName)) return;
     const existing = await getAllFromStore<Record<string, unknown>>(storeName);
     const next = existing.filter((item) => String(item.bookId) !== bookId);
     localStorage.setItem(`bf_${storeName}`, JSON.stringify(next));
@@ -226,10 +247,25 @@ export async function listBooks(): Promise<BookRecord[]> {
   return books.sort((a, b) => b.lastReadAt - a.lastReadAt);
 }
 
+export interface SaveImportedBookOptions {
+  /**
+   * Set when every image was already written by `appendBookImage` while the archive was
+   * being parsed, so the (metadata-only) list must not be written again over the top of
+   * the stored blobs.
+   */
+  imagesAlreadyStored?: boolean;
+}
+
+/** Persist one image straight away, so the parser can release its bytes. */
+export async function appendBookImage(asset: BookImageAsset): Promise<void> {
+  await putManyToStore('images', [asset as unknown as Record<string, unknown>]);
+}
+
 export async function saveImportedBook(
   book: BookRecord,
   chapters: ChapterData[],
-  images: BookImageAsset[]
+  images: BookImageAsset[],
+  options?: SaveImportedBookOptions
 ): Promise<void> {
   const nextChapterIds = new Set(chapters.map((c) => c.id));
   const nextImageIds = new Set(images.map((img) => img.id));
@@ -248,7 +284,9 @@ export async function saveImportedBook(
   await putManyToStore('books', [book as unknown as Record<string, unknown>]);
   // Chunk large chapter & binary image writes so 150MB EPUB imports stay well under IPC transaction limits
   await putManyToStore('chapters', chapters as unknown as Record<string, unknown>[], 20);
-  await putManyToStore('images', images as unknown as Record<string, unknown>[], 10);
+  if (!options?.imagesAlreadyStored) {
+    await putManyToStore('images', images as unknown as Record<string, unknown>[], 10);
+  }
 }
 
 export async function updateBookRecord(book: BookRecord): Promise<void> {
@@ -260,6 +298,11 @@ export async function touchBookLastRead(bookId: string): Promise<void> {
   const found = books.find((b) => b.id === bookId);
   if (!found) return;
   await putManyToStore('books', [{ ...found, lastReadAt: Date.now() } as unknown as Record<string, unknown>]);
+}
+
+/** Remove a single stored image, used to roll back a failed import. */
+export async function deleteImageAsset(imageId: string): Promise<void> {
+  await deleteFromStore('images', imageId);
 }
 
 export async function deleteBookAndAssets(bookId: string): Promise<void> {

@@ -91,8 +91,11 @@ export async function setNativeBarsVisibility(visibility: SystemBarsVisibility):
     await (visibility.hideNavigationBar
       ? plugin.hide({ bar: NAVIGATION_BAR })
       : plugin.show({ bar: NAVIGATION_BAR }));
-  } catch {
-    // Shell without the plugin: leave the layout exactly as it is.
+  } catch (error) {
+    // Shell without the plugin, or a rejected call: leave the layout exactly as it is,
+    // but say so — a silent failure here is what makes the Android navigation bar look
+    // permanently stuck off, with nothing in the console to explain it.
+    console.warn('[BookFlow] SystemBars visibility call failed', visibility, error);
   }
 }
 
@@ -117,7 +120,8 @@ export async function setNativeBarsStyle(isLightSurface: boolean): Promise<void>
       bar: BOTH_BARS,
       style: isLightSurface ? 'LIGHT' : 'DARK',
     });
-  } catch {
+  } catch (error) {
     // Older/minimal native shell without setStyle: leave OS default untouched.
+    console.warn('[BookFlow] SystemBars setStyle call failed', isLightSurface, error);
   }
 }

@@ -8,6 +8,13 @@ import {
 
 export interface ParseEpubOptions {
   inlineChapterImages?: boolean;
+  /**
+   * Called with every image the moment it is extracted, so the caller can persist it
+   * immediately. When supplied, the parser drops each image's bytes after the callback
+   * resolves and keeps only its metadata, which keeps a 150 MB illustrated EPUB to
+   * roughly one image in memory at a time instead of the whole library.
+   */
+  onImageAsset?: (asset: BookImageAsset) => Promise<void> | void;
 }
 
 export interface ParsedOpfManifestItem {
@@ -729,7 +736,7 @@ export async function parseEpubFile(
         if (canUseBlob) {
           const blob = new Blob([safeBuf], { type: mime });
           imageUrlByPath[item.href] = LAZY_IMAGE_SENTINEL;
-          imageAssetsMap[item.href] = {
+          const asset: BookImageAsset = {
             id: `img_${bookId}_${extractedImgCount}`,
             bookId,
             chapterIndex: 0,
@@ -741,6 +748,17 @@ export async function parseEpubFile(
             blob,
             byteSize: safeBuf.byteLength,
           };
+          imageAssetsMap[item.href] = asset;
+          if (options?.onImageAsset) {
+            await options.onImageAsset(asset);
+            // Bytes are safely stored by now; keep only metadata. The cover artwork is
+            // retained because the shelf thumbnail is generated from it below.
+            const keepBlob =
+              extractedImgCount === 0 ||
+              (opf.coverHref ? item.href === opf.coverHref : false) ||
+              /cover/i.test(item.href);
+            if (!keepBlob) delete asset.blob;
+          }
         } else {
           const dataUrl = arrayBufferToDataUrl(safeBuf, mime);
           imageUrlByPath[item.href] = dataUrl;

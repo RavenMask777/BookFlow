@@ -365,8 +365,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // Leaving the reader returns to the library, which always shows the bars.
   useEffect(() => {
     if (!isNativeApp) return;
-    return () => {
+    const restoreLibraryBars = () => {
       void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
+    };
+    // Also restore if the WebView is hidden or discarded while still in the reader:
+    // Android keeps the last immersive state across a cold start, so the library would
+    // otherwise reopen with no navigation buttons.
+    window.addEventListener('pagehide', restoreLibraryBars);
+    return () => {
+      window.removeEventListener('pagehide', restoreLibraryBars);
+      restoreLibraryBars();
     };
   }, [isNativeApp]);
   const currentChapter = chapters[chapterIndex] || chapters[0];
