@@ -198,6 +198,58 @@
   user-select: text;
   overscroll-behavior-y: contain;
   font-family: 'Source Serif 4', Georgia, serif;
+  font-size: var(--bf-font-size, 18px) !important;
+  line-height: var(--bf-line-height, 1.7) !important;
+  letter-spacing: var(--bf-letter-spacing, 0em) !important;
+}
+
+.bookflow-reader-prose.bf-vertical-prose {
+  box-sizing: border-box !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-left: var(--bf-page-pl, 24px) !important;
+  padding-right: var(--bf-page-pr, 24px) !important;
+  padding-top: var(--bf-page-pt, 32px) !important;
+  padding-bottom: var(--bf-page-pb, 32px) !important;
+  position: static !important;
+}
+
+.bookflow-reader-prose.bf-paged-columns {
+  box-sizing: border-box !important;
+  width: var(--bf-page-width, 390px) !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 var(--bf-page-pr, 24px) 0 var(--bf-page-pl, 24px) !important;
+  column-width: var(--bf-col-width, 342px) !important;
+  column-gap: var(--bf-col-gap, 48px) !important;
+  column-fill: auto !important;
+  position: static !important;
+  overflow-wrap: anywhere;
+}
+
+.bookflow-reader-prose.bf-paged-columns :is(div, section, article, aside, figure, table, pre, p, blockquote) {
+  max-width: 100% !important;
+  box-sizing: border-box;
+}
+
+.bookflow-reader-prose.bf-paged-columns pre {
+  white-space: pre-wrap !important;
+}
+
+.bookflow-reader-prose :is(p, li, dd, dt, blockquote, td, th, div:not(.bf-cover-page)) {
+  font-size: var(--bf-font-size, 18px) !important;
+  line-height: var(--bf-line-height, 1.7) !important;
+  letter-spacing: var(--bf-letter-spacing, 0em) !important;
+}
+
+.bookflow-reader-prose sup,
+.bookflow-reader-prose sub,
+.bookflow-reader-prose small {
+  font-size: 0.78em !important;
 }
 
 .bookflow-reader-prose [align="center"],
@@ -206,31 +258,39 @@
 }
 
 .bookflow-reader-prose.bf-align-override,
-.bookflow-reader-prose.bf-align-override p,
-.bookflow-reader-prose.bf-align-override div,
-.bookflow-reader-prose.bf-align-override h1,
-.bookflow-reader-prose.bf-align-override h2,
-.bookflow-reader-prose.bf-align-override h3,
-.bookflow-reader-prose.bf-align-override h4,
-.bookflow-reader-prose.bf-align-override h5,
-.bookflow-reader-prose.bf-align-override h6,
-.bookflow-reader-prose.bf-align-override li,
-.bookflow-reader-prose.bf-align-override figcaption,
-.bookflow-reader-prose.bf-align-override blockquote {
+.bookflow-reader-prose.bf-align-override :is(p, div, h1, h2, h3, h4, h5, h6, li, figcaption, blockquote, center, [align]) {
   text-align: var(--bf-align-override) !important;
 }
 
 .bookflow-reader-prose.bf-force-font,
-.bookflow-reader-prose.bf-force-font p,
-.bookflow-reader-prose.bf-force-font div,
-.bookflow-reader-prose.bf-force-font span,
-.bookflow-reader-prose.bf-force-font h1,
-.bookflow-reader-prose.bf-force-font h2,
-.bookflow-reader-prose.bf-force-font h3,
-.bookflow-reader-prose.bf-force-font blockquote,
-.bookflow-reader-prose.bf-force-font li,
-.bookflow-reader-prose.bf-force-font a {
+.bookflow-reader-prose.bf-force-font :is(p, div, span, h1, h2, h3, h4, h5, h6, blockquote, li, a, em, strong, b, i) {
   font-family: var(--bf-forced-font, inherit) !important;
+}
+
+.bookflow-reader-prose.bf-bold,
+.bookflow-reader-prose.bf-bold :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  font-weight: 700 !important;
+}
+
+.bookflow-reader-prose.bf-italic,
+.bookflow-reader-prose.bf-italic :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  font-style: italic !important;
+}
+
+.bookflow-reader-prose.bf-underline,
+.bookflow-reader-prose.bf-underline :is(p, div, span, li, blockquote, a) {
+  text-decoration: underline !important;
+}
+
+.bookflow-reader-prose.bf-text-shadow,
+.bookflow-reader-prose.bf-text-shadow :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  text-shadow: 0 1px 2px var(--bf-text-shadow-color, rgba(0, 0, 0, 0.45)) !important;
+}
+
+.bookflow-reader-prose.bf-hyphenate,
+.bookflow-reader-prose.bf-hyphenate :is(p, div, li, blockquote) {
+  -webkit-hyphens: auto !important;
+  hyphens: auto !important;
 }
 
 .bookflow-reader-prose img,
@@ -241,7 +301,19 @@
   max-width: 100%;
   height: auto;
   display: block;
-  margin: 1.5rem auto;
+  margin: 1.25rem auto;
+}
+
+.bookflow-reader-prose.bf-paged-columns img,
+.bookflow-reader-prose.bf-paged-columns svg,
+.bookflow-reader-prose.bf-paged-columns figure {
+  max-width: 100% !important;
+  max-height: calc(var(--bf-page-inner-height, 560px) - 2rem) !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: contain;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .bookflow-reader-prose img[data-bf-invert="true"] {
@@ -260,6 +332,11 @@
   min-height: 70vh;
 }
 
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page {
+  min-height: 100%;
+  height: 100%;
+}
+
 .bookflow-reader-prose .bf-cover-page img,
 .bookflow-reader-prose .bf-cover-page svg {
   max-height: 78vh;
@@ -270,13 +347,19 @@
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
 }
 
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page img,
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page svg {
+  max-height: calc(var(--bf-page-inner-height, 560px) - 1rem) !important;
+}
+
 .bookflow-reader-prose a[data-epub-href] {
   cursor: pointer;
 }
 
 .bookflow-reader-prose p {
-  margin-bottom: var(--bf-para-spacing, 1.15em);
-  text-indent: var(--bf-para-indent, 0em);
+  margin-top: 0 !important;
+  margin-bottom: var(--bf-para-spacing, 1.15em) !important;
+  text-indent: var(--bf-para-indent, 0em) !important;
 }
 
 .bookflow-reader-prose h1,
@@ -284,9 +367,21 @@
 .bookflow-reader-prose h3 {
   text-wrap: balance;
   font-weight: 600;
-  line-height: 1.3;
-  margin-top: 1.5em;
-  margin-bottom: 0.75em;
+  line-height: 1.3 !important;
+  margin-top: 1.4em;
+  margin-bottom: 0.7em;
+}
+
+.bookflow-reader-prose h1 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.55) !important;
+}
+
+.bookflow-reader-prose h2 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.32) !important;
+}
+
+.bookflow-reader-prose h3 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.16) !important;
 }
 
 .bookflow-reader-prose blockquote {

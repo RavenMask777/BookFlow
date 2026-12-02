@@ -5,6 +5,14 @@ import {
   LAZY_IMAGE_PLACEHOLDER_SRC,
   LAZY_IMAGE_SENTINEL,
 } from './imageAssetUrl';
+import {
+  getParentDir,
+  resolveRelativePath,
+  safeDecodeUriComponent,
+  sanitizeAndScopeEpubCss,
+} from './epubCss';
+
+export { getParentDir, resolveRelativePath, sanitizeAndScopeEpubCss };
 
 export interface ParseEpubOptions {
   inlineChapterImages?: boolean;
@@ -28,33 +36,12 @@ export interface ParsedOpfResult {
   title: string;
   author: string;
   description: string;
+  language?: string;
   coverHref: string | null;
   tocHref: string | null;
   tocIsNav: boolean;
   manifestById: Record<string, ParsedOpfManifestItem>;
   spineIds: string[];
-}
-
-export function resolveRelativePath(baseDir: string, relativePath: string): string {
-  const cleanRel = relativePath.split('#')[0].split('?')[0];
-  if (!cleanRel) return '';
-  if (cleanRel.startsWith('/')) return cleanRel.slice(1);
-  const stack = baseDir ? baseDir.split('/').filter(Boolean) : [];
-  const parts = cleanRel.split('/');
-  for (const part of parts) {
-    if (!part || part === '.') continue;
-    if (part === '..') {
-      stack.pop();
-    } else {
-      stack.push(part);
-    }
-  }
-  return stack.join('/');
-}
-
-export function getParentDir(filePath: string): string {
-  const idx = filePath.lastIndexOf('/');
-  return idx === -1 ? '' : filePath.slice(0, idx);
 }
 
 const NAMED_XML_HTML_ENTITIES: Record<string, string> = {
@@ -100,13 +87,6 @@ export function decodeXmlEntities(text: string): string {
   });
 }
 
-function safeDecodeUriComponent(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
 
 function findZipEntry(zip: JSZip, targetPath: string): JSZip.JSZipObject | null {
   if (!targetPath) return null;
@@ -152,6 +132,7 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
   const titleMatch = opfXml.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i);
   const creatorMatches = Array.from(opfXml.matchAll(/<dc:creator\b[^>]*>([\s\S]*?)<\/dc:creator>/gi));
   const descMatch = opfXml.match(/<dc:description\b[^>]*>([\s\S]*?)<\/dc:description>/i);
+  const langMatch = opfXml.match(/<dc:language\b[^>]*>([\s\S]*?)<\/dc:language>/i);
 
   const title = titleMatch ? decodeXmlEntities(titleMatch[1].replace(/<[^>]+>/g, '').trim()) : 'Untitled Book';
   const authors = Array.from(
@@ -163,6 +144,8 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
   );
   const author = authors.length > 0 ? authors.join(', ') : 'Unknown Author';
   const description = descMatch ? decodeXmlEntities(descMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
+  const rawLang = langMatch ? decodeXmlEntities(langMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
+  const language = rawLang && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(rawLang) ? rawLang : undefined;
 
   const manifestById: Record<string, ParsedOpfManifestItem> = {};
   const itemRegex = /<item\b[^>]*\/?>/gi;
@@ -237,6 +220,7 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
     title: title || 'Untitled Book',
     author: author || 'Unknown Author',
     description,
+    language,
     coverHref,
     tocHref,
     tocIsNav,
@@ -286,174 +270,7 @@ export function parseTocDocument(
   return titleByHref;
 }
 
-const SCOPE_PREFIX = '.bookflow-reader-prose.bf-epub-css';
 
-function splitTopLevelCssBlocks(css: string): Array<{ header: string; body: string }> {
-  const blocks: Array<{ header: string; body: string }> = [];
-  let i = 0;
-  const len = css.length;
-
-  while (i < len) {
-    // Skip whitespace & stray semicolons
-    while (i < len && /[\s;]/.test(css[i])) i++;
-    if (i >= len) break;
-
-    const headerStart = i;
-    while (i < len && css[i] !== '{' && css[i] !== ';') {
-      i++;
-    }
-    if (i >= len) break;
-
-    // Top-level at-rule statement like @charset "...";
-    if (css[i] === ';') {
-      i++;
-      continue;
-    }
-
-    const header = css.slice(headerStart, i).trim();
-    i++; // consume '{'
-    const bodyStart = i;
-    let depth = 1;
-    let inQuote: string | null = null;
-    while (i < len && depth > 0) {
-      const ch = css[i];
-      if (inQuote) {
-        if (ch === '\\') {
-          i += 2;
-          continue;
-        }
-        if (ch === inQuote) inQuote = null;
-      } else {
-        if (ch === '"' || ch === "'") inQuote = ch;
-        else if (ch === '{') depth++;
-        else if (ch === '}') depth--;
-      }
-      i++;
-    }
-    const body = css.slice(bodyStart, Math.max(bodyStart, i - 1)).trim();
-    if (header && body) {
-      blocks.push({ header, body });
-    }
-  }
-  return blocks;
-}
-
-function scopeSingleSelector(sel: string): string {
-  const trimmed = sel.trim();
-  if (!trimmed) return '';
-  if (/^(html|body|:root)$/i.test(trimmed)) {
-    return SCOPE_PREFIX;
-  }
-  const rootReplaced = trimmed.replace(/^(?:html|body|:root)(?=[\s.:#\[>+~])/i, SCOPE_PREFIX);
-  if (rootReplaced.startsWith(SCOPE_PREFIX)) {
-    return rootReplaced;
-  }
-  return `${SCOPE_PREFIX} ${trimmed}`;
-}
-
-function stripRootPageBackgrounds(declarations: string): string {
-  return declarations
-    .replace(/\bbackground(?:-color|-image)?\s*:[^;{}]+;?/gi, '')
-    .trim();
-}
-
-export function sanitizeAndScopeEpubCss(
-  rawCss: string,
-  cssBaseDir: string,
-  imageUrlByPath: Record<string, string>,
-  fontUrlByPath: Record<string, string>
-): { css: string; fontFamilies: string[] } {
-  if (!rawCss || !rawCss.trim()) return { css: '', fontFamilies: [] };
-
-  let cleaned = rawCss
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/<\/?style\b[^>]*>/gi, '')
-    .replace(/@import\b[^;]+;?/gi, '')
-    .replace(/@namespace\b[^;]+;?/gi, '')
-    .replace(/expression\s*\([^)]*\)/gi, 'none')
-    .replace(/(?:javascript|vbscript):-?/gi, '')
-    .replace(/-moz-binding\s*:[^;{}]+;?/gi, '');
-
-  // Rewrite url(...) asset references to embedded offline data URLs
-  cleaned = cleaned.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, (full, dq?: string, sq?: string, uq?: string) => {
-    const rawUrl = (dq ?? sq ?? uq ?? '').trim();
-    if (!rawUrl) return 'none';
-    if (/^data:/i.test(rawUrl)) {
-      return /data:(?:font\/|image\/|application\/(?:font|x-font|vnd\.ms-fontobject|octet-stream))/i.test(rawUrl) &&
-        !/["'()\\<>\r\n]/.test(rawUrl)
-        ? `url("${rawUrl}")`
-        : 'none';
-    }
-    if (/^(https?:|mailto:|javascript:)/i.test(rawUrl)) {
-      return 'none';
-    }
-    const resolved = resolveRelativePath(cssBaseDir, safeDecodeUriComponent(rawUrl));
-    const mapped =
-      fontUrlByPath[resolved] ||
-      imageUrlByPath[resolved] ||
-      fontUrlByPath[rawUrl] ||
-      imageUrlByPath[rawUrl];
-    if (mapped && mapped !== LAZY_IMAGE_SENTINEL && !/["'()\\<>\r\n]/.test(mapped)) {
-      return `url("${mapped}")`;
-    }
-    return 'none';
-  });
-
-  const fontFamilies: string[] = [];
-  const outBlocks: string[] = [];
-
-  const processBlocks = (cssText: string): string => {
-    const blocks = splitTopLevelCssBlocks(cssText);
-    const localOut: string[] = [];
-
-    for (const block of blocks) {
-      const lowerHeader = block.header.toLowerCase();
-      if (lowerHeader.startsWith('@font-face')) {
-        const famMatch = block.body.match(/font-family\s*:\s*(?:"([^"]+)"|'([^']+)'|([^;{}]+))/i);
-        if (famMatch) {
-          const fam = (famMatch[1] ?? famMatch[2] ?? famMatch[3] ?? '').trim();
-          if (fam && !fontFamilies.includes(fam)) {
-            fontFamilies.push(fam);
-          }
-        }
-        // Only emit @font-face if src resolved cleanly to data URL or local
-        if (block.body.includes('src:') || block.body.includes('src :')) {
-          localOut.push(`@font-face {\n${block.body}\n}`);
-        }
-      } else if (lowerHeader.startsWith('@media') || lowerHeader.startsWith('@supports')) {
-        const inner = processBlocks(block.body);
-        if (inner.trim()) {
-          localOut.push(`${block.header} {\n${inner}\n}`);
-        }
-      } else if (lowerHeader.startsWith('@keyframes') || lowerHeader.startsWith('@-webkit-keyframes')) {
-        localOut.push(`${block.header} {\n${block.body}\n}`);
-      } else if (lowerHeader.startsWith('@page')) {
-        // Ignore @page print rules in digital viewport
-        continue;
-      } else {
-        const rawSelectors = block.header.split(',').map((s) => s.trim()).filter(Boolean);
-        const scopedSelectors = rawSelectors.map(scopeSingleSelector).filter(Boolean);
-        if (scopedSelectors.length === 0) continue;
-
-        const targetsRootOnly = rawSelectors.every((s) => /^(html|body|:root)$/i.test(s));
-        const decls = targetsRootOnly ? stripRootPageBackgrounds(block.body) : block.body;
-        if (decls) {
-          localOut.push(`${scopedSelectors.join(', ')} {\n${decls}\n}`);
-        }
-      }
-    }
-
-    return localOut.join('\n');
-  };
-
-  const scoped = processBlocks(cleaned);
-  if (scoped) outBlocks.push(scoped);
-
-  return {
-    css: outBlocks.join('\n'),
-    fontFamilies,
-  };
-}
 
 export function sanitizeChapterHtml(
   rawHtml: string,
@@ -997,6 +814,7 @@ export async function parseEpubFile(
     addedAt: now,
     lastReadAt: now,
     isSample: false,
+    language: opf.language,
     embeddedCss: embeddedCss || undefined,
     epubFontFamilies: epubFontFamilies.length > 0 ? epubFontFamilies : undefined,
   };

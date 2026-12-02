@@ -67,6 +67,8 @@ import {
   computeReaderSystemBarsVisibility,
   setNativeBarsVisibility,
 } from '../utils/systemBars';
+import { sanitizeRuntimeEmbeddedCss } from '../utils/epubCss';
+import { computeFragmentPageIndex } from '../utils/pagedLayout';
 import { computeVerticalPull } from '../utils/pullPhysics';
 import { PullToLoadIndicator } from './PullToLoadIndicator';
 import { SelectionContextMenu, SelectionState } from './SelectionContextMenu';
@@ -136,6 +138,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const didRestoreInitialScrollRef = useRef(false);
+  const latestSettingsRef = useRef(settings);
+  latestSettingsRef.current = settings;
+  const pendingFragmentTargetRef = useRef<{
+    chapterIndex: number;
+    fragmentId?: string | null;
+    annotationId?: string | null;
+  } | null>(null);
 
   const [chapterIndex, setChapterIndex] = useState(
     Math.min(Math.max(0, initialProgress?.chapterIndex ?? 0), Math.max(0, chapters.length - 1))
@@ -312,6 +321,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }
     setPagedPageIndex((cur) => Math.min(cur, safeTotal - 1));
   }, []);
+  const [fragmentJumpTick, setFragmentJumpTick] = useState(0);
   const [noteDialogState, setNoteDialogState] = useState<{
     quote: string;
     existing?: AnnotationItem | null;
@@ -815,8 +825,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       setScrollRatio(targetScrollRatio);
       if (fragmentId || annotationId) {
         pendingPagedRatioRef.current = null;
+        pendingFragmentTargetRef.current = {
+          chapterIndex: clamped,
+          fragmentId,
+          annotationId,
+        };
         setPagedPageIndex(0);
+        setFragmentJumpTick((t) => t + 1);
       } else {
+        pendingFragmentTargetRef.current = null;
         pendingPagedRatioRef.current = targetScrollRatio > 0 ? targetScrollRatio : null;
         if (clamped === chapterIndex && pagedTotalPages > 1 && targetScrollRatio > 0) {
           setPagedPageIndex(
@@ -830,67 +847,90 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         }
       }
 
-      const escapeIdSelector = (id: string) =>
-        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(id)
-          : id.replace(/([ #;?%&,.+*~':"!^$[\]()=>|/@])/g, '\\$1');
-      const escapeAttrVal = (val: string) => val.replace(/["\\]/g, '\\$&');
-
-      const findTargetElement = (root: HTMLElement): HTMLElement | null => {
-        if (annotationId) {
-          const annoEl = root.querySelector(
-            `[data-anno-id="${escapeAttrVal(annotationId)}"]`
-          ) as HTMLElement | null;
-          if (annoEl) return annoEl;
-        }
-        if (fragmentId) {
-          const safeId = escapeIdSelector(fragmentId);
-          const safeAttr = escapeAttrVal(fragmentId);
-          return root.querySelector(`#${safeId}, [name="${safeAttr}"]`) as HTMLElement | null;
-        }
-        return null;
-      };
-
-      requestAnimationFrame(() => {
-        if (fragmentId || annotationId) {
-          window.setTimeout(() => {
-            if (scrollContainerRef.current && proseRef.current) {
-              const targetEl = findTargetElement(proseRef.current);
-              if (targetEl) {
-                targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
-                return;
-              }
-            }
-            const pagedActive = document.querySelector(
-              '[data-testid="active-paged-prose"]'
-            ) as HTMLElement | null;
-            const pagedSurface = document.querySelector(
-              '[data-testid="paged-reader-surface"]'
-            ) as HTMLElement | null;
-            if (pagedActive && pagedSurface) {
-              const targetEl = findTargetElement(pagedActive);
-              const pageW = pagedSurface.clientWidth || window.innerWidth;
-              if (targetEl && pageW > 0) {
-                const targetPage = Math.max(0, Math.floor(targetEl.offsetLeft / pageW));
-                setPagedPageIndex(targetPage);
-                return;
-              }
-            }
-          }, 70);
-          return;
-        }
-
+      if (!fragmentId && !annotationId) {
         requestAnimationFrame(() => {
-          if (scrollContainerRef.current) {
-            const el = scrollContainerRef.current;
-            const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
-            el.scrollTop = targetScrollRatio * maxScroll;
-          }
+          requestAnimationFrame(() => {
+            if (scrollContainerRef.current) {
+              const el = scrollContainerRef.current;
+              const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+              el.scrollTop = targetScrollRatio * maxScroll;
+            }
+          });
         });
-      });
+      }
     },
     [chapters.length, chapterIndex, pagedTotalPages]
   );
+
+  // Resolve pending fragment / annotation scroll or page target once chapter DOM & pagination settle
+  useEffect(() => {
+    const pending = pendingFragmentTargetRef.current;
+    if (!pending || pending.chapterIndex !== chapterIndex) return;
+
+    const escapeIdSelector = (id: string) =>
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(id)
+        : id.replace(/([ #;?%&,.+*~':"!^$[\]()=>|/@])/g, '\\$1');
+    const escapeAttrVal = (val: string) => val.replace(/["\\]/g, '\\$&');
+
+    const findTargetElement = (root: HTMLElement): HTMLElement | null => {
+      if (pending.annotationId) {
+        const annoEl = root.querySelector(
+          `[data-anno-id="${escapeAttrVal(pending.annotationId)}"]`
+        ) as HTMLElement | null;
+        if (annoEl) return annoEl;
+      }
+      if (pending.fragmentId) {
+        const safeId = escapeIdSelector(pending.fragmentId);
+        const safeAttr = escapeAttrVal(pending.fragmentId);
+        return root.querySelector(`#${safeId}, [name="${safeAttr}"]`) as HTMLElement | null;
+      }
+      return null;
+    };
+
+    const timer = window.setTimeout(() => {
+      if (pendingFragmentTargetRef.current !== pending) return;
+      if (settings.readingMode === 'vertical') {
+        if (proseRef.current) {
+          const targetEl = findTargetElement(proseRef.current);
+          if (targetEl) {
+            targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+            pendingFragmentTargetRef.current = null;
+          }
+        }
+        return;
+      }
+
+      const pagedActive = document.querySelector(
+        '[data-testid="active-paged-prose"]'
+      ) as HTMLElement | null;
+      const pagedSurface = document.querySelector(
+        '[data-testid="paged-reader-surface"]'
+      ) as HTMLElement | null;
+      if (pagedActive && pagedSurface) {
+        const targetEl = findTargetElement(pagedActive);
+        const pageW = pagedSurface.clientWidth || pagedSurface.getBoundingClientRect().width;
+        if (targetEl && pageW > 0) {
+          const measureNode =
+            targetEl.getClientRects().length > 0
+              ? targetEl
+              : ((targetEl.querySelector('p, span, div, li') as HTMLElement | null) ?? targetEl);
+          const rect = measureNode.getClientRects()[0] || measureNode.getBoundingClientRect();
+          const proseRect = pagedActive.getBoundingClientRect();
+          const targetPage = computeFragmentPageIndex({
+            elementLeft: rect.left,
+            proseLeft: proseRect.left,
+            pageWidth: pageW,
+            totalPages: pagedTotalPages,
+          });
+          setPagedPageIndex(targetPage);
+          pendingFragmentTargetRef.current = null;
+        }
+      }
+    }, 90);
+
+    return () => window.clearTimeout(timer);
+  }, [chapterIndex, processedCurrentHtml, settings.readingMode, pagedTotalPages, fragmentJumpTick]);
 
   const triggerChapterLoad = useCallback(
     (dir: 'prev' | 'next') => {
@@ -950,11 +990,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       const dy = edgeSwipeRef.current.startY - touch.clientY;
       if (edgeSwipeRef.current.side === 'left') {
         const nextDim = Math.max(0, Math.min(70, Math.round(edgeSwipeRef.current.startValue - dy * 0.25)));
-        onUpdateSettings({ ...settings, screenDimmer: nextDim });
+        onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
         setEdgeGestureHud(`Brightness: ${100 - nextDim}%`);
       } else {
         const nextSize = Math.max(10, Math.min(36, Math.round(edgeSwipeRef.current.startValue + dy * 0.04)));
-        onUpdateSettings({ ...settings, fontSize: nextSize });
+        onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
         setEdgeGestureHud(`Font Size: ${nextSize}`);
       }
       return;
@@ -1348,14 +1388,31 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         ? `"BF_${customFontMatch.id}", serif`
         : `"${settings.fontFamily.replace(/["\\]/g, '')}", sans-serif`;
 
+  const runtimeEmbeddedCss = useMemo(
+    () =>
+      settings.usePublisherStyles
+        ? sanitizeRuntimeEmbeddedCss(book.embeddedCss, {
+            isDarkTheme: activeTheme.isDark,
+            overrideBookColor: settings.overrideBookColor,
+          })
+        : '',
+    [settings.usePublisherStyles, book.embeddedCss, activeTheme.isDark, settings.overrideBookColor]
+  );
+
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
+  const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
 
   const verticalProseClasses = [
-    'bookflow-reader-prose bf-chapter-enter mx-auto max-w-2xl',
+    'bookflow-reader-prose bf-vertical-prose bf-chapter-enter mx-auto max-w-2xl',
     settings.usePublisherStyles ? 'bf-epub-css' : '',
     settings.overrideBookColor ? 'bf-override-color' : '',
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
+    settings.fontWeightBold ? 'bf-bold' : '',
+    settings.fontItalic ? 'bf-italic' : '',
+    settings.fontUnderline ? 'bf-underline' : '',
+    settings.textShadow ? 'bf-text-shadow' : '',
+    settings.hyphenation ? 'bf-hyphenate' : '',
     isPullDragging ? '' : 'transition-transform duration-200 ease-out',
   ]
     .filter(Boolean)
@@ -1466,7 +1523,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }}
     >
       {customFontCss && <style>{customFontCss}</style>}
-      {settings.usePublisherStyles && book.embeddedCss && <style>{book.embeddedCss}</style>}
+      {runtimeEmbeddedCss && <style>{runtimeEmbeddedCss}</style>}
       {settings.overrideBookColor && (
         <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${activeTheme.textColor} !important; background-color: transparent !important; }`}</style>
       )}
@@ -1714,6 +1771,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <div
               key={`ch_${chapterIndex}`}
               ref={proseRef}
+              lang={book.language || 'en'}
+              data-testid="vertical-reader-prose"
               onMouseDown={(e) => {
                 if (e.detail >= 2) {
                   e.preventDefault();
@@ -1728,13 +1787,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               style={{
                 paddingLeft: `${settings.marginLeft}px`,
                 paddingRight: `${settings.marginRight}px`,
-                paddingTop: `${settings.marginTop + 10}px`,
-                paddingBottom: `${settings.marginBottom + 36}px`,
-                fontSize: `${(settings.fontSize * settings.fontScale).toFixed(1)}px`,
+                paddingTop: `${settings.marginTop}px`,
+                paddingBottom: `${Math.max(settings.marginBottom, 24)}px`,
+                fontSize: computedFontSize,
                 fontWeight: settings.fontWeightBold ? 700 : undefined,
                 fontStyle: settings.fontItalic ? 'italic' : undefined,
                 textDecoration: settings.fontUnderline ? 'underline' : undefined,
-                textShadow: settings.textShadow ? '0 1px 2px rgba(0,0,0,0.45)' : undefined,
+                textShadow: settings.textShadow
+                  ? activeTheme.isDark
+                    ? '0 1px 2px rgba(0,0,0,0.65)'
+                    : '0 1px 2px rgba(0,0,0,0.28)'
+                  : undefined,
                 hyphens: settings.hyphenation ? 'auto' : undefined,
                 lineHeight: settings.lineHeight,
                 letterSpacing: `${settings.letterSpacing}em`,
@@ -1745,8 +1808,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     }
                   : {}),
                 ...(activeFontStack ? { ['--bf-forced-font' as string]: activeFontStack } : {}),
+                ['--bf-page-pl' as string]: `${settings.marginLeft}px`,
+                ['--bf-page-pr' as string]: `${settings.marginRight}px`,
+                ['--bf-page-pt' as string]: `${settings.marginTop}px`,
+                ['--bf-page-pb' as string]: `${Math.max(settings.marginBottom, 24)}px`,
+                ['--bf-font-size' as string]: computedFontSize,
+                ['--bf-line-height' as string]: String(settings.lineHeight),
+                ['--bf-letter-spacing' as string]: `${settings.letterSpacing}em`,
                 ['--bf-para-spacing' as string]: `${settings.paragraphSpacing}em`,
                 ['--bf-para-indent' as string]: settings.indentFirstLine ? '1.6em' : '0em',
+                ['--bf-text-shadow-color' as string]: activeTheme.isDark
+                  ? 'rgba(0,0,0,0.65)'
+                  : 'rgba(0,0,0,0.28)',
                 transform:
                   pullDirection === 'next' && nextChapter
                     ? `translate3d(0, -${Math.round(pullDistance * 0.42)}px, 0)`
@@ -1776,6 +1849,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           currentChapterHtml={processedCurrentHtml}
           prevChapterHtml={processedPrevHtml}
           nextChapterHtml={processedNextHtml}
+          bookLanguage={book.language || 'en'}
           chapterIndex={chapterIndex}
           totalChapters={chapters.length}
           pagedPageIndex={pagedPageIndex}

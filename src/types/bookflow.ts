@@ -73,6 +73,7 @@ export interface BookRecord {
   category?: string;
   series?: string;
   tags?: string[];
+  language?: string;
   embeddedCss?: string;
   epubFontFamilies?: string[];
 }

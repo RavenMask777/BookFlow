@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { computePageCurlGeometry, shouldCommitPageTurn } from '../utils/pageCurlMath';
+import { computePagedLayoutGeometry, computePagedTotalPages } from '../utils/pagedLayout';
 import {
   decideChromeTapAction,
   isSafeImageUrl,
@@ -12,6 +13,7 @@ interface InteractivePagedReaderProps {
   currentChapterHtml: string;
   prevChapterHtml: string | null;
   nextChapterHtml: string | null;
+  bookLanguage?: string;
   chapterIndex: number;
   totalChapters: number;
   pagedPageIndex: number;
@@ -48,6 +50,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   currentChapterHtml,
   prevChapterHtml,
   nextChapterHtml,
+  bookLanguage = 'en',
   chapterIndex,
   totalChapters,
   pagedPageIndex,
@@ -73,6 +76,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const measureProseRef = useRef<HTMLDivElement>(null);
   const prevChapterMeasureRef = useRef<HTMLDivElement>(null);
+  const latestSettingsRef = useRef(settings);
+  latestSettingsRef.current = settings;
 
   const [containerSize, setContainerSize] = useState({ width: 390, height: 760 });
   const [prevChapterTotalPages, setPrevChapterTotalPages] = useState(1);
@@ -119,29 +124,59 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   });
 
   // Measure viewport container dynamically
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setContainerSize({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+      const nextW = el.clientWidth || Math.floor(rect.width);
+      const nextH = el.clientHeight || Math.floor(rect.height);
+      if (nextW > 0 && nextH > 0) {
+        setContainerSize((cur) =>
+          cur.width === nextW && cur.height === nextH ? cur : { width: nextW, height: nextH }
+        );
       }
     };
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
   }, []);
 
-  // Measure total pages in current chapter (including after image/font loads)
+  const layoutGeo = useMemo(
+    () =>
+      computePagedLayoutGeometry({
+        containerWidth: containerSize.width,
+        containerHeight: containerSize.height,
+        marginLeft: settings.marginLeft,
+        marginRight: settings.marginRight,
+        marginTop: settings.marginTop,
+        marginBottom: settings.marginBottom,
+        twoColumnOnWide: settings.twoColumnOnWide,
+      }),
+    [
+      containerSize.width,
+      containerSize.height,
+      settings.marginLeft,
+      settings.marginRight,
+      settings.marginTop,
+      settings.marginBottom,
+      settings.twoColumnOnWide,
+    ]
+  );
+
+  // Measure total pages in current chapter (including after image/font/style updates)
   useEffect(() => {
     const el = measureProseRef.current;
-    if (!el || containerSize.width <= 0) return;
+    if (!el || layoutGeo.width <= 0) return;
     let cancelled = false;
     const calc = () => {
       if (cancelled || !measureProseRef.current) return;
-      const pages = Math.max(1, Math.round(measureProseRef.current.scrollWidth / containerSize.width));
+      const pages = computePagedTotalPages(measureProseRef.current.scrollWidth, layoutGeo.width);
       onPagedTotalPagesChange(pages);
     };
     calc();
@@ -158,35 +193,49 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     };
   }, [
     currentChapterHtml,
-    containerSize.width,
-    containerSize.height,
+    layoutGeo.width,
+    layoutGeo.height,
+    layoutGeo.columnWidth,
+    layoutGeo.columnGap,
+    layoutGeo.marginTop,
+    layoutGeo.marginBottom,
     settings.fontSize,
     settings.fontScale,
+    settings.fontWeightBold,
+    settings.fontItalic,
+    settings.fontUnderline,
+    settings.textShadow,
+    settings.hyphenation,
+    settings.textAlign,
+    settings.indentFirstLine,
+    settings.trimBlankLines,
+    settings.bionicReading,
+    settings.highlightFirstWord,
     settings.lineHeight,
     settings.paragraphSpacing,
     settings.letterSpacing,
-    settings.marginLeft,
-    settings.marginRight,
-    settings.marginTop,
-    settings.marginBottom,
-    settings.twoColumnOnWide,
     settings.fontFamily,
     settings.usePublisherStyles,
+    activeFontStack,
     onPagedTotalPagesChange,
   ]);
 
   // Measure prev chapter page count so peeling backward lands on its true last page
   useEffect(() => {
     const el = prevChapterMeasureRef.current;
-    if (!el || !prevChapterHtml || containerSize.width <= 0) {
+    if (!el || !prevChapterHtml || layoutGeo.width <= 0) {
       setPrevChapterTotalPages(1);
       return;
     }
     const calcPrev = () => {
       if (!prevChapterMeasureRef.current) return;
-      const pages = Math.max(1, Math.round(prevChapterMeasureRef.current.scrollWidth / containerSize.width));
+      const pages = computePagedTotalPages(
+        prevChapterMeasureRef.current.scrollWidth,
+        layoutGeo.width
+      );
       setPrevChapterTotalPages(pages);
     };
+    calcPrev();
     const t = window.setTimeout(calcPrev, 60);
     el.addEventListener('load', calcPrev, true);
     return () => {
@@ -195,20 +244,30 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     };
   }, [
     prevChapterHtml,
-    containerSize.width,
-    containerSize.height,
+    layoutGeo.width,
+    layoutGeo.height,
+    layoutGeo.columnWidth,
+    layoutGeo.columnGap,
+    layoutGeo.marginTop,
+    layoutGeo.marginBottom,
     settings.fontSize,
     settings.fontScale,
+    settings.fontWeightBold,
+    settings.fontItalic,
+    settings.fontUnderline,
+    settings.textShadow,
+    settings.hyphenation,
+    settings.textAlign,
+    settings.indentFirstLine,
+    settings.trimBlankLines,
+    settings.bionicReading,
+    settings.highlightFirstWord,
     settings.lineHeight,
     settings.paragraphSpacing,
     settings.letterSpacing,
-    settings.marginLeft,
-    settings.marginRight,
-    settings.marginTop,
-    settings.marginBottom,
-    settings.twoColumnOnWide,
     settings.fontFamily,
     settings.usePublisherStyles,
+    activeFontStack,
   ]);
 
   useEffect(() => {
@@ -443,7 +502,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     if (g.mode === 'edge-left') {
       const deltaY = g.startY - e.clientY;
       const nextDim = Math.max(0, Math.min(70, Math.round(g.edgeStartValue - deltaY * 0.25)));
-      onUpdateSettings({ ...settings, screenDimmer: nextDim });
+      onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
       onEdgeSwipeUpdate(`Brightness: ${100 - nextDim}%`);
       return;
     }
@@ -454,7 +513,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         10,
         Math.min(36, Math.round(g.edgeStartValue + deltaY * 0.04))
       );
-      onUpdateSettings({ ...settings, fontSize: nextSize });
+      onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
       onEdgeSwipeUpdate(`Font Size: ${nextSize}`);
       return;
     }
@@ -618,28 +677,27 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     }, 220);
   };
 
-  // Shared column layout styles so Current, Target, and Back-Flap pages align pixel-for-pixel
-  const padSum = settings.marginLeft + settings.marginRight;
-  const colWidth =
-    settings.twoColumnOnWide && containerSize.width >= 900
-      ? Math.floor((containerSize.width - padSum * 1.5) / 2)
-      : Math.max(120, containerSize.width - padSum);
-
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
+  const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
 
   const sharedProseStyle: React.CSSProperties = useMemo(
     () => ({
-      columnWidth: `${colWidth}px`,
-      columnGap: `${padSum}px`,
+      width: `${layoutGeo.width}px`,
+      columnWidth: `${layoutGeo.columnWidth}px`,
+      columnGap: `${layoutGeo.columnGap}px`,
       columnFill: 'auto',
       height: '100%',
-      paddingLeft: `${settings.marginLeft}px`,
-      paddingRight: `${settings.marginRight}px`,
-      fontSize: `${(settings.fontSize * settings.fontScale).toFixed(1)}px`,
+      paddingLeft: `${layoutGeo.marginLeft}px`,
+      paddingRight: `${layoutGeo.marginRight}px`,
+      fontSize: computedFontSize,
       fontWeight: settings.fontWeightBold ? 700 : undefined,
       fontStyle: settings.fontItalic ? 'italic' : undefined,
       textDecoration: settings.fontUnderline ? 'underline' : undefined,
-      textShadow: settings.textShadow ? '0 1px 2px rgba(0,0,0,0.45)' : undefined,
+      textShadow: settings.textShadow
+        ? activeTheme.isDark
+          ? '0 1px 2px rgba(0,0,0,0.65)'
+          : '0 1px 2px rgba(0,0,0,0.28)'
+        : undefined,
       hyphens: settings.hyphenation ? 'auto' : undefined,
       lineHeight: settings.lineHeight,
       letterSpacing: `${settings.letterSpacing}em`,
@@ -650,18 +708,35 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
           }
         : {}),
       ...(activeFontStack ? { ['--bf-forced-font' as string]: activeFontStack } : {}),
+      ['--bf-page-width' as string]: `${layoutGeo.width}px`,
+      ['--bf-col-width' as string]: `${layoutGeo.columnWidth}px`,
+      ['--bf-col-gap' as string]: `${layoutGeo.columnGap}px`,
+      ['--bf-page-pl' as string]: `${layoutGeo.marginLeft}px`,
+      ['--bf-page-pr' as string]: `${layoutGeo.marginRight}px`,
+      ['--bf-page-inner-height' as string]: `${layoutGeo.innerHeight}px`,
+      ['--bf-font-size' as string]: computedFontSize,
+      ['--bf-line-height' as string]: String(settings.lineHeight),
+      ['--bf-letter-spacing' as string]: `${settings.letterSpacing}em`,
       ['--bf-para-spacing' as string]: `${settings.paragraphSpacing}em`,
       ['--bf-para-indent' as string]: settings.indentFirstLine ? '1.6em' : '0em',
+      ['--bf-text-shadow-color' as string]: activeTheme.isDark
+        ? 'rgba(0,0,0,0.65)'
+        : 'rgba(0,0,0,0.28)',
     }),
-    [colWidth, padSum, settings, activeFontStack, hasAlignOverride]
+    [layoutGeo, computedFontSize, settings, activeFontStack, hasAlignOverride, activeTheme.isDark]
   );
 
   const proseClassNames = [
-    'bookflow-reader-prose',
+    'bookflow-reader-prose bf-paged-columns',
     settings.usePublisherStyles ? 'bf-epub-css' : '',
     settings.overrideBookColor ? 'bf-override-color' : '',
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
+    settings.fontWeightBold ? 'bf-bold' : '',
+    settings.fontItalic ? 'bf-italic' : '',
+    settings.fontUnderline ? 'bf-underline' : '',
+    settings.textShadow ? 'bf-text-shadow' : '',
+    settings.hyphenation ? 'bf-hyphenate' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -674,8 +749,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       className="w-full h-full overflow-hidden relative"
       style={{
         backgroundColor: isMirroredFlap ? 'transparent' : activeTheme.bgColor,
-        paddingTop: `${settings.marginTop}px`,
-        paddingBottom: `${settings.marginBottom + 20}px`,
+        paddingTop: `${layoutGeo.marginTop}px`,
+        paddingBottom: `${layoutGeo.marginBottom}px`,
       }}
     >
       {!isMirroredFlap &&
@@ -701,13 +776,13 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
           />
         )}
       <div
+        lang={bookLanguage}
         className={`${proseClassNames} relative z-10 h-full`}
         style={{
           ...sharedProseStyle,
-          width: `${containerSize.width}px`,
           transform: isMirroredFlap
-            ? `scaleX(-1) translate3d(-${pageIdx * containerSize.width}px, 0, 0)`
-            : `translate3d(-${pageIdx * containerSize.width}px, 0, 0)`,
+            ? `scaleX(-1) translate3d(-${pageIdx * layoutGeo.width}px, 0, 0)`
+            : `translate3d(-${pageIdx * layoutGeo.width}px, 0, 0)`,
           opacity: isMirroredFlap ? (activeTheme.isDark ? 0.16 : 0.22) : 1,
           filter: isMirroredFlap ? 'blur(0.3px)' : undefined,
         }}
@@ -733,6 +808,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     <div
       ref={containerRef}
       data-testid="paged-reader-surface"
+      data-col-width={layoutGeo.columnWidth}
+      data-col-gap={layoutGeo.columnGap}
+      data-page-width={layoutGeo.width}
+      data-two-column={layoutGeo.isTwoColumn ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -754,14 +833,15 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         aria-hidden="true"
         className="pointer-events-none fixed opacity-0 -z-50 overflow-hidden"
         style={{
-          width: `${containerSize.width}px`,
-          height: `${containerSize.height}px`,
-          paddingTop: `${settings.marginTop}px`,
-          paddingBottom: `${settings.marginBottom + 20}px`,
+          width: `${layoutGeo.width}px`,
+          height: `${layoutGeo.height}px`,
+          paddingTop: `${layoutGeo.marginTop}px`,
+          paddingBottom: `${layoutGeo.marginBottom}px`,
         }}
       >
         <div
           ref={measureProseRef}
+          lang={bookLanguage}
           className={`${proseClassNames} h-full`}
           style={sharedProseStyle}
           dangerouslySetInnerHTML={{ __html: currentChapterHtml }}
@@ -772,14 +852,15 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
           aria-hidden="true"
           className="pointer-events-none fixed opacity-0 -z-50 overflow-hidden"
           style={{
-            width: `${containerSize.width}px`,
-            height: `${containerSize.height}px`,
-            paddingTop: `${settings.marginTop}px`,
-            paddingBottom: `${settings.marginBottom + 20}px`,
+            width: `${layoutGeo.width}px`,
+            height: `${layoutGeo.height}px`,
+            paddingTop: `${layoutGeo.marginTop}px`,
+            paddingBottom: `${layoutGeo.marginBottom}px`,
           }}
         >
           <div
             ref={prevChapterMeasureRef}
+            lang={bookLanguage}
             className={`${proseClassNames} h-full`}
             style={sharedProseStyle}
             dangerouslySetInnerHTML={{ __html: prevChapterHtml }}
@@ -790,20 +871,19 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       {/* IDLE STATE: Render Current Page Cleanly */}
       {!activeTurn && (
         <div
-          ref={undefined}
           className="w-full h-full overflow-hidden"
           style={{
-            paddingTop: `${settings.marginTop}px`,
-            paddingBottom: `${settings.marginBottom + 20}px`,
+            paddingTop: `${layoutGeo.marginTop}px`,
+            paddingBottom: `${layoutGeo.marginBottom}px`,
           }}
         >
           <div
             data-testid="active-paged-prose"
+            lang={bookLanguage}
             className={`${proseClassNames} h-full`}
             style={{
               ...sharedProseStyle,
-              width: `${containerSize.width}px`,
-              transform: `translate3d(-${pagedPageIndex * containerSize.width}px, 0, 0)`,
+              transform: `translate3d(-${pagedPageIndex * layoutGeo.width}px, 0, 0)`,
             }}
             dangerouslySetInnerHTML={{ __html: currentChapterHtml }}
           />
