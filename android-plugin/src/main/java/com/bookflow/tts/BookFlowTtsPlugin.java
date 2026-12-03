@@ -1,0 +1,365 @@
+package com.bookflow.tts;
+
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * BookFlowTts — native Android TextToSpeech bridge.
+ *
+ * Why this exists: a Capacitor WebView only exposes the browser's own voices
+ * through the Web Speech API. It cannot see the TTS engines installed on the
+ * phone (Google Speech Services, Samsung TTS, eSpeak, Pico…). This plugin
+ * enumerates them with `TextToSpeech.getEngines()` and speaks through the
+ * engine the user picked.
+ *
+ * The JS side (src/utils/ttsNative.ts) detects this plugin at runtime and falls
+ * back to the Web Speech API when it is absent, so the web build keeps working.
+ *
+ * NOTE: this file is shipped as source only. It has not been compiled or run
+ * here — see README.md for the install steps and what to test on a device.
+ */
+@CapacitorPlugin(name = "BookFlowTts")
+public class BookFlowTtsPlugin extends Plugin {
+
+    private TextToSpeech tts;
+    private String boundEngine = null;
+    private String pendingUtteranceId = null;
+    private PluginCall pendingSpeakCall = null;
+
+    /* ------------------------------------------------------------------ */
+    /* Engine + voice discovery                                           */
+    /* ------------------------------------------------------------------ */
+
+    @PluginMethod
+    public void listEngines(PluginCall call) {
+        JSArray engines = new JSArray();
+        String defaultEngine = null;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                defaultEngine = Settings.Secure.getString(
+                        getContext().getContentResolver(), "tts_default_synth");
+            }
+        } catch (Exception ignored) {
+            // Some OEM builds hide this setting; the first engine is then treated as default.
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                List<TextToSpeech.EngineInfo> installed = tts != null
+                        ? tts.getEngines()
+                        : new TextToSpeech(getContext(), null).getEngines();
+                boolean markedDefault = false;
+                for (TextToSpeech.EngineInfo info : installed) {
+                    JSObject item = new JSObject();
+                    item.put("id", info.name);
+                    item.put("name", info.label != null && !info.label.isEmpty() ? info.label : info.name);
+                    boolean isDefault = info.name.equals(defaultEngine) && !markedDefault;
+                    item.put("isDefault", isDefault);
+                    if (isDefault) markedDefault = true;
+                    engines.put(item);
+                }
+            } else {
+                // API 21–22: fall back to querying the TTS service intent.
+                PackageManager pm = getContext().getPackageManager();
+                Intent intent = new Intent("android.intent.action.TTS_SERVICE");
+                List<android.content.pm.ResolveInfo> services =
+                        pm.queryIntentServices(intent, PackageManager.MATCH_DEFAULT_ONLY);
+                for (android.content.pm.ResolveInfo resolve : services) {
+                    String pkg = resolve.serviceInfo.packageName;
+                    JSObject item = new JSObject();
+                    item.put("id", pkg);
+                    CharSequence label = resolve.serviceInfo.loadLabel(pm);
+                    item.put("name", label != null ? label.toString() : pkg);
+                    item.put("isDefault", pkg.equals(defaultEngine));
+                    engines.put(item);
+                }
+            }
+        } catch (Exception e) {
+            call.reject("Could not list TTS engines: " + e.getMessage());
+            return;
+        }
+
+        JSObject result = new JSObject();
+        result.put("engines", engines);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void listVoices(PluginCall call) {
+        final String engineId = call.getString("engineId", null);
+        bindEngine(engineId, new EngineCallback() {
+            @Override
+            public void onReady(TextToSpeech engine) {
+                JSArray voices = new JSArray();
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        Set<Voice> available = engine.getVoices();
+                        if (available != null) {
+                            for (Voice voice : available) {
+                                Locale locale = voice.getLocale();
+                                String tag = locale != null ? locale.toLanguageTag() : "";
+                                JSObject item = new JSObject();
+                                item.put("id", voice.getName());
+                                item.put("name", voice.getName());
+                                item.put("lang", tag);
+                                item.put("isDefault", false);
+                                voices.put(item);
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    call.reject("Could not read voices: " + e.getMessage());
+                    return;
+                }
+                JSObject result = new JSObject();
+                result.put("voices", voices);
+                call.resolve(result);
+            }
+
+            @Override
+            public void onError(String message) {
+                call.reject(message);
+            }
+        });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Speaking                                                           */
+    /* ------------------------------------------------------------------ */
+
+    @PluginMethod
+    public void speak(final PluginCall call) {
+        final String text = call.getString("text", "");
+        if (text == null || text.isEmpty()) {
+            JSObject result = new JSObject();
+            result.put("outcome", "error");
+            result.put("message", "Empty text");
+            call.resolve(result);
+            return;
+        }
+        final String engineId = call.getString("engineId", null);
+        final String voiceId = call.getString("voiceId", null);
+        final String lang = call.getString("lang", null);
+        final double rate = call.getDouble("rate", 1.0);
+        final double pitch = call.getDouble("pitch", 1.0);
+        final double volume = call.getDouble("volume", 1.0);
+
+        if (pendingSpeakCall != null) {
+            // Never queue: a new request supersedes the previous one.
+            JSObject interrupted = new JSObject();
+            interrupted.put("outcome", "interrupted");
+            pendingSpeakCall.resolve(interrupted);
+            pendingSpeakCall = null;
+        }
+
+        bindEngine(engineId, new EngineCallback() {
+            @Override
+            public void onReady(TextToSpeech engine) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && voiceId != null && !voiceId.isEmpty()) {
+                    try {
+                        for (Voice voice : engine.getVoices()) {
+                            if (voice.getName().equals(voiceId)) {
+                                engine.setVoice(voice);
+                                break;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // Voice unavailable: fall back to the language below.
+                    }
+                }
+                if (lang != null && !lang.isEmpty()) {
+                    Locale locale = Locale.forLanguageTag(lang);
+                    if (locale != null) {
+                        int status = engine.setLanguage(locale);
+                        if (status == TextToSpeech.LANG_MISSING_DATA
+                                || status == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            JSObject result = new JSObject();
+                            result.put("outcome", "error");
+                            result.put("message", "Language not installed: " + lang);
+                            call.resolve(result);
+                            return;
+                        }
+                    }
+                }
+                engine.setSpeechRate((float) Math.max(0.1, Math.min(4.0, rate)));
+                engine.setPitch((float) Math.max(0.1, Math.min(3.0, pitch)));
+
+                final String utteranceId = UUID.randomUUID().toString();
+                pendingUtteranceId = utteranceId;
+                pendingSpeakCall = call;
+
+                engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String id) { }
+
+                    @Override
+                    public void onDone(String id) {
+                        resolvePending("end");
+                    }
+
+                    @Override
+                    public void onError(String id) {
+                        resolvePending("error");
+                    }
+
+                    @Override
+                    public void onError(String id, int errorCode) {
+                        resolvePending("error");
+                    }
+
+                    @Override
+                    public void onStop(String id, boolean interrupted) {
+                        resolvePending(interrupted ? "interrupted" : "end");
+                    }
+                });
+
+                int queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+                if (queued != TextToSpeech.SUCCESS) {
+                    resolvePending("error");
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                JSObject result = new JSObject();
+                result.put("outcome", "error");
+                result.put("message", message);
+                call.resolve(result);
+            }
+        });
+    }
+
+    private void resolvePending(String outcome) {
+        PluginCall call = pendingSpeakCall;
+        pendingSpeakCall = null;
+        pendingUtteranceId = null;
+        if (call == null) return;
+        JSObject result = new JSObject();
+        result.put("outcome", outcome);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        if (tts != null) {
+            tts.stop();
+        }
+        resolvePending("interrupted");
+        JSObject result = new JSObject();
+        result.put("stopped", true);
+        call.resolve(result);
+    }
+
+    /**
+     * Android's TextToSpeech has no pause primitive. The JS narrator cancels and
+     * re-speaks the current sentence, so these exist only for interface parity.
+     */
+    @PluginMethod
+    public void pause(PluginCall call) {
+        if (tts != null) tts.stop();
+        resolvePending("interrupted");
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void resume(PluginCall call) {
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openSystemTtsSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent("com.android.settings.TTS_SETTINGS");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception first) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                call.resolve();
+            } catch (Exception second) {
+                call.reject("Could not open TTS settings: " + second.getMessage());
+            }
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Engine binding                                                     */
+    /* ------------------------------------------------------------------ */
+
+    private interface EngineCallback {
+        void onReady(TextToSpeech engine);
+
+        void onError(String message);
+    }
+
+    /** Bind (or rebind) a TextToSpeech instance to the requested engine. */
+    private void bindEngine(String engineId, final EngineCallback callback) {
+        boolean sameEngine = tts != null
+                && (engineId == null || engineId.equals(boundEngine));
+
+        if (sameEngine) {
+            callback.onReady(tts);
+            return;
+        }
+
+        if (tts != null) {
+            try {
+                tts.shutdown();
+            } catch (Exception ignored) {
+                // Already gone.
+            }
+            tts = null;
+            boundEngine = null;
+        }
+
+        final String target = engineId;
+        TextToSpeech.OnInitListener listener = (status) -> {
+            if (status == TextToSpeech.SUCCESS) {
+                boundEngine = target;
+                callback.onReady(tts);
+            } else {
+                callback.onError("TTS engine failed to initialise (status " + status + ")");
+            }
+        };
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.ICE_CREAM_SANDWICH_MR1 && target != null) {
+            tts = new TextToSpeech(getContext(), listener, target);
+        } else {
+            tts = new TextToSpeech(getContext(), listener);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {
+                // Nothing to release.
+            }
+            tts = null;
+        }
+        super.handleOnDestroy();
+    }
+}

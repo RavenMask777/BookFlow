@@ -1,0 +1,24 @@
+<!--
+  Merge these entries into android/app/src/main/AndroidManifest.xml
+  (inside <manifest>, above <application> for permissions, inside <application>
+  for the service).
+-->
+
+<!-- Android 13+ requires runtime permission for the narration notification. -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<!-- Keeps narration alive while the screen is locked. -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+<!-- TextToSpeech needs the engine services to be queryable on Android 11+. -->
+<queries>
+    <intent>
+        <action android:name="android.intent.action.TTS_SERVICE" />
+    </intent>
+</queries>
+
+<application>
+    <service
+        android:name="com.bookflow.tts.TtsPlaybackService"
+        android:exported="false"
+        android:foregroundServiceType="mediaPlayback" />
+</application>

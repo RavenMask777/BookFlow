@@ -18,7 +18,6 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Square,
   Sun,
   Volume2,
   X,
@@ -37,8 +36,16 @@ import {
   ReadingProgress,
   StatusBarTapAction,
   TapZoneAction,
+  TtsBookPreferences,
+  TtsProgress,
+  TtsSettings,
 } from '../types/bookflow';
-import { PRESET_THEMES, resolveActiveTheme } from '../utils/themes';
+import {
+  DEFAULT_READER_SETTINGS,
+  PRESET_THEMES,
+  resolveActiveTheme,
+  sanitizeTtsSettings,
+} from '../utils/themes';
 import {
   applyFocusAndTypesettingToHtml,
   applyGlossaryToHtml,
@@ -61,7 +68,15 @@ import {
   hydrateChapterHtmlWithImageUrls,
 } from '../utils/imageAssetUrl';
 import { copyTextRobustly } from '../utils/fileExport';
-import { getBookImagesByHrefs } from '../utils/storageDb';
+import {
+  clearTtsProgress,
+  deleteTtsBookPreferences,
+  getBookImagesByHrefs,
+  getTtsBookPreferences,
+  getTtsProgress,
+  saveTtsBookPreferences,
+  saveTtsProgress,
+} from '../utils/storageDb';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { useSystemBars } from '../hooks/useSystemBars';
 import {
@@ -77,6 +92,11 @@ import { NoteDialog } from './NoteDialog';
 import { TermPopoverCard } from './TermPopoverCard';
 import { FootnotePopupCard } from './FootnotePopupCard';
 import { ReaderSettingsSheet, SettingsTabId } from './ReaderSettingsSheet';
+import { TtsSettingsPanel } from './TtsSettingsPanel';
+import { TtsPlaybackPanel } from './TtsPlaybackPanel';
+import { useTtsNarrator } from '../hooks/useTtsNarrator';
+import { TtsEngineInfo, isTtsSupported, listTtsEngines } from '../utils/ttsEngine';
+import { hasNativeTts, openSystemTtsSettings } from '../utils/ttsNative';
 import { TocAndNotesDrawer } from './TocAndNotesDrawer';
 import { GlossaryDrawer } from './GlossaryDrawer';
 import { ImageGalleryModal } from './ImageGalleryModal';
@@ -134,6 +154,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const proseRef = useRef<HTMLDivElement>(null);
+  const ttsPlayingRef = useRef(false);
   const verticalLastTapRef = useRef<number>(0);
   const chromeDismissedAtRef = useRef<number>(0);
 
@@ -170,10 +191,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Offline Web Speech TTS state
-  const [ttsActive, setTtsActive] = useState(false);
-  const [ttsPaused, setTtsPaused] = useState(false);
-  const [ttsRate, setTtsRate] = useState(1);
+  // Text-to-Speech (narration) state
+  const [ttsEngines, setTtsEngines] = useState<TtsEngineInfo[]>([]);
+  const [ttsEnginesLoading, setTtsEnginesLoading] = useState(true);
+  const [bookTtsPrefs, setBookTtsPrefs] = useState<TtsBookPreferences | null>(null);
+  const [showTtsPanel, setShowTtsPanel] = useState(false);
 
   // Focus & Auto-scroll states
   const [rulerYPercent, setRulerYPercent] = useState(44);
@@ -480,6 +502,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const step = (now: number) => {
       const dt = Math.min(0.1, (now - lastTs) / 1000);
       lastTs = now;
+      if (ttsPlayingRef.current) {
+        // Narration owns the viewport while it is speaking.
+        rafId = requestAnimationFrame(step);
+        return;
+      }
       const el = scrollContainerRef.current;
       if (el) {
         const pxPerSec = 14 + settings.autoScrollSpeed * 12;
@@ -510,47 +537,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
     };
   }, [exitFullscreen]);
-
-  const stopTts = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setTtsActive(false);
-    setTtsPaused(false);
-  }, []);
-
-  const startOrToggleTts = useCallback(
-    (rateOverride?: number) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        showToast('Speech synthesis unavailable in this browser');
-        return;
-      }
-      if (ttsActive && rateOverride === undefined) {
-        stopTts();
-        return;
-      }
-      const text = currentChapter?.plainText?.trim();
-      if (!text) {
-        showToast('Nothing readable in this chapter to speak');
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text.slice(0, 12000));
-      utter.rate = rateOverride ?? ttsRate;
-      utter.onend = () => {
-        setTtsActive(false);
-        setTtsPaused(false);
-      };
-      utter.onerror = () => {
-        setTtsActive(false);
-        setTtsPaused(false);
-      };
-      window.speechSynthesis.speak(utter);
-      setTtsActive(true);
-      setTtsPaused(false);
-    },
-    [currentChapter, ttsActive, ttsRate, stopTts, showToast]
-  );
 
   const openSettingsTab = useCallback((tab: SettingsTabId) => {
     setSettingsInitialTab(tab);
@@ -862,6 +848,182 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     },
     [chapters.length, chapterIndex, pagedTotalPages]
   );
+
+  /* ---------------------------------------------------------------- */
+  /* Text-to-Speech narration                                          */
+  /* ---------------------------------------------------------------- */
+
+  const globalTts = settings.tts ?? DEFAULT_READER_SETTINGS.tts;
+  const bookPrefsActive = Boolean(globalTts.useBookPreferences && bookTtsPrefs);
+
+  // Per-book preferences override the general defaults for voice/language/rate/pitch.
+  const resolvedTts: TtsSettings = useMemo(() => {
+    if (!bookPrefsActive || !bookTtsPrefs) return globalTts;
+    return {
+      ...globalTts,
+      engineId: bookTtsPrefs.engineId || globalTts.engineId,
+      voiceId: bookTtsPrefs.voiceId,
+      language: bookTtsPrefs.language || globalTts.language,
+      rate: bookTtsPrefs.rate,
+      pitch: bookTtsPrefs.pitch,
+    };
+  }, [globalTts, bookPrefsActive, bookTtsPrefs]);
+
+  const refreshTtsEngines = useCallback(() => {
+    let cancelled = false;
+    setTtsEnginesLoading(true);
+    void listTtsEngines()
+      .then((list) => {
+        if (!cancelled) setTtsEngines(list);
+      })
+      .catch(() => {
+        if (!cancelled) setTtsEngines([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTtsEnginesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    refreshTtsEngines();
+  }, [refreshTtsEngines]);
+
+  const requestTtsChapter = useCallback(
+    (idx: number) => jumpToChapter(idx, 0),
+    [jumpToChapter]
+  );
+
+  const persistTtsProgress = useCallback((progress: TtsProgress) => {
+    void saveTtsProgress(progress);
+  }, []);
+
+  const narrator = useTtsNarrator({
+    book,
+    chapters,
+    chapterIndex,
+    readingMode: settings.readingMode,
+    tts: resolvedTts,
+    containerRef: proseRef,
+    onRequestChapter: requestTtsChapter,
+    onSaveProgress: persistTtsProgress,
+    onToast: showToast,
+  });
+
+  // The reader's own auto-scroll must not fight TTS auto-scroll.
+  ttsPlayingRef.current = narrator.isPlaying;
+
+  // Restore this book's narration preferences and last spoken position.
+  useEffect(() => {
+    let cancelled = false;
+    setBookTtsPrefs(null);
+    narrator.setSavedProgress(null);
+    void Promise.all([getTtsBookPreferences(book.id), getTtsProgress(book.id)])
+      .then(([prefs, progress]) => {
+        if (cancelled) return;
+        setBookTtsPrefs(prefs);
+        narrator.setSavedProgress(progress);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, narrator.setSavedProgress]);
+
+  const persistBookTtsPrefs = useCallback(
+    (next: TtsSettings) => {
+      const prefs: TtsBookPreferences = {
+        bookId: book.id,
+        engineId: next.engineId,
+        voiceId: next.voiceId,
+        language: next.language,
+        rate: next.rate,
+        pitch: next.pitch,
+        updatedAt: Date.now(),
+      };
+      setBookTtsPrefs(prefs);
+      void saveTtsBookPreferences(prefs);
+    },
+    [book.id]
+  );
+
+  const handleUpdateTts = useCallback(
+    (next: TtsSettings) => {
+      onUpdateSettings({ ...latestSettingsRef.current, tts: next });
+      if (next.useBookPreferences) persistBookTtsPrefs(next);
+    },
+    [onUpdateSettings, persistBookTtsPrefs]
+  );
+
+  const handleToggleBookPrefs = useCallback(
+    (enabled: boolean) => {
+      onUpdateSettings({
+        ...latestSettingsRef.current,
+        tts: { ...resolvedTts, useBookPreferences: enabled },
+      });
+      if (enabled) {
+        persistBookTtsPrefs(resolvedTts);
+      } else {
+        setBookTtsPrefs(null);
+        void deleteTtsBookPreferences(book.id);
+      }
+    },
+    [book.id, onUpdateSettings, persistBookTtsPrefs, resolvedTts]
+  );
+
+  const handleResetBookPrefs = useCallback(() => {
+    setBookTtsPrefs(null);
+    narrator.setSavedProgress(null);
+    void deleteTtsBookPreferences(book.id);
+    void clearTtsProgress(book.id);
+    onUpdateSettings({
+      ...latestSettingsRef.current,
+      tts: { ...(latestSettingsRef.current.tts ?? globalTts), useBookPreferences: false },
+    });
+  }, [book.id, globalTts, narrator, onUpdateSettings]);
+
+  const toggleTts = useCallback(() => {
+    setShowTtsPanel(true);
+    narrator.toggle();
+  }, [narrator]);
+
+  const openTtsSettings = useCallback(() => {
+    setShowTtsPanel(false);
+    openSettingsTab('tts');
+  }, [openSettingsTab]);
+
+  const handleOpenSystemTtsSettings = useCallback(() => {
+    void openSystemTtsSettings().then((opened) => {
+      if (!opened) {
+        showToast(
+          'Open Android Settings → Accessibility → Text-to-speech output to install voice data'
+        );
+      }
+    });
+  }, [showToast]);
+
+  const ttsUnsupported = !isTtsSupported();
+
+  // Stable identity so the paged reader's follow-along effect only re-runs when
+  // the spoken sentence actually changes.
+  const pagedTtsFocus = useMemo(() => {
+    const sentence = narrator.currentSentence;
+    if (!narrator.isActive || !sentence) return null;
+    return {
+      blockIndex: sentence.blockIndex,
+      charStart: sentence.charStart,
+      charEnd: sentence.charEnd,
+      text: sentence.text,
+    };
+  }, [
+    narrator.isActive,
+    narrator.currentSentence?.blockIndex,
+    narrator.currentSentence?.charStart,
+    narrator.currentSentence?.charEnd,
+    narrator.currentSentence?.text,
+  ]);
 
   // Resolve pending fragment / annotation scroll or page target once chapter DOM & pagination settle
   useEffect(() => {
@@ -1271,7 +1433,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       } else if (zoneAction === 'bookmarks') handleToggleBookmark();
       else if (zoneAction === 'toc') setShowTocDrawer(true);
       else if (zoneAction === 'options') openSettingsTab('visual');
-      else if (zoneAction === 'tts') startOrToggleTts();
+      else if (zoneAction === 'tts') toggleTts();
       return;
     }
   };
@@ -1341,9 +1503,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       else if (action === 'bookmarks') handleToggleBookmark();
       else if (action === 'toc') setShowTocDrawer(true);
       else if (action === 'options') openSettingsTab('visual');
-      else if (action === 'tts') startOrToggleTts();
+      else if (action === 'tts') toggleTts();
     },
-    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, startOrToggleTts]
+    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, toggleTts]
   );
 
   const handleUpdateExistingHighlight = useCallback(
@@ -1649,11 +1811,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => startOrToggleTts()}
+                    data-testid="reader-tts-menu-item"
+                    onClick={() => {
+                      setShowOverflowMenu(false);
+                      toggleTts();
+                    }}
                     className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left font-medium bf-ui-accent"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    {ttsActive ? 'Stop Speak (TTS)' : 'Speak (TTS)'}
+                    {narrator.isActive ? 'Narration controls' : 'Listen (TTS)'}
                   </button>
                   <div className="my-1 border-t bf-ui-border" />
                   <button
@@ -1910,6 +2076,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           onEdgeSwipeUpdate={(hud) => setEdgeGestureHud(hud)}
           onUpdateSettings={onUpdateSettings}
           onExecuteTapAction={executeTapZoneAction}
+          ttsFocus={pagedTtsFocus}
+          ttsFollowAlong={narrator.isPlaying && resolvedTts.autoScroll}
         />
       )}
 
@@ -2031,55 +2199,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </div>
       )}
 
-      {/* Offline Web Speech Read Aloud (TTS) Bar */}
-      {ttsActive && (
-        <div
-          data-testid="tts-bar"
-          className="fixed bottom-10 left-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-3 py-1.5 text-xs shadow-xl backdrop-blur-md"
-          style={{
-            bottom: 'calc(2.5rem + var(--bf-safe-bottom))',
-            left: 'calc(1rem + var(--bf-safe-left))',
-          }}
-        >
-          <Volume2 className="h-3.5 w-3.5 bf-ui-accent" />
-          <button
-            type="button"
-            aria-label={ttsPaused ? 'Resume speech' : 'Pause speech'}
-            onClick={() => {
-              if (!('speechSynthesis' in window)) return;
-              if (ttsPaused) {
-                window.speechSynthesis.resume();
-                setTtsPaused(false);
-              } else {
-                window.speechSynthesis.pause();
-                setTtsPaused(true);
-              }
-            }}
-            className="h-7 w-7 flex items-center justify-center rounded-full bf-ui-hover"
-          >
-            {ttsPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Cycle speech rate"
-            onClick={() => {
-              const nextRate = ttsRate === 1 ? 1.25 : ttsRate === 1.25 ? 1.5 : 1;
-              setTtsRate(nextRate);
-              startOrToggleTts(nextRate);
-            }}
-            className="px-1.5 py-0.5 rounded bf-ui-input text-[11px] font-mono tabular-nums"
-          >
-            {ttsRate}x
-          </button>
-          <button
-            type="button"
-            aria-label="Stop speech"
-            onClick={stopTts}
-            className="h-7 w-7 flex items-center justify-center rounded-full hover:bg-rose-500/20 text-rose-400"
-          >
-            <Square className="h-3 w-3 fill-current" />
-          </button>
-        </div>
+      {/* Audiobook-style narration panel */}
+      {showTtsPanel && (narrator.isActive || narrator.status === 'error') && (
+        <TtsPlaybackPanel
+          narrator={narrator}
+          bookTitle={book.title}
+          onOpenTtsSettings={openTtsSettings}
+          onClose={() => setShowTtsPanel(false)}
+        />
       )}
 
       {/* Edge Swipe Brightness / Font Size HUD */}
@@ -2329,6 +2456,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           initialTab={settingsInitialTab}
           onUpdate={onUpdateSettings}
           onClose={() => setShowSettingsSheet(false)}
+          ttsActive={narrator.isActive}
+          ttsPanel={
+            <TtsSettingsPanel
+              tts={resolvedTts}
+              onUpdate={handleUpdateTts}
+              book={book}
+              narrator={narrator}
+              engines={ttsEngines}
+              enginesLoading={ttsEnginesLoading}
+              nativeAvailable={hasNativeTts()}
+              ttsSupported={!ttsUnsupported}
+              bookPrefsActive={bookPrefsActive}
+              onToggleBookPrefs={handleToggleBookPrefs}
+              onResetBookPrefs={handleResetBookPrefs}
+              onOpenSystemTtsSettings={handleOpenSystemTtsSettings}
+            />
+          }
         />
       )}
 

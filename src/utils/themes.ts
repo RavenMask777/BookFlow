@@ -1,4 +1,4 @@
-import { ReaderSettings, ReaderTheme } from '../types/bookflow';
+import { ReaderSettings, ReaderTheme, TtsSettings } from '../types/bookflow';
 import { DEFAULT_UI_THEME, resolveUiTheme } from './uiThemes';
 
 export const HIGHLIGHT_SWATCHES = [
@@ -182,6 +182,21 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
     'grok',
     'share',
   ],
+  tts: {
+    engineId: 'browser-default',
+    voiceId: '',
+    language: 'auto',
+    rate: 1,
+    pitch: 1,
+    volume: 1,
+    highlightEnabled: true,
+    highlightMode: 'sentence',
+    autoScroll: true,
+    resumeBehavior: 'resume',
+    sleepTimerMinutes: 0,
+    sleepMode: 'off',
+    useBookPreferences: true,
+  },
   statusBar: {
     visible: true,
     position: 'bottom',
@@ -322,6 +337,38 @@ export function sanitizeReaderSettings(
       fontSize: Math.round(clampNumber(rawStatus?.fontSize, 8, 18, d.statusBar.fontSize)),
       margin: Math.round(clampNumber(rawStatus?.margin, 0, 48, d.statusBar.margin)),
     },
+    tts: sanitizeTtsSettings(raw.tts),
     uiTheme: resolveUiTheme(raw.uiTheme),
+  };
+}
+
+export function sanitizeTtsSettings(raw?: Partial<TtsSettings> | null): TtsSettings {
+  const d = DEFAULT_READER_SETTINGS.tts;
+  if (!raw || typeof raw !== 'object') {
+    return { ...d };
+  }
+  const rate = clampNumber(raw.rate, 0.5, 3, d.rate);
+  const pitch = clampNumber(raw.pitch, 0.5, 2, d.pitch);
+  const volume = clampNumber(raw.volume, 0, 1, d.volume);
+  const sleepTimerMinutes = Math.round(clampNumber(raw.sleepTimerMinutes, 0, 240, d.sleepTimerMinutes));
+  return {
+    engineId:
+      typeof raw.engineId === 'string' && raw.engineId.trim() ? raw.engineId.trim() : d.engineId,
+    voiceId: typeof raw.voiceId === 'string' ? raw.voiceId : d.voiceId,
+    language:
+      typeof raw.language === 'string' && raw.language.trim() ? raw.language.trim() : d.language,
+    rate: Number(rate.toFixed(2)),
+    pitch: Number(pitch.toFixed(2)),
+    volume: Number(volume.toFixed(2)),
+    highlightEnabled:
+      typeof raw.highlightEnabled === 'boolean' ? raw.highlightEnabled : d.highlightEnabled,
+    highlightMode: raw.highlightMode === 'paragraph' ? 'paragraph' : 'sentence',
+    autoScroll: typeof raw.autoScroll === 'boolean' ? raw.autoScroll : d.autoScroll,
+    resumeBehavior: raw.resumeBehavior === 'chapter-start' ? 'chapter-start' : 'resume',
+    sleepTimerMinutes,
+    sleepMode:
+      raw.sleepMode === 'duration' || raw.sleepMode === 'chapter-end' ? raw.sleepMode : 'off',
+    useBookPreferences:
+      typeof raw.useBookPreferences === 'boolean' ? raw.useBookPreferences : d.useBookPreferences,
   };
 }

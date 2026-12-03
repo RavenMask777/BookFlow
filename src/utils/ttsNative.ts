@@ -1,0 +1,134 @@
+/**
+ * Bridge to the optional native Android TTS plugin (`BookFlowTts`).
+ *
+ * A Capacitor WebView cannot enumerate the TTS engines installed on the phone:
+ * the Web Speech API only exposes the browser's own voice list, never the
+ * Android `TextToSpeech` engines (Google Speech Services, Samsung TTS, eSpeak…).
+ * Listing real engines therefore needs native code — see `android-plugin/`.
+ *
+ * When the plugin is absent (web build, or an Android build without the
+ * plugin) every function here reports "unavailable" and the caller falls back
+ * to the Web Speech API. Nothing throws.
+ */
+
+export interface NativeTtsEngine {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  requiresNetwork?: boolean;
+}
+
+export interface NativeTtsVoice {
+  id: string;
+  name: string;
+  lang: string;
+  isDefault: boolean;
+}
+
+export type NativeSpeechOutcome = 'end' | 'error' | 'interrupted';
+
+interface BookFlowTtsPlugin {
+  listEngines(): Promise<{ engines?: NativeTtsEngine[] }>;
+  listVoices(options: { engineId?: string }): Promise<{ voices?: NativeTtsVoice[] }>;
+  speak(options: {
+    text: string;
+    engineId?: string;
+    voiceId?: string;
+    lang?: string;
+    rate?: number;
+    pitch?: number;
+    volume?: number;
+  }): Promise<{ outcome?: NativeSpeechOutcome; message?: string }>;
+  stop(): Promise<unknown>;
+  pause(): Promise<unknown>;
+  resume(): Promise<unknown>;
+  openSystemTtsSettings(): Promise<unknown>;
+}
+
+interface CapacitorGlobal {
+  isNativePlatform?: () => boolean;
+  getPlatform?: () => string;
+  Plugins?: Record<string, unknown>;
+}
+
+function capacitorGlobal(): CapacitorGlobal | null {
+  const cap = (globalThis as { Capacitor?: CapacitorGlobal }).Capacitor;
+  return cap && typeof cap === 'object' ? cap : null;
+}
+
+export function isNativeShell(): boolean {
+  const cap = capacitorGlobal();
+  if (!cap) return false;
+  try {
+    if (typeof cap.isNativePlatform === 'function') return cap.isNativePlatform();
+    if (typeof cap.getPlatform === 'function') return cap.getPlatform() !== 'web';
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/** The native TTS plugin, or null when this build does not include it. */
+export function getNativeTtsPlugin(): BookFlowTtsPlugin | null {
+  const cap = capacitorGlobal();
+  const plugin = cap?.Plugins?.BookFlowTts;
+  if (!plugin || typeof plugin !== 'object') return null;
+  const candidate = plugin as Partial<BookFlowTtsPlugin>;
+  if (typeof candidate.listEngines !== 'function' || typeof candidate.speak !== 'function') {
+    return null;
+  }
+  return plugin as BookFlowTtsPlugin;
+}
+
+export function hasNativeTts(): boolean {
+  return getNativeTtsPlugin() !== null;
+}
+
+export async function listNativeEngines(): Promise<NativeTtsEngine[]> {
+  const plugin = getNativeTtsPlugin();
+  if (!plugin) return [];
+  try {
+    const res = await plugin.listEngines();
+    const engines = Array.isArray(res?.engines) ? res.engines : [];
+    return engines
+      .filter((e) => e && typeof e.id === 'string')
+      .map((e) => ({
+        id: e.id,
+        name: typeof e.name === 'string' && e.name ? e.name : e.id,
+        isDefault: Boolean(e.isDefault),
+        requiresNetwork: Boolean(e.requiresNetwork),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function listNativeVoices(engineId?: string): Promise<NativeTtsVoice[]> {
+  const plugin = getNativeTtsPlugin();
+  if (!plugin) return [];
+  try {
+    const res = await plugin.listVoices({ engineId });
+    const voices = Array.isArray(res?.voices) ? res.voices : [];
+    return voices
+      .filter((v) => v && typeof v.id === 'string')
+      .map((v) => ({
+        id: v.id,
+        name: typeof v.name === 'string' && v.name ? v.name : v.id,
+        lang: typeof v.lang === 'string' ? v.lang : '',
+        isDefault: Boolean(v.isDefault),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function openSystemTtsSettings(): Promise<boolean> {
+  const plugin = getNativeTtsPlugin();
+  if (!plugin || typeof plugin.openSystemTtsSettings !== 'function') return false;
+  try {
+    await plugin.openSystemTtsSettings();
+    return true;
+  } catch {
+    return false;
+  }
+}

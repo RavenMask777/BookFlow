@@ -19,6 +19,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -57,7 +58,7 @@ import { ColorPickerModal } from './ColorPickerModal';
 import { UiToggleSwitch } from './UiToggleSwitch';
 import { FontSizeScrollWheel } from './FontSizeScrollWheel';
 
-export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control';
+export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control' | 'tts';
 
 interface ReaderSettingsSheetProps {
   settings: ReaderSettings;
@@ -65,6 +66,10 @@ interface ReaderSettingsSheetProps {
   initialTab?: SettingsTabId;
   onUpdate: (next: ReaderSettings) => void;
   onClose: () => void;
+  /** Contents of the dedicated TTS category, owned by ReaderView. */
+  ttsPanel?: React.ReactNode;
+  /** Shows a live dot on the TTS tab while narration is running. */
+  ttsActive?: boolean;
 }
 
 const PAGE_ANIM_CARDS: Array<{
@@ -178,6 +183,8 @@ const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   settings,
   bookEpubFonts = [],
+  ttsPanel,
+  ttsActive = false,
   initialTab = 'visual',
   onUpdate,
   onClose,
@@ -517,15 +524,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         style={{ paddingBottom: 'var(--bf-safe-bottom)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag Handle + 5 Moon+ Tabs */}
+        {/* Drag Handle + 6 Moon+ Tabs (Visual, Themes, Status, Focus, Control, TTS) */}
         <div className="px-4 pt-2.5 pb-2 border-b bf-ui-border">
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-current opacity-25" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex-1 grid grid-cols-5 gap-0.5 rounded-xl bf-ui-input p-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex-1 min-w-0 grid grid-cols-6 gap-0.5 rounded-xl bf-ui-input p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('visual')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
                   activeTab === 'visual' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
@@ -535,7 +542,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('theme')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
                   activeTab === 'theme' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
@@ -545,7 +552,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('statusbar')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
                   activeTab === 'statusbar' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
@@ -555,7 +562,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('focus')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
                   activeTab === 'focus' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
@@ -565,19 +572,37 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('control')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
                   activeTab === 'control' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
                 <Grid3X3 className="h-3 w-3 shrink-0" />
                 <span>Control</span>
               </button>
+              <button
+                type="button"
+                data-testid="settings-tab-tts"
+                aria-pressed={activeTab === 'tts'}
+                onClick={() => setActiveTab('tts')}
+                className={`relative min-h-[42px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[9.5px] font-semibold leading-none transition-colors whitespace-nowrap ${
+                  activeTab === 'tts' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
+                }`}
+              >
+                <Volume2 className="h-3 w-3 shrink-0" />
+                <span>TTS</span>
+                {ttsActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bf-ui-accent-bg"
+                  />
+                )}
+              </button>
             </div>
             <button
               type="button"
               aria-label="Close settings"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover transition shrink-0"
+              className="min-h-[40px] min-w-[34px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover transition shrink-0"
             >
               <X className="h-5 w-5" />
             </button>
@@ -2456,6 +2481,21 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'tts' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider bf-ui-muted">
+                  Text-to-Speech
+                </span>
+              </div>
+              {ttsPanel ?? (
+                <div className="bf-ui-card border bf-ui-border rounded-2xl px-4 py-6 text-center text-[11px] bf-ui-muted">
+                  TTS settings are unavailable for this book.
+                </div>
+              )}
             </div>
           )}
         </div>
