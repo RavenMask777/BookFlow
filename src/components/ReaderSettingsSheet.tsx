@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
-  AlignJustify,
   AlignLeft,
   AlignRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Eye,
   FileUp,
   Grid3X3,
@@ -108,6 +109,72 @@ const TAP_ZONE_LIST: TapZoneAction[] = [
   'none',
 ];
 
+interface CompactSliderRowProps {
+  label: string;
+  valueText: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (next: number) => void;
+  testId?: string;
+}
+
+const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
+  label,
+  valueText,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  testId,
+}) => {
+  const stepValue = (delta: number) => {
+    const raw = value + delta;
+    const clamped = Math.min(max, Math.max(min, Number(raw.toFixed(4))));
+    onChange(clamped);
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-xs">
+        <span className="bf-ui-text font-medium">{label}</span>
+        <span className="font-mono tabular-nums bf-ui-accent font-semibold">{valueText}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label={`Decrease ${label}`}
+          onClick={() => stepValue(-step)}
+          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition"
+        >
+          <Minus className="h-3 w-3" />
+        </button>
+        <input
+          type="range"
+          data-testid={testId}
+          aria-label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="bf-slider flex-1"
+        />
+        <button
+          type="button"
+          aria-label={`Increase ${label}`}
+          onClick={() => stepValue(step)}
+          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition"
+        >
+          <Plus className="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   settings,
   bookEpubFonts = [],
@@ -133,6 +200,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   );
 
   const [deviceFonts, setDeviceFonts] = useState<DeviceFontEntry[]>([]);
+  const [showFontPicker, setShowFontPicker] = useState(false);
   const [fontSearch, setFontSearch] = useState('');
   const [isScanningFonts, setIsScanningFonts] = useState(false);
   const [isFontDragging, setIsFontDragging] = useState(false);
@@ -520,312 +588,26 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         <div className="overflow-y-auto p-4 sm:p-5 space-y-5 pb-8">
           {activeTab === 'visual' && (
             <>
-              {/* One-tap EPUB Original Typography Reset Banner */}
-              <div className="bf-ui-card border p-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold bf-ui-text">
-                    EPUB Original Typography
-                  </div>
-                  <div className="text-[11px] bf-ui-muted truncate">
-                    Restore publisher fonts, title alignment &amp; original CSS
-                  </div>
-                </div>
+              {/* Compact Visual Options Header + EPUB Original Typography Reset */}
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider bf-ui-muted">
+                  Visual Options
+                </span>
                 <button
                   type="button"
                   data-testid="reset-epub-typography-btn"
                   onClick={() => onUpdate(resetTypographyToEpubOriginal(settings))}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border bf-ui-border bf-ui-input px-3 text-xs font-semibold bf-ui-accent bf-ui-hover transition shrink-0"
+                  className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border bf-ui-border bf-ui-card px-2.5 text-[11px] font-semibold bf-ui-accent bf-ui-hover transition shrink-0"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset to Default
+                  <RotateCcw className="h-3 w-3" />
+                  EPUB Default
                 </button>
               </div>
 
-              {/* EPUB Default + Drag-and-Drop Custom Font + Available Device Fonts */}
-              <div className="bf-ui-card border p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold bf-ui-text">Book &amp; Device Fonts</span>
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex items-center gap-2 text-[11px] bf-ui-muted cursor-pointer">
-                      <span>Load Book CSS</span>
-                      <UiToggleSwitch
-                        checked={settings.usePublisherStyles}
-                        onChange={(checked) =>
-                          onUpdate({ ...settings, usePublisherStyles: checked })
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      data-testid="reset-fonts-section-btn"
-                      onClick={() =>
-                        onUpdate({
-                          ...settings,
-                          fontFamily: DEFAULT_READER_SETTINGS.fontFamily,
-                          usePublisherStyles: DEFAULT_READER_SETTINGS.usePublisherStyles,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Reset to Default
-                    </button>
-                  </div>
-                </div>
-
-                {/* EPUB Default (Prioritizes Embedded EPUB CSS & Fonts) */}
-                <button
-                  type="button"
-                  data-testid="font-epub-default-btn"
-                  aria-pressed={settings.fontFamily === 'epub-default' || !settings.fontFamily}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onUpdate({ ...settings, fontFamily: 'epub-default' });
-                  }}
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition flex items-center justify-between gap-2 ${
-                    settings.fontFamily === 'epub-default' || !settings.fontFamily
-                      ? 'bf-ui-option-active font-semibold'
-                      : 'bf-ui-option'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div
-                      className={`text-xs font-semibold ${
-                        settings.fontFamily === 'epub-default' || !settings.fontFamily
-                          ? 'bf-ui-text'
-                          : 'bf-ui-muted'
-                      }`}
-                    >
-                      EPUB Default (Publisher Font)
-                    </div>
-                    <div className="text-[10.5px] bf-ui-muted truncate mt-0.5">
-                      {bookEpubFonts.length > 0
-                        ? `Embedded in book: ${bookEpubFonts.join(', ')}`
-                        : "Uses the EPUB's embedded @font-face & CSS styling"}
-                    </div>
-                  </div>
-                  {(settings.fontFamily === 'epub-default' || !settings.fontFamily) && (
-                    <Check className="h-4 w-4 bf-ui-accent shrink-0" />
-                  )}
-                </button>
-
-                {/* Drag & Drop Custom Font Importer */}
-                <div
-                  data-testid="font-dropzone"
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsFontDragging(true);
-                  }}
-                  onDragLeave={() => setIsFontDragging(false)}
-                  onDrop={handleFontDrop}
-                  className={`rounded-xl border-2 border-dashed p-3 transition flex items-center justify-between gap-3 ${
-                    isFontDragging
-                      ? 'bf-ui-option-active'
-                      : 'bf-ui-option'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="h-9 w-9 rounded-lg bf-ui-card border bf-ui-border flex items-center justify-center shrink-0 bf-ui-accent">
-                      <Upload className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium bf-ui-text truncate">
-                        Drag &amp; drop font file here
-                      </div>
-                      <div className="text-[10px] bf-ui-muted">
-                        Supports .TTF, .OTF, .WOFF, .WOFF2
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fontFileInputRef.current?.click()}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border bf-ui-border bf-ui-card px-2.5 text-[11px] font-medium bf-ui-accent hover:border-[var(--ui-primary)] transition shrink-0"
-                  >
-                    <FileUp className="h-3.5 w-3.5" />
-                    Browse
-                  </button>
-                  <input
-                    ref={fontFileInputRef}
-                    type="file"
-                    accept=".ttf,.otf,.woff,.woff2"
-                    onChange={handleImportFont}
-                    className="hidden"
-                  />
-                </div>
-
-                {fontUploadError && (
-                  <p role="alert" className="text-[11px] font-medium text-rose-500">
-                    {fontUploadError}
-                  </p>
-                )}
-
-                {/* User Imported Font Chips */}
-                {settings.customFonts.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="text-[10.5px] font-medium bf-ui-muted block">
-                      Imported Font Files
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      {settings.customFonts.map((cf) => {
-                        const selected = settings.fontFamily === cf.id;
-                        return (
-                          <div key={cf.id} className="relative group">
-                            <button
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={(e) => {
-                                e.currentTarget.blur();
-                                onUpdate({
-                                  ...settings,
-                                  fontFamily: toggleFontFamily(settings.fontFamily, cf.id),
-                                });
-                              }}
-                              style={{ fontFamily: `"BF_${cf.id}", serif` }}
-                              className={`w-full min-h-[38px] rounded-xl border px-3 py-1.5 text-xs transition text-left pr-8 ${
-                                selected
-                                  ? 'bf-ui-option-active font-semibold'
-                                  : 'bf-ui-option'
-                              }`}
-                            >
-                              <div className="truncate">{cf.name}</div>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove font ${cf.name}`}
-                              onClick={() =>
-                                onUpdate({
-                                  ...settings,
-                                  customFonts: settings.customFonts.filter((f) => f.id !== cf.id),
-                                  fontFamily:
-                                    settings.fontFamily === cf.id
-                                      ? DEFAULT_READER_SETTINGS.fontFamily
-                                      : settings.fontFamily,
-                                })
-                              }
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center bf-ui-muted hover:text-rose-400"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Available Device Fonts Browser */}
-                <div className="space-y-2 pt-1 border-t bf-ui-border">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium bf-ui-muted">
-                      Available Device Fonts ({filteredDeviceFonts.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleScanSystemFonts}
-                      disabled={isScanningFonts}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium bf-ui-accent hover:underline disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${isScanningFonts ? 'animate-spin' : ''}`} />
-                      {supportsLocalFontAccessApi() ? 'Scan System Fonts' : 'Refresh Device Fonts'}
-                    </button>
-                  </div>
-
-                  <div className="relative">
-                    <Search className="h-3.5 w-3.5 bf-ui-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      aria-label="Filter available device fonts"
-                      value={fontSearch}
-                      onChange={(e) => setFontSearch(e.target.value)}
-                      placeholder="Filter device fonts..."
-                      className="bf-ui-input w-full min-h-[34px] border pl-8 pr-3 text-xs focus:outline-none"
-                    />
-                  </div>
-
-                  <div
-                    data-testid="device-fonts-list"
-                    className="max-h-44 overflow-y-auto rounded-xl border bf-ui-input divide-y bf-ui-border"
-                  >
-                    {filteredDeviceFonts.length === 0 ? (
-                      <div className="px-3 py-4 text-center text-[11px] bf-ui-muted">
-                        No matching fonts found. Drop a .ttf/.otf file above to install one.
-                      </div>
-                    ) : (
-                      filteredDeviceFonts.map((entry) => {
-                        const selected = settings.fontFamily === entry.family;
-                        const sourceLabel =
-                          entry.source === 'epub'
-                            ? 'EPUB'
-                            : entry.source === 'local-api'
-                              ? 'System'
-                              : 'Device';
-                        return (
-                          <button
-                            key={`${entry.source}_${entry.family}`}
-                            type="button"
-                            aria-pressed={selected}
-                            onClick={(e) => {
-                              e.currentTarget.blur();
-                              onUpdate({
-                                ...settings,
-                                fontFamily: toggleFontFamily(settings.fontFamily, entry.family),
-                              });
-                            }}
-                            className={`w-full min-h-[38px] px-3 py-2 flex items-center justify-between gap-2 text-left transition ${
-                              selected
-                                ? 'bf-ui-option-active font-semibold'
-                                : 'bf-ui-muted bf-ui-hover'
-                            }`}
-                          >
-                            <span
-                              className="text-xs truncate"
-                              style={{ fontFamily: `"${entry.family}", sans-serif` }}
-                            >
-                              {entry.family}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bf-ui-card border bf-ui-border bf-ui-muted">
-                                {sourceLabel}
-                              </span>
-                              {selected && <Check className="h-3.5 w-3.5 bf-ui-accent" />}
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Moon+ Font Size Drum Wheel + Quick Color & Background Triggers */}
-              <div className="bf-ui-card border p-3.5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold bf-ui-text">Typography &amp; Alignment</span>
-                  <button
-                    type="button"
-                    data-testid="reset-typography-section-btn"
-                    onClick={() =>
-                      onUpdate({
-                        ...settings,
-                        fontSize: DEFAULT_READER_SETTINGS.fontSize,
-                        fontScale: DEFAULT_READER_SETTINGS.fontScale,
-                        fontWeightBold: DEFAULT_READER_SETTINGS.fontWeightBold,
-                        fontItalic: DEFAULT_READER_SETTINGS.fontItalic,
-                        fontUnderline: DEFAULT_READER_SETTINGS.fontUnderline,
-                        textShadow: DEFAULT_READER_SETTINGS.textShadow,
-                        hyphenation: DEFAULT_READER_SETTINGS.hyphenation,
-                        textAlign: DEFAULT_READER_SETTINGS.textAlign,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Reset to Default
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-1.5">
+              {/* Card 1: Font Size Drum Wheel + Expandable Font Name Row */}
+              <div className="bf-ui-card border divide-y bf-ui-border overflow-hidden">
+                <div className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="space-y-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold bf-ui-text">Font Size</span>
                       <span
@@ -845,7 +627,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                             fontSize: clampFontSizeInt(settings.fontSize - 1),
                           })
                         }
-                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
+                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover transition"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
@@ -858,7 +640,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                             fontSize: clampFontSizeInt(settings.fontSize + 1),
                           })
                         }
-                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover"
+                        className="h-8 w-8 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-accent bf-ui-hover transition"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -871,62 +653,431 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   />
                 </div>
 
-                {/* Typography Style Toggles: Bold, Italic, Underline, Shadow, Hyphenation, Justify */}
-                <div className="flex flex-wrap gap-2" data-testid="typography-style-toggles">
+                {/* Compact Moon+ Font Name Selector Row */}
+                <div>
+                  <button
+                    type="button"
+                    data-testid="font-picker-toggle"
+                    aria-expanded={showFontPicker}
+                    onClick={() => setShowFontPicker((open) => !open)}
+                    className="w-full px-3.5 py-3 flex items-center justify-between gap-3 bf-ui-hover transition text-left"
+                  >
+                    <span className="text-xs font-semibold bf-ui-text">Font Name</span>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs bf-ui-accent font-medium truncate max-w-[175px]">
+                        {(() => {
+                          if (!settings.fontFamily || settings.fontFamily === 'epub-default') {
+                            return 'EPUB Default';
+                          }
+                          const custom = settings.customFonts.find(
+                            (cf) => cf.id === settings.fontFamily
+                          );
+                          return custom ? custom.name : settings.fontFamily;
+                        })()}
+                      </span>
+                      {showFontPicker ? (
+                        <ChevronUp className="h-4 w-4 bf-ui-muted shrink-0" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 bf-ui-muted shrink-0" />
+                      )}
+                    </span>
+                  </button>
+
+                  {showFontPicker && (
+                    <div className="px-3.5 pb-3.5 pt-2.5 border-t bf-ui-border space-y-3 bf-ui-input">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium bf-ui-text cursor-pointer">
+                          <span>Load Book CSS</span>
+                          <UiToggleSwitch
+                            ariaLabel="Load Book CSS"
+                            checked={settings.usePublisherStyles}
+                            onChange={(checked) =>
+                              onUpdate({ ...settings, usePublisherStyles: checked })
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          data-testid="reset-fonts-section-btn"
+                          onClick={() =>
+                            onUpdate({
+                              ...settings,
+                              fontFamily: DEFAULT_READER_SETTINGS.fontFamily,
+                              usePublisherStyles: DEFAULT_READER_SETTINGS.usePublisherStyles,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Reset
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-testid="font-epub-default-btn"
+                        aria-pressed={settings.fontFamily === 'epub-default' || !settings.fontFamily}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onUpdate({ ...settings, fontFamily: 'epub-default' });
+                        }}
+                        className={`w-full rounded-xl border px-3 py-2 text-left transition flex items-center justify-between gap-2 ${
+                          settings.fontFamily === 'epub-default' || !settings.fontFamily
+                            ? 'bf-ui-option-active font-semibold'
+                            : 'bf-ui-option'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold bf-ui-text">
+                            EPUB Default (Publisher Font)
+                          </div>
+                          <div className="text-[10.5px] bf-ui-muted truncate">
+                            {bookEpubFonts.length > 0
+                              ? `Embedded: ${bookEpubFonts.join(', ')}`
+                              : "Uses EPUB's embedded @font-face & CSS"}
+                          </div>
+                        </div>
+                        {(settings.fontFamily === 'epub-default' || !settings.fontFamily) && (
+                          <Check className="h-4 w-4 bf-ui-accent shrink-0" />
+                        )}
+                      </button>
+
+                      {/* Drag & Drop Custom Font Importer */}
+                      <div
+                        data-testid="font-dropzone"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsFontDragging(true);
+                        }}
+                        onDragLeave={() => setIsFontDragging(false)}
+                        onDrop={handleFontDrop}
+                        className={`rounded-xl border border-dashed p-2.5 transition flex items-center justify-between gap-3 ${
+                          isFontDragging ? 'bf-ui-option-active' : 'bf-ui-card'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Upload className="h-4 w-4 bf-ui-accent shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium bf-ui-text truncate">
+                              Import Custom Font
+                            </div>
+                            <div className="text-[10px] bf-ui-muted">
+                              .TTF, .OTF, .WOFF, .WOFF2
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => fontFileInputRef.current?.click()}
+                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border bf-ui-border bf-ui-input px-2.5 text-[11px] font-medium bf-ui-accent hover:border-[var(--ui-primary)] transition shrink-0"
+                        >
+                          <FileUp className="h-3.5 w-3.5" />
+                          Browse
+                        </button>
+                        <input
+                          ref={fontFileInputRef}
+                          type="file"
+                          accept=".ttf,.otf,.woff,.woff2"
+                          onChange={handleImportFont}
+                          className="hidden"
+                        />
+                      </div>
+
+                      {fontUploadError && (
+                        <p role="alert" className="text-[11px] font-medium text-rose-500">
+                          {fontUploadError}
+                        </p>
+                      )}
+
+                      {settings.customFonts.length > 0 && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {settings.customFonts.map((cf) => {
+                            const selected = settings.fontFamily === cf.id;
+                            return (
+                              <div key={cf.id} className="relative">
+                                <button
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={(e) => {
+                                    e.currentTarget.blur();
+                                    onUpdate({
+                                      ...settings,
+                                      fontFamily: toggleFontFamily(settings.fontFamily, cf.id),
+                                    });
+                                  }}
+                                  style={{ fontFamily: `"BF_${cf.id}", serif` }}
+                                  className={`w-full min-h-[36px] rounded-xl border px-3 py-1.5 text-xs transition text-left pr-8 ${
+                                    selected ? 'bf-ui-option-active font-semibold' : 'bf-ui-option'
+                                  }`}
+                                >
+                                  <div className="truncate">{cf.name}</div>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove font ${cf.name}`}
+                                  onClick={() =>
+                                    onUpdate({
+                                      ...settings,
+                                      customFonts: settings.customFonts.filter((f) => f.id !== cf.id),
+                                      fontFamily:
+                                        settings.fontFamily === cf.id
+                                          ? DEFAULT_READER_SETTINGS.fontFamily
+                                          : settings.fontFamily,
+                                    })
+                                  }
+                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center bf-ui-muted hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Available Device Fonts */}
+                      <div className="space-y-2 pt-1 border-t bf-ui-border">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium bf-ui-muted">
+                            Device Fonts ({filteredDeviceFonts.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleScanSystemFonts}
+                            disabled={isScanningFonts}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium bf-ui-accent hover:underline disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${isScanningFonts ? 'animate-spin' : ''}`} />
+                            {supportsLocalFontAccessApi() ? 'Scan System' : 'Refresh'}
+                          </button>
+                        </div>
+
+                        <div className="relative">
+                          <Search className="h-3.5 w-3.5 bf-ui-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            aria-label="Filter available device fonts"
+                            value={fontSearch}
+                            onChange={(e) => setFontSearch(e.target.value)}
+                            placeholder="Filter fonts..."
+                            className="bf-ui-card w-full min-h-[34px] border bf-ui-border rounded-xl pl-8 pr-3 text-xs focus:outline-none"
+                          />
+                        </div>
+
+                        <div
+                          data-testid="device-fonts-list"
+                          className="max-h-40 overflow-y-auto rounded-xl border bf-ui-card bf-ui-border divide-y"
+                        >
+                          {filteredDeviceFonts.length === 0 ? (
+                            <div className="px-3 py-3 text-center text-[11px] bf-ui-muted">
+                              No matching fonts found.
+                            </div>
+                          ) : (
+                            filteredDeviceFonts.map((entry) => {
+                              const selected = settings.fontFamily === entry.family;
+                              const sourceLabel =
+                                entry.source === 'epub'
+                                  ? 'EPUB'
+                                  : entry.source === 'local-api'
+                                    ? 'System'
+                                    : 'Device';
+                              return (
+                                <button
+                                  key={`${entry.source}_${entry.family}`}
+                                  type="button"
+                                  aria-pressed={selected}
+                                  onClick={(e) => {
+                                    e.currentTarget.blur();
+                                    onUpdate({
+                                      ...settings,
+                                      fontFamily: toggleFontFamily(settings.fontFamily, entry.family),
+                                    });
+                                  }}
+                                  className={`w-full min-h-[36px] px-3 py-1.5 flex items-center justify-between gap-2 text-left transition ${
+                                    selected ? 'bf-ui-option-active font-semibold' : 'bf-ui-muted bf-ui-hover'
+                                  }`}
+                                >
+                                  <span
+                                    className="text-xs truncate"
+                                    style={{ fontFamily: `"${entry.family}", sans-serif` }}
+                                  >
+                                    {entry.family}
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded bf-ui-input border bf-ui-border bf-ui-muted">
+                                      {sourceLabel}
+                                    </span>
+                                    {selected && <Check className="h-3.5 w-3.5 bf-ui-accent" />}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Card 2: Font Weight & Font Scale */}
+              <div className="bf-ui-card border p-3.5 space-y-3" data-testid="font-weight-scale-card">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold bf-ui-text">Font Weight &amp; Scale</span>
+                  <button
+                    type="button"
+                    data-testid="reset-font-weight-scale-btn"
+                    onClick={() =>
+                      onUpdate({
+                        ...settings,
+                        fontWeight: DEFAULT_READER_SETTINGS.fontWeight,
+                        fontWeightBold: DEFAULT_READER_SETTINGS.fontWeightBold,
+                        fontScale: DEFAULT_READER_SETTINGS.fontScale,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+
+                {(() => {
+                  const weight =
+                    typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
+                      ? Math.round(settings.fontWeight / 100) * 100
+                      : settings.fontWeightBold
+                        ? 700
+                        : 400;
+                  const weightNames: Record<number, string> = {
+                    300: 'Light',
+                    400: 'Regular',
+                    500: 'Medium',
+                    600: 'SemiBold',
+                    700: 'Bold',
+                    800: 'Heavy',
+                  };
+                  return (
+                    <div className="space-y-3">
+                      <CompactSliderRow
+                        label="Font Weight"
+                        testId="font-weight-slider"
+                        valueText={`${weight} ${weightNames[weight] || ''}`.trim()}
+                        value={weight}
+                        min={300}
+                        max={800}
+                        step={100}
+                        onChange={(v) => {
+                          const nextWeight = Math.round(v / 100) * 100;
+                          onUpdate({
+                            ...settings,
+                            fontWeight: nextWeight,
+                            fontWeightBold: nextWeight >= 600,
+                          });
+                        }}
+                      />
+                      <CompactSliderRow
+                        label="Font Scale"
+                        testId="font-scale-slider"
+                        valueText={`${Math.round(settings.fontScale * 100)}%`}
+                        value={settings.fontScale}
+                        min={0.7}
+                        max={2.0}
+                        step={0.05}
+                        onChange={(v) => onUpdate({ ...settings, fontScale: v })}
+                      />
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Card 3: Smooth Switch List + Text Alignment (Moon+ Reader Style) */}
+              <div className="bf-ui-card border divide-y bf-ui-border overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="text-xs font-semibold bf-ui-text">Typography &amp; Alignment</span>
+                  <button
+                    type="button"
+                    data-testid="reset-typography-section-btn"
+                    onClick={() =>
+                      onUpdate({
+                        ...settings,
+                        fontWeight: DEFAULT_READER_SETTINGS.fontWeight,
+                        fontWeightBold: DEFAULT_READER_SETTINGS.fontWeightBold,
+                        fontItalic: DEFAULT_READER_SETTINGS.fontItalic,
+                        fontUnderline: DEFAULT_READER_SETTINGS.fontUnderline,
+                        textShadow: DEFAULT_READER_SETTINGS.textShadow,
+                        hyphenation: DEFAULT_READER_SETTINGS.hyphenation,
+                        textAlign: DEFAULT_READER_SETTINGS.textAlign,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+
+                {/* Smooth Moon+ Style Toggle Rows */}
+                <div className="divide-y bf-ui-border" data-testid="typography-style-toggles">
+                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer bf-ui-hover transition-colors">
+                    <span className="text-xs font-medium bf-ui-text">Bold</span>
+                    <UiToggleSwitch
+                      dataTestId="toggle-bold-btn"
+                      ariaLabel="Bold"
+                      checked={Boolean(settings.fontWeightBold || settings.fontWeight >= 600)}
+                      onChange={(checked) =>
+                        onUpdate({
+                          ...settings,
+                          fontWeightBold: checked,
+                          fontWeight: checked
+                            ? settings.fontWeight >= 700
+                              ? settings.fontWeight
+                              : 700
+                            : 400,
+                        })
+                      }
+                    />
+                  </label>
                   {(
                     [
-                      { key: 'fontWeightBold', label: 'Bold' },
                       { key: 'fontItalic', label: 'Italic' },
                       { key: 'fontUnderline', label: 'Underline' },
                       { key: 'textShadow', label: 'Shadow' },
                       { key: 'hyphenation', label: 'Hyphenation' },
                     ] as const
-                  ).map((item) => {
-                    const active = settings[item.key];
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          onUpdate({ ...settings, [item.key]: !active });
-                        }}
-                        className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium transition ${
-                          active ? 'bf-ui-option-active font-semibold' : 'bf-ui-option'
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    data-testid="align-justify-btn"
-                    aria-pressed={settings.textAlign === 'justify'}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      onUpdate({
-                        ...settings,
-                        textAlign: settings.textAlign === 'justify' ? 'epub-default' : 'justify',
-                      });
-                    }}
-                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 transition ${
-                      settings.textAlign === 'justify'
-                        ? 'bf-ui-option-active font-semibold'
-                        : 'bf-ui-option'
-                    }`}
-                  >
-                    <AlignJustify className="h-3.5 w-3.5 shrink-0" />
-                    Justify
-                  </button>
+                  ).map((item) => (
+                    <label
+                      key={item.key}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer bf-ui-hover transition-colors"
+                    >
+                      <span className="text-xs font-medium bf-ui-text">{item.label}</span>
+                      <UiToggleSwitch
+                        ariaLabel={item.label}
+                        checked={settings[item.key]}
+                        onChange={(checked) => onUpdate({ ...settings, [item.key]: checked })}
+                      />
+                    </label>
+                  ))}
+
+                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer bf-ui-hover transition-colors">
+                    <span className="text-xs font-medium bf-ui-text">Justified Alignment</span>
+                    <UiToggleSwitch
+                      dataTestId="align-justify-btn"
+                      ariaLabel="Justified alignment"
+                      checked={settings.textAlign === 'justify'}
+                      onChange={(checked) =>
+                        onUpdate({
+                          ...settings,
+                          textAlign: checked ? 'justify' : 'epub-default',
+                        })
+                      }
+                    />
+                  </label>
                 </div>
 
-                {/* Text Alignment (Left + Center + Right, with Reset to Original EPUB Default sub-option) */}
-                <div className="space-y-2 pt-1" data-testid="text-alignment-section">
-                  <span className="text-[11px] font-medium bf-ui-muted block">
-                    Text Alignment
-                  </span>
+                {/* Text Alignment: Left / Center / Right + Reset to Original EPUB Default */}
+                <div className="p-3.5 space-y-2" data-testid="text-alignment-section">
+                  <span className="text-[11px] font-medium bf-ui-muted block">Alignment</span>
                   <div className="grid grid-cols-3 gap-2">
                     {(
                       [
@@ -954,7 +1105,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                               textAlign: toggleTextAlign(settings.textAlign, item.id),
                             });
                           }}
-                          className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-semibold transition px-2 ${
+                          className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-semibold transition px-2 ${
                             active ? 'bf-ui-option-active' : 'bf-ui-option'
                           }`}
                         >
@@ -974,7 +1125,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                         textAlign: 'epub-default',
                       });
                     }}
-                    className={`w-full min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-medium transition px-3 ${
+                    className={`w-full min-h-[32px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-medium transition px-3 ${
                       settings.textAlign === 'epub-default'
                         ? 'bf-ui-input bf-ui-muted opacity-75'
                         : 'bf-ui-option bf-ui-accent hover:opacity-100'
@@ -990,10 +1141,10 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
               </div>
 
-              {/* Spacing & 4-Sided Margins with - / + and Reset */}
-              <div className="bf-ui-card border p-3.5 space-y-3.5">
+              {/* Card 4: Spacing (Line, Paragraph, Letter Spacing) */}
+              <div className="bf-ui-card border p-3.5 space-y-3" data-testid="spacing-card">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold bf-ui-text">Spacing &amp; Margins</span>
+                  <span className="text-xs font-semibold bf-ui-text">Spacing</span>
                   <button
                     type="button"
                     data-testid="reset-spacing-section-btn"
@@ -1003,6 +1154,58 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                         lineHeight: DEFAULT_READER_SETTINGS.lineHeight,
                         paragraphSpacing: DEFAULT_READER_SETTINGS.paragraphSpacing,
                         letterSpacing: DEFAULT_READER_SETTINGS.letterSpacing,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <CompactSliderRow
+                    label="Line Spacing"
+                    valueText={settings.lineHeight.toFixed(2)}
+                    value={settings.lineHeight}
+                    min={1.1}
+                    max={2.4}
+                    step={0.05}
+                    onChange={(v) => onUpdate({ ...settings, lineHeight: v })}
+                  />
+                  <CompactSliderRow
+                    label="Paragraph Spacing"
+                    valueText={`${settings.paragraphSpacing.toFixed(2)}em`}
+                    value={settings.paragraphSpacing}
+                    min={0.4}
+                    max={2.2}
+                    step={0.05}
+                    onChange={(v) => onUpdate({ ...settings, paragraphSpacing: v })}
+                  />
+                  <CompactSliderRow
+                    label="Letter Spacing"
+                    valueText={`${settings.letterSpacing.toFixed(2)}em`}
+                    value={settings.letterSpacing}
+                    min={-0.04}
+                    max={0.15}
+                    step={0.01}
+                    onChange={(v) => onUpdate({ ...settings, letterSpacing: v })}
+                  />
+                </div>
+              </div>
+
+              {/* Card 5: Page Margins (Separate Card from Spacing) */}
+              <div className="bf-ui-card border p-3.5 space-y-3" data-testid="margins-card">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold bf-ui-text">Margins</span>
+                  <button
+                    type="button"
+                    data-testid="reset-margins-section-btn"
+                    onClick={() =>
+                      onUpdate({
+                        ...settings,
+                        marginX: DEFAULT_READER_SETTINGS.marginX,
+                        marginY: DEFAULT_READER_SETTINGS.marginY,
                         marginLeft: DEFAULT_READER_SETTINGS.marginLeft,
                         marginRight: DEFAULT_READER_SETTINGS.marginRight,
                         marginTop: DEFAULT_READER_SETTINGS.marginTop,
@@ -1012,136 +1215,55 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Reset to Default
+                    Reset
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Line Spacing</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">
-                        {settings.lineHeight.toFixed(2)}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1.1}
-                      max={2.4}
-                      step={0.05}
-                      value={settings.lineHeight}
-                      onChange={(e) => onUpdate({ ...settings, lineHeight: Number(e.target.value) })}
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Paragraph Spacing</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">
-                        {settings.paragraphSpacing.toFixed(2)}em
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.2}
-                      step={0.05}
-                      value={settings.paragraphSpacing}
-                      onChange={(e) =>
-                        onUpdate({ ...settings, paragraphSpacing: Number(e.target.value) })
-                      }
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block sm:col-span-2">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Letter Spacing</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">
-                        {settings.letterSpacing.toFixed(2)}em
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-0.04}
-                      max={0.15}
-                      step={0.01}
-                      value={settings.letterSpacing}
-                      onChange={(e) =>
-                        onUpdate({ ...settings, letterSpacing: Number(e.target.value) })
-                      }
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Left Margin</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">{settings.marginLeft}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={8}
-                      max={64}
-                      step={2}
-                      value={settings.marginLeft}
-                      onChange={(e) => onUpdate({ ...settings, marginLeft: Number(e.target.value) })}
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Right Margin</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">{settings.marginRight}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={8}
-                      max={64}
-                      step={2}
-                      value={settings.marginRight}
-                      onChange={(e) => onUpdate({ ...settings, marginRight: Number(e.target.value) })}
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Top Margin</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">{settings.marginTop}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={8}
-                      max={72}
-                      step={2}
-                      value={settings.marginTop}
-                      onChange={(e) => onUpdate({ ...settings, marginTop: Number(e.target.value) })}
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 block">
-                    <div className="flex items-center justify-between text-xs bf-ui-muted">
-                      <span>Bottom Margin</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">{settings.marginBottom}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={8}
-                      max={72}
-                      step={2}
-                      value={settings.marginBottom}
-                      onChange={(e) => onUpdate({ ...settings, marginBottom: Number(e.target.value) })}
-                      className="w-full h-2 cursor-pointer"
-                    />
-                  </label>
+                  <CompactSliderRow
+                    label="Left Margin"
+                    testId="margin-left-slider"
+                    valueText={`${settings.marginLeft}px`}
+                    value={settings.marginLeft}
+                    min={8}
+                    max={64}
+                    step={2}
+                    onChange={(v) => onUpdate({ ...settings, marginLeft: v })}
+                  />
+                  <CompactSliderRow
+                    label="Right Margin"
+                    testId="margin-right-slider"
+                    valueText={`${settings.marginRight}px`}
+                    value={settings.marginRight}
+                    min={8}
+                    max={64}
+                    step={2}
+                    onChange={(v) => onUpdate({ ...settings, marginRight: v })}
+                  />
+                  <CompactSliderRow
+                    label="Top Margin"
+                    testId="margin-top-slider"
+                    valueText={`${settings.marginTop}px`}
+                    value={settings.marginTop}
+                    min={8}
+                    max={72}
+                    step={2}
+                    onChange={(v) => onUpdate({ ...settings, marginTop: v })}
+                  />
+                  <CompactSliderRow
+                    label="Bottom Margin"
+                    testId="margin-bottom-slider"
+                    valueText={`${settings.marginBottom}px`}
+                    value={settings.marginBottom}
+                    min={8}
+                    max={72}
+                    step={2}
+                    onChange={(v) => onUpdate({ ...settings, marginBottom: v })}
+                  />
                 </div>
               </div>
 
-              {/* Reading Navigation Mode + Visual Page Flip Animation Thumbnail Grid */}
+              {/* Card 4: Reading Navigation Mode + Page Flip Animation */}
               <div className="bf-ui-card border p-3.5 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold bf-ui-text">
@@ -1161,7 +1283,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Reset to Default
+                    Reset
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -1181,7 +1303,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           e.currentTarget.blur();
                           onUpdate({ ...settings, readingMode: mode.id });
                         }}
-                        className={`min-h-[52px] rounded-xl border p-2.5 text-left transition ${
+                        className={`min-h-[50px] rounded-xl border p-2.5 text-left transition ${
                           active ? 'bf-ui-option-active' : 'bf-ui-option'
                         }`}
                       >
@@ -1215,7 +1337,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                             active ? 'bf-ui-option-active' : 'bf-ui-option'
                           }`}
                         >
-                          {/* Mini tactile paper preview graphic */}
                           <div className="h-11 w-full rounded bg-[#EAE1CE] relative overflow-hidden p-1.5 flex flex-col justify-between">
                             <div className="space-y-1">
                               <div className="h-1 w-4/5 rounded-full bg-slate-700/45" />
@@ -1250,25 +1371,17 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     })}
                   </div>
 
-                  <label className="space-y-1 block pt-1">
-                    <div className="flex items-center justify-between text-xs bf-ui-text">
-                      <span>Animation Speed</span>
-                      <span className="font-mono tabular-nums bf-ui-accent">
-                        {settings.animationSpeedMs}ms
-                      </span>
-                    </div>
-                    <input
-                      type="range"
+                  <div className="pt-1">
+                    <CompactSliderRow
+                      label="Animation Speed"
+                      valueText={`${settings.animationSpeedMs}ms`}
+                      value={settings.animationSpeedMs}
                       min={120}
                       max={650}
                       step={20}
-                      value={settings.animationSpeedMs}
-                      onChange={(e) =>
-                        onUpdate({ ...settings, animationSpeedMs: Number(e.target.value) })
-                      }
-                      className="w-full h-2 cursor-pointer"
+                      onChange={(v) => onUpdate({ ...settings, animationSpeedMs: v })}
                     />
-                  </label>
+                  </div>
                 </div>
               </div>
             </>
@@ -1636,7 +1749,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           backgroundTextureOpacity: Number(e.target.value),
                         })
                       }
-                      className="w-full h-2 cursor-pointer"
+                      className="bf-slider"
                     />
                   </label>
 
@@ -1659,7 +1772,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           backgroundTextureBlur: Number(e.target.value),
                         })
                       }
-                      className="w-full h-2 cursor-pointer"
+                      className="bf-slider"
                     />
                   </label>
                 </div>
@@ -1912,7 +2025,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     step={1}
                     value={settings.statusBar.fontSize}
                     onChange={(e) => updateStatusBar({ fontSize: Number(e.target.value) })}
-                    className="w-full h-2 cursor-pointer"
+                    className="bf-slider"
                   />
                 </label>
 
@@ -1928,7 +2041,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     step={2}
                     value={settings.statusBar.margin}
                     onChange={(e) => updateStatusBar({ margin: Number(e.target.value) })}
-                    className="w-full h-2 cursor-pointer"
+                    className="bf-slider"
                   />
                 </label>
 
@@ -2089,7 +2202,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           onChange={(e) =>
                             onUpdate({ ...settings, readingRulerHeight: Number(e.target.value) })
                           }
-                          className="w-full h-1.5 cursor-pointer"
+                          className="bf-slider"
                         />
                       </label>
                       <label className="space-y-1 block">
@@ -2108,7 +2221,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           onChange={(e) =>
                             onUpdate({ ...settings, readingRulerOpacity: Number(e.target.value) })
                           }
-                          className="w-full h-1.5 cursor-pointer"
+                          className="bf-slider"
                         />
                       </label>
                     </div>
@@ -2150,7 +2263,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     onChange={(e) =>
                       onUpdate({ ...settings, bluelightFilter: Number(e.target.value) })
                     }
-                    className="w-full accent-amber-400 h-2 cursor-pointer"
+                    className="bf-slider accent-amber-400"
                   />
                 </label>
 
@@ -2168,7 +2281,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     onChange={(e) =>
                       onUpdate({ ...settings, screenDimmer: Number(e.target.value) })
                     }
-                    className="w-full h-2 cursor-pointer"
+                    className="bf-slider"
                   />
                 </label>
               </div>
@@ -2243,7 +2356,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     onChange={(e) =>
                       onUpdate({ ...settings, autoScrollSpeed: Number(e.target.value) })
                     }
-                    className="w-full h-2 cursor-pointer"
+                    className="bf-slider"
                   />
                 </label>
 

@@ -17,7 +17,7 @@ import {
   ChapterData,
 } from '../types/bookflow';
 import { useBookImageUrls } from '../hooks/useBookImageUrls';
-import { getBookImagesByIds } from '../utils/storageDb';
+import { exportBlobFile, resolveImageAssetBlob } from '../utils/fileExport';
 
 interface TocAndNotesDrawerProps {
   bookTitle: string;
@@ -55,6 +55,7 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
   const [tab, setTab] = useState<'toc' | 'bookmarks' | 'notes' | 'images'>('toc');
   const [reverseOrder, setReverseOrder] = useState(false);
   const [imagesPage, setImagesPage] = useState(0);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const displayedChapters = useMemo(
     () => (reverseOrder ? [...chapters].reverse() : chapters),
@@ -77,29 +78,19 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
   const imageUrlMap = useBookImageUrls(imageBookId, visibleImages);
 
   const handleExportImage = async (img: BookImageAsset) => {
-    let href = imageUrlMap[img.id] || img.dataUrl;
-    let revokeLater: string | null = null;
-    if (!href && img.bookId) {
-      const fetched = await getBookImagesByIds(img.bookId, [img.id]);
-      const match = fetched[0];
-      if (match?.blob && typeof URL !== 'undefined') {
-        href = URL.createObjectURL(match.blob);
-        revokeLater = href;
-      } else if (match?.dataUrl) {
-        href = match.dataUrl;
-      }
+    const blob = await resolveImageAssetBlob(img, imageUrlMap[img.id]);
+    if (!blob || blob.size === 0) {
+      setExportNotice('Unable to read image data.');
+      window.setTimeout(() => setExportNotice(null), 2600);
+      return;
     }
-    if (!href) return;
-
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = img.fileName || `bookflow-${img.id}.jpg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    if (revokeLater) {
-      window.setTimeout(() => URL.revokeObjectURL(revokeLater!), 2000);
-    }
+    const res = await exportBlobFile({
+      fileName: img.fileName || `bookflow-${img.id}`,
+      blob,
+      title: img.fileName || bookTitle,
+    });
+    setExportNotice(res.message);
+    window.setTimeout(() => setExportNotice(null), 2800);
   };
 
   useEffect(() => {
@@ -435,7 +426,16 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
           )}
         </div>
 
-        {/* Drawer Footer: Current chapter summary */}
+        {/* Drawer Footer: Export Notice or Current chapter summary */}
+        {exportNotice && (
+          <div
+            role="status"
+            data-testid="toc-export-status"
+            className="px-4 py-2 border-t bf-ui-border bf-ui-input text-xs font-medium bf-ui-accent truncate"
+          >
+            {exportNotice}
+          </div>
+        )}
         <div className="px-4 py-2.5 border-t bf-ui-border bf-ui-card rounded-none flex items-center justify-between gap-2">
           <div className="text-xs bf-ui-muted truncate tabular-nums">
             {currentChapter?.title || 'Chapter'} ({currentChapterIndex + 1}/{chapters.length})

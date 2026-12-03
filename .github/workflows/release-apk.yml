@@ -104,7 +104,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Capacitor CLI & Android platform
-        run: bun add @capacitor/core @capacitor/cli @capacitor/android
+        run: bun add @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem @capacitor/share
 
       - name: Initialize Android project & sync web bundle
         run: |
@@ -137,7 +137,7 @@ jobs:
             mkdir -p "android/app/src/main/res/${dir}"
             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher.png"
             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher_round.png"
-            cp public/pwa-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
+            cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
 
       - name: Build Android APK

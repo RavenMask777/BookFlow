@@ -319,6 +319,7 @@ export function resetTypographyToEpubOriginal(settings: ReaderSettings): ReaderS
     textAlign: 'epub-default',
     fontSize: 18,
     fontScale: 1,
+    fontWeight: 400,
     fontWeightBold: false,
     fontItalic: false,
     fontUnderline: false,

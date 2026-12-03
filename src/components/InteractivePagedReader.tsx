@@ -201,6 +201,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     layoutGeo.marginBottom,
     settings.fontSize,
     settings.fontScale,
+    settings.fontWeight,
     settings.fontWeightBold,
     settings.fontItalic,
     settings.fontUnderline,
@@ -252,6 +253,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     layoutGeo.marginBottom,
     settings.fontSize,
     settings.fontScale,
+    settings.fontWeight,
     settings.fontWeightBold,
     settings.fontItalic,
     settings.fontUnderline,
@@ -679,6 +681,13 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
 
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
   const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
+  const effectiveFontWeight =
+    typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
+      ? settings.fontWeight
+      : settings.fontWeightBold
+        ? 700
+        : 400;
+  const hasCustomWeight = effectiveFontWeight !== 400;
 
   const sharedProseStyle: React.CSSProperties = useMemo(
     () => ({
@@ -690,7 +699,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       paddingLeft: `${layoutGeo.marginLeft}px`,
       paddingRight: `${layoutGeo.marginRight}px`,
       fontSize: computedFontSize,
-      fontWeight: settings.fontWeightBold ? 700 : undefined,
+      fontWeight: hasCustomWeight ? effectiveFontWeight : undefined,
       fontStyle: settings.fontItalic ? 'italic' : undefined,
       textDecoration: settings.fontUnderline ? 'underline' : undefined,
       textShadow: settings.textShadow
@@ -715,6 +724,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       ['--bf-page-pr' as string]: `${layoutGeo.marginRight}px`,
       ['--bf-page-inner-height' as string]: `${layoutGeo.innerHeight}px`,
       ['--bf-font-size' as string]: computedFontSize,
+      ['--bf-font-weight' as string]: String(effectiveFontWeight),
+      ['--bf-heading-weight' as string]: String(Math.max(effectiveFontWeight, 600)),
       ['--bf-line-height' as string]: String(settings.lineHeight),
       ['--bf-letter-spacing' as string]: `${settings.letterSpacing}em`,
       ['--bf-para-spacing' as string]: `${settings.paragraphSpacing}em`,
@@ -723,7 +734,16 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         ? 'rgba(0,0,0,0.65)'
         : 'rgba(0,0,0,0.28)',
     }),
-    [layoutGeo, computedFontSize, settings, activeFontStack, hasAlignOverride, activeTheme.isDark]
+    [
+      layoutGeo,
+      computedFontSize,
+      effectiveFontWeight,
+      hasCustomWeight,
+      settings,
+      activeFontStack,
+      hasAlignOverride,
+      activeTheme.isDark,
+    ]
   );
 
   const proseClassNames = [
@@ -732,7 +752,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     settings.overrideBookColor ? 'bf-override-color' : '',
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
-    settings.fontWeightBold ? 'bf-bold' : '',
+    hasCustomWeight ? 'bf-custom-weight' : '',
+    settings.fontWeightBold && !hasCustomWeight ? 'bf-bold' : '',
     settings.fontItalic ? 'bf-italic' : '',
     settings.fontUnderline ? 'bf-underline' : '',
     settings.textShadow ? 'bf-text-shadow' : '',

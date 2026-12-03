@@ -113,6 +113,7 @@ test('resetTypographyToEpubOriginal restores EPUB defaults while preserving UI a
   assert.equal(reset.textAlign, 'epub-default');
   assert.equal(reset.fontSize, 18);
   assert.equal(reset.fontScale, 1);
+  assert.equal(reset.fontWeight, 400);
   assert.equal(reset.fontWeightBold, false);
   assert.equal(reset.fontItalic, false);
   assert.equal(reset.fontUnderline, false);
@@ -126,9 +127,18 @@ test('resetTypographyToEpubOriginal restores EPUB defaults while preserving UI a
   assert.deepEqual(reset.uiTheme, customUiTheme);
 });
 
+test('DEFAULT_READER_SETTINGS sets 26px horizontal and 36px vertical margin defaults', () => {
+  assert.equal(DEFAULT_READER_SETTINGS.marginLeft, 26);
+  assert.equal(DEFAULT_READER_SETTINGS.marginRight, 26);
+  assert.equal(DEFAULT_READER_SETTINGS.marginTop, 36);
+  assert.equal(DEFAULT_READER_SETTINGS.marginBottom, 36);
+  assert.equal(DEFAULT_READER_SETTINGS.fontWeight, 400);
+});
+
 test('sanitizeReaderSettings clamps out-of-range numbers, rejects NaN, and validates enums', () => {
   const dirty = sanitizeReaderSettings({
     fontSize: 999,
+    fontWeight: 640,
     lineHeight: Number.NaN,
     screenDimmer: -2,
     readingMode: 'invalid' as never,
@@ -142,6 +152,8 @@ test('sanitizeReaderSettings clamps out-of-range numbers, rejects NaN, and valid
     },
   });
   assert.equal(dirty.fontSize, 36);
+  assert.equal(dirty.fontWeight, 600);
+  assert.equal(dirty.fontWeightBold, true);
   assert.equal(dirty.lineHeight, DEFAULT_READER_SETTINGS.lineHeight);
   assert.equal(dirty.screenDimmer, 0);
   assert.equal(dirty.readingMode, 'vertical');
@@ -150,6 +162,10 @@ test('sanitizeReaderSettings clamps out-of-range numbers, rejects NaN, and valid
   assert.equal(dirty.statusBar.align, 'center');
   assert.equal(dirty.statusBar.position, 'bottom');
   assert.equal(dirty.statusBar.fontSize, 18);
+
+  const legacyBold = sanitizeReaderSettings({ fontWeightBold: true });
+  assert.equal(legacyBold.fontWeight, 700);
+  assert.equal(legacyBold.fontWeightBold, true);
 
   const decimalAndRight = sanitizeReaderSettings({
     fontSize: 19.5,

@@ -23,10 +23,15 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
   const clampedValue = clampFontSizeInt(value, min, max);
   const [previewValue, setPreviewValue] = useState(clampedValue);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const lastCommittedRef = useRef<number>(clampedValue);
-  const ignoreScrollUntilRef = useRef<number>(0);
+  const lastPropValueRef = useRef<number>(clampedValue);
   const commitTimerRef = useRef<number | null>(null);
-  const didMountRef = useRef(false);
+  const rafRef = useRef<number | null>(null);
+  const draggingRef = useRef<{ active: boolean; startY: number; startTop: number; moved: boolean }>({
+    active: false,
+    startY: 0,
+    startTop: 0,
+    moved: false,
+  });
 
   const sizes = useMemo(() => {
     const arr: number[] = [];
@@ -36,33 +41,30 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || didMountRef.current) return;
-    didMountRef.current = true;
-    const targetTop = scrollTopForFontSize(clampedValue, ITEM_HEIGHT, min, max);
-    ignoreScrollUntilRef.current = Date.now() + 120;
-    el.scrollTop = targetTop;
+    if (!el) return;
+    el.scrollTop = scrollTopForFontSize(clampedValue, ITEM_HEIGHT, min, max);
     setPreviewValue(clampedValue);
-    lastCommittedRef.current = clampedValue;
-  }, [clampedValue, min, max]);
+    lastPropValueRef.current = clampedValue;
+    // Run once on initial mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     setPreviewValue(clampedValue);
-    if (lastCommittedRef.current === clampedValue) return;
-    lastCommittedRef.current = clampedValue;
+    if (lastPropValueRef.current === clampedValue) return;
+    lastPropValueRef.current = clampedValue;
     const el = scrollRef.current;
     if (!el) return;
     const targetTop = scrollTopForFontSize(clampedValue, ITEM_HEIGHT, min, max);
-    if (Math.abs(el.scrollTop - targetTop) > 1) {
-      ignoreScrollUntilRef.current = Date.now() + 360;
+    if (Math.abs(el.scrollTop - targetTop) > ITEM_HEIGHT * 0.35) {
       el.scrollTo({ top: targetTop, behavior: 'smooth' });
     }
   }, [clampedValue, min, max]);
 
   useEffect(() => {
     return () => {
-      if (commitTimerRef.current !== null) {
-        window.clearTimeout(commitTimerRef.current);
-      }
+      if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
@@ -73,11 +75,10 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
       commitTimerRef.current = null;
     }
     setPreviewValue(clamped);
-    lastCommittedRef.current = clamped;
+    lastPropValueRef.current = clamped;
     const el = scrollRef.current;
     if (el && smoothScroll) {
       const targetTop = scrollTopForFontSize(clamped, ITEM_HEIGHT, min, max);
-      ignoreScrollUntilRef.current = Date.now() + 360;
       el.scrollTo({ top: targetTop, behavior: 'smooth' });
     }
     if (clamped !== clampedValue) {
@@ -88,21 +89,59 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    if (Date.now() < ignoreScrollUntilRef.current) return;
 
-    const snapped = fontSizeFromScrollTop(el.scrollTop, ITEM_HEIGHT, min, max);
-    setPreviewValue(snapped);
+    if (rafRef.current === null) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (!scrollRef.current) return;
+        const liveSize = fontSizeFromScrollTop(scrollRef.current.scrollTop, ITEM_HEIGHT, min, max);
+        setPreviewValue(liveSize);
+      });
+    }
 
     if (commitTimerRef.current !== null) {
       window.clearTimeout(commitTimerRef.current);
     }
     commitTimerRef.current = window.setTimeout(() => {
       commitTimerRef.current = null;
-      lastCommittedRef.current = snapped;
+      if (!scrollRef.current) return;
+      const snapped = fontSizeFromScrollTop(scrollRef.current.scrollTop, ITEM_HEIGHT, min, max);
+      const exactTop = scrollTopForFontSize(snapped, ITEM_HEIGHT, min, max);
+      if (Math.abs(scrollRef.current.scrollTop - exactTop) > 1.5) {
+        scrollRef.current.scrollTo({ top: exactTop, behavior: 'smooth' });
+      }
+      setPreviewValue(snapped);
+      lastPropValueRef.current = snapped;
       if (snapped !== clampedValue) {
         onChange(snapped);
       }
-    }, 90);
+    }, 95);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return; // Native touch scrolling is already smooth
+    const el = scrollRef.current;
+    if (!el) return;
+    draggingRef.current = {
+      active: true,
+      startY: e.clientY,
+      startTop: el.scrollTop,
+      moved: false,
+    };
+    el.setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current.active || !scrollRef.current) return;
+    const dy = e.clientY - draggingRef.current.startY;
+    if (Math.abs(dy) > 3) draggingRef.current.moved = true;
+    scrollRef.current.scrollTop = draggingRef.current.startTop - dy;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current.active) return;
+    draggingRef.current.active = false;
+    scrollRef.current?.releasePointerCapture?.(e.pointerId);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -122,20 +161,20 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
   };
 
   return (
-    <div className="relative w-20 shrink-0 select-none">
-      {/* Center active selection reticle */}
+    <div className="relative w-24 shrink-0 select-none">
+      {/* Crisp Moon+ style blue selection horizontal lines framing active integer */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-1.5 top-8 h-8 border-y border-[var(--ui-primary)] rounded-sm z-10"
+        className="pointer-events-none absolute inset-x-2 top-8 h-8 border-y-2 border-[var(--ui-primary)] z-10"
       />
       {/* Top & bottom soft fades */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-[var(--ui-surface-input)] to-transparent rounded-t-xl z-10 opacity-85"
+        className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-gradient-to-b from-[var(--ui-surface-input)] via-[var(--ui-surface-input)]/70 to-transparent rounded-t-xl z-10"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--ui-surface-input)] to-transparent rounded-b-xl z-10 opacity-85"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-[var(--ui-surface-input)] via-[var(--ui-surface-input)]/70 to-transparent rounded-b-xl z-10"
       />
 
       <div
@@ -145,8 +184,12 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
         tabIndex={0}
         aria-label="Scrollable font size picker"
         onScroll={handleScroll}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
-        className="h-24 w-full overflow-y-auto snap-y snap-mandatory bf-no-scrollbar overscroll-contain touch-pan-y rounded-xl bf-ui-input border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]"
+        className="h-24 w-full overflow-y-auto snap-y snap-mandatory bf-no-scrollbar overscroll-contain touch-pan-y cursor-grab active:cursor-grabbing rounded-xl bf-ui-input border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-primary)]"
       >
         <div className="h-8 shrink-0" aria-hidden="true" />
         {sizes.map((sz) => {
@@ -159,13 +202,14 @@ export const FontSizeScrollWheel: React.FC<FontSizeScrollWheelProps> = ({
               aria-selected={sz === clampedValue}
               data-testid={`font-size-option-${sz}`}
               onClick={(e) => {
+                if (draggingRef.current.moved) return;
                 e.currentTarget.blur();
                 commitSize(sz, true);
               }}
-              className={`snap-center h-8 w-full flex items-center justify-center font-mono tabular-nums transition-all ${
+              className={`snap-center h-8 w-full flex items-center justify-center font-mono tabular-nums transition-transform duration-100 ${
                 isSelected
-                  ? 'text-sm font-bold bf-ui-text scale-105'
-                  : 'text-xs bf-ui-muted opacity-65 hover:opacity-100'
+                  ? 'text-[15px] font-bold bf-ui-text scale-105'
+                  : 'text-xs bf-ui-muted opacity-55 hover:opacity-95'
               }`}
             >
               {sz}

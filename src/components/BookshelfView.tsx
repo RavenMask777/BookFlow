@@ -28,6 +28,7 @@ import {
 import { PWAInstallButton } from './PWAInstallButton';
 import { BookInfoModal } from './BookInfoModal';
 import { ReadingCalendarModal } from './ReadingCalendarModal';
+import { AppLogoMark } from './AppLogoMark';
 import { AppThemeModal } from './AppThemeModal';
 
 interface BookshelfViewProps {
@@ -215,9 +216,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-base sm:text-lg font-bold tracking-tight bf-ui-text whitespace-nowrap shrink-0">
-              BookFlow
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-8 w-8 rounded-lg shrink-0 border bf-ui-border bf-ui-card bf-ui-accent flex items-center justify-center shadow-sm">
+                <AppLogoMark className="h-6 w-6" />
+              </span>
+              <span className="text-base sm:text-lg font-bold tracking-tight bf-ui-text whitespace-nowrap shrink-0">
+                BookFlow
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
@@ -636,9 +642,14 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-4 border-b bf-ui-border flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-bold bf-ui-text">BookFlow</h2>
-                <p className="text-[11px] bf-ui-muted">Offline EPUB Library</p>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="h-9 w-9 rounded-lg shrink-0 border bf-ui-border bf-ui-card bf-ui-accent flex items-center justify-center">
+                  <AppLogoMark className="h-6 w-6" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold bf-ui-text leading-tight">BookFlow</h2>
+                  <p className="text-[11px] bf-ui-muted">Offline EPUB Library</p>
+                </div>
               </div>
               <button
                 type="button"
@@ -666,11 +677,12 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
               )}
               <button
                 type="button"
+                disabled={books.length === 0}
                 onClick={() => {
                   setShowDrawer(false);
                   handleOpenRandomBook();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover"
+                className="w-full min-h-[44px] flex items-center gap-3 rounded-xl px-3 text-left bf-ui-text bf-ui-hover disabled:opacity-40 disabled:pointer-events-none"
               >
                 <Shuffle className="h-4 w-4 bf-ui-muted" />
                 Open a random book

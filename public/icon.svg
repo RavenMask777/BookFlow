@@ -1,9 +1,67 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#0B0C10"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1E2433" stroke-width="4"/>
-  <path d="M128 148C128 134.745 138.745 124 152 124H224C241.673 124 256 138.327 256 156V376C256 362.745 245.255 352 232 352H152C138.745 352 128 341.255 128 328V148Z" fill="#171B24" stroke="#E2E8F0" stroke-width="14" stroke-linejoin="round"/>
-  <path d="M384 148C384 134.745 373.255 124 360 124H288C270.327 124 256 138.327 256 156V376C256 362.745 266.745 352 280 352H360C373.255 352 384 341.255 384 328V148Z" fill="#171B24" stroke="#E2E8F0" stroke-width="14" stroke-linejoin="round"/>
-  <path d="M164 184H220M164 224H220M164 264H204" stroke="#94A3B8" stroke-width="12" stroke-linecap="round"/>
-  <path d="M292 184H348M292 224H348M292 264H332" stroke="#38BDF8" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="388" cy="116" r="14" fill="#38BDF8"/>
+  <style>
+    .bf-frame { stroke: #18181B; stroke-opacity: 0.24; }
+    .bf-line { stroke: #18181B; }
+    @media (prefers-color-scheme: dark) {
+      .bf-frame { stroke: #F4F4F5; stroke-opacity: 0.26; }
+      .bf-line { stroke: #F4F4F5; }
+    }
+  </style>
+  <!-- Minimalist squircle frame -->
+  <rect class="bf-frame" x="28" y="28" width="456" height="456" rx="108" stroke-width="10"/>
+  <!-- Origami paper boat / open-book sailboat seated cleanly on upper wave -->
+  <path
+    class="bf-line"
+    d="M104 224L168 294M104 224L190 258L248 148L308 250L390 184M104 224L244 304M248 148L244 304M244 304L408 198L348 298"
+    stroke-width="12.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Upper cradling wave -->
+  <path
+    class="bf-line"
+    d="M44 298C108 268 176 318 256 318C336 318 404 274 468 296"
+    stroke-width="11"
+    stroke-linecap="round"
+    opacity="0.72"
+  />
+  <!-- Lower flowing wave -->
+  <path
+    class="bf-line"
+    d="M44 344C132 298 198 358 278 350C356 342 414 308 468 332"
+    stroke-width="12.5"
+    stroke-linecap="round"
+  />
+  <!-- Subtle curved water ripples -->
+  <path
+    class="bf-line"
+    d="M182 384Q256 376 330 384"
+    stroke-width="10"
+    stroke-linecap="round"
+    opacity="0.44"
+  />
+  <path
+    class="bf-line"
+    d="M216 408Q256 402 296 408"
+    stroke-width="8"
+    stroke-linecap="round"
+    opacity="0.26"
+  />
+  <!-- Minimalist twin birds -->
+  <path
+    class="bf-line"
+    d="M354 114Q376 102 390 120Q410 94 440 100"
+    stroke-width="9.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.82"
+  />
+  <path
+    class="bf-line"
+    d="M314 144Q332 135 344 150Q362 129 384 134"
+    stroke-width="8.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.64"
+  />
 </svg>

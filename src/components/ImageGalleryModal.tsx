@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Images, X, ZoomIn } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Images, Share2, X, ZoomIn } from 'lucide-react';
 import { BookImageAsset } from '../types/bookflow';
 import { useBookImageUrls } from '../hooks/useBookImageUrls';
-import { getBookImagesByIds } from '../utils/storageDb';
+import {
+  buildImagesZipBlob,
+  exportBlobFile,
+  resolveImageAssetBlob,
+  sanitizeExportFileName,
+} from '../utils/fileExport';
 
 interface ImageGalleryModalProps {
   bookTitle: string;
@@ -19,6 +24,9 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
 }) => {
   const [selected, setSelected] = useState<BookImageAsset | null>(null);
   const [page, setPage] = useState(0);
+  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [statusNote, setStatusNote] = useState<{ text: string; isError?: boolean } | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
 
   const bookId = images[0]?.bookId || '';
   const totalPages = Math.max(1, Math.ceil(images.length / PAGE_SIZE));
@@ -39,36 +47,67 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
 
   const urlMap = useBookImageUrls(bookId, activeAssets);
 
-  const downloadImage = async (img: BookImageAsset) => {
-    let href = urlMap[img.id] || img.dataUrl;
-    let revokeLater: string | null = null;
-    if (!href && img.bookId) {
-      const fetched = await getBookImagesByIds(img.bookId, [img.id]);
-      const match = fetched[0];
-      if (match?.blob && typeof URL !== 'undefined') {
-        href = URL.createObjectURL(match.blob);
-        revokeLater = href;
-      } else if (match?.dataUrl) {
-        href = match.dataUrl;
-      }
+  const showStatus = (text: string, isError = false) => {
+    setStatusNote({ text, isError });
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
     }
-    if (!href) return;
-
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = img.fileName || `bookflow_plate_${img.chapterIndex + 1}.jpg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    if (revokeLater) {
-      window.setTimeout(() => URL.revokeObjectURL(revokeLater!), 2000);
-    }
+    statusTimerRef.current = window.setTimeout(() => {
+      statusTimerRef.current = null;
+      setStatusNote(null);
+    }, 3200);
   };
 
-  const exportAllImages = () => {
-    images.forEach((img, idx) => {
-      setTimeout(() => void downloadImage(img), idx * 180);
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
+  const downloadImage = async (img: BookImageAsset, preferShare = false) => {
+    const blob = await resolveImageAssetBlob(img, urlMap[img.id]);
+    if (!blob || blob.size === 0) {
+      showStatus('Unable to read image data from offline storage.', true);
+      return;
+    }
+    const fallbackName = `bookflow_plate_${img.chapterIndex + 1}`;
+    const res = await exportBlobFile({
+      fileName: img.fileName || fallbackName,
+      blob,
+      title: img.fileName || bookTitle,
+      preferShare,
     });
+    showStatus(res.message, !res.ok);
+  };
+
+  const exportAllImages = async () => {
+    if (exportProgress || images.length === 0) return;
+    setExportProgress({ done: 0, total: images.length });
+    try {
+      const { blob, addedCount } = await buildImagesZipBlob(images, urlMap, (done, total) => {
+        setExportProgress({ done, total });
+      });
+      if (addedCount === 0) {
+        showStatus('No exportable image data found.', true);
+        return;
+      }
+      const baseSlug = sanitizeExportFileName(bookTitle, 'bookflow').replace(/\.[^.]+$/, '');
+      const res = await exportBlobFile({
+        fileName: `${baseSlug}-images.zip`,
+        blob,
+        title: `${bookTitle} Illustrations`,
+      });
+      showStatus(
+        res.ok ? `Exported ${addedCount} images (${res.fileName})` : res.message,
+        !res.ok
+      );
+    } catch {
+      showStatus('Failed to package illustrations archive.', true);
+    } finally {
+      setExportProgress(null);
+    }
   };
 
   useEffect(() => {
@@ -92,7 +131,7 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
         aria-modal="true"
         aria-label="EPUB image gallery"
         data-testid="image-gallery-modal"
-        className="w-full max-w-4xl max-h-[88vh] rounded-2xl border bf-ui-surface flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[88vh] rounded-2xl border bf-ui-surface flex flex-col overflow-hidden relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -111,11 +150,15 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
             {images.length > 0 && (
               <button
                 type="button"
-                onClick={exportAllImages}
-                className="min-h-[40px] inline-flex items-center gap-1.5 bf-ui-primary-btn px-3.5 text-xs font-semibold transition whitespace-nowrap"
+                data-testid="gallery-export-all-btn"
+                disabled={Boolean(exportProgress)}
+                onClick={() => void exportAllImages()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 bf-ui-primary-btn px-3.5 text-xs font-semibold transition whitespace-nowrap disabled:opacity-60"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export All
+                {exportProgress
+                  ? `Packing ${exportProgress.done}/${exportProgress.total}...`
+                  : 'Export All'}
               </button>
             )}
             <button
@@ -128,6 +171,20 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
             </button>
           </div>
         </div>
+
+        {statusNote && (
+          <div
+            role="status"
+            data-testid="gallery-export-status"
+            className={`px-5 py-2 text-xs font-medium border-b bf-ui-border ${
+              statusNote.isError
+                ? 'bg-rose-500/15 text-rose-300'
+                : 'bf-ui-card bf-ui-accent'
+            }`}
+          >
+            {statusNote.text}
+          </div>
+        )}
 
         {/* Grid */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -226,13 +283,21 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
             onClick={() => setSelected(null)}
           >
             <div
-              className="w-full max-w-3xl flex items-center justify-between pb-3 text-slate-200"
+              className="w-full max-w-3xl flex items-center justify-between gap-2 pb-3 text-slate-200"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="text-sm font-medium truncate">
+              <div className="text-sm font-medium truncate min-w-0">
                 {selected.fileName} · {selected.chapterTitle}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void downloadImage(selected, true)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white px-3 text-xs font-semibold transition"
+                >
+                  <Share2 className="h-4 w-4" />
+                  Share
+                </button>
                 <button
                   type="button"
                   onClick={() => void downloadImage(selected)}
@@ -251,6 +316,17 @@ export const ImageGalleryModal: React.FC<ImageGalleryModalProps> = ({
                 </button>
               </div>
             </div>
+            {statusNote && (
+              <div
+                role="status"
+                className={`mb-3 px-3.5 py-1.5 rounded-xl text-xs font-medium ${
+                  statusNote.isError ? 'bg-rose-600/85 text-white' : 'bg-slate-800/95 text-sky-300'
+                }`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {statusNote.text}
+              </div>
+            )}
             {(urlMap[selected.id] || selected.dataUrl) && (
               <img
                 src={urlMap[selected.id] || selected.dataUrl}

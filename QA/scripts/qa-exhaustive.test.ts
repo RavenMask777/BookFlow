@@ -345,8 +345,12 @@ test('QA-SET-01: Numeric settings boundary clamping & invalid values sanitize cl
   assert.equal(extreme.letterSpacing, 0.5);
   assert.equal(extreme.marginLeft, 0);
   assert.equal(extreme.marginRight, 96);
-  assert.equal(extreme.marginTop, DEFAULT_READER_SETTINGS.marginTop);
-  assert.equal(extreme.marginBottom, DEFAULT_READER_SETTINGS.marginBottom);
+  assert.equal(extreme.marginTop, 36);
+  assert.equal(extreme.marginBottom, 36);
+  assert.equal(DEFAULT_READER_SETTINGS.marginLeft, 26);
+  assert.equal(DEFAULT_READER_SETTINGS.marginRight, 26);
+  assert.equal(DEFAULT_READER_SETTINGS.marginTop, 36);
+  assert.equal(DEFAULT_READER_SETTINGS.marginBottom, 36);
   assert.equal(extreme.animationSpeedMs, 80);
   assert.equal(extreme.backgroundTextureOpacity, 1);
   assert.equal(extreme.backgroundTextureBlur, 0);

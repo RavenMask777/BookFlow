@@ -200,6 +200,7 @@ export interface ReaderSettings {
   fontFamily: string;
   fontSize: number;
   fontScale: number;
+  fontWeight: number;
   fontWeightBold: boolean;
   fontItalic: boolean;
   fontUnderline: boolean;

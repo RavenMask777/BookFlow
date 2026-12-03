@@ -19,7 +19,7 @@ import {
 import { DEFAULT_READER_SETTINGS } from './utils/themes';
 import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
 import { parseEpubFile } from './utils/epubParser';
-import { ensureSampleLibrarySeeded } from './utils/sampleBooks';
+import { exportBlobFile } from './utils/fileExport';
 import {
   appendBookImage,
   deleteAnnotation,
@@ -156,13 +156,19 @@ export default function App() {
     setActiveGlossary(glossary);
   }, []);
 
-  // Bootstrap offline DB & starter books
+  // Bootstrap offline DB (purge legacy bundled samples while keeping user EPUBs intact)
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      await ensureSampleLibrarySeeded();
+      const initialBooks = await listBooks();
+      const legacySamples = initialBooks.filter(
+        (b) => b.isSample || b.id === 'sample_midnight_lane' || b.id === 'sample_glass_observatory'
+      );
+      if (legacySamples.length > 0) {
+        await Promise.all(legacySamples.map((b) => deleteBookAndAssets(b.id)));
+      }
       const [loadedBooks, loadedProgress, loadedStats, loadedSettings] = await Promise.all([
-        listBooks(),
+        legacySamples.length > 0 ? listBooks() : Promise.resolve(initialBooks),
         getAllProgress(),
         getAllBookStats(),
         getReaderSettings(),
@@ -326,20 +332,22 @@ export default function App() {
   }, []);
 
   const handleExportBackup = async () => {
-    const payload = await exportPortableBackup();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `bookflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setAppToast('Backup exported');
-    window.setTimeout(() => setAppToast(null), 2000);
+    try {
+      await flushPendingReaderSettings();
+      const payload = await exportPortableBackup();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const res = await exportBlobFile({
+        fileName: `bookflow-backup-${new Date().toISOString().slice(0, 10)}.json`,
+        blob,
+        title: 'BookFlow Library Backup',
+      });
+      setAppToast(res.message);
+    } catch {
+      setAppToast('Unable to export backup JSON.');
+    }
+    window.setTimeout(() => setAppToast(null), 3200);
   };
 
   const handleImportBackup = async (file: File) => {

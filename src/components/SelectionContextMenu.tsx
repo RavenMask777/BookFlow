@@ -19,6 +19,7 @@ import {
 } from '../types/bookflow';
 import { HIGHLIGHT_SWATCHES } from '../utils/themes';
 import { buildExternalLookupUrls } from '../utils/textEngine';
+import { shareTextRobustly } from '../utils/fileExport';
 import { UiToggleSwitch } from './UiToggleSwitch';
 
 export interface SelectionState {
@@ -154,16 +155,11 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   };
 
   const handleDictionaryLookup = async () => {
-    if (preferredLookupApp === 'share' && typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: `Define: ${selection.text}`,
-          text: selection.text,
-        });
+    if (preferredLookupApp === 'share') {
+      const shared = await shareTextRobustly(`Define: ${selection.text}`, selection.text);
+      if (shared) {
         onDismiss();
         return;
-      } catch {
-        // Fallback to web search
       }
     }
     const targetUrl =
@@ -187,17 +183,10 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   };
 
   const handleShareToInstalledApp = async () => {
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: selection.text,
-          text: selection.text,
-        });
-        onDismiss();
-        return;
-      } catch {
-        // Ignore cancellation
-      }
+    const shared = await shareTextRobustly(selection.text, selection.text);
+    if (shared) {
+      onDismiss();
+      return;
     }
     const anchor = document.createElement('a');
     anchor.href = urls.googleSearch;

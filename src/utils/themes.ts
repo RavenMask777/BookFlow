@@ -110,6 +110,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   fontFamily: 'epub-default',
   fontSize: 18,
   fontScale: 1,
+  fontWeight: 400,
   fontWeightBold: false,
   fontItalic: false,
   fontUnderline: false,
@@ -119,12 +120,12 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   paragraphSpacing: 1.15,
   letterSpacing: 0,
   textAlign: 'epub-default',
-  marginX: 22,
-  marginY: 28,
-  marginLeft: 24,
-  marginRight: 24,
-  marginTop: 32,
-  marginBottom: 32,
+  marginX: 26,
+  marginY: 36,
+  marginLeft: 26,
+  marginRight: 26,
+  marginTop: 36,
+  marginBottom: 36,
   twoColumnOnWide: false,
   fullScreenOnRead: true,
   hideNotificationPanel: true,
@@ -270,6 +271,18 @@ export function sanitizeReaderSettings(
     fontFamily,
     fontSize: Math.round(clampNumber(raw.fontSize, 10, 36, d.fontSize)),
     fontScale: clampNumber(raw.fontScale, 0.7, 2.0, d.fontScale),
+    ...(() => {
+      const legacyFallbackWeight = raw.fontWeightBold === true ? 700 : d.fontWeight;
+      const sanitizedWeight =
+        Math.round(clampNumber(raw.fontWeight, 300, 800, legacyFallbackWeight) / 100) * 100;
+      return {
+        fontWeight: sanitizedWeight,
+        fontWeightBold:
+          typeof raw.fontWeight === 'number' && Number.isFinite(raw.fontWeight)
+            ? sanitizedWeight >= 600
+            : Boolean(raw.fontWeightBold ?? sanitizedWeight >= 600),
+      };
+    })(),
     lineHeight: clampNumber(raw.lineHeight, 1.0, 3.0, d.lineHeight),
     paragraphSpacing: clampNumber(raw.paragraphSpacing, 0, 3.0, d.paragraphSpacing),
     letterSpacing: clampNumber(raw.letterSpacing, -0.05, 0.5, d.letterSpacing),

@@ -14,14 +14,14 @@ export const UiToggleSwitch: React.FC<UiToggleSwitchProps> = ({
   dataTestId,
 }) => {
   return (
-    <span className="relative inline-flex items-center shrink-0">
+    <span className="relative inline-flex items-center justify-center w-11 h-8 shrink-0 cursor-pointer select-none">
       <input
         type="checkbox"
         data-testid={dataTestId}
         aria-label={ariaLabel}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="sr-only peer"
+        className="peer absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 m-0"
       />
       <span
         aria-hidden="true"

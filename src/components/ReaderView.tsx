@@ -60,6 +60,7 @@ import {
   extractEpubImagePathsFromHtml,
   hydrateChapterHtmlWithImageUrls,
 } from '../utils/imageAssetUrl';
+import { copyTextRobustly } from '../utils/fileExport';
 import { getBookImagesByHrefs } from '../utils/storageDb';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { useSystemBars } from '../hooks/useSystemBars';
@@ -1317,12 +1318,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   };
 
   const handleCopyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('Copied to clipboard');
-    } catch {
-      showToast('Selection copied');
-    }
+    const ok = await copyTextRobustly(text);
+    showToast(ok ? 'Copied to clipboard' : 'Clipboard unavailable');
     window.getSelection()?.removeAllRanges();
   };
 
@@ -1401,6 +1398,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
   const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
+  const effectiveFontWeight =
+    typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
+      ? settings.fontWeight
+      : settings.fontWeightBold
+        ? 700
+        : 400;
+  const hasCustomWeight = effectiveFontWeight !== 400;
 
   const verticalProseClasses = [
     'bookflow-reader-prose bf-vertical-prose bf-chapter-enter mx-auto max-w-2xl',
@@ -1408,7 +1412,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     settings.overrideBookColor ? 'bf-override-color' : '',
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
-    settings.fontWeightBold ? 'bf-bold' : '',
+    hasCustomWeight ? 'bf-custom-weight' : '',
+    settings.fontWeightBold && !hasCustomWeight ? 'bf-bold' : '',
     settings.fontItalic ? 'bf-italic' : '',
     settings.fontUnderline ? 'bf-underline' : '',
     settings.textShadow ? 'bf-text-shadow' : '',
@@ -1788,9 +1793,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 paddingLeft: `${settings.marginLeft}px`,
                 paddingRight: `${settings.marginRight}px`,
                 paddingTop: `${settings.marginTop}px`,
-                paddingBottom: `${Math.max(settings.marginBottom, 24)}px`,
+                paddingBottom: `${settings.marginBottom}px`,
                 fontSize: computedFontSize,
-                fontWeight: settings.fontWeightBold ? 700 : undefined,
+                fontWeight: hasCustomWeight ? effectiveFontWeight : undefined,
                 fontStyle: settings.fontItalic ? 'italic' : undefined,
                 textDecoration: settings.fontUnderline ? 'underline' : undefined,
                 textShadow: settings.textShadow
@@ -1811,8 +1816,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 ['--bf-page-pl' as string]: `${settings.marginLeft}px`,
                 ['--bf-page-pr' as string]: `${settings.marginRight}px`,
                 ['--bf-page-pt' as string]: `${settings.marginTop}px`,
-                ['--bf-page-pb' as string]: `${Math.max(settings.marginBottom, 24)}px`,
+                ['--bf-page-pb' as string]: `${settings.marginBottom}px`,
                 ['--bf-font-size' as string]: computedFontSize,
+                ['--bf-font-weight' as string]: String(effectiveFontWeight),
+                ['--bf-heading-weight' as string]: String(Math.max(effectiveFontWeight, 600)),
                 ['--bf-line-height' as string]: String(settings.lineHeight),
                 ['--bf-letter-spacing' as string]: `${settings.letterSpacing}em`,
                 ['--bf-para-spacing' as string]: `${settings.paragraphSpacing}em`,

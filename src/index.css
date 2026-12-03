@@ -168,8 +168,11 @@
   border-radius: var(--ui-radius-pill);
   background-color: var(--ui-surface-input);
   border: 1.5px solid var(--ui-border);
-  transition: background-color 180ms ease, border-color 180ms ease;
+  transition:
+    background-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .bf-switch-track[data-checked="true"] {
@@ -182,13 +185,75 @@
   height: 16px;
   border-radius: 9999px;
   background-color: var(--ui-text-muted);
-  transform: translateX(3px);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, width 150ms ease;
+  transform: translate3d(3px, 0, 0);
+  will-change: transform, background-color;
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.32, 0.64, 1),
+    background-color 180ms ease;
 }
 
 .bf-switch-track[data-checked="true"] .bf-switch-thumb {
   background-color: var(--ui-on-primary);
-  transform: translateX(22px);
+  transform: translate3d(22px, 0, 0);
+}
+
+.bf-switch-track:active .bf-switch-thumb {
+  transform: translate3d(3px, 0, 0) scale(1.08);
+}
+
+.bf-switch-track[data-checked="true"]:active .bf-switch-thumb {
+  transform: translate3d(22px, 0, 0) scale(1.08);
+}
+
+/* Smooth Moon+ Style Range Slider */
+.bf-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.bf-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--ui-border);
+}
+
+.bf-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background-color: var(--ui-primary);
+  border: 2px solid var(--ui-surface-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.bf-slider:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 5px var(--ui-primary-soft);
+}
+
+.bf-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--ui-border);
+}
+
+.bf-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--ui-primary);
+  border: 2px solid var(--ui-surface-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
 }
 
 /* Suppress native OS / Android contextmenu & touch callout inside reading canvas */
@@ -267,9 +332,18 @@
   font-family: var(--bf-forced-font, inherit) !important;
 }
 
+.bookflow-reader-prose.bf-custom-weight,
+.bookflow-reader-prose.bf-custom-weight :is(p, div, span, li, blockquote, a) {
+  font-weight: var(--bf-font-weight, 400) !important;
+}
+
+.bookflow-reader-prose.bf-custom-weight :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--bf-heading-weight, 600) !important;
+}
+
 .bookflow-reader-prose.bf-bold,
 .bookflow-reader-prose.bf-bold :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
-  font-weight: 700 !important;
+  font-weight: var(--bf-font-weight, 700) !important;
 }
 
 .bookflow-reader-prose.bf-italic,

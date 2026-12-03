@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, Share2, X } from 'lucide-react';
+import { copyTextRobustly, dataUrlToBlob, exportBlobFile, sanitizeExportFileName } from '../utils/fileExport';
 
 interface QuoteShareModalProps {
   quote: string;
@@ -53,6 +54,7 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
 }) => {
   const [selectedThemeId, setSelectedThemeId] = useState<(typeof CARD_THEMES)[number]['id']>('parchment');
   const [copied, setCopied] = useState(false);
+  const [actionStatus, setActionStatus] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -63,6 +65,11 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
   }, [onClose]);
 
   const theme = CARD_THEMES.find((t) => t.id === selectedThemeId) || CARD_THEMES[0];
+
+  const showNotice = (msg: string) => {
+    setActionStatus(msg);
+    window.setTimeout(() => setActionStatus(null), 2600);
+  };
 
   const renderCanvasBlob = async (): Promise<Blob | null> => {
     const canvas = document.createElement('canvas');
@@ -151,57 +158,60 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
     );
     ctx.globalAlpha = 1;
 
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (blob) return blob;
+    return dataUrlToBlob(canvas.toDataURL('image/png'));
   };
 
   const handleDownloadPng = async () => {
     const blob = await renderCanvasBlob();
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${bookTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-quote.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    if (!blob) {
+      showNotice('Unable to render quote image.');
+      return;
+    }
+    const slug = sanitizeExportFileName(bookTitle, 'bookflow').replace(/\.[^.]+$/, '');
+    const res = await exportBlobFile({
+      fileName: `${slug}-quote.png`,
+      blob,
+      title: `${bookTitle} Quote`,
+    });
+    showNotice(res.message);
   };
 
   const handleShareNative = async () => {
     const formatted = `"${quote.trim()}"\n\n— ${bookTitle}, ${bookAuthor}`;
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        const blob = await renderCanvasBlob();
-        if (blob && navigator.canShare) {
-          const file = new File([blob], 'bookflow-quote.png', { type: 'image/png' });
-          if (navigator.canShare({ files: [file] })) {
-            await navigator.share({ title: bookTitle, text: formatted, files: [file] });
-            return;
-          }
-        }
-        await navigator.share({ title: bookTitle, text: formatted });
-        return;
-      } catch {
-        // Fallback to copy
-      }
+    const blob = await renderCanvasBlob();
+    if (blob) {
+      const slug = sanitizeExportFileName(bookTitle, 'bookflow').replace(/\.[^.]+$/, '');
+      const res = await exportBlobFile({
+        fileName: `${slug}-quote.png`,
+        blob,
+        title: bookTitle,
+        text: formatted,
+        preferShare: true,
+      });
+      showNotice(res.message);
+      return;
     }
-    try {
-      await navigator.clipboard.writeText(formatted);
+    const copiedOk = await copyTextRobustly(formatted);
+    if (copiedOk) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignore
+      showNotice('Quote copied to clipboard');
     }
   };
 
   const handleCopyFormatted = async () => {
     const formatted = `"${quote.trim()}" — ${bookTitle} (${bookAuthor})`;
-    try {
-      await navigator.clipboard.writeText(formatted);
+    const ok = await copyTextRobustly(formatted);
+    if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignore
+      showNotice('Quote copied to clipboard');
+    } else {
+      showNotice('Clipboard unavailable on this device.');
     }
   };
 
@@ -279,6 +289,16 @@ export const QuoteShareModal: React.FC<QuoteShareModalProps> = ({
               </button>
             ))}
           </div>
+
+          {actionStatus && (
+            <div
+              role="status"
+              data-testid="quote-export-status"
+              className="rounded-xl border bf-ui-border bf-ui-card px-3 py-2 text-xs font-medium bf-ui-accent text-center"
+            >
+              {actionStatus}
+            </div>
+          )}
 
           {/* Export Actions */}
           <div className="grid grid-cols-3 gap-2 pt-1">
