@@ -11,10 +11,13 @@ import android.speech.tts.Voice;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +39,13 @@ import java.util.UUID;
  * NOTE: this file is shipped as source only. It has not been compiled or run
  * here — see README.md for the install steps and what to test on a device.
  */
-@CapacitorPlugin(name = "BookFlowTts")
+@CapacitorPlugin(
+        name = "BookFlowTts",
+        permissions = {
+                @Permission(
+                        alias = "notifications",
+                        strings = { "android.permission.POST_NOTIFICATIONS" })
+        })
 public class BookFlowTtsPlugin extends Plugin {
 
     private boolean serviceListenerBound = false;
@@ -51,6 +60,8 @@ public class BookFlowTtsPlugin extends Plugin {
     private int sessionQueuedUpTo = -1;
     /** How many sentences to keep buffered ahead of the one being spoken. */
     private static final int SESSION_QUEUE_AHEAD = 3;
+    /** Sentence to resume from after a pause; -1 means "use sessionIndex". */
+    private int pausedIndex = -1;
     private TextToSpeech tts;
     private String boundEngine = null;
     private String pendingUtteranceId = null;
@@ -67,26 +78,31 @@ public class BookFlowTtsPlugin extends Plugin {
         TtsPlaybackService.setActionListener(new TtsPlaybackService.ActionListener() {
             @Override
             public void onPlay() {
+                resumeSessionNative();
                 emitMediaAction("play");
             }
 
             @Override
             public void onPause() {
+                pauseSessionNative();
                 emitMediaAction("pause");
             }
 
             @Override
             public void onStop() {
+                stopSessionNative();
                 emitMediaAction("stop");
             }
 
             @Override
             public void onNext() {
+                skipSession(1);
                 emitMediaAction("next");
             }
 
             @Override
             public void onPrevious() {
+                skipSession(-1);
                 emitMediaAction("previous");
             }
         });
@@ -100,6 +116,44 @@ public class BookFlowTtsPlugin extends Plugin {
             data.put("action", action);
             notifyListeners("mediaAction", data);
         });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Notification permission (Android 13+)                              */
+    /* ------------------------------------------------------------------ */
+
+    private boolean notificationsGranted() {
+        if (Build.VERSION.SDK_INT < 33) return true;
+        return getPermissionState("notifications") == PermissionState.GRANTED;
+    }
+
+    @PluginMethod
+    public void checkNotificationsPermission(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("granted", notificationsGranted());
+        call.resolve(result);
+    }
+
+    /**
+     * Android 13+ hides the narration notification until POST_NOTIFICATIONS is
+     * granted. Ask when playback starts, so the controls actually appear.
+     */
+    @PluginMethod
+    public void requestNotificationsPermission(PluginCall call) {
+        if (notificationsGranted()) {
+            JSObject result = new JSObject();
+            result.put("granted", true);
+            call.resolve(result);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationsPermCallback");
+    }
+
+    @PermissionCallback
+    private void notificationsPermCallback(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("granted", notificationsGranted());
+        call.resolve(result);
     }
 
     /* ------------------------------------------------------------------ */
@@ -170,6 +224,7 @@ public class BookFlowTtsPlugin extends Plugin {
                 sessionIndex = startIndex;
                 sessionErrors = 0;
                 sessionActive = true;
+                pausedIndex = -1;
 
                 engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
@@ -290,6 +345,59 @@ public class BookFlowTtsPlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("reason", reason);
         notifyListeners("ttsSessionDone", data);
+    }
+
+    /**
+     * Transport handled in native code.
+     *
+     * Notification buttons and headset controls must work while the WebView is
+     * suspended, so they act on the queue directly and only *report* to JS.
+     */
+    private void pauseSessionNative() {
+        if (!sessionActive) return;
+        pausedIndex = sessionIndex;
+        sessionActive = false;
+        if (tts != null) {
+            tts.stop();
+        }
+    }
+
+    private void resumeSessionNative() {
+        if (sessionActive || sessionSentences.length == 0) return;
+        int from = pausedIndex >= 0 ? pausedIndex : Math.max(0, sessionIndex);
+        from = Math.min(from, sessionSentences.length - 1);
+        sessionActive = true;
+        sessionQueuedUpTo = from - 1;
+        enqueueSessionFrom(from, true);
+    }
+
+    private void skipSession(int delta) {
+        if (sessionSentences.length == 0) return;
+        int from = Math.max(0, Math.min(sessionSentences.length - 1, sessionIndex + delta));
+        if (tts != null) {
+            tts.stop();
+        }
+        pausedIndex = -1;
+        sessionActive = true;
+        sessionQueuedUpTo = from - 1;
+        enqueueSessionFrom(from, true);
+    }
+
+    private void stopSessionNative() {
+        sessionActive = false;
+        pausedIndex = -1;
+        sessionSentences = new String[0];
+        sessionQueuedUpTo = -1;
+        if (tts != null) {
+            tts.stop();
+        }
+    }
+
+    /** Pause without discarding the queue, so resume works from native. */
+    @PluginMethod
+    public void pauseSession(PluginCall call) {
+        pauseSessionNative();
+        call.resolve();
     }
 
     @PluginMethod

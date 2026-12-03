@@ -137,6 +137,25 @@ export async function openSystemTtsSettings(): Promise<boolean> {
 /* Notification + foreground playback service                          */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Android 13+ needs POST_NOTIFICATIONS before the narration notification can
+ * appear. Called when playback starts so the prompt is contextual.
+ */
+export async function ensureNotificationPermission(): Promise<boolean> {
+  const plugin = getNativeTtsPlugin() as
+    | (BookFlowTtsPlugin & {
+        requestNotificationsPermission?: () => Promise<{ granted?: boolean }>;
+      })
+    | null;
+  if (!plugin || typeof plugin.requestNotificationsPermission !== 'function') return true;
+  try {
+    const res = await plugin.requestNotificationsPermission();
+    return Boolean(res?.granted);
+  } catch {
+    return false;
+  }
+}
+
 export interface PlaybackServiceState {
   title?: string;
   artist?: string;
@@ -243,6 +262,7 @@ export interface NativeSessionRequest {
 interface SessionCapablePlugin {
   startSession?: (o: NativeSessionRequest) => Promise<unknown>;
   stopSession?: () => Promise<unknown>;
+  pauseSession?: () => Promise<unknown>;
   getSessionState?: () => Promise<{ active?: boolean; index?: number }>;
   addListener?: (
     event: string,
@@ -268,6 +288,20 @@ export async function startNativeSession(request: NativeSessionRequest): Promise
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Pause but keep the native queue, so resume can continue from the same sentence. */
+export async function pauseNativeSession(): Promise<void> {
+  const plugin = sessionPlugin();
+  if (!plugin || typeof plugin.pauseSession !== 'function') {
+    await stopNativeSession();
+    return;
+  }
+  try {
+    await plugin.pauseSession();
+  } catch {
+    // Nothing playing.
   }
 }
 

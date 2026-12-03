@@ -172,6 +172,18 @@ public class TtsPlaybackService extends Service {
         return PendingIntent.getService(this, action.hashCode(), intent, flags);
     }
 
+    /** Tapping the notification brings BookFlow back to the reader. */
+    private PendingIntent contentIntent() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch == null) return null;
+        launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getActivity(this, 0, launch, flags);
+    }
+
     private Notification buildNotification() {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(title)
@@ -180,14 +192,16 @@ public class TtsPlaybackService extends Service {
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .addAction(
-                        playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                        playing ? "Pause" : "Play",
-                        serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY))
+                // Order matters: the media-style compact row shows actions 0..2,
+                // mirroring the bubble's transport row (prev / play-pause / next).
                 .addAction(
                         android.R.drawable.ic_media_previous,
                         "Previous",
                         serviceIntent(ACTION_PREV))
+                .addAction(
+                        playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                        playing ? "Pause" : "Play",
+                        serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY))
                 .addAction(
                         android.R.drawable.ic_media_next,
                         "Next",
@@ -197,10 +211,17 @@ public class TtsPlaybackService extends Service {
                         "Stop",
                         serviceIntent(ACTION_STOP));
 
-        // Deliberately not using androidx.media's MediaStyle: a stock Capacitor
-        // project does not depend on androidx.media, and adding a dependency for
-        // one style would be the only reason this plugin needs Gradle changes.
-        // Lock-screen controls come from the framework MediaSession above.
+        PendingIntent open = contentIntent();
+        if (open != null) {
+            builder.setContentIntent(open);
+        }
+
+        // MediaStyle is what turns the three actions into icon buttons on the
+        // collapsed row and on the lock screen, instead of text labels.
+        builder.setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2));
+
         return builder.build();
     }
 

@@ -44,8 +44,10 @@ import {
 import {
   addNativeMediaActionListener,
   addNativeSessionListeners,
+  ensureNotificationPermission,
   hasNativeSession,
   startNativePlaybackService,
+  pauseNativeSession,
   startNativeSession,
   stopNativePlaybackService,
   stopNativeSession,
@@ -434,7 +436,8 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
       };
       if (!serviceStartedRef.current) {
         serviceStartedRef.current = true;
-        void startNativePlaybackService(state);
+        // Ask for POST_NOTIFICATIONS before the service tries to show controls.
+        void ensureNotificationPermission().then(() => startNativePlaybackService(state));
       } else {
         void updateNativePlaybackService(state);
       }
@@ -586,7 +589,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   const pause = useCallback(() => {
     runIdRef.current += 1;
     nativeRunRef.current = null;
-    void stopNativeSession();
+    void pauseNativeSession();
     stopSpeaking();
     releaseWakeLock();
     setStatus('paused');
@@ -903,19 +906,17 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   // Notification / lock-screen buttons drive the same controls as the bubble.
   useEffect(() => {
     const remove = addNativeMediaActionListener((action) => {
+      // Native already performed the action (it must work with the WebView
+      // suspended), so JS only mirrors the state instead of acting again.
       if (action === 'play') {
-        if (statusRef.current === 'playing') return;
-        if (statusRef.current === 'paused') resume();
-        else play();
+        setStatus('playing');
       } else if (action === 'pause') {
-        pause();
+        setStatus('paused');
       } else if (action === 'stop') {
         stop();
-      } else if (action === 'next') {
-        nextChapter();
-      } else if (action === 'previous') {
-        prevChapter();
       }
+      // 'next' / 'previous' need no work here: the native session emits
+      // ttsSentence for the new position and the UI follows.
     });
     return remove;
     // eslint-disable-next-line react-hooks/exhaustive-deps
