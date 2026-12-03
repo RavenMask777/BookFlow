@@ -1,6 +1,7 @@
 package com.bookflow.tts;
 
 import android.app.Notification;
+import android.graphics.drawable.Icon;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -184,41 +185,42 @@ public class TtsPlaybackService extends Service {
         return PendingIntent.getActivity(this, 0, launch, flags);
     }
 
+    private Notification.Action action(int iconRes, CharSequence label, PendingIntent intent) {
+        Icon icon = Icon.createWithResource(this, iconRes);
+        return new Notification.Action.Builder(icon, label, intent).build();
+    }
+
     private Notification buildNotification() {
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle(title)
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+
+        builder.setContentTitle(title)
                 .setContentText(chapter)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setOngoing(playing)
                 .setOnlyAlertOnce(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                // Order matters: the media-style compact row shows actions 0..2,
-                // mirroring the bubble's transport row (prev / play-pause / next).
-                .addAction(
-                        android.R.drawable.ic_media_previous,
-                        "Previous",
-                        serviceIntent(ACTION_PREV))
-                .addAction(
-                        playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                        playing ? "Pause" : "Play",
-                        serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY))
-                .addAction(
-                        android.R.drawable.ic_media_next,
-                        "Next",
-                        serviceIntent(ACTION_NEXT))
-                .addAction(
-                        android.R.drawable.ic_menu_close_clear_cancel,
-                        "Stop",
-                        serviceIntent(ACTION_STOP));
+                .setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PUBLIC);
 
         PendingIntent open = contentIntent();
         if (open != null) {
             builder.setContentIntent(open);
         }
 
-        // MediaStyle is what turns the three actions into icon buttons on the
-        // collapsed row and on the lock screen, instead of text labels.
-        builder.setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
+        // Order matters: the media-style compact row shows actions 0..2, mirroring
+        // the bubble's transport row (previous / play-pause / next).
+        builder.addAction(action(android.R.drawable.ic_media_previous, "Previous", serviceIntent(ACTION_PREV)));
+        builder.addAction(action(
+                playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                playing ? "Pause" : "Play",
+                serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY)));
+        builder.addAction(action(android.R.drawable.ic_media_next, "Next", serviceIntent(ACTION_NEXT)));
+        builder.addAction(action(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceIntent(ACTION_STOP)));
+
+        // Framework MediaStyle (API 21+) takes the framework MediaSession token, so
+        // the plugin needs no androidx.media dependency at all.
+        builder.setStyle(new Notification.MediaStyle()
                 .setMediaSession(mediaSession.getSessionToken())
                 .setShowActionsInCompactView(0, 1, 2));
 

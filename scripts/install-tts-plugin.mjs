@@ -145,35 +145,6 @@ if (!source.includes(REGISTER_LINE)) {
 writeFileSync(mainActivityPath, source);
 
 /* ------------------------------------------------------------------ */
-/* 3b. Ensure androidx.media is on the classpath (MediaStyle)          */
-/* ------------------------------------------------------------------ */
-
-const gradleFiles = [
-  join(ANDROID, 'app', 'build.gradle'),
-  join(ANDROID, 'app', 'build.gradle.kts'),
-].filter((f) => existsSync(f));
-
-if (gradleFiles.length === 0) {
-  fail('app/build.gradle(.kts) not found');
-}
-
-const MEDIA_DEP = 'androidx.media:media:1.7.0';
-let mediaAdded = false;
-for (const file of gradleFiles) {
-  let gradle = readFileSync(file, 'utf8');
-  if (gradle.includes(MEDIA_DEP) || gradle.includes('androidx.media:media')) continue;
-  const line = file.endsWith('.kts')
-    ? `    implementation("${MEDIA_DEP}")\n`
-    : `    implementation "${MEDIA_DEP}"\n`;
-  if (!/dependencies\s*\{/.test(gradle)) continue;
-  gradle = gradle.replace(/dependencies\s*\{/, (m) => `${m}\n${line}`);
-  writeFileSync(file, gradle);
-  mediaAdded = true;
-  log(`added ${MEDIA_DEP} to ${file.split('/').pop()}`);
-}
-if (!mediaAdded) log('androidx.media already present or not needed');
-
-/* ------------------------------------------------------------------ */
 /* 4. Patch AndroidManifest.xml                                        */
 /* ------------------------------------------------------------------ */
 

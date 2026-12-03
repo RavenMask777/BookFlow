@@ -183,12 +183,20 @@ jobs:
           fi
 
           for attempt in 1 2 3; do
-            if ./gradlew "${gradle_task[@]}"; then
+            if ./gradlew "${gradle_task[@]}" 2>&1 | tee /tmp/gradle.log; then
               built=1
               break
             fi
-            echo "::warning::Gradle attempt ${attempt} failed; retrying in $((attempt * 30))s"
-            sleep $((attempt * 30))
+            # Only a flaky repository/network deserves another attempt; a compile
+            # error will fail identically every time and just burns ten minutes.
+            if grep -qiE "could not resolve|could not get|too many requests|status code 429|read timed out|connection reset|timed out" /tmp/gradle.log; then
+              echo "::warning::Gradle attempt ${attempt} hit a network error; retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            else
+              echo "::error::Gradle failed with a code error — not retrying"
+              rm -f release.keystore
+              exit 1
+            fi
           done
 
           if [[ "${built:-0}" != "1" ]]; then
