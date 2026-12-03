@@ -30,6 +30,9 @@ import {
   primaryLanguage,
   speakOnce,
   stopSpeaking,
+  diagnoseTts,
+  describeTtsProblem,
+  TtsDiagnostics,
 } from '../utils/ttsEngine';
 import {
   TtsChapterSegments,
@@ -128,6 +131,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   const [voicesLoading, setVoicesLoading] = useState(false);
   const [sleep, setSleep] = useState<TtsSleepState>({ mode: 'off', endsAt: null, remainingMs: null });
   const [progressPercent, setProgressPercent] = useState(0);
+  const [diagnostics, setDiagnostics] = useState<TtsDiagnostics | null>(null);
 
   const statusRef = useRef<TtsStatus>('idle');
   statusRef.current = status;
@@ -525,14 +529,37 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
 
   pauseRef.current = pause;
 
+  const refreshDiagnostics = useCallback(async () => {
+    const diag = await diagnoseTts();
+    setDiagnostics(diag);
+    return diag;
+  }, []);
+
   const startAt = useCallback(
     (chapter: number, sentenceIndex: number) => {
-      if (!isTtsSupported()) {
-        setStatus('error');
-        setErrorMessage(
-          'No speech engine is available in this browser or WebView. Install a system TTS engine, then try again.'
-        );
-        onToast?.('No speech engine available on this device');
+      const webEngineWithoutVoices =
+        ttsRef.current.engineId === BROWSER_ENGINE_ID && voicesRef.current.length === 0;
+
+      if (!isTtsSupported() || webEngineWithoutVoices) {
+        // Ask the platform why, instead of blaming the user's device.
+        setStatus('initializing');
+        void diagnoseTts().then((diag) => {
+          setDiagnostics(diag);
+          if (diag.supported) {
+            setErrorMessage(null);
+            setStatus('playing');
+            requestWakeLock();
+            void speakLoop(chapter, sentenceIndex);
+            return;
+          }
+          setStatus('error');
+          setErrorMessage(describeTtsProblem(diag));
+          onToast?.(
+            diag.problem === 'plugin-missing'
+              ? 'This build has no speech bridge — open TTS settings for details'
+              : 'No usable speech engine found — open TTS settings for details'
+          );
+        });
         return;
       }
       setErrorMessage(null);
@@ -679,8 +706,15 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
 
   const speakTestSample = useCallback(
     (sample?: string) => {
-      if (!isTtsSupported()) {
-        onToast?.('No speech engine available on this device');
+      if (!isTtsSupported() || (ttsRef.current.engineId === BROWSER_ENGINE_ID && voicesRef.current.length === 0)) {
+        void diagnoseTts().then((diag) => {
+          setDiagnostics(diag);
+          onToast?.(
+            diag.supported
+              ? 'Speech engine is still starting — try again in a moment'
+              : 'No usable speech engine found — open TTS settings for details'
+          );
+        });
         return;
       }
       runIdRef.current += 1;
@@ -727,6 +761,10 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   useEffect(() => {
     installInteractionTracking();
   }, []);
+
+  useEffect(() => {
+    void refreshDiagnostics();
+  }, [refreshDiagnostics, book.id]);
 
   // Highlight toggles take effect immediately.
   useEffect(() => {
@@ -822,6 +860,8 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     sleep,
     canHighlight,
     refreshVoices,
+    diagnostics,
+    refreshDiagnostics,
     play,
     pause,
     resume,

@@ -18,6 +18,8 @@ interface TtsPlaybackPanelProps {
   bookTitle: string;
   onOpenTtsSettings: () => void;
   onClose: () => void;
+  /** Lift the panel above the reader's bottom toolbar while the chrome is shown. */
+  raised?: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export const TtsPlaybackPanel: React.FC<TtsPlaybackPanelProps> = ({
   bookTitle,
   onOpenTtsSettings,
   onClose,
+  raised = false,
 }) => {
   const progress = Math.min(100, Math.max(0, narrator.progressPercent));
   const sleepActive = narrator.sleep.mode !== 'off';
@@ -38,8 +41,9 @@ export const TtsPlaybackPanel: React.FC<TtsPlaybackPanelProps> = ({
       data-testid="tts-playback-panel"
       role="region"
       aria-label="Narration controls"
-      className="fixed bottom-0 inset-x-0 z-40 border-t bf-ui-surface shadow-2xl backdrop-blur-xl"
+      className="fixed inset-x-0 z-40 border-t bf-ui-surface shadow-2xl backdrop-blur-xl transition-[bottom] duration-200"
       style={{
+        bottom: raised ? 'calc(5.75rem + var(--bf-safe-bottom))' : '0px',
         paddingBottom: 'calc(0.5rem + var(--bf-safe-bottom))',
         paddingLeft: 'max(0.75rem, var(--bf-safe-left))',
         paddingRight: 'max(0.75rem, var(--bf-safe-right))',

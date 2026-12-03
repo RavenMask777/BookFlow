@@ -435,3 +435,85 @@ export async function speakTestSample(
 ): Promise<SpeechOutcome> {
   return speakOnce({ ...req, text: sample });
 }
+
+/* ------------------------------------------------------------------ */
+/* Diagnostics                                                         */
+/* ------------------------------------------------------------------ */
+
+export type TtsProblem =
+  | 'ok'
+  | 'webview-no-web-speech'
+  | 'no-voices'
+  | 'plugin-missing'
+  | 'no-engines';
+
+export interface TtsDiagnostics {
+  /** True when the browser/WebView exposes speechSynthesis at all. */
+  webSpeechApi: boolean;
+  /** Voices the web engine reported (0 on Android WebView). */
+  webVoiceCount: number;
+  /** True when the native Capacitor plugin is compiled into this build. */
+  nativePlugin: boolean;
+  /** Engines the native plugin reported (0 when absent). */
+  nativeEngineCount: number;
+  /** True when running inside the Capacitor shell rather than a browser. */
+  nativeShell: boolean;
+  supported: boolean;
+  problem: TtsProblem;
+}
+
+/**
+ * Work out exactly why narration can or cannot start, so the UI can say
+ * something true instead of "no engine available" on a phone with five of them.
+ */
+export async function diagnoseTts(): Promise<TtsDiagnostics> {
+  const webSpeechApi = isWebSpeechSupported();
+  const nativePlugin = hasNativeTts();
+  const nativeShell = isNativeShell();
+
+  let webVoiceCount = 0;
+  if (webSpeechApi) {
+    const voices = await loadWebVoices(1200);
+    webVoiceCount = voices.length;
+  }
+
+  let nativeEngineCount = 0;
+  if (nativePlugin) {
+    nativeEngineCount = (await listNativeEngines()).length;
+  }
+
+  const supported = webVoiceCount > 0 || nativeEngineCount > 0;
+  let problem: TtsProblem = 'ok';
+  if (!supported) {
+    if (nativeShell && !nativePlugin) problem = 'plugin-missing';
+    else if (nativeShell && nativePlugin) problem = 'no-engines';
+    else if (!webSpeechApi) problem = 'webview-no-web-speech';
+    else problem = 'no-voices';
+  }
+
+  return {
+    webSpeechApi,
+    webVoiceCount,
+    nativePlugin,
+    nativeEngineCount,
+    nativeShell,
+    supported,
+    problem,
+  };
+}
+
+/** Short, accurate explanation of a diagnosis, for toasts and banners. */
+export function describeTtsProblem(diag: TtsDiagnostics): string {
+  switch (diag.problem) {
+    case 'plugin-missing':
+      return 'This Android build has no speech bridge. Android WebView has no built-in speech, and the native TTS plugin is not included in this APK.';
+    case 'no-engines':
+      return 'The speech bridge is installed but reported no engines. Install voice data in Android Settings → Accessibility → Text-to-speech output.';
+    case 'webview-no-web-speech':
+      return 'This WebView does not implement the Web Speech API, so narration cannot start here. Open BookFlow in Chrome, or install the native TTS plugin.';
+    case 'no-voices':
+      return 'The speech API is present but reports no voices. Install voice data in your device text-to-speech settings.';
+    default:
+      return 'Speech is ready.';
+  }
+}

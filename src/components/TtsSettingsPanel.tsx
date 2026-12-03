@@ -20,6 +20,7 @@ import {
   TtsEngineInfo,
   TtsVoiceInfo,
   availableLanguages,
+  describeTtsProblem,
   languageDisplayName,
   primaryLanguage,
 } from '../utils/ttsEngine';
@@ -182,11 +183,15 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
   return (
     <div className="space-y-4" data-testid="tts-settings-panel">
       {!ttsSupported && (
-        <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-[11px] text-rose-300">
+        <div
+          data-testid="tts-unavailable-banner"
+          className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-[11px] text-rose-300"
+        >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span>
-            This WebView does not expose a speech engine, so narration cannot start. Install or
-            enable a system text-to-speech engine on the device.
+            {narrator.diagnostics
+              ? describeTtsProblem(narrator.diagnostics)
+              : 'Speech is not available in this build, so narration cannot start.'}
           </span>
         </div>
       )}
@@ -297,24 +302,71 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
               </button>
             );
           })}
-        {!nativeAvailable && !enginesLoading && (
-          <div className="px-4 py-3 space-y-2">
-            <p className="text-[11px] bf-ui-muted leading-snug">
-              This build cannot list the TTS engines installed on your phone: a WebView only
-              exposes the browser&apos;s own voices. Installing the BookFlow Android TTS plugin
-              (see <span className="font-mono">android-plugin/</span>) makes every installed
-              engine — Google Speech Services, Samsung TTS, eSpeak and others — appear here.
+        <div className="px-4 py-3 space-y-2">
+          <div className="text-[11px] font-semibold bf-ui-text">Engine check</div>
+          <div className="space-y-1 text-[11px]">
+            {[
+              {
+                label: 'Web Speech API in this WebView',
+                ok: Boolean(narrator.diagnostics?.webSpeechApi),
+                detail: narrator.diagnostics?.webSpeechApi ? 'present' : 'not implemented',
+              },
+              {
+                label: 'Browser voices',
+                ok: (narrator.diagnostics?.webVoiceCount ?? 0) > 0,
+                detail: `${narrator.diagnostics?.webVoiceCount ?? 0}`,
+              },
+              {
+                label: 'Native speech bridge',
+                ok: Boolean(narrator.diagnostics?.nativePlugin),
+                detail: narrator.diagnostics?.nativePlugin ? 'installed' : 'not in this build',
+              },
+              {
+                label: 'Android TTS engines',
+                ok: (narrator.diagnostics?.nativeEngineCount ?? 0) > 0,
+                detail: `${narrator.diagnostics?.nativeEngineCount ?? 0}`,
+              },
+            ].map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-2">
+                <span className="bf-ui-muted">{row.label}</span>
+                <span
+                  className={`font-mono ${row.ok ? 'bf-ui-accent' : 'text-amber-400'}`}
+                >
+                  {row.ok ? '✓ ' : '✕ '}
+                  {row.detail}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {narrator.diagnostics?.problem === 'plugin-missing' && (
+            <p className="text-[10.5px] bf-ui-muted leading-snug">
+              Android WebView has no built-in speech, so this APK cannot use your installed
+              engines. Build with the plugin in <span className="font-mono">android-plugin/</span>{' '}
+              (see its README) to list and use them. Opening BookFlow in Chrome on the same phone
+              works today without rebuilding.
             </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => void narrator.refreshDiagnostics()}
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border bf-ui-border bf-ui-input px-2.5 text-[11px] font-semibold bf-ui-muted"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Re-check
+            </button>
             <button
               type="button"
               onClick={onOpenSystemTtsSettings}
-              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border bf-ui-border bf-ui-input px-2.5 text-[11px] font-semibold bf-ui-accent"
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-xl border bf-ui-border bf-ui-input px-2.5 text-[11px] font-semibold bf-ui-accent"
             >
               <Gauge className="h-3 w-3" />
               Open Android TTS settings
             </button>
           </div>
-        )}
+        </div>
       </SectionCard>
 
       {/* Voice */}

@@ -869,6 +869,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
   }, [globalTts, bookPrefsActive, bookTtsPrefs]);
 
+  const ttsUnsupported = !isTtsSupported();
+
   const refreshTtsEngines = useCallback(() => {
     let cancelled = false;
     setTtsEnginesLoading(true);
@@ -985,9 +987,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   }, [book.id, globalTts, narrator, onUpdateSettings]);
 
   const toggleTts = useCallback(() => {
+    if (ttsUnsupported) {
+      // Nothing to play: take the reader straight to the TTS tab, where the
+      // engine check explains why and what to do.
+      setShowTtsPanel(false);
+      openSettingsTab('tts');
+      return;
+    }
     setShowTtsPanel(true);
     narrator.toggle();
-  }, [narrator]);
+  }, [narrator, openSettingsTab, ttsUnsupported]);
 
   const openTtsSettings = useCallback(() => {
     setShowTtsPanel(false);
@@ -1003,8 +1012,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
     });
   }, [showToast]);
-
-  const ttsUnsupported = !isTtsSupported();
 
   // Stable identity so the paged reader's follow-along effect only re-runs when
   // the spoken sentence actually changes.
@@ -2206,6 +2213,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           bookTitle={book.title}
           onOpenTtsSettings={openTtsSettings}
           onClose={() => setShowTtsPanel(false)}
+          raised={showChrome}
         />
       )}
 
