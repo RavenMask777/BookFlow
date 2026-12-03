@@ -111,6 +111,12 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Install native TTS plugin (speech bridge)
+        # Android WebView has no Web Speech API, so without this the APK cannot
+        # speak or list the TTS engines installed on the device. The android/
+        # project is generated above, so the plugin is injected here, on every build.
+        run: node scripts/install-tts-plugin.mjs
+
       - name: Sync Android versionName and versionCode
         env:
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
