@@ -197,11 +197,10 @@ public class TtsPlaybackService extends Service {
                         "Stop",
                         serviceIntent(ACTION_STOP));
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            builder.setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
-                    .setMediaSession(mediaSession.getSessionToken())
-                    .setShowActionsInCompactView(0, 1, 2));
-        }
+        // Deliberately not using androidx.media's MediaStyle: a stock Capacitor
+        // project does not depend on androidx.media, and adding a dependency for
+        // one style would be the only reason this plugin needs Gradle changes.
+        // Lock-screen controls come from the framework MediaSession above.
         return builder.build();
     }
 

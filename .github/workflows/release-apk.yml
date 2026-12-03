@@ -146,6 +146,11 @@ jobs:
             cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
 
+      - name: Setup Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Build Android APK
         id: gradle-build
         env:
@@ -154,22 +159,46 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Maven Central rate-limits shared CI IPs (HTTP 429). Retry inside Gradle
+          # as well as around it, so one throttled artifact does not fail the release.
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.repository.max.retries=6
+            -Dorg.gradle.internal.repository.initial.backoff=2000
+            -Dorg.gradle.jvmargs=-Xmx3g
         run: |
           cd android
           chmod +x gradlew
+
           if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
-            rm -f release.keystore
+            gradle_task=(assembleRelease
+              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore"
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD"
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS"
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD")
+            apk_path="app/build/outputs/apk/release/app-release.apk"
           else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../BookFlow-${TAG}.apk"
+            gradle_task=(assembleDebug)
+            apk_path="app/build/outputs/apk/debug/app-debug.apk"
           fi
+
+          for attempt in 1 2 3; do
+            if ./gradlew "${gradle_task[@]}"; then
+              built=1
+              break
+            fi
+            echo "::warning::Gradle attempt ${attempt} failed; retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+
+          if [[ "${built:-0}" != "1" ]]; then
+            echo "::error::Gradle build failed after 3 attempts"
+            rm -f release.keystore
+            exit 1
+          fi
+
+          cp "$apk_path" "../BookFlow-${TAG}.apk"
+          rm -f release.keystore
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7

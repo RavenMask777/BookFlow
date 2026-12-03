@@ -62,9 +62,24 @@ public class BookFlowTtsPlugin extends Plugin {
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                List<TextToSpeech.EngineInfo> installed = tts != null
-                        ? tts.getEngines()
-                        : new TextToSpeech(getContext(), null).getEngines();
+                TextToSpeech probe = tts;
+                boolean ownsProbe = false;
+                if (probe == null) {
+                    probe = new TextToSpeech(getContext(), null);
+                    ownsProbe = true;
+                }
+                List<TextToSpeech.EngineInfo> installed;
+                try {
+                    installed = probe.getEngines();
+                } finally {
+                    if (ownsProbe) {
+                        try {
+                            probe.shutdown();
+                        } catch (Exception ignored) {
+                            // Nothing bound yet.
+                        }
+                    }
+                }
                 boolean markedDefault = false;
                 for (TextToSpeech.EngineInfo info : installed) {
                     JSObject item = new JSObject();
@@ -230,7 +245,10 @@ public class BookFlowTtsPlugin extends Plugin {
                     }
                 });
 
-                int queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+                // Pass a Bundle explicitly: a bare `null` is ambiguous between the
+                // Bundle and HashMap overloads of TextToSpeech.speak().
+                android.os.Bundle speakParams = new android.os.Bundle();
+                int queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, speakParams, utteranceId);
                 if (queued != TextToSpeech.SUCCESS) {
                     resolvePending("error");
                 }
