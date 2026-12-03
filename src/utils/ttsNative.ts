@@ -224,3 +224,101 @@ export function addNativeMediaActionListener(
     if (remove) void remove();
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Native sentence queue                                               */
+/* ------------------------------------------------------------------ */
+
+export interface NativeSessionRequest {
+  sentences: string[];
+  startIndex?: number;
+  engineId?: string;
+  voiceId?: string;
+  lang?: string;
+  rate?: number;
+  pitch?: number;
+  volume?: number;
+}
+
+interface SessionCapablePlugin {
+  startSession?: (o: NativeSessionRequest) => Promise<unknown>;
+  stopSession?: () => Promise<unknown>;
+  getSessionState?: () => Promise<{ active?: boolean; index?: number }>;
+  addListener?: (
+    event: string,
+    cb: (data: { index?: number; total?: number; reason?: string }) => void
+  ) => Promise<{ remove: () => Promise<void> }> | { remove: () => Promise<void> };
+}
+
+function sessionPlugin(): SessionCapablePlugin | null {
+  return getNativeTtsPlugin() as never;
+}
+
+/** True when this build can speak a whole chapter from native code. */
+export function hasNativeSession(): boolean {
+  const plugin = sessionPlugin();
+  return Boolean(plugin && typeof plugin.startSession === 'function');
+}
+
+export async function startNativeSession(request: NativeSessionRequest): Promise<boolean> {
+  const plugin = sessionPlugin();
+  if (!plugin || typeof plugin.startSession !== 'function') return false;
+  try {
+    await plugin.startSession(request);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativeSession(): Promise<void> {
+  const plugin = sessionPlugin();
+  if (!plugin || typeof plugin.stopSession !== 'function') return;
+  try {
+    await plugin.stopSession();
+  } catch {
+    // Session already finished.
+  }
+}
+
+/**
+ * Progress callbacks for a native session. These fire whenever the WebView is
+ * running; when it is suspended the audio keeps going and JS resyncs on the next
+ * event it receives.
+ */
+export function addNativeSessionListeners(handlers: {
+  onSentence: (index: number) => void;
+  onDone: (reason: 'end' | 'error' | string) => void;
+}): () => void {
+  const plugin = sessionPlugin();
+  if (!plugin || typeof plugin.addListener !== 'function') return () => undefined;
+
+  const removers: Array<() => void> = [];
+
+  const subscribe = (event: string, cb: (data: never) => void) => {
+    try {
+      const handle = plugin.addListener!(event, cb as never);
+      if (handle && typeof (handle as Promise<{ remove: () => Promise<void> }>).then === 'function') {
+        void (handle as Promise<{ remove: () => Promise<void> }>).then((h) => {
+          removers.push(() => void h.remove());
+        });
+      } else if (handle) {
+        const remover = (handle as { remove: () => Promise<void> }).remove;
+        removers.push(() => void remover());
+      }
+    } catch {
+      // Listener unavailable on this platform.
+    }
+  };
+
+  subscribe('ttsSentence', (data: { index?: number }) => {
+    if (typeof data?.index === 'number') handlers.onSentence(data.index);
+  });
+  subscribe('ttsSessionDone', (data: { reason?: string }) => {
+    handlers.onDone(data?.reason || 'end');
+  });
+
+  return () => {
+    for (const remove of removers) remove();
+  };
+}

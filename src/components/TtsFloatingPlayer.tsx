@@ -179,6 +179,17 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
 
   const speedLabel = `${narrator.speed.toFixed(2)}×`;
 
+  const changeSpeed = useCallback(
+    (delta: number) => {
+      const next = Math.min(
+        SPEED_MAX,
+        Math.max(SPEED_MIN, Number((narrator.speed + delta).toFixed(2)))
+      );
+      narrator.setSpeed(next);
+    },
+    [narrator]
+  );
+
   const sleepLabel = useMemo(() => {
     if (narrator.sleep.mode === 'chapter-end') return 'end';
     if (narrator.sleep.mode === 'duration') {
@@ -189,14 +200,6 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
     }
     return '';
   }, [narrator.sleep]);
-
-  const changeSpeed = useCallback(
-    (delta: number) => {
-      const next = Math.min(SPEED_MAX, Math.max(SPEED_MIN, Number((narrator.speed + delta).toFixed(2))));
-      narrator.setSpeed(next);
-    },
-    [narrator]
-  );
 
   const btn = 'flex items-center justify-center rounded-full transition-colors';
   const iconBtn = `${btn} h-9 w-9`;
@@ -236,8 +239,13 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
       {/* Speed popover */}
       {openPopover === 'speed' && (
         <div
+          data-testid="tts-speed-popover"
           className={`absolute right-2 ${openAbove ? 'bottom-full mb-2' : 'top-full mt-2'} rounded-2xl border px-2.5 py-2 shadow-2xl backdrop-blur-xl`}
-          style={{ backgroundColor: alpha(theme.surfaceColor || '#14171F', 'F2'), borderColor: alpha(accent, '55'), color: text }}
+          style={{
+            backgroundColor: alpha(theme.surfaceColor || '#14171F', 'F2'),
+            borderColor: alpha(accent, '55'),
+            color: text,
+          }}
         >
           <div className="flex items-center gap-2">
             <button
@@ -245,21 +253,23 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
               aria-label="Slower"
               data-testid="tts-speed-minus"
               onClick={() => changeSpeed(-SPEED_STEP)}
-              className={`${btn} h-8 w-8 border`}
+              className={`${btn} h-9 w-9 border active:scale-95`}
               style={{ borderColor: alpha(text, '33') }}
             >
-              <Minus className="h-3.5 w-3.5" />
+              <Minus className="h-4 w-4" />
             </button>
-            <span className="min-w-[52px] text-center font-mono text-[12px] tabular-nums">{speedLabel}</span>
+            <span className="min-w-[54px] text-center font-mono text-[13px] tabular-nums">
+              {speedLabel}
+            </span>
             <button
               type="button"
               aria-label="Faster"
               data-testid="tts-speed-plus"
               onClick={() => changeSpeed(SPEED_STEP)}
-              className={`${btn} h-8 w-8 border`}
+              className={`${btn} h-9 w-9 border active:scale-95`}
               style={{ borderColor: alpha(text, '33') }}
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -298,15 +308,16 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
       {/* The pill: transport on top, speed / sleep / settings underneath */}
       <div
         data-testid="tts-pill"
-        className="flex flex-col gap-0.5 rounded-3xl border px-2 py-1.5 shadow-2xl backdrop-blur-xl"
+        className="flex flex-col gap-1 rounded-[30px] border p-1.5 backdrop-blur-xl"
         style={{
           backgroundColor: alpha(theme.surfaceColor || '#14171F', 'D9'),
-          borderColor: alpha(accent, '4D'),
+          borderColor: alpha(accent, '59'),
           color: text,
           maxWidth: 'calc(100vw - 28px)',
+          boxShadow: `0 10px 34px ${alpha(accent, '3D')}, 0 2px 10px rgba(0,0,0,0.45)`,
         }}
       >
-        <div className="flex items-center justify-between gap-0.5">
+        <div className="flex items-center justify-between gap-0.5 px-0.5">
         <button
           type="button"
           aria-label="Previous chapter"
@@ -359,17 +370,19 @@ export const TtsFloatingPlayer: React.FC<TtsFloatingPlayerProps> = ({
         </div>
 
         <div
-          className="flex items-center justify-between gap-1 border-t pt-1"
-          style={{ borderColor: alpha(text, '1F') }}
+          className="flex items-center justify-between gap-1 rounded-full px-1 py-0.5"
+          style={{ backgroundColor: alpha(text, '0F') }}
         >
-
         <button
           type="button"
           aria-label={`Playback speed ${speedLabel}`}
           data-testid="tts-speed-btn"
           onClick={() => setOpenPopover((p) => (p === 'speed' ? 'none' : 'speed'))}
-          className="flex h-8 items-center gap-0.5 rounded-full px-2 font-mono text-[11px] tabular-nums"
-          style={{ backgroundColor: openPopover === 'speed' ? alpha(accent, '33') : 'transparent' }}
+          className="flex h-8 items-center gap-1 rounded-full px-2 font-mono text-[11px] tabular-nums"
+          style={{
+            backgroundColor: openPopover === 'speed' ? alpha(accent, '33') : 'transparent',
+            color: openPopover === 'speed' ? accent : text,
+          }}
         >
           <Gauge className="h-3.5 w-3.5" />
           {speedLabel}

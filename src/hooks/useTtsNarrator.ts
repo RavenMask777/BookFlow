@@ -43,8 +43,12 @@ import {
 } from '../utils/ttsSegments';
 import {
   addNativeMediaActionListener,
+  addNativeSessionListeners,
+  hasNativeSession,
   startNativePlaybackService,
+  startNativeSession,
   stopNativePlaybackService,
+  stopNativeSession,
   updateNativePlaybackService,
 } from '../utils/ttsNative';
 import {
@@ -75,6 +79,8 @@ export interface UseTtsNarratorOptions {
   tts: TtsSettings;
   /** Visual prose container, used for highlighting and auto-scroll. */
   containerRef: React.RefObject<HTMLDivElement | null>;
+  /** The element that actually scrolls in Scroll mode. */
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onRequestChapter: (index: number) => void;
   onSaveProgress: (progress: TtsProgress) => void;
   onToast?: (message: string) => void;
@@ -130,6 +136,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     readingMode,
     tts,
     containerRef,
+    scrollContainerRef,
     onRequestChapter,
     onSaveProgress,
     onToast,
@@ -289,10 +296,10 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
         paragraphOnly,
       });
       if (current.autoScroll && readingMode === 'vertical') {
-        scrollSegmentIntoView(result.element);
+        scrollSegmentIntoView(result.element, { scroller: scrollContainerRef?.current ?? null });
       }
     },
-    [containerRef, readingMode, segmentsForChapter]
+    [containerRef, readingMode, scrollContainerRef, segmentsForChapter]
   );
 
   /* ---------------------------------------------------------------- */
@@ -414,6 +421,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   /* ---------------------------------------------------------------- */
 
   const serviceStartedRef = useRef(false);
+  const nativeRunRef = useRef<{ chapter: number; startSentence: number; runId: number } | null>(null);
 
   useEffect(() => {
     const chapterTitle = chaptersRef.current[position.chapterIndex]?.title || '';
@@ -563,6 +571,8 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   const stop = useCallback(() => {
     runIdRef.current += 1;
     pendingAdvanceRef.current = null;
+    nativeRunRef.current = null;
+    void stopNativeSession();
     stopSpeaking();
     clearTtsHighlight(containerRef.current);
     releaseWakeLock();
@@ -575,6 +585,8 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
 
   const pause = useCallback(() => {
     runIdRef.current += 1;
+    nativeRunRef.current = null;
+    void stopNativeSession();
     stopSpeaking();
     releaseWakeLock();
     setStatus('paused');
@@ -588,6 +600,62 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     setDiagnostics(diag);
     return diag;
   }, []);
+
+  /**
+   * Hand the rest of the chapter to native code. Native owns the queue from here,
+   * so narration keeps going when Android suspends the WebView; progress comes
+   * back as events.
+   */
+  const runNativeChapter = useCallback(
+    async (chapter: number, startSentence: number) => {
+      const segments = segmentsForChapter(chapter);
+      const remaining = segments.sentences.slice(startSentence);
+      if (remaining.length === 0) {
+        setStatus('idle');
+        return;
+      }
+
+      const runId = ++runIdRef.current;
+      nativeRunRef.current = { chapter, startSentence, runId };
+
+      const first = segments.sentences[startSentence];
+      if (first) {
+        cursorRef.current = { chapterIndex: chapter, sentenceIndex: startSentence };
+        setPosition({
+          chapterIndex: chapter,
+          blockIndex: first.blockIndex,
+          sentenceIndex: first.sentenceIndex,
+        });
+        setSentenceText(first.text);
+        applyHighlight(chapter, first.blockIndex, first.sentenceIndex, first.text);
+        persistProgress(chapter, first.blockIndex, first.sentenceIndex, true);
+      }
+
+      const started = await startNativeSession({
+        sentences: remaining.map((s) => s.text),
+        startIndex: 0,
+        engineId: ttsRef.current.engineId,
+        voiceId: activeVoice?.id || '',
+        lang: activeVoice?.lang || resolvedLanguage,
+        rate: Math.min(MAX_TTS_RATE, Math.max(MIN_TTS_RATE, ttsRef.current.rate)),
+        pitch: Math.min(MAX_TTS_PITCH, Math.max(MIN_TTS_PITCH, ttsRef.current.pitch)),
+        volume: typeof ttsRef.current.volume === 'number' ? ttsRef.current.volume : 1,
+      });
+
+      if (!started) {
+        // Native session refused to start: fall back to the JS queue.
+        void speakLoop(chapter, startSentence);
+      }
+    },
+    [
+      activeVoice,
+      applyHighlight,
+      persistProgress,
+      resolvedLanguage,
+      segmentsForChapter,
+      speakLoop,
+    ]
+  );
 
   const startAt = useCallback(
     (chapter: number, sentenceIndex: number) => {
@@ -620,9 +688,13 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
       setStatus('playing');
       requestWakeLock();
       armSleepForPlayback();
+      if (hasNativeSession()) {
+        void runNativeChapter(chapter, sentenceIndex);
+        return;
+      }
       void speakLoop(chapter, sentenceIndex);
     },
-    [armSleepForPlayback, onToast, requestWakeLock, speakLoop]
+    [armSleepForPlayback, onToast, requestWakeLock, runNativeChapter, speakLoop]
   );
 
   const resume = useCallback(() => {
@@ -802,12 +874,31 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterIndex]);
 
-  // Rate, pitch and voice changes take effect from the next utterance, so a
-  // speed tap never cuts off the sentence that is currently playing.
-  const appliedAudioKeyRef = useRef(`${tts.rate}|${tts.pitch}|${tts.voiceId}|${tts.engineId}`);
+  // A speed change must be audible right away, but tapping +/- five times in a
+  // row must not restart the sentence five times: re-speak the current sentence
+  // once the taps settle.
+  const prevRateRef = useRef(tts.rate);
+  const rateRestartTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    appliedAudioKeyRef.current = `${tts.rate}|${tts.pitch}|${tts.voiceId}|${tts.engineId}`;
-  }, [tts.rate, tts.pitch, tts.voiceId, tts.engineId]);
+    if (prevRateRef.current === tts.rate) return;
+    prevRateRef.current = tts.rate;
+    if (statusRef.current !== 'playing') return;
+    if (rateRestartTimerRef.current !== null) {
+      window.clearTimeout(rateRestartTimerRef.current);
+    }
+    rateRestartTimerRef.current = window.setTimeout(() => {
+      rateRestartTimerRef.current = null;
+      startAt(cursorRef.current.chapterIndex, cursorRef.current.sentenceIndex);
+    }, 280);
+  }, [tts.rate, startAt]);
+
+  useEffect(() => {
+    return () => {
+      if (rateRestartTimerRef.current !== null) {
+        window.clearTimeout(rateRestartTimerRef.current);
+      }
+    };
+  }, []);
 
   // Notification / lock-screen buttons drive the same controls as the bubble.
   useEffect(() => {
@@ -829,6 +920,64 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     return remove;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [play, pause, resume, stop, nextChapter, prevChapter]);
+
+  // Native session events: position, highlight, and chapter transitions.
+  useEffect(() => {
+    const remove = addNativeSessionListeners({
+      onSentence: (index) => {
+        const state = nativeRunRef.current;
+        if (!state || state.runId !== runIdRef.current) return;
+        const segments = segmentsForChapter(state.chapter);
+        const absolute = state.startSentence + index;
+        const sentence = segments.sentences[absolute];
+        if (!sentence) return;
+
+        cursorRef.current = { chapterIndex: state.chapter, sentenceIndex: absolute };
+        setPosition({
+          chapterIndex: state.chapter,
+          blockIndex: sentence.blockIndex,
+          sentenceIndex: sentence.sentenceIndex,
+        });
+        setSentenceText(sentence.text);
+        applyHighlight(state.chapter, sentence.blockIndex, sentence.sentenceIndex, sentence.text);
+        persistProgress(state.chapter, sentence.blockIndex, sentence.sentenceIndex);
+        setProgressPercent(
+          ((state.chapter + chapterFraction(segments, sentence.blockIndex)) /
+            Math.max(1, chaptersRef.current.length)) *
+            100
+        );
+      },
+      onDone: (reason) => {
+        const state = nativeRunRef.current;
+        if (!state || state.runId !== runIdRef.current) return;
+        nativeRunRef.current = null;
+
+        if (sleepRef.current.mode === 'chapter-end') {
+          setStatus('paused');
+          onToast?.('Stopped at the end of the chapter');
+          releaseWakeLock();
+          return;
+        }
+
+        const nextChapter = state.chapter + 1;
+        if (nextChapter >= chaptersRef.current.length) {
+          setStatus('idle');
+          setSentenceText('');
+          clearTtsHighlight(containerRef.current);
+          releaseWakeLock();
+          onToast?.(reason === 'error' ? 'Narration stopped unexpectedly' : 'Finished the book');
+          return;
+        }
+
+        pendingAdvanceRef.current = { chapter: nextChapter, sentence: 0 };
+        setActiveChapter(nextChapter);
+        setPosition({ chapterIndex: nextChapter, blockIndex: 0, sentenceIndex: 0 });
+        onRequestChapter(nextChapter);
+      },
+    });
+    return remove;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyHighlight, onRequestChapter, persistProgress, segmentsForChapter, setActiveChapter]);
 
   useEffect(() => {
     installInteractionTracking();

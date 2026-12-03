@@ -901,40 +901,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     void saveTtsProgress(progress);
   }, []);
 
-  const narrator = useTtsNarrator({
-    book,
-    chapters,
-    chapterIndex,
-    readingMode: settings.readingMode,
-    tts: resolvedTts,
-    containerRef: proseRef,
-    onRequestChapter: requestTtsChapter,
-    onSaveProgress: persistTtsProgress,
-    onToast: showToast,
-    onUpdateSpeed: (rate: number) =>
-      onUpdateSettings({ ...latestSettingsRef.current, tts: { ...resolvedTts, rate } }),
-  });
-
-  // The reader's own auto-scroll must not fight TTS auto-scroll.
-  ttsPlayingRef.current = narrator.isPlaying;
-
-  // Restore this book's narration preferences and last spoken position.
-  useEffect(() => {
-    let cancelled = false;
-    setBookTtsPrefs(null);
-    narrator.setSavedProgress(null);
-    void Promise.all([getTtsBookPreferences(book.id), getTtsProgress(book.id)])
-      .then(([prefs, progress]) => {
-        if (cancelled) return;
-        setBookTtsPrefs(prefs);
-        narrator.setSavedProgress(progress);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [book.id, narrator.setSavedProgress]);
-
   const persistBookTtsPrefs = useCallback(
     (next: TtsSettings) => {
       const prefs: TtsBookPreferences = {
@@ -959,6 +925,40 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     },
     [onUpdateSettings, persistBookTtsPrefs]
   );
+
+  const narrator = useTtsNarrator({
+    book,
+    chapters,
+    chapterIndex,
+    readingMode: settings.readingMode,
+    tts: resolvedTts,
+    containerRef: proseRef,
+    scrollContainerRef,
+    onRequestChapter: requestTtsChapter,
+    onSaveProgress: persistTtsProgress,
+    onToast: showToast,
+    onUpdateSpeed: (rate: number) => handleUpdateTts({ ...resolvedTts, rate }),
+  });
+
+  // The reader's own auto-scroll must not fight TTS auto-scroll.
+  ttsPlayingRef.current = narrator.isPlaying;
+
+  // Restore this book's narration preferences and last spoken position.
+  useEffect(() => {
+    let cancelled = false;
+    setBookTtsPrefs(null);
+    narrator.setSavedProgress(null);
+    void Promise.all([getTtsBookPreferences(book.id), getTtsProgress(book.id)])
+      .then(([prefs, progress]) => {
+        if (cancelled) return;
+        setBookTtsPrefs(prefs);
+        narrator.setSavedProgress(progress);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, narrator.setSavedProgress]);
 
   const handleToggleBookPrefs = useCallback(
     (enabled: boolean) => {

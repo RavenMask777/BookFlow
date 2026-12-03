@@ -40,6 +40,17 @@ import java.util.UUID;
 public class BookFlowTtsPlugin extends Plugin {
 
     private boolean serviceListenerBound = false;
+
+    // Chapter queue owned by native code, so narration survives the WebView being
+    // throttled or suspended when the app is backgrounded.
+    private String[] sessionSentences = new String[0];
+    private int sessionIndex = 0;
+    private boolean sessionActive = false;
+    private int sessionErrors = 0;
+    /** Highest sentence index already handed to the engine's own queue. */
+    private int sessionQueuedUpTo = -1;
+    /** How many sentences to keep buffered ahead of the one being spoken. */
+    private static final int SESSION_QUEUE_AHEAD = 3;
     private TextToSpeech tts;
     private String boundEngine = null;
     private String pendingUtteranceId = null;
@@ -89,6 +100,215 @@ public class BookFlowTtsPlugin extends Plugin {
             data.put("action", action);
             notifyListeners("mediaAction", data);
         });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Native sentence queue (keeps playing with the screen off)           */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Speak a whole chapter from native code.
+     *
+     * The JS layer used to chain one utterance per sentence, which stops as soon
+     * as Android throttles the WebView. Handing the queue to native means the
+     * foreground service keeps speaking through the chapter; JS only reacts to
+     * progress events when it happens to be running.
+     */
+    @PluginMethod
+    public void startSession(final PluginCall call) {
+        final JSArray sentences = call.getArray("sentences");
+        if (sentences == null) {
+            call.reject("sentences array is required");
+            return;
+        }
+        final String[] texts = new String[sentences.length()];
+        try {
+            for (int i = 0; i < sentences.length(); i++) {
+                texts[i] = sentences.getString(i);
+            }
+        } catch (Exception e) {
+            call.reject("sentences must be strings: " + e.getMessage());
+            return;
+        }
+        if (texts.length == 0) {
+            call.reject("sentences array is empty");
+            return;
+        }
+
+        final int startIndex = Math.max(0, Math.min(texts.length - 1, call.getInt("startIndex", 0)));
+        final String engineId = call.getString("engineId", null);
+        final String voiceId = call.getString("voiceId", null);
+        final String lang = call.getString("lang", null);
+        final double rate = call.getDouble("rate", 1.0);
+        final double pitch = call.getDouble("pitch", 1.0);
+
+        bindEngine(engineId, new EngineCallback() {
+            @Override
+            public void onReady(final TextToSpeech engine) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && voiceId != null && !voiceId.isEmpty()) {
+                    try {
+                        for (Voice voice : engine.getVoices()) {
+                            if (voice.getName().equals(voiceId)) {
+                                engine.setVoice(voice);
+                                break;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // Fall back to the language below.
+                    }
+                }
+                if (lang != null && !lang.isEmpty()) {
+                    Locale locale = Locale.forLanguageTag(lang);
+                    if (locale != null) {
+                        engine.setLanguage(locale);
+                    }
+                }
+                engine.setSpeechRate((float) Math.max(0.1, Math.min(4.0, rate)));
+                engine.setPitch((float) Math.max(0.1, Math.min(3.0, pitch)));
+
+                sessionSentences = texts;
+                sessionIndex = startIndex;
+                sessionErrors = 0;
+                sessionActive = true;
+
+                engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        if (!sessionActive) return;
+                        int index = indexFromUtteranceId(utteranceId);
+                        if (index < 0) return;
+                        sessionIndex = index;
+                        sessionErrors = 0;
+
+                        JSObject progress = new JSObject();
+                        progress.put("index", index);
+                        progress.put("total", sessionSentences.length);
+                        notifyListeners("ttsSentence", progress);
+
+                        // Top the queue back up so the next sentence is always ready.
+                        if (sessionQueuedUpTo < sessionSentences.length - 1) {
+                            enqueueSessionFrom(sessionQueuedUpTo + 1, false);
+                        }
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        if (!sessionActive) return;
+                        int index = indexFromUtteranceId(utteranceId);
+                        if (index >= sessionSentences.length - 1) {
+                            sessionActive = false;
+                            emitSessionDone("end");
+                        }
+                    }
+
+                    @Override
+                    public void onError(String utteranceId) {
+                        if (!sessionActive) return;
+                        int index = indexFromUtteranceId(utteranceId);
+                        sessionErrors += 1;
+                        if (sessionErrors > 5) {
+                            sessionActive = false;
+                            emitSessionDone("error");
+                            return;
+                        }
+                        if (index >= sessionSentences.length - 1) {
+                            sessionActive = false;
+                            emitSessionDone("end");
+                        }
+                    }
+                });
+
+                sessionQueuedUpTo = startIndex - 1;
+                enqueueSessionFrom(startIndex, true);
+                JSObject result = new JSObject();
+                result.put("started", true);
+                call.resolve(result);
+            }
+
+            @Override
+            public void onError(String message) {
+                call.reject(message);
+            }
+        });
+    }
+
+    /**
+     * Keep the engine's own queue topped up.
+     *
+     * Speaking one sentence and waiting for `onDone` leaves an audible gap: the
+     * engine has to be woken for every utterance. Instead the first sentence is
+     * flushed in and the next few are appended with QUEUE_ADD, so the engine runs
+     * straight from one into the next.
+     */
+    private void enqueueSessionFrom(int index, boolean flushFirst) {
+        if (!sessionActive) return;
+        if (tts == null) {
+            sessionActive = false;
+            emitSessionDone("error");
+            return;
+        }
+        int queued = 0;
+        for (int i = index; i < sessionSentences.length && queued < SESSION_QUEUE_AHEAD; i++) {
+            int queueMode = (flushFirst && queued == 0) ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+            android.os.Bundle params = new android.os.Bundle();
+            int result = tts.speak(sessionSentences[i], queueMode, params, utteranceIdFor(i));
+            if (result != TextToSpeech.SUCCESS) {
+                // Engine refused this one; try the next instead of stalling.
+                sessionErrors += 1;
+                if (sessionErrors > 5) {
+                    sessionActive = false;
+                    emitSessionDone("error");
+                    return;
+                }
+                continue;
+            }
+            sessionQueuedUpTo = i;
+            queued += 1;
+        }
+        if (queued == 0) {
+            sessionActive = false;
+            emitSessionDone("end");
+        }
+    }
+
+    private static String utteranceIdFor(int index) {
+        return "bf-session-" + index;
+    }
+
+    private static int indexFromUtteranceId(String utteranceId) {
+        if (utteranceId == null) return -1;
+        int dash = utteranceId.lastIndexOf('-');
+        if (dash < 0 || dash == utteranceId.length() - 1) return -1;
+        try {
+            return Integer.parseInt(utteranceId.substring(dash + 1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private void emitSessionDone(String reason) {
+        JSObject data = new JSObject();
+        data.put("reason", reason);
+        notifyListeners("ttsSessionDone", data);
+    }
+
+    @PluginMethod
+    public void stopSession(PluginCall call) {
+        sessionActive = false;
+        sessionSentences = new String[0];
+        sessionQueuedUpTo = -1;
+        if (tts != null) {
+            tts.stop();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getSessionState(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("active", sessionActive);
+        result.put("index", sessionIndex);
+        call.resolve(result);
     }
 
     /* ------------------------------------------------------------------ */

@@ -287,30 +287,98 @@ export function installInteractionTracking(): void {
   window.addEventListener('pointerdown', note, { passive: true });
 }
 
-export function userInteractedRecently(windowMs = 4000): boolean {
+export function userInteractedRecently(windowMs = 1200): boolean {
   return Date.now() - lastUserInteraction.at < windowMs;
 }
 
 /**
- * Keep the spoken paragraph visible. Skipped while the reader is scrolling by
- * hand so narration never fights the user's own navigation.
+ * Where the container must scroll so `elementTop` sits at `anchor` of the
+ * viewport. Pure so the maths can be tested without a browser.
+ */
+export function computeFollowScrollTop(params: {
+  elementTop: number;
+  containerTop: number;
+  containerScrollTop: number;
+  containerHeight: number;
+  anchor?: number;
+  maxScroll?: number;
+}): number {
+  const { elementTop, containerTop, containerScrollTop, containerHeight } = params;
+  const anchor = params.anchor ?? 0.32;
+  const offset = elementTop - containerTop;
+  const target = containerScrollTop + offset - containerHeight * anchor;
+  const max = params.maxScroll ?? Number.POSITIVE_INFINITY;
+  return Math.max(0, Math.min(max, Math.round(target)));
+}
+
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let node: HTMLElement | null = el.parentElement;
+  while (node) {
+    const style = window.getComputedStyle(node);
+    const scrollable = /(auto|scroll|overlay)/.test(style.overflowY || '');
+    if (scrollable && node.scrollHeight > node.clientHeight + 4) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
+
+let lastScrolledBlock: HTMLElement | null = null;
+
+/**
+ * Keep the spoken paragraph visible.
+ *
+ * Scrolls the reader's own scroll container by setting scrollTop, rather than
+ * relying on scrollIntoView, which does nothing when an ancestor is a transform
+ * or overflow container. A new paragraph always scrolls; the same paragraph
+ * backs off for ~1.2 s after a manual touch so narration never fights the user.
  */
 export function scrollSegmentIntoView(
   el: HTMLElement | null,
-  options: { behavior?: ScrollBehavior; respectUser?: boolean } = {}
+  options: {
+    behavior?: ScrollBehavior;
+    respectUser?: boolean;
+    /** The reader's scroll container, when the caller knows it. */
+    scroller?: HTMLElement | null;
+  } = {}
 ): boolean {
-  if (!el) return false;
+  if (!el || typeof window === 'undefined') return false;
   const { behavior = 'smooth', respectUser = true } = options;
-  if (respectUser && userInteractedRecently()) return false;
-  try {
-    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior });
-    return true;
-  } catch {
+
+  const isNewBlock = el !== lastScrolledBlock;
+  if (respectUser && !isNewBlock && userInteractedRecently()) return false;
+
+  // Prefer the container the reader actually scrolls; walking up from the
+  // element can land on the wrong box when the prose is wrapped or transformed.
+  const explicit = options.scroller;
+  const scroller =
+    explicit && explicit.scrollHeight > explicit.clientHeight + 4
+      ? explicit
+      : findScrollParent(el);
+  if (!scroller) {
     try {
-      el.scrollIntoView();
+      el.scrollIntoView({ block: 'center', behavior });
+      lastScrolledBlock = el;
       return true;
     } catch {
       return false;
     }
   }
+
+  const elRect = el.getBoundingClientRect();
+  const scRect = scroller.getBoundingClientRect();
+  const target = computeFollowScrollTop({
+    elementTop: elRect.top,
+    containerTop: scRect.top,
+    containerScrollTop: scroller.scrollTop,
+    containerHeight: scroller.clientHeight,
+    maxScroll: Math.max(0, scroller.scrollHeight - scroller.clientHeight),
+  });
+
+  try {
+    scroller.scrollTo({ top: target, behavior });
+  } catch {
+    scroller.scrollTop = target;
+  }
+  lastScrolledBlock = el;
+  return true;
 }
