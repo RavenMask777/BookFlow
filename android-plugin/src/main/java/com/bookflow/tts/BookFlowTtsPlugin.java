@@ -3,6 +3,7 @@ package com.bookflow.tts;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Build;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -38,10 +39,122 @@ import java.util.UUID;
 @CapacitorPlugin(name = "BookFlowTts")
 public class BookFlowTtsPlugin extends Plugin {
 
+    private boolean serviceListenerBound = false;
     private TextToSpeech tts;
     private String boundEngine = null;
     private String pendingUtteranceId = null;
     private PluginCall pendingSpeakCall = null;
+
+    @Override
+    public void load() {
+        bindServiceListener();
+    }
+
+    private void bindServiceListener() {
+        if (serviceListenerBound) return;
+        serviceListenerBound = true;
+        TtsPlaybackService.setActionListener(new TtsPlaybackService.ActionListener() {
+            @Override
+            public void onPlay() {
+                emitMediaAction("play");
+            }
+
+            @Override
+            public void onPause() {
+                emitMediaAction("pause");
+            }
+
+            @Override
+            public void onStop() {
+                emitMediaAction("stop");
+            }
+
+            @Override
+            public void onNext() {
+                emitMediaAction("next");
+            }
+
+            @Override
+            public void onPrevious() {
+                emitMediaAction("previous");
+            }
+        });
+    }
+
+    /** Notification / lock-screen button -> JS. */
+    private void emitMediaAction(final String action) {
+        if (getActivity() == null) return;
+        getActivity().runOnUiThread(() -> {
+            JSObject data = new JSObject();
+            data.put("action", action);
+            notifyListeners("mediaAction", data);
+        });
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Foreground playback service + notification                         */
+    /* ------------------------------------------------------------------ */
+
+    private Intent playbackIntent(String action) {
+        Intent intent = new Intent(getContext(), TtsPlaybackService.class);
+        intent.setAction(action);
+        return intent;
+    }
+
+    private void startPlaybackServiceInternal(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getContext().startForegroundService(intent);
+        } else {
+            getContext().startService(intent);
+        }
+    }
+
+    @PluginMethod
+    public void startPlaybackService(PluginCall call) {
+        bindServiceListener();
+        Intent intent = playbackIntent(TtsPlaybackService.ACTION_START);
+        intent.putExtra(TtsPlaybackService.EXTRA_TITLE, call.getString("title", "BookFlow"));
+        intent.putExtra(TtsPlaybackService.EXTRA_ARTIST, call.getString("artist", ""));
+        intent.putExtra(TtsPlaybackService.EXTRA_CHAPTER, call.getString("chapter", ""));
+        intent.putExtra(TtsPlaybackService.EXTRA_PLAYING, call.getBoolean("playing", Boolean.TRUE));
+        try {
+            startPlaybackServiceInternal(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not start playback service: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void updatePlaybackService(PluginCall call) {
+        Intent intent = playbackIntent(TtsPlaybackService.ACTION_UPDATE);
+        if (call.getString("title", null) != null) {
+            intent.putExtra(TtsPlaybackService.EXTRA_TITLE, call.getString("title", "BookFlow"));
+        }
+        if (call.getString("chapter", null) != null) {
+            intent.putExtra(TtsPlaybackService.EXTRA_CHAPTER, call.getString("chapter", ""));
+        }
+        if (call.getBoolean("playing", null) != null) {
+            intent.putExtra(TtsPlaybackService.EXTRA_PLAYING, call.getBoolean("playing", Boolean.FALSE));
+        }
+        try {
+            startPlaybackServiceInternal(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not update playback service: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void stopPlaybackService(PluginCall call) {
+        Intent intent = playbackIntent(TtsPlaybackService.ACTION_STOP);
+        try {
+            getContext().startService(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not stop playback service: " + e.getMessage());
+        }
+    }
 
     /* ------------------------------------------------------------------ */
     /* Engine + voice discovery                                           */

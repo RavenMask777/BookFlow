@@ -132,3 +132,95 @@ export async function openSystemTtsSettings(): Promise<boolean> {
     return false;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Notification + foreground playback service                          */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackServiceState {
+  title?: string;
+  artist?: string;
+  chapter?: string;
+  playing?: boolean;
+}
+
+export type NativeMediaAction = 'play' | 'pause' | 'stop' | 'next' | 'previous';
+
+function pluginWithService(): (BookFlowTtsPlugin & {
+  startPlaybackService?: (o: PlaybackServiceState) => Promise<unknown>;
+  updatePlaybackService?: (o: PlaybackServiceState) => Promise<unknown>;
+  stopPlaybackService?: () => Promise<unknown>;
+  addListener?: (
+    event: string,
+    cb: (data: { action?: NativeMediaAction }) => void
+  ) => Promise<{ remove: () => Promise<void> }> | { remove: () => Promise<void> };
+}) | null {
+  return getNativeTtsPlugin() as never;
+}
+
+/** Start (or refresh) the foreground service that owns the notification. */
+export async function startNativePlaybackService(state: PlaybackServiceState): Promise<boolean> {
+  const plugin = pluginWithService();
+  if (!plugin || typeof plugin.startPlaybackService !== 'function') return false;
+  try {
+    await plugin.startPlaybackService(state);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function updateNativePlaybackService(state: PlaybackServiceState): Promise<boolean> {
+  const plugin = pluginWithService();
+  if (!plugin || typeof plugin.updatePlaybackService !== 'function') return false;
+  try {
+    await plugin.updatePlaybackService(state);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function stopNativePlaybackService(): Promise<void> {
+  const plugin = pluginWithService();
+  if (!plugin || typeof plugin.stopPlaybackService !== 'function') return;
+  try {
+    await plugin.stopPlaybackService();
+  } catch {
+    // Service already gone.
+  }
+}
+
+/** Subscribe to notification / lock-screen transport buttons. */
+export function addNativeMediaActionListener(
+  cb: (action: NativeMediaAction) => void
+): () => void {
+  const plugin = pluginWithService();
+  if (!plugin || typeof plugin.addListener !== 'function') return () => undefined;
+  let remove: (() => Promise<void>) | null = null;
+  let cancelled = false;
+
+  try {
+    const handle = plugin.addListener('mediaAction', (data) => {
+      const action = data?.action;
+      if (action === 'play' || action === 'pause' || action === 'stop' || action === 'next' || action === 'previous') {
+        cb(action);
+      }
+    });
+    if (handle && typeof (handle as Promise<{ remove: () => Promise<void> }>).then === 'function') {
+      void (handle as Promise<{ remove: () => Promise<void> }>).then((h) => {
+        if (cancelled) void h.remove();
+        else remove = h.remove;
+      });
+    } else if (handle) {
+      remove = (handle as { remove: () => Promise<void> }).remove;
+    }
+  } catch {
+    return () => undefined;
+  }
+
+  return () => {
+    cancelled = true;
+    if (remove) void remove();
+  };
+}

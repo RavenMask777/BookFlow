@@ -580,12 +580,12 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
       {/* Sleep timer */}
       <SectionCard
         title="Sleep timer"
-        hint="Survives screen lock and app switching; cancelled by Stop."
+        hint="Sticky: stays set until you choose Off, and re-arms on every play."
         action={
           <span className="inline-flex items-center gap-1 text-[11px] bf-ui-muted whitespace-nowrap">
             <Timer className="h-3 w-3" />
             {narrator.sleep.mode === 'duration'
-              ? formatRemaining(narrator.sleep.remainingMs)
+              ? `${narrator.sleep.minutes}m${narrator.sleep.endsAt ? ` · ${formatRemaining(narrator.sleep.remainingMs)}` : ''}`
               : narrator.sleep.mode === 'chapter-end'
                 ? 'chapter end'
                 : 'off'}
@@ -599,9 +599,9 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
                 key={minutes}
                 type="button"
                 data-testid={`tts-sleep-${minutes}`}
-                onClick={() => narrator.startSleepTimer(minutes)}
+                onClick={() => narrator.setSleepMode('duration', minutes)}
                 className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold transition-colors ${
-                  narrator.sleep.mode === 'duration' && tts.sleepTimerMinutes === minutes
+                  narrator.sleep.mode === 'duration' && narrator.sleep.minutes === minutes
                     ? 'bf-ui-primary-btn border-transparent'
                     : 'bf-ui-input bf-ui-border bf-ui-text'
                 }`}
@@ -613,7 +613,7 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => narrator.stopAtChapterEnd()}
+              onClick={() => narrator.setSleepMode('chapter-end')}
               className={`flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] font-semibold ${
                 narrator.sleep.mode === 'chapter-end'
                   ? 'bf-ui-primary-btn border-transparent'
@@ -625,7 +625,7 @@ export const TtsSettingsPanel: React.FC<TtsSettingsPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => narrator.cancelSleepTimer()}
+              onClick={() => narrator.setSleepMode('off')}
               className="min-h-[34px] px-3 rounded-xl border bf-ui-border bf-ui-input text-[11px] font-semibold bf-ui-muted"
             >
               Cancel

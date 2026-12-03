@@ -93,7 +93,7 @@ import { TermPopoverCard } from './TermPopoverCard';
 import { FootnotePopupCard } from './FootnotePopupCard';
 import { ReaderSettingsSheet, SettingsTabId } from './ReaderSettingsSheet';
 import { TtsSettingsPanel } from './TtsSettingsPanel';
-import { TtsPlaybackPanel } from './TtsPlaybackPanel';
+import { TtsFloatingPlayer } from './TtsFloatingPlayer';
 import { useTtsNarrator } from '../hooks/useTtsNarrator';
 import { TtsEngineInfo, isTtsSupported, listTtsEngines } from '../utils/ttsEngine';
 import { hasNativeTts, openSystemTtsSettings } from '../utils/ttsNative';
@@ -195,7 +195,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [ttsEngines, setTtsEngines] = useState<TtsEngineInfo[]>([]);
   const [ttsEnginesLoading, setTtsEnginesLoading] = useState(true);
   const [bookTtsPrefs, setBookTtsPrefs] = useState<TtsBookPreferences | null>(null);
-  const [showTtsPanel, setShowTtsPanel] = useState(false);
 
   // Focus & Auto-scroll states
   const [rulerYPercent, setRulerYPercent] = useState(44);
@@ -912,6 +911,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     onRequestChapter: requestTtsChapter,
     onSaveProgress: persistTtsProgress,
     onToast: showToast,
+    onUpdateSpeed: (rate: number) =>
+      onUpdateSettings({ ...latestSettingsRef.current, tts: { ...resolvedTts, rate } }),
   });
 
   // The reader's own auto-scroll must not fight TTS auto-scroll.
@@ -990,16 +991,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (ttsUnsupported) {
       // Nothing to play: take the reader straight to the TTS tab, where the
       // engine check explains why and what to do.
-      setShowTtsPanel(false);
       openSettingsTab('tts');
       return;
     }
-    setShowTtsPanel(true);
     narrator.toggle();
   }, [narrator, openSettingsTab, ttsUnsupported]);
 
   const openTtsSettings = useCallback(() => {
-    setShowTtsPanel(false);
     openSettingsTab('tts');
   }, [openSettingsTab]);
 
@@ -2207,13 +2205,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       )}
 
       {/* Audiobook-style narration panel */}
-      {showTtsPanel && (narrator.isActive || narrator.status === 'error') && (
-        <TtsPlaybackPanel
+      {narrator.isActive && (
+        <TtsFloatingPlayer
           narrator={narrator}
-          bookTitle={book.title}
+          theme={activeTheme}
           onOpenTtsSettings={openTtsSettings}
-          onClose={() => setShowTtsPanel(false)}
-          raised={showChrome}
         />
       )}
 

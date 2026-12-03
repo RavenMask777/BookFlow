@@ -42,6 +42,12 @@ import {
   findSentenceIndex,
 } from '../utils/ttsSegments';
 import {
+  addNativeMediaActionListener,
+  startNativePlaybackService,
+  stopNativePlaybackService,
+  updateNativePlaybackService,
+} from '../utils/ttsNative';
+import {
   clearTtsHighlight,
   highlightSpokenSegment,
   installInteractionTracking,
@@ -54,6 +60,8 @@ export type TtsSleepMode = 'off' | 'duration' | 'chapter-end';
 
 export interface TtsSleepState {
   mode: TtsSleepMode;
+  /** Chosen duration in minutes (only meaningful for mode === 'duration'). */
+  minutes: number;
   endsAt: number | null;
   remainingMs: number | null;
 }
@@ -71,42 +79,46 @@ export interface UseTtsNarratorOptions {
   onSaveProgress: (progress: TtsProgress) => void;
   onToast?: (message: string) => void;
   onOpenSettings?: () => void;
+  /** Persist a new speech rate chosen from the floating player. */
+  onUpdateSpeed?: (rate: number) => void;
 }
 
-const SLEEP_STORAGE_KEY = 'bf_tts_sleep_timer';
+/**
+ * The sleep *choice* is app-wide and sticky: picking "end of chapter" keeps
+ * applying to every chapter until the user picks Off. Only the countdown of a
+ * duration timer is per session — it restarts each time playback starts.
+ */
+const SLEEP_MODE_STORAGE_KEY = 'bf_tts_sleep_mode';
 
-interface SleepRecord {
-  mode: 'duration' | 'chapter-end';
-  endsAt: number | null;
-  bookId: string;
-  chapterIndex: number;
+interface SleepModeRecord {
+  mode: TtsSleepMode;
+  minutes: number;
 }
 
-function readSleepRecord(bookId: string): SleepRecord | null {
+function readSleepMode(): SleepModeRecord | null {
   if (typeof localStorage === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(SLEEP_STORAGE_KEY);
+    const raw = localStorage.getItem(SLEEP_MODE_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as SleepRecord;
-    if (!parsed || parsed.bookId !== bookId) return null;
-    if (parsed.mode === 'duration') {
-      if (typeof parsed.endsAt !== 'number' || parsed.endsAt <= Date.now()) return null;
-      return parsed;
-    }
-    if (parsed.mode === 'chapter-end') return parsed;
-    return null;
+    const parsed = JSON.parse(raw) as SleepModeRecord;
+    if (!parsed || (parsed.mode !== 'duration' && parsed.mode !== 'chapter-end')) return null;
+    const minutes = Number(parsed.minutes);
+    return {
+      mode: parsed.mode,
+      minutes: Number.isFinite(minutes) && minutes > 0 ? minutes : 15,
+    };
   } catch {
     return null;
   }
 }
 
-function writeSleepRecord(record: SleepRecord | null): void {
+function writeSleepMode(record: SleepModeRecord | null): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    if (!record) localStorage.removeItem(SLEEP_STORAGE_KEY);
-    else localStorage.setItem(SLEEP_STORAGE_KEY, JSON.stringify(record));
+    if (!record) localStorage.removeItem(SLEEP_MODE_STORAGE_KEY);
+    else localStorage.setItem(SLEEP_MODE_STORAGE_KEY, JSON.stringify(record));
   } catch {
-    // Storage may be full or blocked; the timer still works in memory.
+    // Storage may be blocked; the mode still works for this session.
   }
 }
 
@@ -121,6 +133,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     onRequestChapter,
     onSaveProgress,
     onToast,
+    onUpdateSpeed,
   } = options;
 
   const [status, setStatus] = useState<TtsStatus>('idle');
@@ -129,7 +142,15 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   const [sentenceText, setSentenceText] = useState('');
   const [voices, setVoices] = useState<TtsVoiceInfo[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(false);
-  const [sleep, setSleep] = useState<TtsSleepState>({ mode: 'off', endsAt: null, remainingMs: null });
+  const [sleep, setSleep] = useState<TtsSleepState>(() => {
+    const saved = readSleepMode();
+    return {
+      mode: saved?.mode ?? 'off',
+      minutes: saved?.minutes ?? 15,
+      endsAt: null,
+      remainingMs: null,
+    };
+  });
   const [progressPercent, setProgressPercent] = useState(0);
   const [diagnostics, setDiagnostics] = useState<TtsDiagnostics | null>(null);
 
@@ -152,7 +173,12 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   const cursorRef = useRef({ chapterIndex: 0, sentenceIndex: 0 });
   const pendingAdvanceRef = useRef<{ chapter: number; sentence: number } | null>(null);
   const segmentsRef = useRef<Map<number, TtsChapterSegments>>(new Map());
-  const sleepRef = useRef<TtsSleepState>({ mode: 'off', endsAt: null, remainingMs: null });
+  const sleepRef = useRef<TtsSleepState>({
+    mode: 'off',
+    minutes: 15,
+    endsAt: null,
+    remainingMs: null,
+  });
   sleepRef.current = sleep;
   const consecutiveErrorsRef = useRef(0);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
@@ -273,57 +299,58 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   /* Sleep timer                                                      */
   /* ---------------------------------------------------------------- */
 
-  const clearSleep = useCallback(() => {
-    setSleep({ mode: 'off', endsAt: null, remainingMs: null });
-    writeSleepRecord(null);
-  }, []);
-
   const pauseRef = useRef<() => void>(() => undefined);
 
-  const startSleepTimer = useCallback(
-    (minutes: number) => {
-      if (!Number.isFinite(minutes) || minutes <= 0) {
-        clearSleep();
+  /** Select Off / 5–60 min / end-of-chapter. The choice sticks across sessions. */
+  const setSleepMode = useCallback(
+    (mode: TtsSleepMode, minutes?: number) => {
+      if (mode === 'off') {
+        setSleep({ mode: 'off', minutes: sleepRef.current.minutes, endsAt: null, remainingMs: null });
+        writeSleepMode(null);
         return;
       }
-      const endsAt = Date.now() + minutes * 60_000;
-      setSleep({ mode: 'duration', endsAt, remainingMs: minutes * 60_000 });
-      writeSleepRecord({
+      if (mode === 'chapter-end') {
+        setSleep({ mode: 'chapter-end', minutes: sleepRef.current.minutes, endsAt: null, remainingMs: null });
+        writeSleepMode({ mode: 'chapter-end', minutes: sleepRef.current.minutes });
+        return;
+      }
+      const chosen = Number(minutes);
+      const safeMinutes = Number.isFinite(chosen) && chosen > 0 ? chosen : sleepRef.current.minutes || 15;
+      const playing = statusRef.current === 'playing';
+      const endsAt = playing ? Date.now() + safeMinutes * 60_000 : null;
+      setSleep({
         mode: 'duration',
+        minutes: safeMinutes,
         endsAt,
-        bookId: book.id,
-        chapterIndex: chapterIndexRef.current,
+        remainingMs: playing ? safeMinutes * 60_000 : null,
       });
+      writeSleepMode({ mode: 'duration', minutes: safeMinutes });
     },
-    [book.id, clearSleep]
+    []
   );
 
-  const stopAtChapterEnd = useCallback(() => {
-    setSleep({ mode: 'chapter-end', endsAt: null, remainingMs: null });
-    writeSleepRecord({
-      mode: 'chapter-end',
-      endsAt: null,
-      bookId: book.id,
-      chapterIndex: chapterIndexRef.current,
+  /** Called on every play so a duration timer restarts with each listening session. */
+  const armSleepForPlayback = useCallback(() => {
+    const current = sleepRef.current;
+    if (current.mode !== 'duration') return;
+    const endsAt = Date.now() + current.minutes * 60_000;
+    setSleep({
+      mode: 'duration',
+      minutes: current.minutes,
+      endsAt,
+      remainingMs: current.minutes * 60_000,
     });
-  }, [book.id]);
-
-  useEffect(() => {
-    const record = readSleepRecord(book.id);
-    if (!record) return;
-    if (record.mode === 'duration' && record.endsAt) {
-      setSleep({ mode: 'duration', endsAt: record.endsAt, remainingMs: record.endsAt - Date.now() });
-    } else if (record.mode === 'chapter-end') {
-      setSleep({ mode: 'chapter-end', endsAt: null, remainingMs: null });
-    }
-  }, [book.id]);
+  }, []);
 
   useEffect(() => {
     if (sleep.mode !== 'duration' || !sleep.endsAt) return;
     const tick = () => {
-      const remaining = (sleep.endsAt as number) - Date.now();
+      const endsAt = sleepRef.current.endsAt;
+      if (!endsAt) return;
+      const remaining = endsAt - Date.now();
       if (remaining <= 0) {
-        clearSleep();
+        // Keep the mode: the next play restarts the same countdown.
+        setSleep((prev) => ({ ...prev, endsAt: null, remainingMs: null }));
         pauseRef.current();
         onToast?.('Sleep timer finished — narration paused');
         return;
@@ -333,7 +360,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [sleep.mode, sleep.endsAt, clearSleep, onToast]);
+  }, [sleep.mode, sleep.endsAt, onToast]);
 
   /* ---------------------------------------------------------------- */
   /* Wake lock + media session                                        */
@@ -383,6 +410,33 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
   }, [status]);
 
   /* ---------------------------------------------------------------- */
+  /* Foreground service + notification                                */
+  /* ---------------------------------------------------------------- */
+
+  const serviceStartedRef = useRef(false);
+
+  useEffect(() => {
+    const chapterTitle = chaptersRef.current[position.chapterIndex]?.title || '';
+    if (status === 'playing' || status === 'paused') {
+      const state = {
+        title: book.title || 'BookFlow',
+        artist: book.author || '',
+        chapter: chapterTitle,
+        playing: status === 'playing',
+      };
+      if (!serviceStartedRef.current) {
+        serviceStartedRef.current = true;
+        void startNativePlaybackService(state);
+      } else {
+        void updateNativePlaybackService(state);
+      }
+    } else if (serviceStartedRef.current) {
+      serviceStartedRef.current = false;
+      void stopNativePlaybackService();
+    }
+  }, [status, position.chapterIndex, book.title, book.author]);
+
+  /* ---------------------------------------------------------------- */
   /* Core speech loop                                                 */
   /* ---------------------------------------------------------------- */
 
@@ -421,7 +475,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
         if (sentenceIndex >= segments.sentences.length) {
           // End of chapter.
           if (sleepRef.current.mode === 'chapter-end') {
-            clearSleep();
+            // Mode stays active: every chapter end stops until the user picks Off.
             setStatus('paused');
             onToast?.('Stopped at the end of the chapter');
             releaseWakeLock();
@@ -492,7 +546,6 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     [
       applyHighlight,
       buildSpeakRequest,
-      clearSleep,
       containerRef,
       onRequestChapter,
       onToast,
@@ -516,8 +569,9 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     setStatus('idle');
     setSentenceText('');
     setErrorMessage(null);
-    clearSleep();
-  }, [clearSleep, containerRef, releaseWakeLock]);
+    // Cancel any running countdown but keep the chosen mode for next time.
+    setSleep((prev) => ({ ...prev, endsAt: null, remainingMs: null }));
+  }, [containerRef, releaseWakeLock]);
 
   const pause = useCallback(() => {
     runIdRef.current += 1;
@@ -565,9 +619,10 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
       setErrorMessage(null);
       setStatus('playing');
       requestWakeLock();
+      armSleepForPlayback();
       void speakLoop(chapter, sentenceIndex);
     },
-    [onToast, requestWakeLock, speakLoop]
+    [armSleepForPlayback, onToast, requestWakeLock, speakLoop]
   );
 
   const resume = useCallback(() => {
@@ -747,16 +802,33 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterIndex]);
 
-  // Apply rate/pitch/voice changes to the sentence that is being spoken now.
+  // Rate, pitch and voice changes take effect from the next utterance, so a
+  // speed tap never cuts off the sentence that is currently playing.
   const appliedAudioKeyRef = useRef(`${tts.rate}|${tts.pitch}|${tts.voiceId}|${tts.engineId}`);
   useEffect(() => {
-    const key = `${tts.rate}|${tts.pitch}|${tts.voiceId}|${tts.engineId}`;
-    if (appliedAudioKeyRef.current === key) return;
-    appliedAudioKeyRef.current = key;
-    if (statusRef.current !== 'playing') return;
-    // Re-speak the current sentence with the new voice/rate instead of restarting the chapter.
-    startAt(cursorRef.current.chapterIndex, cursorRef.current.sentenceIndex);
-  }, [tts.rate, tts.pitch, tts.voiceId, tts.engineId, startAt]);
+    appliedAudioKeyRef.current = `${tts.rate}|${tts.pitch}|${tts.voiceId}|${tts.engineId}`;
+  }, [tts.rate, tts.pitch, tts.voiceId, tts.engineId]);
+
+  // Notification / lock-screen buttons drive the same controls as the bubble.
+  useEffect(() => {
+    const remove = addNativeMediaActionListener((action) => {
+      if (action === 'play') {
+        if (statusRef.current === 'playing') return;
+        if (statusRef.current === 'paused') resume();
+        else play();
+      } else if (action === 'pause') {
+        pause();
+      } else if (action === 'stop') {
+        stop();
+      } else if (action === 'next') {
+        nextChapter();
+      } else if (action === 'previous') {
+        prevChapter();
+      }
+    });
+    return remove;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [play, pause, resume, stop, nextChapter, prevChapter]);
 
   useEffect(() => {
     installInteractionTracking();
@@ -822,6 +894,14 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     clearTtsHighlight(containerRef.current);
   }, [book.id, containerRef]);
 
+  const setSpeed = useCallback(
+    (rate: number) => {
+      const clamped = Math.min(MAX_TTS_RATE, Math.max(MIN_TTS_RATE, Number(rate.toFixed(2))));
+      onUpdateSpeed?.(clamped);
+    },
+    [onUpdateSpeed]
+  );
+
   const setSavedProgress = useCallback((progress: TtsProgress | null) => {
     savedProgressRef.current = progress;
   }, []);
@@ -858,6 +938,9 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     activeVoice,
     resolvedLanguage,
     sleep,
+    speed: tts.rate,
+    setSpeed,
+    setSleepMode,
     canHighlight,
     refreshVoices,
     diagnostics,
@@ -873,9 +956,7 @@ export function useTtsNarrator(options: UseTtsNarratorOptions) {
     prevChapter,
     seekToSentence,
     speakTestSample,
-    startSleepTimer,
-    stopAtChapterEnd,
-    cancelSleepTimer: clearSleep,
+    cancelSleepTimer: () => setSleepMode('off'),
     setSavedProgress,
     flatIndexForPosition,
     segmentsForChapter,
