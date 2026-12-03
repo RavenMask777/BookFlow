@@ -1,0 +1,137 @@
+diff --git a/.github/workflows/release-apk.yml b/.github/workflows/release-apk.yml
+index dc0882f..a15b918 100644
+--- a/.github/workflows/release-apk.yml
++++ b/.github/workflows/release-apk.yml
+@@ -146,6 +146,11 @@ jobs:
+             cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
+           done
+ 
++      - name: Setup Gradle (dependency cache)
++        uses: gradle/actions/setup-gradle@v4
++        with:
++          cache-read-only: false
++
+       - name: Build Android APK
+         id: gradle-build
+         env:
+@@ -154,23 +159,47 @@ jobs:
+           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
++          # Maven Central rate-limits shared CI IPs (HTTP 429). Retry inside Gradle
++          # as well as around it, so one throttled artifact does not fail the release.
++          GRADLE_OPTS: >-
++            -Dorg.gradle.internal.repository.max.retries=6
++            -Dorg.gradle.internal.repository.initial.backoff=2000
++            -Dorg.gradle.jvmargs=-Xmx3g
+         run: |
+           cd android
+           chmod +x gradlew
++
+           if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+-            ./gradlew assembleRelease \
+-              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
+-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+-            cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
+-            rm -f release.keystore
++            gradle_task=(assembleRelease
++              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore"
++              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD"
++              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS"
++              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD")
++            apk_path="app/build/outputs/apk/release/app-release.apk"
+           else
+-            ./gradlew assembleDebug
+-            cp app/build/outputs/apk/debug/app-debug.apk "../BookFlow-${TAG}.apk"
++            gradle_task=(assembleDebug)
++            apk_path="app/build/outputs/apk/debug/app-debug.apk"
+           fi
+ 
++          for attempt in 1 2 3; do
++            if ./gradlew "${gradle_task[@]}"; then
++              built=1
++              break
++            fi
++            echo "::warning::Gradle attempt ${attempt} failed; retrying in $((attempt * 30))s"
++            sleep $((attempt * 30))
++          done
++
++          if [[ "${built:-0}" != "1" ]]; then
++            echo "::error::Gradle build failed after 3 attempts"
++            rm -f release.keystore
++            exit 1
++          fi
++
++          cp "$apk_path" "../BookFlow-${TAG}.apk"
++          rm -f release.keystore
++
+       - name: Upload APK workflow artifact
+         uses: actions/upload-artifact@v7
+         with:
+diff --git a/android-plugin/src/main/java/com/bookflow/tts/BookFlowTtsPlugin.java b/android-plugin/src/main/java/com/bookflow/tts/BookFlowTtsPlugin.java
+index 8ff08ff..af5f870 100644
+--- a/android-plugin/src/main/java/com/bookflow/tts/BookFlowTtsPlugin.java
++++ b/android-plugin/src/main/java/com/bookflow/tts/BookFlowTtsPlugin.java
+@@ -62,9 +62,24 @@ public class BookFlowTtsPlugin extends Plugin {
+ 
+         try {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-                List<TextToSpeech.EngineInfo> installed = tts != null
+-                        ? tts.getEngines()
+-                        : new TextToSpeech(getContext(), null).getEngines();
++                TextToSpeech probe = tts;
++                boolean ownsProbe = false;
++                if (probe == null) {
++                    probe = new TextToSpeech(getContext(), null);
++                    ownsProbe = true;
++                }
++                List<TextToSpeech.EngineInfo> installed;
++                try {
++                    installed = probe.getEngines();
++                } finally {
++                    if (ownsProbe) {
++                        try {
++                            probe.shutdown();
++                        } catch (Exception ignored) {
++                            // Nothing bound yet.
++                        }
++                    }
++                }
+                 boolean markedDefault = false;
+                 for (TextToSpeech.EngineInfo info : installed) {
+                     JSObject item = new JSObject();
+@@ -230,7 +245,10 @@ public class BookFlowTtsPlugin extends Plugin {
+                     }
+                 });
+ 
+-                int queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
++                // Pass a Bundle explicitly: a bare `null` is ambiguous between the
++                // Bundle and HashMap overloads of TextToSpeech.speak().
++                android.os.Bundle speakParams = new android.os.Bundle();
++                int queued = engine.speak(text, TextToSpeech.QUEUE_FLUSH, speakParams, utteranceId);
+                 if (queued != TextToSpeech.SUCCESS) {
+                     resolvePending("error");
+                 }
+diff --git a/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java b/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
+index c476d22..b30ff30 100644
+--- a/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
++++ b/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
+@@ -197,11 +197,10 @@ public class TtsPlaybackService extends Service {
+                         "Stop",
+                         serviceIntent(ACTION_STOP));
+ 
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+-            builder.setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
+-                    .setMediaSession(mediaSession.getSessionToken())
+-                    .setShowActionsInCompactView(0, 1, 2));
+-        }
++        // Deliberately not using androidx.media's MediaStyle: a stock Capacitor
++        // project does not depend on androidx.media, and adding a dependency for
++        // one style would be the only reason this plugin needs Gradle changes.
++        // Lock-screen controls come from the framework MediaSession above.
+         return builder.build();
+     }
+ 
