@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { computePageCurlGeometry, shouldCommitPageTurn } from '../utils/pageCurlMath';
-import { computePagedLayoutGeometry, computePagedTotalPages } from '../utils/pagedLayout';
+import {
+  computeFragmentPageIndex,
+  computePagedLayoutGeometry,
+  computePagedTotalPages,
+} from '../utils/pagedLayout';
+import { clearTtsHighlight, collectDomBlocks, highlightSpokenSegment } from '../utils/ttsHighlight';
 import {
   decideChromeTapAction,
   isSafeImageUrl,
@@ -35,6 +40,10 @@ interface InteractivePagedReaderProps {
   onEdgeSwipeUpdate: (hud: string | null) => void;
   onUpdateSettings: (next: ReaderSettings) => void;
   onExecuteTapAction?: (action: TapZoneAction) => void;
+  /** Sentence being spoken, so paged mode can highlight and follow along. */
+  ttsFocus?: { blockIndex: number; charStart?: number; charEnd?: number; text?: string } | null;
+  /** Turn the page automatically while narration is playing. */
+  ttsFollowAlong?: boolean;
 }
 
 interface ActiveTurnState {
@@ -72,9 +81,12 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   onEdgeSwipeUpdate,
   onUpdateSettings,
   onExecuteTapAction,
+  ttsFocus = null,
+  ttsFollowAlong = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const measureProseRef = useRef<HTMLDivElement>(null);
+  const activeProseRef = useRef<HTMLDivElement>(null);
   const prevChapterMeasureRef = useRef<HTMLDivElement>(null);
   const latestSettingsRef = useRef(settings);
   latestSettingsRef.current = settings;
@@ -825,6 +837,79 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       ? computePageCurlGeometry(activeTurn.direction, activeTurn.progress, activeTurn.fingerYRatio)
       : null;
 
+  /**
+   * TTS follow-along in paged mode.
+   *
+   * The chapter is laid out as one wide multi-column block and the page is a
+   * horizontal translation, so the block being spoken can be mapped to a page
+   * with the same math the fragment jumps already use. Highlighting paints the
+   * spoken sentence; the page turn keeps it on screen.
+   */
+  useLayoutEffect(() => {
+    const prose = activeProseRef.current;
+    if (!prose) return;
+
+    if (!ttsFocus) {
+      clearTtsHighlight(prose);
+      return;
+    }
+
+    const blocks = collectDomBlocks(prose);
+    const blockEl = blocks[ttsFocus.blockIndex];
+    if (!blockEl) {
+      clearTtsHighlight(prose);
+      return;
+    }
+
+    highlightSpokenSegment({
+      container: prose,
+      blockIndex: ttsFocus.blockIndex,
+      charStart: ttsFocus.charStart,
+      charEnd: ttsFocus.charEnd,
+      expectedText: ttsFocus.text,
+      paragraphOnly: !ttsFocus.text,
+    });
+
+    if (!ttsFollowAlong || activeTurnRef.current) return;
+    if (!Number.isFinite(layoutGeo.width) || layoutGeo.width <= 0) return;
+    if (pagedTotalPages <= 1) return;
+
+    const targetPage = computeFragmentPageIndex({
+      elementLeft: blockEl.getBoundingClientRect().left,
+      proseLeft: prose.getBoundingClientRect().left,
+      pageWidth: layoutGeo.width,
+      totalPages: pagedTotalPages,
+    });
+
+    if (targetPage === pagedPageIndex) return;
+
+    // Turn one page at a time through the reader's own turn machinery, so the
+    // page animation the user picked (curl, slide, cover, fade, shift) actually
+    // plays. The effect re-runs after each commit and keeps stepping until the
+    // spoken text is on screen.
+    const forward = targetPage > pagedPageIndex;
+    const canStepWithinChapter = forward
+      ? pagedPageIndex + 1 < pagedTotalPages
+      : pagedPageIndex > 0;
+    // Chapter transitions belong to the narrator, never to a page turn here.
+    if (!canStepWithinChapter) return;
+    triggerAnimatedTurnRef.current(forward ? 'next' : 'prev');
+  }, [
+    ttsFocus,
+    ttsFollowAlong,
+    pagedPageIndex,
+    pagedTotalPages,
+    layoutGeo.width,
+    currentChapterHtml,
+    onCommitPageChange,
+  ]);
+
+  // Drop the highlight when this reader goes away.
+  useEffect(() => {
+    const prose = activeProseRef.current;
+    return () => clearTtsHighlight(prose);
+  }, []);
+
   return (
     <div
       ref={containerRef}
@@ -899,6 +984,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
           }}
         >
           <div
+            ref={activeProseRef}
             data-testid="active-paged-prose"
             lang={bookLanguage}
             className={`${proseClassNames} h-full`}

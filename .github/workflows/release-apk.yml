@@ -111,6 +111,12 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Install native TTS plugin (speech bridge)
+        # Android WebView has no Web Speech API, so without this the APK cannot
+        # speak or list the TTS engines installed on the device. The android/
+        # project is generated above, so the plugin is injected here, on every build.
+        run: node scripts/install-tts-plugin.mjs
+
       - name: Sync Android versionName and versionCode
         env:
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
@@ -140,6 +146,11 @@ jobs:
             cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
 
+      - name: Setup Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - name: Build Android APK
         id: gradle-build
         env:
@@ -148,22 +159,54 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Maven Central rate-limits shared CI IPs (HTTP 429). Retry inside Gradle
+          # as well as around it, so one throttled artifact does not fail the release.
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.repository.max.retries=6
+            -Dorg.gradle.internal.repository.initial.backoff=2000
+            -Dorg.gradle.jvmargs=-Xmx3g
         run: |
           cd android
           chmod +x gradlew
+
           if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
-            rm -f release.keystore
+            gradle_task=(assembleRelease
+              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore"
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD"
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS"
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD")
+            apk_path="app/build/outputs/apk/release/app-release.apk"
           else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../BookFlow-${TAG}.apk"
+            gradle_task=(assembleDebug)
+            apk_path="app/build/outputs/apk/debug/app-debug.apk"
           fi
+
+          for attempt in 1 2 3; do
+            if ./gradlew "${gradle_task[@]}" 2>&1 | tee /tmp/gradle.log; then
+              built=1
+              break
+            fi
+            # Only a flaky repository/network deserves another attempt; a compile
+            # error will fail identically every time and just burns ten minutes.
+            if grep -qiE "could not resolve|could not get|too many requests|status code 429|read timed out|connection reset|timed out" /tmp/gradle.log; then
+              echo "::warning::Gradle attempt ${attempt} hit a network error; retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            else
+              echo "::error::Gradle failed with a code error — not retrying"
+              rm -f release.keystore
+              exit 1
+            fi
+          done
+
+          if [[ "${built:-0}" != "1" ]]; then
+            echo "::error::Gradle build failed after 3 attempts"
+            rm -f release.keystore
+            exit 1
+          fi
+
+          cp "$apk_path" "../BookFlow-${TAG}.apk"
+          rm -f release.keystore
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7

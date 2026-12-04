@@ -1,0 +1,147 @@
+diff --git a/.github/workflows/release-apk.yml b/.github/workflows/release-apk.yml
+index a15b918..93b4ddc 100644
+--- a/.github/workflows/release-apk.yml
++++ b/.github/workflows/release-apk.yml
+@@ -183,12 +183,20 @@ jobs:
+           fi
+ 
+           for attempt in 1 2 3; do
+-            if ./gradlew "${gradle_task[@]}"; then
++            if ./gradlew "${gradle_task[@]}" 2>&1 | tee /tmp/gradle.log; then
+               built=1
+               break
+             fi
+-            echo "::warning::Gradle attempt ${attempt} failed; retrying in $((attempt * 30))s"
+-            sleep $((attempt * 30))
++            # Only a flaky repository/network deserves another attempt; a compile
++            # error will fail identically every time and just burns ten minutes.
++            if grep -qiE "could not resolve|could not get|too many requests|status code 429|read timed out|connection reset|timed out" /tmp/gradle.log; then
++              echo "::warning::Gradle attempt ${attempt} hit a network error; retrying in $((attempt * 30))s"
++              sleep $((attempt * 30))
++            else
++              echo "::error::Gradle failed with a code error — not retrying"
++              rm -f release.keystore
++              exit 1
++            fi
+           done
+ 
+           if [[ "${built:-0}" != "1" ]]; then
+diff --git a/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java b/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
+index 4576d61..5395709 100644
+--- a/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
++++ b/android-plugin/src/main/java/com/bookflow/tts/TtsPlaybackService.java
+@@ -1,6 +1,7 @@
+ package com.bookflow.tts;
+ 
+ import android.app.Notification;
++import android.graphics.drawable.Icon;
+ import android.app.NotificationChannel;
+ import android.app.NotificationManager;
+ import android.app.PendingIntent;
+@@ -184,41 +185,42 @@ public class TtsPlaybackService extends Service {
+         return PendingIntent.getActivity(this, 0, launch, flags);
+     }
+ 
++    private Notification.Action action(int iconRes, CharSequence label, PendingIntent intent) {
++        Icon icon = Icon.createWithResource(this, iconRes);
++        return new Notification.Action.Builder(icon, label, intent).build();
++    }
++
+     private Notification buildNotification() {
+-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+-                .setContentTitle(title)
++        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
++                ? new Notification.Builder(this, CHANNEL_ID)
++                : new Notification.Builder(this);
++
++        builder.setContentTitle(title)
+                 .setContentText(chapter)
+                 .setSmallIcon(android.R.drawable.ic_media_play)
+                 .setOngoing(playing)
+                 .setOnlyAlertOnce(true)
+-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+-                // Order matters: the media-style compact row shows actions 0..2,
+-                // mirroring the bubble's transport row (prev / play-pause / next).
+-                .addAction(
+-                        android.R.drawable.ic_media_previous,
+-                        "Previous",
+-                        serviceIntent(ACTION_PREV))
+-                .addAction(
+-                        playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+-                        playing ? "Pause" : "Play",
+-                        serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY))
+-                .addAction(
+-                        android.R.drawable.ic_media_next,
+-                        "Next",
+-                        serviceIntent(ACTION_NEXT))
+-                .addAction(
+-                        android.R.drawable.ic_menu_close_clear_cancel,
+-                        "Stop",
+-                        serviceIntent(ACTION_STOP));
++                .setShowWhen(false)
++                .setVisibility(Notification.VISIBILITY_PUBLIC);
+ 
+         PendingIntent open = contentIntent();
+         if (open != null) {
+             builder.setContentIntent(open);
+         }
+ 
+-        // MediaStyle is what turns the three actions into icon buttons on the
+-        // collapsed row and on the lock screen, instead of text labels.
+-        builder.setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
++        // Order matters: the media-style compact row shows actions 0..2, mirroring
++        // the bubble's transport row (previous / play-pause / next).
++        builder.addAction(action(android.R.drawable.ic_media_previous, "Previous", serviceIntent(ACTION_PREV)));
++        builder.addAction(action(
++                playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
++                playing ? "Pause" : "Play",
++                serviceIntent(playing ? ACTION_PAUSE : ACTION_PLAY)));
++        builder.addAction(action(android.R.drawable.ic_media_next, "Next", serviceIntent(ACTION_NEXT)));
++        builder.addAction(action(android.R.drawable.ic_menu_close_clear_cancel, "Stop", serviceIntent(ACTION_STOP)));
++
++        // Framework MediaStyle (API 21+) takes the framework MediaSession token, so
++        // the plugin needs no androidx.media dependency at all.
++        builder.setStyle(new Notification.MediaStyle()
+                 .setMediaSession(mediaSession.getSessionToken())
+                 .setShowActionsInCompactView(0, 1, 2));
+ 
+diff --git a/scripts/install-tts-plugin.mjs b/scripts/install-tts-plugin.mjs
+index 7932999..eeb1f89 100644
+--- a/scripts/install-tts-plugin.mjs
++++ b/scripts/install-tts-plugin.mjs
+@@ -144,35 +144,6 @@ if (!source.includes(REGISTER_LINE)) {
+ 
+ writeFileSync(mainActivityPath, source);
+ 
+-/* ------------------------------------------------------------------ */
+-/* 3b. Ensure androidx.media is on the classpath (MediaStyle)          */
+-/* ------------------------------------------------------------------ */
+-
+-const gradleFiles = [
+-  join(ANDROID, 'app', 'build.gradle'),
+-  join(ANDROID, 'app', 'build.gradle.kts'),
+-].filter((f) => existsSync(f));
+-
+-if (gradleFiles.length === 0) {
+-  fail('app/build.gradle(.kts) not found');
+-}
+-
+-const MEDIA_DEP = 'androidx.media:media:1.7.0';
+-let mediaAdded = false;
+-for (const file of gradleFiles) {
+-  let gradle = readFileSync(file, 'utf8');
+-  if (gradle.includes(MEDIA_DEP) || gradle.includes('androidx.media:media')) continue;
+-  const line = file.endsWith('.kts')
+-    ? `    implementation("${MEDIA_DEP}")\n`
+-    : `    implementation "${MEDIA_DEP}"\n`;
+-  if (!/dependencies\s*\{/.test(gradle)) continue;
+-  gradle = gradle.replace(/dependencies\s*\{/, (m) => `${m}\n${line}`);
+-  writeFileSync(file, gradle);
+-  mediaAdded = true;
+-  log(`added ${MEDIA_DEP} to ${file.split('/').pop()}`);
+-}
+-if (!mediaAdded) log('androidx.media already present or not needed');
+-
+ /* ------------------------------------------------------------------ */
+ /* 4. Patch AndroidManifest.xml                                        */
+ /* ------------------------------------------------------------------ */

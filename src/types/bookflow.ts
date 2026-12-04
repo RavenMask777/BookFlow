@@ -250,6 +250,7 @@ export interface ReaderSettings {
   contextMenuActions: ContextMenuActionId[];
   statusBar: StatusBarSettings;
   uiTheme: UiThemeConfig;
+  tts: TtsSettings;
 }
 
 export interface BookBackupPayload {
@@ -261,4 +262,56 @@ export interface BookBackupPayload {
   glossary: GlossaryRule[];
   stats?: BookStats[];
   settings: ReaderSettings;
+  ttsPrefs?: TtsBookPreferences[];
+  ttsProgress?: TtsProgress[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Text-to-Speech                                                      */
+/* ------------------------------------------------------------------ */
+
+export type TtsHighlightMode = 'sentence' | 'paragraph';
+export type TtsResumeBehavior = 'resume' | 'chapter-start';
+export type TtsSleepMode = 'off' | 'duration' | 'chapter-end';
+
+/** Global TTS defaults, stored inside ReaderSettings and edited only from the TTS tab. */
+export interface TtsSettings {
+  /** Engine id: a native Android TTS engine package, or 'browser-default'. */
+  engineId: string;
+  /** Voice id within the engine; '' means "engine default voice". */
+  voiceId: string;
+  /** 'auto' follows the EPUB declared language, otherwise a BCP-47 tag. */
+  language: string;
+  rate: number;
+  pitch: number;
+  volume: number;
+  highlightEnabled: boolean;
+  highlightMode: TtsHighlightMode;
+  autoScroll: boolean;
+  resumeBehavior: TtsResumeBehavior;
+  sleepTimerMinutes: number;
+  sleepMode: TtsSleepMode;
+  /** When true the book uses its own saved preferences instead of these defaults. */
+  useBookPreferences: boolean;
+}
+
+/** Per-book narration preferences (separate from visual reading progress). */
+export interface TtsBookPreferences {
+  bookId: string;
+  engineId: string;
+  voiceId: string;
+  language: string;
+  rate: number;
+  pitch: number;
+  updatedAt: number;
+}
+
+/** Per-book narration position. Block/sentence indices, never a global char offset. */
+export interface TtsProgress {
+  bookId: string;
+  chapterIndex: number;
+  blockIndex: number;
+  sentenceIndex: number;
+  totalBlocks: number;
+  updatedAt: number;
 }

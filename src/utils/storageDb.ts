@@ -9,6 +9,8 @@ import {
   GlossaryRule,
   ReaderSettings,
   ReadingProgress,
+  TtsBookPreferences,
+  TtsProgress,
 } from '../types/bookflow';
 import { DEFAULT_READER_SETTINGS, sanitizeReaderSettings } from './themes';
 import { resolveUiTheme } from './uiThemes';
@@ -16,7 +18,7 @@ import { resolveUiTheme } from './uiThemes';
 import { stripInlineEpubImagesFromHtml } from './imageAssetUrl';
 
 const DB_NAME = 'bookflow_offline_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 const STORES = [
   'books',
@@ -28,6 +30,8 @@ const STORES = [
   'glossary',
   'stats',
   'settings',
+  'ttsPrefs',
+  'ttsProgress',
 ] as const;
 
 const BOOK_SCOPED_STORES: ReadonlySet<StoreName> = new Set([
@@ -36,6 +40,14 @@ const BOOK_SCOPED_STORES: ReadonlySet<StoreName> = new Set([
   'annotations',
   'bookmarks',
   'glossary',
+]);
+
+/** Stores whose primary key is the book id (one record per book). */
+const BOOK_KEYED_STORES: ReadonlySet<StoreName> = new Set([
+  'progress',
+  'stats',
+  'ttsPrefs',
+  'ttsProgress',
 ]);
 
 type StoreName = (typeof STORES)[number];
@@ -56,7 +68,7 @@ function openDb(): Promise<IDBDatabase> {
       for (const storeName of STORES) {
         let store: IDBObjectStore;
         if (!db.objectStoreNames.contains(storeName)) {
-          if (storeName === 'progress' || storeName === 'stats') {
+          if (BOOK_KEYED_STORES.has(storeName)) {
             store = db.createObjectStore(storeName, { keyPath: 'bookId' });
           } else {
             store = db.createObjectStore(storeName, { keyPath: 'id' });
@@ -165,7 +177,7 @@ async function putManyToStore<T extends Record<string, unknown>>(
     }
     try {
       const existing = await getAllFromStore<T>(storeName);
-      const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
+      const key = BOOK_KEYED_STORES.has(storeName) ? 'bookId' : 'id';
       const map = new Map<string, T>();
       for (const item of existing) map.set(String(item[key]), item);
       for (const item of items) map.set(String(item[key]), item);
@@ -197,7 +209,7 @@ async function deleteFromStore(storeName: StoreName, keyVal: string): Promise<vo
     });
   } catch {
     const existing = await getAllFromStore<Record<string, unknown>>(storeName);
-    const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
+    const key = BOOK_KEYED_STORES.has(storeName) ? 'bookId' : 'id';
     const next = existing.filter((item) => String(item[key]) !== keyVal);
     localStorage.setItem(`bf_${storeName}`, JSON.stringify(next));
   }
@@ -310,6 +322,8 @@ export async function deleteBookAndAssets(bookId: string): Promise<void> {
     deleteFromStore('books', bookId),
     deleteFromStore('progress', bookId),
     deleteFromStore('stats', bookId),
+    deleteFromStore('ttsPrefs', bookId),
+    deleteFromStore('ttsProgress', bookId),
     deleteByBookIdFromStore('chapters', bookId),
     deleteByBookIdFromStore('images', bookId),
     deleteByBookIdFromStore('annotations', bookId),
@@ -600,14 +614,17 @@ export async function saveReaderSettings(settings: ReaderSettings): Promise<void
 
 export async function exportPortableBackup(): Promise<BookBackupPayload> {
   await flushPendingReaderSettings();
-  const [progress, annotations, bookmarks, glossary, stats, settings] = await Promise.all([
-    getAllFromStore<ReadingProgress>('progress'),
-    getAllFromStore<AnnotationItem>('annotations'),
-    getAllFromStore<BookmarkItem>('bookmarks'),
-    getAllFromStore<GlossaryRule>('glossary'),
-    getAllFromStore<BookStats>('stats'),
-    getReaderSettings(),
-  ]);
+  const [progress, annotations, bookmarks, glossary, stats, settings, ttsPrefs, ttsProgress] =
+    await Promise.all([
+      getAllFromStore<ReadingProgress>('progress'),
+      getAllFromStore<AnnotationItem>('annotations'),
+      getAllFromStore<BookmarkItem>('bookmarks'),
+      getAllFromStore<GlossaryRule>('glossary'),
+      getAllFromStore<BookStats>('stats'),
+      getReaderSettings(),
+      getAllFromStore<TtsBookPreferences>('ttsPrefs'),
+      getAllFromStore<TtsProgress>('ttsProgress'),
+    ]);
   return {
     version: 1,
     exportedAt: Date.now(),
@@ -617,6 +634,8 @@ export async function exportPortableBackup(): Promise<BookBackupPayload> {
     glossary,
     stats,
     settings,
+    ttsPrefs,
+    ttsProgress,
   };
 }
 
@@ -727,8 +746,22 @@ export async function importPortableBackup(payload: BookBackupPayload): Promise<
     });
   }
 
+  const ttsPrefs = Array.isArray(payload.ttsPrefs)
+    ? (payload.ttsPrefs as unknown[])
+        .filter((p): p is Record<string, unknown> => isPlainObject(p) && typeof p.bookId === 'string')
+        .map(stripProtoKeys)
+    : [];
+
+  const ttsProgress = Array.isArray(payload.ttsProgress)
+    ? (payload.ttsProgress as unknown[])
+        .filter((p): p is Record<string, unknown> => isPlainObject(p) && typeof p.bookId === 'string')
+        .map(stripProtoKeys)
+    : [];
+
   await Promise.all([
     putManyToStore('progress', progress),
+    putManyToStore('ttsPrefs', ttsPrefs),
+    putManyToStore('ttsProgress', ttsProgress),
     putManyToStore('annotations', annotations),
     putManyToStore('bookmarks', bookmarks),
     putManyToStore('glossary', glossary),
@@ -738,3 +771,33 @@ export async function importPortableBackup(payload: BookBackupPayload): Promise<
 }
 
 
+
+/* ------------------------------------------------------------------ */
+/* Text-to-Speech preferences and narration position                    */
+/* ------------------------------------------------------------------ */
+
+export async function getTtsBookPreferences(bookId: string): Promise<TtsBookPreferences | null> {
+  const all = await getAllFromStore<TtsBookPreferences>('ttsPrefs');
+  return all.find((item) => item && item.bookId === bookId) || null;
+}
+
+export async function saveTtsBookPreferences(prefs: TtsBookPreferences): Promise<void> {
+  await putManyToStore('ttsPrefs', [prefs as unknown as Record<string, unknown>]);
+}
+
+export async function deleteTtsBookPreferences(bookId: string): Promise<void> {
+  await deleteFromStore('ttsPrefs', bookId);
+}
+
+export async function getTtsProgress(bookId: string): Promise<TtsProgress | null> {
+  const all = await getAllFromStore<TtsProgress>('ttsProgress');
+  return all.find((item) => item && item.bookId === bookId) || null;
+}
+
+export async function saveTtsProgress(progress: TtsProgress): Promise<void> {
+  await putManyToStore('ttsProgress', [progress as unknown as Record<string, unknown>]);
+}
+
+export async function clearTtsProgress(bookId: string): Promise<void> {
+  await deleteFromStore('ttsProgress', bookId);
+}
