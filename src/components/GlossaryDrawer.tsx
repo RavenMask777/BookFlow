@@ -52,7 +52,7 @@ export const GlossaryDrawer: React.FC<GlossaryDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-black/55"
       onClick={onClose}
     >
       <aside

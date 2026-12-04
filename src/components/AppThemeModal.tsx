@@ -93,7 +93,7 @@ export const AppThemeModal: React.FC<AppThemeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
       onClick={onClose}
     >
       <div

@@ -30,6 +30,7 @@ import { BookInfoModal } from './BookInfoModal';
 import { ReadingCalendarModal } from './ReadingCalendarModal';
 import { AppLogoMark } from './AppLogoMark';
 import { AppThemeModal } from './AppThemeModal';
+import { RemoveBookModal } from './RemoveBookModal';
 
 interface BookshelfViewProps {
   books: BookRecord[];
@@ -40,7 +41,7 @@ interface BookshelfViewProps {
   importError: string | null;
   onOpenBook: (book: BookRecord) => void;
   onImportEpub: (file: File) => void;
-  onDeleteBook: (bookId: string) => void;
+  onDeleteBook: (bookId: string) => Promise<void> | void;
   onUpdateBook: (book: BookRecord) => void;
   onUpdateStats: (stats: BookStats) => void;
   onExportBackup: () => void;
@@ -72,7 +73,8 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<ShelfFilter>('all');
   const [isDragging, setIsDragging] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [openMenuBookId, setOpenMenuBookId] = useState<string | null>(null);
+  const [removeTargetBook, setRemoveTargetBook] = useState<BookRecord | null>(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [infoBook, setInfoBook] = useState<BookRecord | null>(null);
   const [showCalendarModal, setShowCalendarModal] = useState(false);
@@ -82,17 +84,26 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
   const backupInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!showDrawer) return;
+    if (!showDrawer && !openMenuBookId) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowDrawer(false);
+        setOpenMenuBookId(null);
+      }
+    };
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (openMenuBookId && !target?.closest('[data-book-overflow-root]')) {
+        setOpenMenuBookId(null);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
     };
-  }, [showDrawer]);
+  }, [showDrawer, openMenuBookId]);
 
   const mostRecentBook = useMemo(() => {
     if (books.length === 0) return null;
@@ -203,7 +214,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       {/* Top Bar */}
       <header
         data-testid="bookshelf-header"
-        className="sticky top-0 z-30 border-b bf-ui-header backdrop-blur-md"
+        className="sticky top-0 z-30 border-b bf-ui-header"
         style={{ paddingTop: 'var(--bf-safe-top)' }}
       >
         <div className="mx-auto max-w-6xl px-2.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
@@ -434,20 +445,6 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                       <Heart className={`h-3.5 w-3.5 ${bookStats?.isFavorite ? 'fill-rose-400' : ''}`} />
                     </button>
 
-                    {/* Top-right Remove action */}
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
-                      <button
-                        type="button"
-                        aria-label={`Remove ${book.title}`}
-                        onClick={() =>
-                          setConfirmDeleteId(confirmDeleteId === book.id ? null : book.id)
-                        }
-                        className="h-8 w-8 rounded-lg bg-black/70 text-slate-300 hover:bg-rose-600 hover:text-white flex items-center justify-center transition"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
                     {/* Progress hairline bar */}
                     <div className="absolute bottom-0 inset-x-0 h-1 bg-black/50">
                       <div
@@ -473,50 +470,85 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                         {bookStats?.rating ? ` · ★${bookStats.rating}` : ''}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Inspect statistics for ${book.title}`}
-                      onClick={() => setInfoBook(book)}
-                      className="h-7 w-7 flex items-center justify-center rounded-lg bf-ui-muted hover:text-[var(--ui-text)] bf-ui-hover shrink-0"
-                    >
-                      <MoreVertical className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {confirmDeleteId === book.id && (
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="relative shrink-0" data-book-overflow-root>
                       <button
                         type="button"
-                        onClick={() => {
-                          onDeleteBook(book.id);
-                          setConfirmDeleteId(null);
-                        }}
-                        className="flex-1 min-h-[34px] rounded-lg bg-rose-600 text-xs font-semibold text-white hover:bg-rose-500"
+                        aria-label={`More actions for ${book.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenuBookId === book.id}
+                        data-testid="book-card-overflow-btn"
+                        onClick={() =>
+                          setOpenMenuBookId((cur) => (cur === book.id ? null : book.id))
+                        }
+                        className="h-8 w-8 flex items-center justify-center rounded-lg bf-ui-muted hover:text-[var(--ui-text)] bf-ui-hover shrink-0"
                       >
-                        Delete
+                        <MoreVertical className="h-4 w-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="flex-1 min-h-[34px] rounded-lg bf-ui-input border text-xs bf-ui-muted"
-                      >
-                        Cancel
-                      </button>
+                      {openMenuBookId === book.id && (
+                        <div
+                          role="menu"
+                          data-testid="book-card-overflow-menu"
+                          className="absolute right-0 bottom-9 z-40 w-48 rounded-xl border bf-ui-surface p-1.5 shadow-2xl text-xs"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              setInfoBook(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 bf-ui-text bf-ui-hover text-left"
+                          >
+                            <Info className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+                            Book Info &amp; Stats
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              toggleFavorite(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 bf-ui-text bf-ui-hover text-left"
+                          >
+                            <Heart
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : 'bf-ui-muted'
+                              }`}
+                            />
+                            {bookStats?.isFavorite ? 'Remove Favorite' : 'Add to Favorites'}
+                          </button>
+                          <div className="my-1 border-t bf-ui-border" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="overflow-remove-book-btn"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              setRemoveTargetBook(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 text-rose-400 hover:bg-rose-500/15 text-left font-medium"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            Remove from Library
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </article>
               );
             })}
           </div>
         ) : (
-          <div className="divide-y bf-ui-border rounded-2xl border bf-ui-card overflow-hidden">
+          <div className="divide-y bf-ui-border rounded-2xl border bf-ui-card">
             {filteredBooks.map((book) => {
               const prog = progressMap[book.id]?.overallPercent ?? 0;
               const bookStats = statsMap[book.id];
               return (
                 <div
                   key={book.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3 bf-ui-hover transition"
+                  className="flex items-center justify-between gap-3 px-4 py-3 bf-ui-hover transition first:rounded-t-2xl last:rounded-b-2xl"
                 >
                   <button
                     type="button"
@@ -548,54 +580,87 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
                   </button>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {confirmDeleteId === book.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteBook(book.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="min-h-[34px] rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white hover:bg-rose-500"
+                    <button
+                      type="button"
+                      aria-label={`Book info for ${book.title}`}
+                      onClick={() => setInfoBook(book)}
+                      className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-[var(--ui-primary)] bf-ui-hover transition"
+                    >
+                      <Info className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={bookStats?.isFavorite ? `Unfavorite ${book.title}` : `Favorite ${book.title}`}
+                      onClick={() => toggleFavorite(book)}
+                      className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-rose-400 bf-ui-hover transition"
+                    >
+                      <Heart className={`h-4 w-4 ${bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
+                    </button>
+                    <div className="relative" data-book-overflow-root>
+                      <button
+                        type="button"
+                        aria-label={`More actions for ${book.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenuBookId === book.id}
+                        data-testid="book-card-overflow-btn"
+                        onClick={() =>
+                          setOpenMenuBookId((cur) => (cur === book.id ? null : book.id))
+                        }
+                        className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-[var(--ui-text)] bf-ui-hover transition"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+                      {openMenuBookId === book.id && (
+                        <div
+                          role="menu"
+                          data-testid="book-card-overflow-menu"
+                          className="absolute right-0 top-11 z-40 w-48 rounded-xl border bf-ui-surface p-1.5 shadow-2xl text-xs"
                         >
-                          Delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[34px] rounded-lg bf-ui-input border px-2.5 text-xs bf-ui-muted"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          aria-label={`Book info for ${book.title}`}
-                          onClick={() => setInfoBook(book)}
-                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-[var(--ui-primary)] bf-ui-hover transition"
-                        >
-                          <Info className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={bookStats?.isFavorite ? `Unfavorite ${book.title}` : `Favorite ${book.title}`}
-                          onClick={() => toggleFavorite(book)}
-                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-rose-400 bf-ui-hover transition"
-                        >
-                          <Heart className={`h-4 w-4 ${bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${book.title}`}
-                          onClick={() => setConfirmDeleteId(book.id)}
-                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bf-ui-muted hover:text-rose-400 bf-ui-hover transition"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              setInfoBook(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 bf-ui-text bf-ui-hover text-left"
+                          >
+                            <Info className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+                            Book Info &amp; Stats
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              toggleFavorite(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 bf-ui-text bf-ui-hover text-left"
+                          >
+                            <Heart
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                bookStats?.isFavorite ? 'fill-rose-400 text-rose-400' : 'bf-ui-muted'
+                              }`}
+                            />
+                            {bookStats?.isFavorite ? 'Remove Favorite' : 'Add to Favorites'}
+                          </button>
+                          <div className="my-1 border-t bf-ui-border" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid="overflow-remove-book-btn"
+                            onClick={() => {
+                              setOpenMenuBookId(null);
+                              setRemoveTargetBook(book);
+                            }}
+                            className="w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-2.5 text-rose-400 hover:bg-rose-500/15 text-left font-medium"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            Remove from Library
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -625,7 +690,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
       {/* Left Slide-Out Library Drawer (Moon+ Shelf Menu) */}
       {showDrawer && (
         <div
-          className="fixed inset-0 z-50 flex justify-start bg-black/65 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-start bg-black/65"
           onClick={() => setShowDrawer(false)}
         >
           <aside
@@ -771,7 +836,23 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
           }}
           onUpdateStats={onUpdateStats}
           onOpenBook={onOpenBook}
+          onRequestRemove={(target) => setRemoveTargetBook(target)}
           onClose={() => setInfoBook(null)}
+        />
+      )}
+
+      {/* Safe Remove Book Confirmation Modal */}
+      {removeTargetBook && (
+        <RemoveBookModal
+          book={removeTargetBook}
+          onConfirm={async (target) => {
+            await onDeleteBook(target.id);
+            setRemoveTargetBook(null);
+            if (infoBook?.id === target.id) {
+              setInfoBook(null);
+            }
+          }}
+          onClose={() => setRemoveTargetBook(null)}
         />
       )}
 
@@ -787,7 +868,7 @@ export const BookshelfView: React.FC<BookshelfViewProps> = ({
 
       {/* Drag-and-drop EPUB overlay */}
       {isDragging && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm pointer-events-none">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 pointer-events-none">
           <div className="rounded-2xl border-2 border-dashed border-[var(--ui-primary)] bf-ui-surface px-8 py-6 text-center">
             <FileUp className="h-8 w-8 bf-ui-accent mx-auto mb-2" />
             <p className="text-base font-semibold bf-ui-text">Drop .EPUB file to import offline</p>

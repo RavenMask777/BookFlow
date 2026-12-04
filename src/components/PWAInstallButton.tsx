@@ -36,7 +36,7 @@ export const PWAInstallButton: React.FC = () => {
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
             <div className="w-full max-w-sm rounded-2xl border bf-ui-surface p-6">
               <h3 className="text-base font-semibold bf-ui-text">Install BookFlow on iOS</h3>
               <p className="mt-2 text-sm bf-ui-muted leading-relaxed">

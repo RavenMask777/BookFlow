@@ -11,6 +11,8 @@ import {
   safeDecodeUriComponent,
   sanitizeAndScopeEpubCss,
 } from './epubCss';
+import { isValidFontBinary } from './readerFeatures';
+import { formatBookDescription } from './bookDescription';
 
 export { getParentDir, resolveRelativePath, sanitizeAndScopeEpubCss };
 
@@ -143,7 +145,7 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
     )
   );
   const author = authors.length > 0 ? authors.join(', ') : 'Unknown Author';
-  const description = descMatch ? decodeXmlEntities(descMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
+  const description = descMatch ? formatBookDescription(descMatch[1]) : '';
   const rawLang = langMatch ? decodeXmlEntities(langMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
   const language = rawLang && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(rawLang) ? rawLang : undefined;
 
@@ -600,8 +602,9 @@ export async function parseEpubFile(
     }
   }
 
-  // 2. Extract embedded EPUB font resources (.ttf, .otf, .woff, .woff2)
+  // 2. Extract embedded EPUB font resources (.ttf, .otf, .woff, .woff2) and validate binary headers
   const fontUrlByPath: Record<string, string> = {};
+  const validEmbeddedFontPaths = new Set<string>();
   for (const item of Object.values(opf.manifestById)) {
     if (
       item.mediaType.startsWith('font/') ||
@@ -611,17 +614,32 @@ export async function parseEpubFile(
       const zipFile = findZipEntry(zip, item.href);
       if (zipFile) {
         const fontBuf = await zipFile.async('arraybuffer');
-        const mime = item.mediaType.includes('font')
-          ? item.mediaType
-          : inferFontMimeType(item.href);
-        fontUrlByPath[item.href] = arrayBufferToDataUrl(fontBuf, mime);
+        if (isValidFontBinary(new Uint8Array(fontBuf))) {
+          const mime = item.mediaType.includes('font')
+            ? item.mediaType
+            : inferFontMimeType(item.href);
+          fontUrlByPath[item.href] = arrayBufferToDataUrl(fontBuf, mime);
+          validEmbeddedFontPaths.add(item.href);
+        }
       }
+    }
+  }
+  // Also discover un-manifested font binaries inside the archive
+  for (const [entryPath, entryObj] of Object.entries(zip.files)) {
+    if (entryObj.dir) continue;
+    const cleanPath = entryPath.replace(/^\/+/, '').replace(/^\.\//, '');
+    if (!/\.(ttf|otf|woff2?|eot)$/i.test(cleanPath) || fontUrlByPath[cleanPath]) continue;
+    const fontBuf = await entryObj.async('arraybuffer');
+    if (isValidFontBinary(new Uint8Array(fontBuf))) {
+      fontUrlByPath[cleanPath] = arrayBufferToDataUrl(fontBuf, inferFontMimeType(cleanPath));
+      validEmbeddedFontPaths.add(cleanPath);
     }
   }
 
   // 3. Extract and scope all EPUB CSS stylesheets referenced in manifest
   const cssSegments: string[] = [];
   const epubFontSet = new Set<string>();
+  let hasEmbeddedFontFace = false;
   for (const item of Object.values(opf.manifestById)) {
     if (item.mediaType === 'text/css' || /\.css$/i.test(item.href)) {
       const zipFile = findZipEntry(zip, item.href);
@@ -637,13 +655,14 @@ export async function parseEpubFile(
               imageUrlByPath,
               cssImageCache
             );
-        const { css, fontFamilies } = sanitizeAndScopeEpubCss(
+        const { css, fontFamilies, hasEmbeddedFontFace: cssHasEmbedded } = sanitizeAndScopeEpubCss(
           rawCss,
           cssBaseDir,
           cssImgMap,
           fontUrlByPath
         );
         if (css) cssSegments.push(css);
+        if (cssHasEmbedded) hasEmbeddedFontFace = true;
         for (const fam of fontFamilies) epubFontSet.add(fam);
       }
     }
@@ -679,13 +698,14 @@ export async function parseEpubFile(
             imageUrlByPath,
             cssImageCache
           );
-      const { css, fontFamilies } = sanitizeAndScopeEpubCss(
+      const { css, fontFamilies, hasEmbeddedFontFace: inlineHasEmbedded } = sanitizeAndScopeEpubCss(
         extractedStyleCss,
         chapterBaseDir,
         cssImgMap,
         fontUrlByPath
       );
       if (css) cssSegments.push(css);
+      if (inlineHasEmbedded) hasEmbeddedFontFace = true;
       for (const fam of fontFamilies) epubFontSet.add(fam);
     }
 
@@ -799,6 +819,7 @@ export async function parseEpubFile(
 
   const embeddedCss = cssSegments.join('\n').trim();
   const epubFontFamilies = Array.from(epubFontSet);
+  const hasEmbeddedFonts = validEmbeddedFontPaths.size > 0 && hasEmbeddedFontFace;
 
   const now = Date.now();
   const book: BookRecord = {
@@ -816,7 +837,8 @@ export async function parseEpubFile(
     isSample: false,
     language: opf.language,
     embeddedCss: embeddedCss || undefined,
-    epubFontFamilies: epubFontFamilies.length > 0 ? epubFontFamilies : undefined,
+    epubFontFamilies: hasEmbeddedFonts && epubFontFamilies.length > 0 ? epubFontFamilies : undefined,
+    hasEmbeddedFonts,
   };
 
   return {

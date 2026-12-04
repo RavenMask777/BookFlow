@@ -1,16 +1,22 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  Copy,
   ExternalLink,
-  GitFork,
   Globe,
+  Highlighter,
   Languages,
+  MoreHorizontal,
+  Quote,
   Replace,
   Settings2,
   Share2,
   Sparkles,
+  StickyNote,
   Trash2,
+  Volume2,
 } from 'lucide-react';
 import {
   ContextMenuActionId,
@@ -20,6 +26,13 @@ import {
 import { HIGHLIGHT_SWATCHES } from '../utils/themes';
 import { buildExternalLookupUrls } from '../utils/textEngine';
 import { shareTextRobustly } from '../utils/fileExport';
+import {
+  CUSTOMIZABLE_SECONDARY_ITEMS,
+  ComputedMenuPosition,
+  SecondaryActionDescriptor,
+  computeContextMenuPosition,
+  filterVisibleSecondaryActions,
+} from '../utils/contextMenuLayout';
 import { UiToggleSwitch } from './UiToggleSwitch';
 
 export interface SelectionState {
@@ -51,26 +64,11 @@ interface SelectionContextMenuProps {
   onHighlight: (text: string, style: HighlightStyle, color: string) => void;
   onDeleteHighlight?: (id: string) => void;
   onOpenNote: (text: string, style: HighlightStyle, color: string) => void;
+  onSpeakSelection?: (text: string) => void;
   onOpenReplaceTerm: (text: string) => void;
   onShareQuote: (text: string) => void;
   onDismiss: () => void;
 }
-
-const CUSTOMIZE_ACTION_ITEMS: Array<{ id: ContextMenuActionId; label: string }> = [
-  { id: 'copy', label: 'Copy' },
-  { id: 'highlight', label: 'Highlight' },
-  { id: 'note', label: 'Note' },
-  { id: 'dict', label: 'Dict.' },
-  { id: 'translate', label: 'Translate' },
-  { id: 'google', label: 'Google Search' },
-  { id: 'wikipedia', label: 'Wikipedia' },
-  { id: 'replace', label: 'Names Replacement' },
-  { id: 'claude', label: 'Ask Claude' },
-  { id: 'chatgpt', label: 'Ask ChatGPT' },
-  { id: 'gemini', label: 'Ask Gemini' },
-  { id: 'grok', label: 'Ask Grok' },
-  { id: 'share', label: 'Share / AI App' },
-];
 
 function getCaretPositionFromXY(
   x: number,
@@ -110,11 +108,12 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   onHighlight,
   onDeleteHighlight,
   onOpenNote,
+  onSpeakSelection,
   onOpenReplaceTerm,
   onShareQuote,
   onDismiss,
 }) => {
-  const [showMore, setShowMore] = useState(false);
+  const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
   const [loupeState, setLoupeState] = useState<{
     x: number;
@@ -122,21 +121,85 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
     snippet: string;
   } | null>(null);
   const draggingHandleRef = useRef<'start' | 'end' | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const morePopoverRef = useRef<HTMLDivElement>(null);
 
-  const isEnabled = (id: ContextMenuActionId) => enabledActions.includes(id);
+  const [menuPos, setMenuPos] = useState<ComputedMenuPosition>(() =>
+    computeContextMenuPosition({
+      anchorRect: selection.anchorRect,
+      startHandle: selection.startHandle,
+      endHandle: selection.endHandle,
+      menuWidth: 332,
+      menuHeight: 96,
+      viewport: {
+        offsetLeft: 0,
+        offsetTop: 0,
+        width: typeof window !== 'undefined' ? window.innerWidth : 390,
+        height: typeof window !== 'undefined' ? window.innerHeight : 844,
+      },
+    })
+  );
 
-  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390;
-  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 844;
-  const menuWidth = Math.min(328, viewportW - 24);
-  const centerX = selection.anchorRect.left + selection.anchorRect.width / 2;
-  const clampedLeft = Math.max(12, Math.min(viewportW - menuWidth - 12, centerX - menuWidth / 2));
+  // Measure actual rendered menu dimensions synchronously before paint — zero lag
+  useLayoutEffect(() => {
+    const compute = () => {
+      const el = menuRef.current;
+      const moreEl = morePopoverRef.current;
+      const overflowDelta = moreEl ? Math.max(0, moreEl.scrollHeight - moreEl.clientHeight) : 0;
+      const naturalHeight = (el?.offsetHeight || 96) + overflowDelta;
+      const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+      const next = computeContextMenuPosition({
+        anchorRect: selection.anchorRect,
+        startHandle: selection.startHandle,
+        endHandle: selection.endHandle,
+        menuWidth: el?.offsetWidth || 332,
+        menuHeight: naturalHeight,
+        viewport: {
+          offsetLeft: vv?.offsetLeft ?? 0,
+          offsetTop: vv?.offsetTop ?? 0,
+          width: vv?.width ?? (typeof window !== 'undefined' ? window.innerWidth : 390),
+          height: vv?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 844),
+        },
+      });
+      setMenuPos((prev) =>
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.placement === next.placement &&
+        prev.arrowLeft === next.arrowLeft &&
+        prev.maxMenuHeight === next.maxMenuHeight
+          ? prev
+          : next
+      );
+    };
 
-  const placeAbove = selection.anchorRect.top > 195;
-  const estMenuHeight = showCustomize ? 360 : showMore ? 305 : 152;
-  const rawTop = placeAbove
-    ? selection.anchorRect.top - estMenuHeight - 10
-    : selection.anchorRect.bottom + 30;
-  const topPos = Math.max(12, Math.min(viewportH - estMenuHeight - 12, rawTop));
+    compute();
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    window.addEventListener('resize', compute);
+    vv?.addEventListener('resize', compute);
+    vv?.addEventListener('scroll', compute);
+    return () => {
+      window.removeEventListener('resize', compute);
+      vv?.removeEventListener('resize', compute);
+      vv?.removeEventListener('scroll', compute);
+    };
+  }, [selection, showMoreDrawer, showCustomize]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showCustomize) {
+        setShowCustomize(false);
+        return;
+      }
+      if (showMoreDrawer) {
+        setShowMoreDrawer(false);
+        return;
+      }
+      onDismiss();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showMoreDrawer, showCustomize, onDismiss]);
 
   const urls = buildExternalLookupUrls(selection.text);
 
@@ -147,11 +210,26 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
     }
   };
 
-  const handleColorPick = (nextColor: string) => {
-    onChangeColor(nextColor);
+  // Instant 1-tap highlight or recolor right from the quick swatch strip
+  const handleQuickSwatch = (hex: string) => {
+    onChangeColor(hex);
     if (existingAnnotationId && onUpdateExistingHighlight) {
-      onUpdateExistingHighlight(existingAnnotationId, activeStyle, nextColor);
+      onUpdateExistingHighlight(existingAnnotationId, activeStyle, hex);
+    } else {
+      onHighlight(selection.text, activeStyle, hex);
+      onDismiss();
     }
+  };
+
+  const openExternal = (href: string) => {
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    onDismiss();
   };
 
   const handleDictionaryLookup = async () => {
@@ -172,14 +250,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
             : preferredLookupApp === 'grok'
               ? urls.grok
               : urls.googleDefine;
-    const anchor = document.createElement('a');
-    anchor.href = targetUrl;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    onDismiss();
+    openExternal(targetUrl);
   };
 
   const handleShareToInstalledApp = async () => {
@@ -188,14 +259,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       onDismiss();
       return;
     }
-    const anchor = document.createElement('a');
-    anchor.href = urls.googleSearch;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    onDismiss();
+    openExternal(urls.googleSearch);
   };
 
   const handleDragHandleMove = (which: 'start' | 'end', clientX: number, clientY: number) => {
@@ -266,8 +330,8 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       id: 'fill',
       label: 'Solid highlight',
       glyph: (
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-slate-200 text-slate-900 font-serif text-sm font-bold">
-          T
+        <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-current/15 font-serif text-[11px] font-bold">
+          A
         </span>
       ),
     },
@@ -275,8 +339,8 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       id: 'underline',
       label: 'Underline',
       glyph: (
-        <span className="inline-flex items-center justify-center font-serif text-base font-semibold underline decoration-2 underline-offset-4">
-          T
+        <span className="inline-flex items-center justify-center font-serif text-xs font-semibold underline decoration-2 underline-offset-2">
+          U
         </span>
       ),
     },
@@ -284,8 +348,8 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       id: 'strike',
       label: 'Strikethrough',
       glyph: (
-        <span className="inline-flex items-center justify-center font-serif text-base font-semibold line-through decoration-2">
-          T
+        <span className="inline-flex items-center justify-center font-serif text-xs font-semibold line-through decoration-2">
+          S
         </span>
       ),
     },
@@ -293,132 +357,179 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
       id: 'wavy',
       label: 'Squiggly underline',
       glyph: (
-        <span className="inline-flex items-center justify-center font-serif text-base font-semibold underline decoration-wavy underline-offset-4">
-          T
+        <span className="inline-flex items-center justify-center font-serif text-xs font-semibold underline decoration-wavy underline-offset-2">
+          W
         </span>
       ),
     },
   ];
 
-  const moreLinks = [
-    isEnabled('translate') && (
-      <a
-        key="translate"
-        href={urls.googleTranslate}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <Languages className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
-        <span className="truncate">Translate</span>
-      </a>
-    ),
-    isEnabled('google') && (
-      <a
-        key="google"
-        href={urls.googleSearch}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <Globe className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
-        <span className="truncate">Google Search</span>
-      </a>
-    ),
-    isEnabled('claude') && (
-      <a
-        key="claude"
-        href={urls.claude}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <Sparkles className="h-3.5 w-3.5 text-orange-400 shrink-0" />
-        <span className="truncate">Ask Claude</span>
-      </a>
-    ),
-    isEnabled('chatgpt') && (
-      <a
-        key="chatgpt"
-        href={urls.chatgpt}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <ExternalLink className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-        <span className="truncate">Ask ChatGPT</span>
-      </a>
-    ),
-    isEnabled('gemini') && (
-      <a
-        key="gemini"
-        href={urls.gemini}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <Sparkles className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
-        <span className="truncate">Ask Gemini</span>
-      </a>
-    ),
-    isEnabled('grok') && (
-      <a
-        key="grok"
-        href={urls.grok}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors"
-      >
-        <ExternalLink className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
-        <span className="truncate">Ask Grok</span>
-      </a>
-    ),
-    isEnabled('replace') && (
-      <button
-        key="replace"
-        type="button"
-        onClick={() => onOpenReplaceTerm(selection.text)}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors text-left"
-      >
-        <Replace className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-        <span className="truncate">Names replace</span>
-      </button>
-    ),
-    isEnabled('share') && (
-      <button
-        key="share"
-        type="button"
-        onClick={handleShareToInstalledApp}
-        className="min-h-[38px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-text bf-ui-hover transition-colors text-left"
-      >
-        <Share2 className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
-        <span className="truncate">Share / AI App</span>
-      </button>
-    ),
-    isEnabled('wikipedia') && (
-      <a
-        key="wikipedia"
-        href={urls.wikipedia}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={onDismiss}
-        className="col-span-2 min-h-[36px] flex items-center gap-2 rounded-lg px-2.5 bf-ui-muted bf-ui-hover transition-colors"
-      >
-        <BookOpen className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
-        <span className="truncate">Wikipedia: "{selection.text.slice(0, 24)}"</span>
-      </a>
-    ),
-  ].filter(Boolean);
+  const groupedSecondary = filterVisibleSecondaryActions(
+    enabledActions,
+    Boolean(onSpeakSelection)
+  );
+
+  const renderSecondaryItem = (item: SecondaryActionDescriptor) => {
+    switch (item.id) {
+      case 'speak':
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-testid="sel-action-speak"
+            onClick={() => {
+              onSpeakSelection?.(selection.text);
+              onDismiss();
+            }}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover text-left whitespace-nowrap"
+          >
+            <Volume2 className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      case 'quoteCard':
+        return (
+          <button
+            key={item.id}
+            type="button"
+            data-testid="sel-action-quote-card"
+            onClick={() => onShareQuote(selection.text)}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover text-left whitespace-nowrap"
+          >
+            <Quote className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      case 'replace':
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onOpenReplaceTerm(selection.text)}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover text-left whitespace-nowrap"
+          >
+            <Replace className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      case 'share':
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={handleShareToInstalledApp}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover text-left whitespace-nowrap"
+          >
+            <Share2 className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </button>
+        );
+      case 'translate':
+        return (
+          <a
+            key={item.id}
+            href={urls.googleTranslate}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <Languages className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'google':
+        return (
+          <a
+            key={item.id}
+            href={urls.googleSearch}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <Globe className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'wikipedia':
+        return (
+          <a
+            key={item.id}
+            href={urls.wikipedia}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <BookOpen className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'gemini':
+        return (
+          <a
+            key={item.id}
+            href={urls.gemini}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'chatgpt':
+        return (
+          <a
+            key={item.id}
+            href={urls.chatgpt}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'claude':
+        return (
+          <a
+            key={item.id}
+            href={urls.claude}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-orange-400 shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+      case 'grok':
+        return (
+          <a
+            key={item.id}
+            href={urls.grok}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onDismiss}
+            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <ExternalLink className="h-3.5 w-3.5 bf-ui-muted shrink-0" />
+            <span className="truncate">{item.label}</span>
+          </a>
+        );
+    }
+  };
+
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 390;
 
   return (
     <>
-      {/* Interactive Draggable Teardrop Selection Handles */}
+      {/* Draggable Selection Range Handles */}
       {selection.startHandle && (
         <button
           type="button"
@@ -460,7 +571,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         </button>
       )}
 
-      {/* Floating Circular Magnifying Loupe While Dragging Selection Handles */}
+      {/* Floating Circular Magnifying Loupe While Dragging Handles */}
       {loupeState && (
         <div
           aria-hidden="true"
@@ -477,188 +588,219 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         </div>
       )}
 
-      {/* Moon+ Reader 3-Row Floating Selection Context Menu */}
+      {/* Redesigned Zero-Delay Reader Context Menu */}
       <div
+        ref={menuRef}
         role="toolbar"
         aria-label="Text selection menu"
         data-testid="selection-context-menu"
-        className="fixed z-50 rounded-xl border bf-ui-surface overflow-hidden"
+        data-placement={menuPos.placement}
+        className="fixed z-50 flex flex-col rounded-2xl border bf-ui-surface shadow-2xl overflow-visible w-[340px] max-w-[calc(100vw-20px)]"
         style={{
-          left: clampedLeft,
-          top: topPos,
-          width: menuWidth,
+          left: menuPos.left,
+          top: menuPos.top,
+          maxHeight: menuPos.maxMenuHeight,
         }}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Row 1: Style icons + Share Quote Card */}
-        <div className="grid grid-cols-5 items-center border-b bf-ui-border px-1.5 py-1">
-          {styleOptions.map((opt) => {
-            const selected = activeStyle === opt.id;
-            return (
+        {/* Crisp Directional Pointer Caret */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute h-2.5 w-2.5 rotate-45 border bf-ui-border"
+          style={{
+            left: menuPos.arrowLeft - 5,
+            backgroundColor:
+              menuPos.placement === 'below' || showMoreDrawer
+                ? 'var(--ui-surface-card)'
+                : 'var(--ui-surface)',
+            ...(menuPos.placement === 'above'
+              ? { bottom: -6, borderTopColor: 'transparent', borderLeftColor: 'transparent' }
+              : { top: -6, borderBottomColor: 'transparent', borderRightColor: 'transparent' }),
+          }}
+        />
+
+        {/* Band 1: 1-Tap Highlight Swatch & Style Strip (Instant Highlight or Recolor) */}
+        <div
+          data-testid="quick-highlight-strip"
+          className="shrink-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 border-b bf-ui-border rounded-t-2xl"
+          style={{ backgroundColor: 'var(--ui-surface-card)' }}
+        >
+          <div className="flex items-center gap-0.5" role="group" aria-label="Highlight colors">
+            {HIGHLIGHT_SWATCHES.map((swatch) => {
+              const isSelected = activeColor.toLowerCase() === swatch.hex.toLowerCase();
+              return (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  data-testid={`quick-swatch-${swatch.id}`}
+                  aria-label={`Highlight ${swatch.label}`}
+                  aria-pressed={isSelected}
+                  onClick={() => handleQuickSwatch(swatch.hex)}
+                  className="h-8 w-7 flex items-center justify-center rounded-lg bf-ui-hover"
+                >
+                  <span
+                    className="block h-4.5 w-4.5 rounded-full border border-black/25"
+                    style={{
+                      backgroundColor: swatch.hex,
+                      boxShadow: isSelected
+                        ? '0 0 0 2px var(--ui-surface), 0 0 0 3.5px var(--ui-primary)'
+                        : undefined,
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-0.5" role="group" aria-label="Highlight styles">
+            {styleOptions.map((opt) => {
+              const selected = activeStyle === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`quick-style-${opt.id}`}
+                  aria-label={opt.label}
+                  aria-pressed={selected}
+                  onClick={() => handleStylePick(opt.id)}
+                  className={`h-8 w-7 flex items-center justify-center rounded-lg border text-xs ${
+                    selected
+                      ? 'bf-ui-option-active bf-ui-accent'
+                      : 'border-transparent bf-ui-muted hover:bf-ui-text bf-ui-hover'
+                  }`}
+                >
+                  {opt.glyph}
+                </button>
+              );
+            })}
+
+            {existingAnnotationId && onDeleteHighlight && (
               <button
-                key={opt.id}
                 type="button"
-                aria-label={opt.label}
-                aria-pressed={selected}
-                onClick={() => handleStylePick(opt.id)}
-                className={`min-h-[44px] flex items-center justify-center rounded-lg border transition-colors ${
-                  selected
-                    ? 'bf-ui-option-active'
-                    : 'border-transparent bf-ui-muted bf-ui-hover hover:bf-ui-text'
-                }`}
+                data-testid="quick-remove-highlight-btn"
+                aria-label="Remove highlight"
+                onClick={() => {
+                  onDeleteHighlight(existingAnnotationId);
+                  onDismiss();
+                }}
+                className="h-8 w-7 ml-0.5 flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15"
+                title="Remove highlight"
               >
-                {opt.glyph}
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
-            );
-          })}
+            )}
+          </div>
+        </div>
+
+        {/* Band 2: Primary Reader Actions (Strictly Ordered by Reader Usage Frequency) */}
+        <div
+          data-testid="selection-primary-row"
+          className="shrink-0 grid grid-cols-5 divide-x bf-ui-border text-[11px] font-semibold"
+        >
           <button
             type="button"
-            aria-label="Share quote card"
-            onClick={() => onShareQuote(selection.text)}
-            className="min-h-[44px] flex items-center justify-center rounded-lg bf-ui-muted bf-ui-hover hover:bf-ui-text transition-colors"
-            title="Share Quote Card"
-          >
-            <GitFork className="h-4 w-4 rotate-180" />
-          </button>
-        </div>
-
-        {/* Row 2: 5 Highlight Color Swatches (updates saved highlight in-place if selected) */}
-        <div className="grid grid-cols-5 items-center gap-2 border-b bf-ui-border px-3 py-2">
-          {HIGHLIGHT_SWATCHES.map((swatch) => {
-            const isActive = activeColor.toLowerCase() === swatch.hex.toLowerCase();
-            return (
-              <button
-                key={swatch.id}
-                type="button"
-                aria-label={`Color ${swatch.label}`}
-                aria-pressed={isActive}
-                onClick={() => handleColorPick(swatch.hex)}
-                className="min-h-[36px] flex items-center justify-center rounded-full focus-visible:outline-2"
-              >
-                <span
-                  className={`block h-5 w-11 rounded-full transition-transform ${
-                    isActive
-                      ? 'scale-105 ring-2'
-                      : 'opacity-90 hover:opacity-100'
-                  }`}
-                  style={{
-                    backgroundColor: swatch.hex,
-                    boxShadow: isActive ? '0 0 0 2px var(--ui-primary)' : undefined,
-                  }}
-                />
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Row 3: Primary Moon+ Actions (Copy, Highlight/Trash, Note, Dict., More) */}
-        <div className="grid grid-cols-5 items-center text-xs font-medium">
-          {isEnabled('copy') ? (
-            <button
-              type="button"
-              onClick={() => {
-                onCopy(selection.text);
-                onDismiss();
-              }}
-              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
-            >
-              Copy
-            </button>
-          ) : (
-            <span />
-          )}
-
-          {existingAnnotationId && onDeleteHighlight ? (
-            <button
-              type="button"
-              aria-label="Delete highlight"
-              onClick={() => {
+            data-testid="sel-action-highlight"
+            onClick={() => {
+              if (existingAnnotationId && onDeleteHighlight) {
                 onDeleteHighlight(existingAnnotationId);
                 onDismiss();
-              }}
-              className="min-h-[44px] flex items-center justify-center text-rose-400 hover:bg-rose-500/20 transition-colors"
-              title="Delete Highlight"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          ) : isEnabled('highlight') ? (
-            <button
-              type="button"
-              onClick={() => {
+              } else {
                 onHighlight(selection.text, activeStyle, activeColor);
                 onDismiss();
-              }}
-              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
-            >
-              Highlight
-            </button>
-          ) : (
-            <span />
-          )}
-
-          {isEnabled('note') ? (
-            <button
-              type="button"
-              onClick={() => onOpenNote(selection.text, activeStyle, activeColor)}
-              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
-            >
-              Note
-            </button>
-          ) : (
-            <span />
-          )}
-
-          {isEnabled('dict') ? (
-            <button
-              type="button"
-              onClick={handleDictionaryLookup}
-              className="min-h-[44px] flex items-center justify-center bf-ui-text bf-ui-hover transition-colors"
-            >
-              Dict.
-            </button>
-          ) : (
-            <span />
-          )}
+              }
+            }}
+            className={`min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 bf-ui-text bf-ui-hover whitespace-nowrap ${
+              showMoreDrawer ? '' : 'rounded-bl-2xl'
+            }`}
+          >
+            <Highlighter className="h-3.5 w-3.5" style={{ color: activeColor }} />
+            <span>{existingAnnotationId ? 'Unhighlight' : 'Highlight'}</span>
+          </button>
 
           <button
             type="button"
-            aria-expanded={showMore}
+            data-testid="sel-action-note"
+            onClick={() => onOpenNote(selection.text, activeStyle, activeColor)}
+            className="min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <StickyNote className="h-3.5 w-3.5 bf-ui-accent" />
+            <span>Note</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="sel-action-dictionary"
+            onClick={handleDictionaryLookup}
+            className="min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <BookOpen className="h-3.5 w-3.5 bf-ui-accent" />
+            <span>Define</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="sel-action-copy"
+            onClick={() => {
+              onCopy(selection.text);
+              onDismiss();
+            }}
+            className="min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 bf-ui-text bf-ui-hover whitespace-nowrap"
+          >
+            <Copy className="h-3.5 w-3.5 bf-ui-muted" />
+            <span>Copy</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="sel-action-more"
+            aria-expanded={showMoreDrawer}
             onClick={() => {
               setShowCustomize(false);
-              setShowMore((prev) => !prev);
+              setShowMoreDrawer((cur) => !cur);
             }}
-            className={`min-h-[44px] flex items-center justify-center transition-colors ${
-              showMore ? 'bf-ui-option-active bf-ui-accent' : 'bf-ui-text bf-ui-hover'
+            className={`min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap ${
+              showMoreDrawer ? 'bf-ui-accent' : 'rounded-br-2xl bf-ui-text bf-ui-hover'
             }`}
+            style={showMoreDrawer ? { backgroundColor: 'var(--ui-primary-soft)' } : undefined}
           >
-            More
+            {showMoreDrawer ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <MoreHorizontal className="h-3.5 w-3.5 bf-ui-muted" />
+            )}
+            <span>More</span>
           </button>
         </div>
 
-        {/* Expandable More Actions + Customize Checklist */}
-        {showMore && (
-          <div className="border-t bf-ui-border bf-ui-card p-1.5 space-y-1.5 text-xs rounded-none">
+        {/* Band 3: Organized Secondary Actions Drawer (Instant Open/Close, Zero Delay) */}
+        {showMoreDrawer && (
+          <div
+            ref={morePopoverRef}
+            data-testid="selection-more-popover"
+            className="flex-1 min-h-0 border-t bf-ui-border p-2 space-y-2 rounded-b-2xl overflow-y-auto"
+            style={{ backgroundColor: 'var(--ui-surface-card)' }}
+          >
             {showCustomize ? (
-              <div className="p-1.5 space-y-2 max-h-48 overflow-y-auto">
-                <div className="flex items-center justify-between text-[11px] font-semibold bf-ui-muted">
-                  <span>Customize Context Menu</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold bf-ui-muted px-0.5">
+                  <span>Customize More Actions</span>
                   <button
                     type="button"
                     onClick={() => setShowCustomize(false)}
-                    className="inline-flex items-center gap-1 bf-ui-accent hover:underline"
+                    className="inline-flex items-center gap-1 bf-ui-accent hover:underline min-h-[32px] px-1"
                   >
-                    <Check className="h-3 w-3" />
+                    <Check className="h-3.5 w-3.5" />
                     Done
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {CUSTOMIZE_ACTION_ITEMS.map((item) => {
-                    const checked = isEnabled(item.id);
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CUSTOMIZABLE_SECONDARY_ITEMS.map((item) => {
+                    const checked = enabledActions.includes(item.id);
                     return (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border bf-ui-input px-2 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-lg border bf-ui-input px-2.5 py-1.5"
                       >
                         <span className="text-[11px] bf-ui-text truncate">{item.label}</span>
                         <UiToggleSwitch
@@ -668,7 +810,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                             const next = checked
                               ? enabledActions.filter((a) => a !== item.id)
                               : [...enabledActions, item.id];
-                            onUpdateEnabledActions(next.length > 0 ? next : ['copy']);
+                            onUpdateEnabledActions(next);
                           }}
                         />
                       </div>
@@ -678,14 +820,47 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-1">{moreLinks}</div>
+                {groupedSecondary.reading.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium bf-ui-muted px-1">
+                      Reading &amp; Tools
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {groupedSecondary.reading.map(renderSecondaryItem)}
+                    </div>
+                  </div>
+                )}
+
+                {groupedSecondary.lookup.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t bf-ui-border">
+                    <div className="text-[11px] font-medium bf-ui-muted px-1">
+                      Reference &amp; Language
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {groupedSecondary.lookup.map(renderSecondaryItem)}
+                    </div>
+                  </div>
+                )}
+
+                {groupedSecondary.ai.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t bf-ui-border">
+                    <div className="text-[11px] font-medium bf-ui-muted px-1">
+                      Ask AI
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {groupedSecondary.ai.map(renderSecondaryItem)}
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
+                  data-testid="customize-context-menu-btn"
                   onClick={() => setShowCustomize(true)}
-                  className="w-full min-h-[34px] flex items-center justify-center gap-1.5 rounded-lg border bf-ui-option text-[11px] font-medium transition"
+                  className="w-full min-h-[34px] flex items-center justify-center gap-1.5 rounded-xl border bf-ui-option text-xs font-medium"
                 >
                   <Settings2 className="h-3.5 w-3.5 bf-ui-accent" />
-                  Customize...
+                  Customize Menu
                 </button>
               </>
             )}

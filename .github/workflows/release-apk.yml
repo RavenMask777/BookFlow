@@ -129,16 +129,80 @@ jobs:
             }
           '
 
-      - name: Configure BookFlow launcher icons
+      - name: Configure BookFlow launcher icons & native TTS service
         run: |
-          # System bars are handled by Capacitor's built-in SystemBars plugin
-          # (see src/utils/systemBars.ts); no custom MainActivity is generated.
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
             mkdir -p "android/app/src/main/res/${dir}"
             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher.png"
             cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher_round.png"
             cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
           done
+
+          # Copy native Java classes (MainActivity + BookFlowTts plugin/service/widget) & XML resources
+          cp -r native-android/java/* android/app/src/main/java/
+          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/layout android/app/src/main/res/xml
+          cp -r native-android/res/drawable/* android/app/src/main/res/drawable/
+          cp -r native-android/res/layout/* android/app/src/main/res/layout/
+          cp -r native-android/res/xml/* android/app/src/main/res/xml/
+
+          # Add androidx.media:media dependency & configure permissions + service + widget receiver
+          node -e '
+            const fs = require("fs");
+
+            for (const gPath of ["android/app/build.gradle", "android/app/build.gradle.kts"]) {
+              if (!fs.existsSync(gPath)) continue;
+              let gradle = fs.readFileSync(gPath, "utf8");
+              if (!gradle.includes("androidx.media:media")) {
+                const depLine = gPath.endsWith(".kts")
+                  ? "    implementation(\"androidx.media:media:1.7.0\")\n"
+                  : "    implementation '\''androidx.media:media:1.7.0'\''\n";
+                gradle = gradle.replace(/dependencies\s*\{/, "dependencies {\n" + depLine);
+                fs.writeFileSync(gPath, gradle);
+              }
+            }
+
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let manifest = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.WAKE_LOCK",
+              "android.permission.READ_PHONE_STATE",
+            ];
+            for (const p of perms) {
+              if (!manifest.includes(p)) {
+                manifest = manifest.replace(
+                  /<application\b/,
+                  `    <uses-permission android:name="${p}" />\n\n    <application`
+                );
+              }
+            }
+
+            if (!manifest.includes("BookFlowTtsService")) {
+              const components = `
+        <service
+            android:name="app.bookflow.reader.tts.BookFlowTtsService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name="app.bookflow.reader.tts.BookFlowTtsWidgetProvider"
+            android:exported="true"
+            android:label="BookFlow Read Aloud">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bookflow_tts_widget_info" />
+        </receiver>
+`;
+              manifest = manifest.replace("</application>", components + "    </application>");
+            }
+            fs.writeFileSync(manifestPath, manifest);
+          '
 
       - name: Build Android APK
         id: gradle-build

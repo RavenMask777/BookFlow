@@ -617,3 +617,39 @@ test('QA-EPUB-07: onImageAsset streams blobs out during parse and releases non-c
   assert.equal(sceneAsset?.blob, undefined, 'Non-cover blob should be released after streaming');
 });
 
+test('QA-UI-08: EPUB parser cleans HTML descriptions and preserves TTS settings on typography reset', async () => {
+  const buf = await buildSyntheticEpub({
+    title: 'Clean Description Novel',
+    authors: ['Tester'],
+    description: '&lt;p&gt;First &lt;em&gt;clean&lt;/em&gt; paragraph.&lt;/p&gt;&lt;p&gt;Second paragraph.&lt;/p&gt;',
+    chapters: [{ id: 'c1', href: 'c1.xhtml', title: 'Ch 1', bodyHtml: '<p>Hello world.</p>' }],
+  });
+  const parsed = await parseEpubFile(buf, 'desc.epub');
+  assert.equal(parsed.book.description.includes('<p>'), false);
+  assert.equal(parsed.book.description, 'First clean paragraph.\n\nSecond paragraph.');
+
+  const modified = sanitizeReaderSettings({
+    readingMode: 'vertical',
+    pageAnimation: 'curl',
+    animationSpeedMs: 420,
+    tts: {
+      ...DEFAULT_READER_SETTINGS.tts,
+      rate: 1.85,
+      pitch: 1.25,
+      language: 'ja-JP',
+      resumeAfterCallPolicy: 'auto',
+    },
+  });
+  assert.equal(modified.readingMode, 'vertical');
+  assert.equal(modified.pageAnimation, 'curl');
+  assert.equal(modified.animationSpeedMs, 420);
+  assert.equal(modified.tts.rate, 1.85);
+  assert.equal(modified.tts.pitch, 1.25);
+
+  const afterReset = resetTypographyToEpubOriginal(modified);
+  assert.equal(afterReset.tts.rate, 1.85);
+  assert.equal(afterReset.tts.language, 'ja-JP');
+  assert.equal(afterReset.pageAnimation, 'curl');
+});
+
+

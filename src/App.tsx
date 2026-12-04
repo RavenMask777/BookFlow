@@ -51,6 +51,7 @@ import {
 } from './utils/storageDb';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars';
+import { ttsBridge } from './utils/ttsEngine';
 import { BookshelfView } from './components/BookshelfView';
 import { ReaderView } from './components/ReaderView';
 
@@ -181,14 +182,48 @@ export default function App() {
       setIsReady(true);
 
       const params = new URLSearchParams(window.location.search);
+      const queryOpenId = params.get('openBookId');
+      const nativeOpenId = await ttsBridge.getPendingLaunchBookId();
+      const targetId = queryOpenId || nativeOpenId;
+      if (targetId) {
+        const matched = loadedBooks.find((b) => b.id === targetId);
+        if (matched) {
+          await openBook(matched);
+          return;
+        }
+      }
       if (params.get('autostart') === '1' && loadedBooks[0]) {
-        openBook(loadedBooks[0]);
+        await openBook(loadedBooks[0]);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [openBook]);
+
+  // Handle widget/notification tap bringing an already-running app to foreground
+  useEffect(() => {
+    const checkPendingLaunch = async () => {
+      const pendingId = await ttsBridge.getPendingLaunchBookId();
+      if (!pendingId) return;
+      if (activeBook?.id === pendingId) return;
+      const matched = books.find((b) => b.id === pendingId);
+      if (matched) {
+        await openBook(matched);
+      }
+    };
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void checkPendingLaunch();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, [activeBook?.id, books, openBook]);
 
   const handleImportEpub = async (file: File) => {
     setIsImporting(true);
@@ -253,7 +288,18 @@ export default function App() {
   };
 
   const handleDeleteBook = async (bookId: string) => {
+    const targetBook = books.find((b) => b.id === bookId) || (activeBook?.id === bookId ? activeBook : null);
     await deleteBookAndAssets(bookId);
+    if (activeBook?.id === bookId) {
+      await flushPendingReaderSettings();
+      setActiveBook(null);
+      setActiveChapters([]);
+      setActiveImages([]);
+      setActiveAnnotations([]);
+      setActiveBookmarks([]);
+      setActiveGlossary([]);
+      void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
+    }
     const [updatedBooks, updatedProgress, updatedStats] = await Promise.all([
       listBooks(),
       getAllProgress(),
@@ -262,6 +308,10 @@ export default function App() {
     setBooks(updatedBooks);
     setProgressMap(updatedProgress);
     setStatsMap(updatedStats);
+    if (targetBook) {
+      setAppToast(`Removed "${targetBook.title}" from library`);
+      window.setTimeout(() => setAppToast(null), 2600);
+    }
   };
 
   const handleUpdateBook = useCallback(async (updated: BookRecord) => {
@@ -401,6 +451,7 @@ export default function App() {
           onSaveGlossaryRule={handleSaveGlossaryRule}
           onDeleteGlossaryRule={handleDeleteGlossaryRule}
           onUpdateSettings={handleUpdateSettings}
+          onRemoveBook={handleDeleteBook}
           onBackToLibrary={async () => {
             await flushPendingReaderSettings();
             setActiveBook(null);
@@ -448,10 +499,9 @@ export default function App() {
 
       {appToast && (
         <div
-          className="fixed bottom-4 right-4 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl"
+          className="fixed left-1/2 -translate-x-1/2 z-50 rounded-xl bf-ui-surface border px-4 py-2 text-xs font-medium shadow-xl max-w-[calc(100vw-2rem)] text-center"
           style={{
-            bottom: 'calc(1rem + var(--bf-safe-bottom))',
-            right: 'calc(1rem + var(--bf-safe-right))',
+            bottom: 'calc(1.25rem + var(--bf-safe-bottom))',
           }}
         >
           {appToast}

@@ -18,7 +18,6 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Square,
   Sun,
   Volume2,
   X,
@@ -69,6 +68,12 @@ import {
   setNativeBarsVisibility,
 } from '../utils/systemBars';
 import { sanitizeRuntimeEmbeddedCss } from '../utils/epubCss';
+import {
+  bookHasRealEmbeddedFonts,
+  ensureReadingFontLoaded,
+  resolveEffectiveBodyWeight,
+  resolveEffectiveFontSelection,
+} from '../utils/readingFonts';
 import { computeFragmentPageIndex } from '../utils/pagedLayout';
 import { computeVerticalPull } from '../utils/pullPhysics';
 import { PullToLoadIndicator } from './PullToLoadIndicator';
@@ -83,6 +88,9 @@ import { ImageGalleryModal } from './ImageGalleryModal';
 import { QuoteShareModal } from './QuoteShareModal';
 import { BookInfoModal } from './BookInfoModal';
 import { InteractivePagedReader } from './InteractivePagedReader';
+import { RemoveBookModal } from './RemoveBookModal';
+import { TtsPlaybackPanel } from './TtsPlaybackPanel';
+import { useTtsSession } from '../hooks/useTtsSession';
 
 interface ReaderViewProps {
   book: BookRecord;
@@ -104,6 +112,7 @@ interface ReaderViewProps {
   onSaveGlossaryRule: (rule: GlossaryRule) => void;
   onDeleteGlossaryRule: (id: string) => void;
   onUpdateSettings: (next: ReaderSettings) => void;
+  onRemoveBook?: (bookId: string) => Promise<void> | void;
   onBackToLibrary: () => void;
 }
 
@@ -129,6 +138,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   onSaveGlossaryRule,
   onDeleteGlossaryRule,
   onUpdateSettings,
+  onRemoveBook,
   onBackToLibrary,
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -155,6 +165,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     settings.readingMode === 'paged' ? Math.max(0, (initialProgress?.pageIndex ?? 1) - 1) : 0
   );
   const [pagedTotalPages, setPagedTotalPages] = useState(1);
+  const [fontReadyTick, setFontReadyTick] = useState(0);
 
   const [showChrome, setShowChrome] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
@@ -165,15 +176,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [glossaryInitialFind, setGlossaryInitialFind] = useState('');
   const [showGalleryModal, setShowGalleryModal] = useState(false);
   const [showBookInfoModal, setShowBookInfoModal] = useState(false);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const [quoteToShare, setQuoteToShare] = useState<string | null>(null);
   const [showSearchBar, setShowSearchBar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Offline Web Speech TTS state
-  const [ttsActive, setTtsActive] = useState(false);
-  const [ttsPaused, setTtsPaused] = useState(false);
-  const [ttsRate, setTtsRate] = useState(1);
+  // User manual scroll timestamp so TTS follow-along auto-scroll pauses briefly after manual scrolling
+  const lastManualScrollAtRef = useRef<number>(0);
 
   // Focus & Auto-scroll states
   const [rulerYPercent, setRulerYPercent] = useState(44);
@@ -241,6 +251,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   );
   const pendingPagedTimerRef = useRef<number | null>(null);
   const prevReadingModeRef = useRef(settings.readingMode);
+  const latestScrollRatioRef = useRef(scrollRatio);
+  latestScrollRatioRef.current = scrollRatio;
+  const latestPagedPageIndexRef = useRef(pagedPageIndex);
+  latestPagedPageIndexRef.current = pagedPageIndex;
+  const latestPagedTotalPagesRef = useRef(pagedTotalPages);
+  latestPagedTotalPagesRef.current = pagedTotalPages;
 
   useEffect(() => {
     didRestoreInitialScrollRef.current = false;
@@ -277,16 +293,19 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const prevMode = prevReadingModeRef.current;
     prevReadingModeRef.current = settings.readingMode;
     if (prevMode === settings.readingMode) return;
+    const curScrollRatio = latestScrollRatioRef.current;
+    const curPagedIdx = latestPagedPageIndexRef.current;
+    const curPagedTotal = latestPagedTotalPagesRef.current;
     if (settings.readingMode === 'paged') {
-      pendingPagedRatioRef.current = scrollRatio > 0 ? scrollRatio : null;
-      if (pagedTotalPages > 1 && scrollRatio > 0) {
+      pendingPagedRatioRef.current = curScrollRatio > 0 ? curScrollRatio : null;
+      if (curPagedTotal > 1 && curScrollRatio > 0) {
         setPagedPageIndex(
-          Math.min(pagedTotalPages - 1, Math.max(0, Math.round(scrollRatio * (pagedTotalPages - 1))))
+          Math.min(curPagedTotal - 1, Math.max(0, Math.round(curScrollRatio * (curPagedTotal - 1))))
         );
       }
     } else {
       pendingPagedRatioRef.current = null;
-      const ratio = pagedTotalPages <= 1 ? 0 : pagedPageIndex / Math.max(1, pagedTotalPages - 1);
+      const ratio = curPagedTotal <= 1 ? 0 : curPagedIdx / Math.max(1, curPagedTotal - 1);
       setScrollRatio(ratio);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -299,7 +318,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         });
       });
     }
-  }, [settings.readingMode, scrollRatio, pagedPageIndex, pagedTotalPages]);
+  }, [settings.readingMode]);
 
   const handlePagedTotalPagesChange = useCallback((total: number) => {
     const safeTotal = Math.max(1, total);
@@ -496,7 +515,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     autoScrollPlaying,
   ]);
 
-  // Exit fullscreen, clear timers & stop TTS cleanly when leaving the reader
+  // Exit fullscreen & clear wheel timers cleanly when leaving the reader
   useEffect(() => {
     return () => {
       if (wheelTimeoutRef.current) {
@@ -505,52 +524,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       if (document.fullscreenElement) {
         exitFullscreen();
       }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
     };
   }, [exitFullscreen]);
-
-  const stopTts = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setTtsActive(false);
-    setTtsPaused(false);
-  }, []);
-
-  const startOrToggleTts = useCallback(
-    (rateOverride?: number) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        showToast('Speech synthesis unavailable in this browser');
-        return;
-      }
-      if (ttsActive && rateOverride === undefined) {
-        stopTts();
-        return;
-      }
-      const text = currentChapter?.plainText?.trim();
-      if (!text) {
-        showToast('Nothing readable in this chapter to speak');
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text.slice(0, 12000));
-      utter.rate = rateOverride ?? ttsRate;
-      utter.onend = () => {
-        setTtsActive(false);
-        setTtsPaused(false);
-      };
-      utter.onerror = () => {
-        setTtsActive(false);
-        setTtsPaused(false);
-      };
-      window.speechSynthesis.speak(utter);
-      setTtsActive(true);
-      setTtsPaused(false);
-    },
-    [currentChapter, ttsActive, ttsRate, stopTts, showToast]
-  );
 
   const openSettingsTab = useCallback((tab: SettingsTabId) => {
     setSettingsInitialTab(tab);
@@ -986,6 +961,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const handleTouchMove = (e: React.TouchEvent) => {
     const touch = e.touches[0];
     if (!touch) return;
+    lastManualScrollAtRef.current = Date.now();
 
     if (edgeSwipeRef.current) {
       const dy = edgeSwipeRef.current.startY - touch.clientY;
@@ -1039,6 +1015,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
+    lastManualScrollAtRef.current = Date.now();
     if (settings.readingMode !== 'vertical' || isLoadingChapter) return;
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -1119,6 +1096,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       endHandle: { x: lastRect.right, y: lastRect.bottom },
     });
   }, []);
+
+  const inspectSelectionImmediate = useCallback(() => {
+    inspectSelection();
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      requestAnimationFrame(() => inspectSelection());
+    }
+  }, [inspectSelection]);
 
   useEffect(() => {
     const onSelChange = () => {
@@ -1271,7 +1256,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       } else if (zoneAction === 'bookmarks') handleToggleBookmark();
       else if (zoneAction === 'toc') setShowTocDrawer(true);
       else if (zoneAction === 'options') openSettingsTab('visual');
-      else if (zoneAction === 'tts') startOrToggleTts();
+      else if (zoneAction === 'tts') void ttsSession.togglePlayPause();
       return;
     }
   };
@@ -1329,6 +1314,133 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     else if (action === 'toc') setShowTocDrawer(true);
   };
 
+  const findVisibleStartSegmentId = useCallback((): string | null => {
+    const isVertical = settings.readingMode === 'vertical';
+    const root = isVertical
+      ? proseRef.current
+      : (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null);
+    if (!root) return null;
+
+    const bounds = isVertical
+      ? scrollContainerRef.current?.getBoundingClientRect()
+      : (document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null)?.getBoundingClientRect();
+
+    const segEls = root.querySelectorAll('.bf-tts-seg[data-tts-seg]');
+    for (let i = 0; i < segEls.length; i++) {
+      const el = segEls[i] as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (!bounds) return el.getAttribute('data-tts-seg');
+      if (
+        rect.bottom >= bounds.top + 8 &&
+        rect.top <= bounds.bottom - 8 &&
+        rect.right >= bounds.left + 8 &&
+        rect.left <= bounds.right - 8
+      ) {
+        return el.getAttribute('data-tts-seg');
+      }
+    }
+    return segEls[0]?.getAttribute('data-tts-seg') || null;
+  }, [settings.readingMode]);
+
+  const ttsSession = useTtsSession({
+    book,
+    chapters,
+    chapterIndex,
+    processedChapterHtml: processedCurrentHtml,
+    settings,
+    onUpdateSettings,
+    onNavigateToChapter: jumpToChapter,
+    onToast: showToast,
+    findVisibleStartSegmentId,
+  });
+
+  const ttsHtmlActive =
+    ttsSession.panelVisible ||
+    ttsSession.status === 'speaking' ||
+    ttsSession.status === 'paused' ||
+    ttsSession.status === 'interrupted';
+
+  const effectiveChapterHtml = ttsHtmlActive
+    ? ttsSession.preparedChapter.markedHtml
+    : processedCurrentHtml;
+
+  // Apply non-destructive DOM highlight & auto-scroll/page follow for active spoken segment
+  useEffect(() => {
+    const containers = [
+      proseRef.current,
+      document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null,
+    ].filter(Boolean) as HTMLElement[];
+
+    for (const c of containers) {
+      c.querySelectorAll('.bf-tts-seg[data-tts-active="true"]').forEach((node) => {
+        node.removeAttribute('data-tts-active');
+      });
+    }
+
+    const activeId = ttsSession.activeSegmentId;
+    if (!activeId) return;
+
+    const escapedId = activeId.replace(/["\\]/g, '\\$&');
+    const matchedEls: HTMLElement[] = [];
+    for (const c of containers) {
+      c.querySelectorAll(`.bf-tts-seg[data-tts-seg="${escapedId}"]`).forEach((node) => {
+        node.setAttribute('data-tts-active', 'true');
+        matchedEls.push(node as HTMLElement);
+      });
+    }
+
+    const primaryEl = matchedEls[0];
+    if (!primaryEl) return;
+
+    const shouldFollow =
+      settings.tts.autoScrollFollow &&
+      ttsSession.status === 'speaking' &&
+      Date.now() - lastManualScrollAtRef.current > 4500;
+    if (!shouldFollow) return;
+
+    if (settings.readingMode === 'vertical') {
+      const containerRect = scrollContainerRef.current?.getBoundingClientRect();
+      const elRect = primaryEl.getBoundingClientRect();
+      if (
+        !containerRect ||
+        elRect.top < containerRect.top + 48 ||
+        elRect.bottom > containerRect.bottom - 120
+      ) {
+        primaryEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+
+    const pagedActive = document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null;
+    const pagedSurface = document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null;
+    if (pagedActive && pagedSurface && pagedActive.contains(primaryEl)) {
+      const pageW = pagedSurface.clientWidth || pagedSurface.getBoundingClientRect().width;
+      if (pageW > 0) {
+        const rect = primaryEl.getClientRects()[0] || primaryEl.getBoundingClientRect();
+        const proseRect = pagedActive.getBoundingClientRect();
+        const targetPage = computeFragmentPageIndex({
+          elementLeft: rect.left,
+          proseLeft: proseRect.left,
+          pageWidth: pageW,
+          totalPages: pagedTotalPages,
+        });
+        if (targetPage !== pagedPageIndex) {
+          setPagedPageIndex(targetPage);
+        }
+      }
+    }
+  }, [
+    ttsSession.activeSegmentId,
+    ttsSession.status,
+    effectiveChapterHtml,
+    chapterIndex,
+    settings.readingMode,
+    settings.tts.autoScrollFollow,
+    pagedTotalPages,
+    pagedPageIndex,
+  ]);
+
   const executeTapZoneAction = useCallback(
     (action: TapZoneAction) => {
       if (action === 'toggleChrome') {
@@ -1341,9 +1453,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       else if (action === 'bookmarks') handleToggleBookmark();
       else if (action === 'toc') setShowTocDrawer(true);
       else if (action === 'options') openSettingsTab('visual');
-      else if (action === 'tts') startOrToggleTts();
+      else if (action === 'tts') void ttsSession.togglePlayPause();
     },
-    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, startOrToggleTts]
+    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, ttsSession]
   );
 
   const handleUpdateExistingHighlight = useCallback(
@@ -1377,13 +1489,42 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     [chapters, searchQuery, glossaryRules]
   );
 
-  const customFontMatch = settings.customFonts.find((cf) => cf.id === settings.fontFamily);
-  const activeFontStack: string | null =
-    !settings.fontFamily || settings.fontFamily === 'epub-default'
-      ? null
-      : customFontMatch
-        ? `"BF_${customFontMatch.id}", serif`
-        : `"${settings.fontFamily.replace(/["\\]/g, '')}", sans-serif`;
+  const bookHasEmbeddedFonts = useMemo(() => bookHasRealEmbeddedFonts(book), [book]);
+  const fontResolution = useMemo(
+    () =>
+      resolveEffectiveFontSelection({
+        fontFamily: settings.fontFamily,
+        usePublisherStyles: settings.usePublisherStyles,
+        bookHasEmbeddedFonts,
+        customFonts: settings.customFonts,
+      }),
+    [settings.fontFamily, settings.usePublisherStyles, bookHasEmbeddedFonts, settings.customFonts]
+  );
+  const activeFontStack = fontResolution.activeFontStack;
+  const fontSourceTag =
+    activeFontStack === null
+      ? 'epub-embedded'
+      : fontResolution.appliedDefaultHelvetica
+        ? 'default-helvetica'
+        : settings.customFonts.some((cf) => cf.id === settings.fontFamily)
+          ? 'custom-upload'
+          : fontResolution.preset
+            ? 'curated-preset'
+            : 'device-font';
+
+  // Load selected Google Font once per family selection and cache globally across chapters
+  useEffect(() => {
+    if (!fontResolution.familyToLoad) return;
+    let cancelled = false;
+    ensureReadingFontLoaded(fontResolution.familyToLoad).then(() => {
+      if (!cancelled) {
+        setFontReadyTick((t) => t + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fontResolution.familyToLoad]);
 
   const runtimeEmbeddedCss = useMemo(
     () =>
@@ -1398,13 +1539,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
   const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
-  const effectiveFontWeight =
-    typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
-      ? settings.fontWeight
-      : settings.fontWeightBold
-        ? 700
-        : 400;
-  const hasCustomWeight = effectiveFontWeight !== 400;
+  const weightResolution = useMemo(
+    () =>
+      resolveEffectiveBodyWeight({
+        requestedWeight: settings.fontWeight,
+        fontWeightBold: settings.fontWeightBold,
+        preset: fontResolution.preset,
+      }),
+    [settings.fontWeight, settings.fontWeightBold, fontResolution.preset]
+  );
+  const effectiveFontWeight = weightResolution.effectiveWeight;
+  const hasCustomWeight = weightResolution.hasCustomWeight;
 
   const verticalProseClasses = [
     'bookflow-reader-prose bf-vertical-prose bf-chapter-enter mx-auto max-w-2xl',
@@ -1413,6 +1558,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
     hasCustomWeight ? 'bf-custom-weight' : '',
+    weightResolution.isNativeWeight ? 'bf-no-synth-weight' : '',
     settings.fontWeightBold && !hasCustomWeight ? 'bf-bold' : '',
     settings.fontItalic ? 'bf-italic' : '',
     settings.fontUnderline ? 'bf-underline' : '',
@@ -1563,9 +1709,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {showChrome && (
         <header
           data-testid="reader-top-bar"
-          className="fixed top-0 inset-x-0 z-40 h-14 px-2 sm:px-4 flex items-center justify-between gap-2 backdrop-blur-md border-b transition-opacity duration-150"
+          className="fixed top-0 inset-x-0 z-40 h-14 px-2 sm:px-4 flex items-center justify-between gap-2 border-b"
           style={{
-            backgroundColor: `${activeTheme.surfaceColor}E6`,
+            backgroundColor: `${activeTheme.surfaceColor}F7`,
             borderColor: activeTheme.borderColor,
             color: activeTheme.textColor,
             height: 'calc(3.5rem + var(--bf-safe-top))',
@@ -1579,7 +1725,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               aria-label="Back to library"
               onClick={onBackToLibrary}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10 transition"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
@@ -1594,7 +1740,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               aria-label="Search in book"
               onClick={() => setShowSearchBar((s) => !s)}
-              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10"
             >
               <Search className="h-4 w-4" />
             </button>
@@ -1602,7 +1748,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               aria-label="EPUB image gallery"
               onClick={() => setShowGalleryModal(true)}
-              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10"
             >
               <Images className="h-4 w-4" />
             </button>
@@ -1610,7 +1756,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               type="button"
               aria-label={currentBookmark ? 'Remove bookmark' : 'Add bookmark'}
               onClick={handleToggleBookmark}
-              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+              className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10"
             >
               {currentBookmark ? (
                 <BookmarkCheck className="h-4 w-4" style={{ color: activeTheme.accentColor }} />
@@ -1623,7 +1769,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 type="button"
                 aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
                 onClick={toggleFullscreen}
-                className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+                className="min-h-[42px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-white/10"
               >
                 {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
@@ -1635,7 +1781,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 aria-expanded={showOverflowMenu}
                 data-testid="reader-overflow-btn"
                 onClick={() => setShowOverflowMenu((v) => !v)}
-                className="min-h-[42px] min-w-[38px] flex items-center justify-center rounded-xl hover:bg-white/10 transition"
+                className="min-h-[42px] min-w-[38px] flex items-center justify-center rounded-xl hover:bg-white/10"
               >
                 <MoreVertical className="h-4 w-4" />
               </button>
@@ -1649,11 +1795,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => startOrToggleTts()}
+                    data-testid="overflow-speak-tts-btn"
+                    onClick={() => {
+                      if (ttsSession.panelVisible && ttsSession.status === 'speaking') {
+                        void ttsSession.pauseTts('user');
+                      } else if (ttsSession.panelVisible) {
+                        void ttsSession.stopTts();
+                      } else {
+                        void ttsSession.startOrResumeTts({ fromVisible: true });
+                      }
+                    }}
                     className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left font-medium bf-ui-accent"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
-                    {ttsActive ? 'Stop Speak (TTS)' : 'Speak (TTS)'}
+                    {ttsSession.panelVisible ? 'Close Speak (TTS)' : 'Speak (TTS)'}
                   </button>
                   <div className="my-1 border-t bf-ui-border" />
                   <button
@@ -1685,7 +1840,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {showSearchBar && (
         <div
           data-testid="reader-search-overlay"
-          className="fixed top-14 inset-x-0 z-40 border-b bf-ui-surface p-3 shadow-xl backdrop-blur-lg"
+          className="fixed top-14 inset-x-0 z-40 border-b bf-ui-surface p-3 shadow-xl"
           style={{
             top: 'calc(3.5rem + var(--bf-safe-top))',
             paddingLeft: 'max(0.75rem, var(--bf-safe-left))',
@@ -1778,6 +1933,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               ref={proseRef}
               lang={book.language || 'en'}
               data-testid="vertical-reader-prose"
+              data-active-font-family={fontResolution.displayLabel}
+              data-font-source={fontSourceTag}
+              data-effective-weight={effectiveFontWeight}
               onMouseDown={(e) => {
                 if (e.detail >= 2) {
                   e.preventDefault();
@@ -1785,15 +1943,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 }
               }}
               onPointerUp={(e) => {
-                if (e.detail < 2) window.setTimeout(inspectSelection, 20);
+                if (e.detail < 2) inspectSelection();
               }}
-              onTouchEnd={() => window.setTimeout(inspectSelection, 60)}
+              onTouchEnd={inspectSelectionImmediate}
               className={verticalProseClasses}
               style={{
                 paddingLeft: `${settings.marginLeft}px`,
                 paddingRight: `${settings.marginRight}px`,
                 paddingTop: `${settings.marginTop}px`,
                 paddingBottom: `${settings.marginBottom}px`,
+                fontFamily: activeFontStack || undefined,
                 fontSize: computedFontSize,
                 fontWeight: hasCustomWeight ? effectiveFontWeight : undefined,
                 fontStyle: settings.fontItalic ? 'italic' : undefined,
@@ -1834,7 +1993,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       ? `translate3d(0, ${Math.round(pullDistance * 0.42)}px, 0)`
                       : 'translate3d(0, 0, 0)',
               }}
-              dangerouslySetInnerHTML={{ __html: processedCurrentHtml }}
+              dangerouslySetInnerHTML={{ __html: effectiveChapterHtml }}
             />
           </div>
 
@@ -1853,7 +2012,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       ) : (
         /* Interactive Finger-Following Paged Mode */
         <InteractivePagedReader
-          currentChapterHtml={processedCurrentHtml}
+          currentChapterHtml={effectiveChapterHtml}
           prevChapterHtml={processedPrevHtml}
           nextChapterHtml={processedNextHtml}
           bookLanguage={book.language || 'en'}
@@ -1864,6 +2023,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           settings={settings}
           activeTheme={activeTheme}
           activeFontStack={activeFontStack}
+          effectiveWeightOverride={effectiveFontWeight}
+          hasCustomWeightOverride={hasCustomWeight}
+          isNativeWeight={weightResolution.isNativeWeight}
+          activeFontLabel={fontResolution.displayLabel}
+          fontSourceTag={fontSourceTag}
+          fontReadyTick={fontReadyTick}
           textureClass={textureClass}
           showChrome={showChrome}
           isModalOpen={Boolean(
@@ -1906,7 +2071,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           onTapAnnotation={handleTapAnnotationById}
           onTapLink={handleChapterLinkClick}
           onUpdateRulerY={(y) => setRulerYPercent(y)}
-          onInspectSelection={() => window.setTimeout(inspectSelection, 20)}
+          onInspectSelection={inspectSelectionImmediate}
           onEdgeSwipeUpdate={(hud) => setEdgeGestureHud(hud)}
           onUpdateSettings={onUpdateSettings}
           onExecuteTapAction={executeTapZoneAction}
@@ -2013,7 +2178,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {/* Auto-Scroll Floating Controls */}
       {settings.autoScrollEnabled && settings.readingMode === 'vertical' && (
         <div
-          className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-2.5 py-1 text-xs bf-ui-text shadow-xl backdrop-blur-md"
+          className="fixed bottom-10 right-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-2.5 py-1 text-xs bf-ui-text shadow-xl"
           style={{
             bottom: 'calc(2.5rem + var(--bf-safe-bottom))',
             right: 'calc(1rem + var(--bf-safe-right))',
@@ -2031,55 +2196,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </div>
       )}
 
-      {/* Offline Web Speech Read Aloud (TTS) Bar */}
-      {ttsActive && (
-        <div
-          data-testid="tts-bar"
-          className="fixed bottom-10 left-4 z-30 flex items-center gap-1.5 rounded-full border bf-ui-surface px-3 py-1.5 text-xs shadow-xl backdrop-blur-md"
-          style={{
-            bottom: 'calc(2.5rem + var(--bf-safe-bottom))',
-            left: 'calc(1rem + var(--bf-safe-left))',
-          }}
-        >
-          <Volume2 className="h-3.5 w-3.5 bf-ui-accent" />
-          <button
-            type="button"
-            aria-label={ttsPaused ? 'Resume speech' : 'Pause speech'}
-            onClick={() => {
-              if (!('speechSynthesis' in window)) return;
-              if (ttsPaused) {
-                window.speechSynthesis.resume();
-                setTtsPaused(false);
-              } else {
-                window.speechSynthesis.pause();
-                setTtsPaused(true);
-              }
-            }}
-            className="h-7 w-7 flex items-center justify-center rounded-full bf-ui-hover"
-          >
-            {ttsPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Cycle speech rate"
-            onClick={() => {
-              const nextRate = ttsRate === 1 ? 1.25 : ttsRate === 1.25 ? 1.5 : 1;
-              setTtsRate(nextRate);
-              startOrToggleTts(nextRate);
-            }}
-            className="px-1.5 py-0.5 rounded bf-ui-input text-[11px] font-mono tabular-nums"
-          >
-            {ttsRate}x
-          </button>
-          <button
-            type="button"
-            aria-label="Stop speech"
-            onClick={stopTts}
-            className="h-7 w-7 flex items-center justify-center rounded-full hover:bg-rose-500/20 text-rose-400"
-          >
-            <Square className="h-3 w-3 fill-current" />
-          </button>
-        </div>
+      {/* Audiobook Text-to-Speech Playback Panel */}
+      {ttsSession.panelVisible && (
+        <TtsPlaybackPanel
+          bookTitle={book.title}
+          chapterTitle={currentChapter?.title || `Chapter ${chapterIndex + 1}`}
+          chapterIndex={chapterIndex}
+          totalChapters={chapters.length}
+          ttsSession={ttsSession}
+          showChrome={showChrome}
+          onOpenTtsSettings={() => openSettingsTab('tts')}
+        />
       )}
 
       {/* Edge Swipe Brightness / Font Size HUD */}
@@ -2093,9 +2220,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {showChrome && (
         <div
           data-testid="reader-bottom-bar"
-          className="fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md px-3 py-2.5 space-y-2"
+          className="fixed bottom-0 inset-x-0 z-40 border-t px-3 py-2.5 space-y-2"
           style={{
-            backgroundColor: `${activeTheme.surfaceColor}F0`,
+            backgroundColor: `${activeTheme.surfaceColor}F7`,
             borderColor: activeTheme.borderColor,
             color: activeTheme.textColor,
             paddingBottom: 'calc(0.625rem + var(--bf-safe-bottom))',
@@ -2137,7 +2264,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <button
               type="button"
               onClick={() => setShowTocDrawer(true)}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10 transition"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10"
             >
               <List className="h-4 w-4" />
               <span>Contents</span>
@@ -2150,7 +2277,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   readingMode: settings.readingMode === 'vertical' ? 'paged' : 'vertical',
                 })
               }
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10 transition"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10"
             >
               <span className="text-xs font-bold">
                 {settings.readingMode === 'vertical' ? 'Scroll' : 'Paged'}
@@ -2168,7 +2295,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   backgroundTextureOpacity: targetPreset?.textureOpacity ?? settings.backgroundTextureOpacity,
                 });
               }}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10 transition"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10"
             >
               {activeTheme.isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               <span>{activeTheme.isDark ? 'Day' : 'Night'}</span>
@@ -2176,7 +2303,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <button
               type="button"
               onClick={() => setShowGlossaryDrawer(true)}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10 transition"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10"
             >
               <Replace className="h-4 w-4" />
               <span>Glossary</span>
@@ -2184,7 +2311,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <button
               type="button"
               onClick={() => openSettingsTab('visual')}
-              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10 transition"
+              className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl hover:bg-white/10"
             >
               <SlidersHorizontal className="h-4 w-4" />
               <span>Options</span>
@@ -2230,6 +2357,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               color,
               existing: matchingSelectionAnnotation,
             });
+          }}
+          onSpeakSelection={(text) => {
+            void ttsSession.startFromSelectedText(text);
           }}
           onOpenReplaceTerm={(term) => {
             setSelectionState(null);
@@ -2326,6 +2456,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <ReaderSettingsSheet
           settings={settings}
           bookEpubFonts={book.epubFontFamilies || []}
+          bookHasEmbeddedFonts={bookHasEmbeddedFonts}
+          bookLanguage={book.language}
+          ttsSession={ttsSession}
           initialTab={settingsInitialTab}
           onUpdate={onUpdateSettings}
           onClose={() => setShowSettingsSheet(false)}
@@ -2408,7 +2541,25 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           chapterWordCounts={chapterWordCounts}
           onUpdateBook={onUpdateBook}
           onUpdateStats={onUpdateStats}
+          onRequestRemove={onRemoveBook ? () => setConfirmRemoveOpen(true) : undefined}
           onClose={() => setShowBookInfoModal(false)}
+        />
+      )}
+
+      {/* Confirm Removing Currently Open Book */}
+      {confirmRemoveOpen && onRemoveBook && (
+        <RemoveBookModal
+          book={book}
+          isCurrentlyOpen
+          onConfirm={async () => {
+            await ttsSession.stopTts();
+            if (document.fullscreenElement) {
+              exitFullscreen();
+            }
+            await onRemoveBook(book.id);
+            setConfirmRemoveOpen(false);
+          }}
+          onClose={() => setConfirmRemoveOpen(false)}
         />
       )}
 

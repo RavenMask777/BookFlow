@@ -9,10 +9,16 @@ import {
   ImagePlus,
   RotateCcw,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { BookRecord, BookStats, ReadingProgress } from '../types/bookflow';
 import { estimateRemainingReadingMinutes, isSafeImageUrl } from '../utils/readerFeatures';
+import {
+  EMPTY_BOOK_DESCRIPTION,
+  formatBookDescription,
+  splitDescriptionParagraphs,
+} from '../utils/bookDescription';
 
 interface BookInfoModalProps {
   book: BookRecord;
@@ -22,6 +28,7 @@ interface BookInfoModalProps {
   onUpdateBook: (book: BookRecord) => void;
   onUpdateStats: (stats: BookStats) => void;
   onOpenBook?: (book: BookRecord) => void;
+  onRequestRemove?: (book: BookRecord) => void;
   onClose: () => void;
 }
 
@@ -48,16 +55,19 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
   onUpdateBook,
   onUpdateStats,
   onOpenBook,
+  onRequestRemove,
   onClose,
 }) => {
   const coverInputRef = useRef<HTMLInputElement>(null);
   const [editingMetadata, setEditingMetadata] = useState(false);
+  const formattedDescription = formatBookDescription(book.description);
+  const descriptionParagraphs = splitDescriptionParagraphs(book.description);
   const [draftTitle, setDraftTitle] = useState(book.title);
   const [draftAuthor, setDraftAuthor] = useState(book.author);
   const [draftCategory, setDraftCategory] = useState(book.category || '');
   const [draftSeries, setDraftSeries] = useState(book.series || '');
   const [draftTags, setDraftTags] = useState((book.tags || []).join(', '));
-  const [draftDesc, setDraftDesc] = useState(book.description || '');
+  const [draftDesc, setDraftDesc] = useState(formattedDescription);
 
   const currentStats: BookStats = stats || {
     bookId: book.id,
@@ -136,7 +146,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div
@@ -161,7 +171,7 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                   setDraftCategory(book.category || '');
                   setDraftSeries(book.series || '');
                   setDraftTags((book.tags || []).join(', '));
-                  setDraftDesc(book.description || '');
+                  setDraftDesc(formattedDescription);
                 }
                 setEditingMetadata((v) => !v);
               }}
@@ -410,11 +420,20 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
                 </div>
               )}
 
-              {book.description && (
-                <p className="text-xs bf-ui-text leading-relaxed bf-ui-card border rounded-xl p-3">
-                  {book.description}
-                </p>
-              )}
+              <div
+                data-testid="book-info-description"
+                className="text-xs leading-relaxed bf-ui-card border rounded-xl p-3 space-y-2"
+              >
+                {descriptionParagraphs.length > 0 ? (
+                  descriptionParagraphs.map((paragraph, idx) => (
+                    <p key={idx} className="bf-ui-text whitespace-pre-line">
+                      {paragraph}
+                    </p>
+                  ))
+                ) : (
+                  <p className="bf-ui-muted italic">{EMPTY_BOOK_DESCRIPTION}</p>
+                )}
+              </div>
 
               {/* Reading Statistics Grid */}
               <div className="rounded-xl border bf-ui-card p-3.5 space-y-3">
@@ -536,18 +555,36 @@ export const BookInfoModal: React.FC<BookInfoModalProps> = ({
           />
         </div>
 
-        {onOpenBook && !editingMetadata && (
-          <div className="px-4 py-3 border-t bf-ui-border bf-ui-card rounded-none flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenBook(book);
-              }}
-              className="min-h-[44px] w-full sm:w-auto px-6 bf-ui-primary-btn text-xs font-semibold transition"
-            >
-              Read Book
-            </button>
+        {!editingMetadata && (onOpenBook || onRequestRemove) && (
+          <div className="px-4 py-3 border-t bf-ui-border bf-ui-card rounded-none flex flex-wrap items-center justify-between gap-2">
+            {onRequestRemove ? (
+              <button
+                type="button"
+                data-testid="book-info-remove-btn"
+                onClick={() => {
+                  onClose();
+                  onRequestRemove(book);
+                }}
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove from Library
+              </button>
+            ) : (
+              <span />
+            )}
+            {onOpenBook && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenBook(book);
+                }}
+                className="min-h-[44px] flex-1 sm:flex-none px-6 bf-ui-primary-btn text-xs font-semibold transition"
+              >
+                Read Book
+              </button>
+            )}
           </div>
         )}
       </div>

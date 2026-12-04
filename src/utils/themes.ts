@@ -1,5 +1,18 @@
-import { ReaderSettings, ReaderTheme } from '../types/bookflow';
+import { ReaderSettings, ReaderTheme, TtsSettings } from '../types/bookflow';
 import { DEFAULT_UI_THEME, resolveUiTheme } from './uiThemes';
+
+export const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  engineId: 'system',
+  voiceUri: '',
+  language: 'auto',
+  rate: 1.0,
+  pitch: 1.0,
+  highlightSpokenText: true,
+  autoScrollFollow: true,
+  resumeAfterCallPolicy: 'auto',
+  defaultSleepTimerMinutes: 0,
+  usePerBookOverrides: true,
+};
 
 export const HIGHLIGHT_SWATCHES = [
   { id: 'sage', label: 'Sage Green', hex: '#A5C48D', textBg: 'rgba(165, 196, 141, 0.28)' },
@@ -198,6 +211,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
     tapRightAction: 'bookmarks',
   },
   uiTheme: DEFAULT_UI_THEME,
+  tts: DEFAULT_TTS_SETTINGS,
 };
 
 export function resolveActiveTheme(settings: ReaderSettings): ReaderTheme {
@@ -218,6 +232,7 @@ export function sanitizeReaderSettings(
       ...DEFAULT_READER_SETTINGS,
       statusBar: { ...DEFAULT_READER_SETTINGS.statusBar },
       uiTheme: resolveUiTheme(DEFAULT_READER_SETTINGS.uiTheme),
+      tts: { ...DEFAULT_TTS_SETTINGS },
     };
   }
 
@@ -323,5 +338,38 @@ export function sanitizeReaderSettings(
       margin: Math.round(clampNumber(rawStatus?.margin, 0, 48, d.statusBar.margin)),
     },
     uiTheme: resolveUiTheme(raw.uiTheme),
+    tts: (() => {
+      const rawTts = raw.tts && typeof raw.tts === 'object' ? raw.tts : undefined;
+      return {
+        engineId:
+          typeof rawTts?.engineId === 'string' && rawTts.engineId.trim()
+            ? rawTts.engineId.trim()
+            : DEFAULT_TTS_SETTINGS.engineId,
+        voiceUri: typeof rawTts?.voiceUri === 'string' ? rawTts.voiceUri : DEFAULT_TTS_SETTINGS.voiceUri,
+        language:
+          typeof rawTts?.language === 'string' && rawTts.language.trim()
+            ? rawTts.language.trim()
+            : DEFAULT_TTS_SETTINGS.language,
+        rate: Number(clampNumber(rawTts?.rate, 0.5, 2.5, DEFAULT_TTS_SETTINGS.rate).toFixed(2)),
+        pitch: Number(clampNumber(rawTts?.pitch, 0.5, 2.0, DEFAULT_TTS_SETTINGS.pitch).toFixed(2)),
+        highlightSpokenText:
+          typeof rawTts?.highlightSpokenText === 'boolean'
+            ? rawTts.highlightSpokenText
+            : DEFAULT_TTS_SETTINGS.highlightSpokenText,
+        autoScrollFollow:
+          typeof rawTts?.autoScrollFollow === 'boolean'
+            ? rawTts.autoScrollFollow
+            : DEFAULT_TTS_SETTINGS.autoScrollFollow,
+        resumeAfterCallPolicy:
+          rawTts?.resumeAfterCallPolicy === 'manual' ? 'manual' : DEFAULT_TTS_SETTINGS.resumeAfterCallPolicy,
+        defaultSleepTimerMinutes: Math.round(
+          clampNumber(rawTts?.defaultSleepTimerMinutes, 0, 180, DEFAULT_TTS_SETTINGS.defaultSleepTimerMinutes)
+        ),
+        usePerBookOverrides:
+          typeof rawTts?.usePerBookOverrides === 'boolean'
+            ? rawTts.usePerBookOverrides
+            : DEFAULT_TTS_SETTINGS.usePerBookOverrides,
+      };
+    })(),
   };
 }

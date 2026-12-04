@@ -7,18 +7,15 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
-  FileUp,
   Grid3X3,
   Minus,
   Palette,
   PanelBottom,
   Plus,
-  RefreshCw,
   RotateCcw,
-  Search,
   Trash2,
   Type,
-  Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -39,29 +36,29 @@ import {
   resolveActiveTheme,
 } from '../utils/themes';
 import { resetTypographyToEpubOriginal } from '../utils/uiThemes';
-import {
-  DeviceFontEntry,
-  enumerateDeviceFonts,
-  supportsLocalFontAccessApi,
-} from '../utils/deviceFonts';
+import { DeviceFontEntry, enumerateDeviceFonts } from '../utils/deviceFonts';
 import {
   BACKGROUND_TEXTURE_PRESETS,
   clampFontSizeInt,
   isSafeImageUrl,
-  isValidFontBinary,
   toggleBackgroundPreset,
-  toggleFontFamily,
   toggleTextAlign,
 } from '../utils/readerFeatures';
+import { findCuratedReadingFont, resolveEffectiveBodyWeight } from '../utils/readingFonts';
 import { ColorPickerModal } from './ColorPickerModal';
-import { UiToggleSwitch } from './UiToggleSwitch';
+import { FontLibraryPicker } from './FontLibraryPicker';
 import { FontSizeScrollWheel } from './FontSizeScrollWheel';
+import { TtsSessionController, TtsSettingsTab } from './TtsSettingsTab';
+import { UiToggleSwitch } from './UiToggleSwitch';
 
-export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control';
+export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control' | 'tts';
 
 interface ReaderSettingsSheetProps {
   settings: ReaderSettings;
   bookEpubFonts?: string[];
+  bookHasEmbeddedFonts?: boolean;
+  bookLanguage?: string;
+  ttsSession?: TtsSessionController | null;
   initialTab?: SettingsTabId;
   onUpdate: (next: ReaderSettings) => void;
   onClose: () => void;
@@ -118,6 +115,7 @@ interface CompactSliderRowProps {
   step: number;
   onChange: (next: number) => void;
   testId?: string;
+  disabled?: boolean;
 }
 
 const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
@@ -129,15 +127,17 @@ const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
   step,
   onChange,
   testId,
+  disabled = false,
 }) => {
   const stepValue = (delta: number) => {
+    if (disabled) return;
     const raw = value + delta;
     const clamped = Math.min(max, Math.max(min, Number(raw.toFixed(4))));
     onChange(clamped);
   };
 
   return (
-    <div className="space-y-1">
+    <div className={`space-y-1 ${disabled ? 'opacity-50' : ''}`}>
       <div className="flex items-center justify-between text-xs">
         <span className="bf-ui-text font-medium">{label}</span>
         <span className="font-mono tabular-nums bf-ui-accent font-semibold">{valueText}</span>
@@ -146,8 +146,9 @@ const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
         <button
           type="button"
           aria-label={`Decrease ${label}`}
+          disabled={disabled}
           onClick={() => stepValue(-step)}
-          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition"
+          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Minus className="h-3 w-3" />
         </button>
@@ -159,14 +160,18 @@ const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
           max={max}
           step={step}
           value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="bf-slider flex-1"
+          disabled={disabled}
+          onChange={(e) => {
+            if (!disabled) onChange(Number(e.target.value));
+          }}
+          className="bf-slider flex-1 disabled:cursor-not-allowed"
         />
         <button
           type="button"
           aria-label={`Increase ${label}`}
+          disabled={disabled}
           onClick={() => stepValue(step)}
-          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition"
+          className="h-7 w-7 rounded-lg bf-ui-input border flex items-center justify-center bf-ui-muted hover:bf-ui-accent bf-ui-hover shrink-0 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Plus className="h-3 w-3" />
         </button>
@@ -178,11 +183,17 @@ const CompactSliderRow: React.FC<CompactSliderRowProps> = ({
 export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   settings,
   bookEpubFonts = [],
+  bookHasEmbeddedFonts = false,
+  bookLanguage,
+  ttsSession,
   initialTab = 'visual',
   onUpdate,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [colorModalTarget, setColorModalTarget] = useState<
     null | { key: 'bgColor' | 'textColor' | 'accentColor' | 'footerColor'; label: string; value: string }
   >(null);
@@ -201,13 +212,9 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
 
   const [deviceFonts, setDeviceFonts] = useState<DeviceFontEntry[]>([]);
   const [showFontPicker, setShowFontPicker] = useState(false);
-  const [fontSearch, setFontSearch] = useState('');
   const [isScanningFonts, setIsScanningFonts] = useState(false);
-  const [isFontDragging, setIsFontDragging] = useState(false);
-  const [fontUploadError, setFontUploadError] = useState<string | null>(null);
   const [bgUploadError, setBgUploadError] = useState<string | null>(null);
 
-  const fontFileInputRef = useRef<HTMLInputElement>(null);
   const bgImgInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -259,12 +266,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
       setIsScanningFonts(false);
     }
   };
-
-  const filteredDeviceFonts = useMemo(() => {
-    const q = fontSearch.trim().toLowerCase();
-    if (!q) return deviceFonts;
-    return deviceFonts.filter((entry) => entry.family.toLowerCase().includes(q));
-  }, [deviceFonts, fontSearch]);
 
   const allThemes = [...PRESET_THEMES, ...settings.customThemes];
 
@@ -398,70 +399,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
     });
   };
 
-  const processFontFile = async (file: File) => {
-    setFontUploadError(null);
-    if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) {
-      setFontUploadError('Please drop a .ttf, .otf, .woff, or .woff2 font file.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setFontUploadError('Font file exceeds the 10 MB offline storage limit.');
-      return;
-    }
-    try {
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      if (!isValidFontBinary(bytes)) {
-        setFontUploadError('Invalid or corrupted font file. Please choose a valid .ttf, .otf, .woff, or .woff2 font.');
-        return;
-      }
-      if (typeof FontFace !== 'undefined') {
-        const probe = new FontFace('BF_Validate_Probe', buf);
-        await probe.load();
-      }
-      const lower = file.name.toLowerCase();
-      const mime = lower.endsWith('.woff2')
-        ? 'font/woff2'
-        : lower.endsWith('.woff')
-          ? 'font/woff'
-          : lower.endsWith('.otf')
-            ? 'font/otf'
-            : 'font/ttf';
-      let binary = '';
-      const chunkSize = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-      }
-      const dataUrl = `data:${mime};base64,${btoa(binary)}`;
-      const fontName = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[_-]+/g, ' ').trim();
-      const newFont = {
-        id: `customfont_${Date.now()}`,
-        name: fontName || 'Custom Font',
-        dataUrl,
-      };
-      onUpdate({
-        ...settings,
-        customFonts: [...settings.customFonts, newFont],
-        fontFamily: newFont.id,
-      });
-    } catch {
-      setFontUploadError('Invalid or corrupted font file. Browser failed to decode font data.');
-    }
-  };
-
-  const handleImportFont = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) void processFontFile(file);
-    e.target.value = '';
-  };
-
-  const handleFontDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsFontDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) void processFontFile(file);
-  };
-
   const handleImportBgImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -513,73 +450,84 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         aria-modal="true"
         aria-label="Reader customization"
         data-testid="reader-settings-sheet"
-        className="w-full max-w-2xl mx-auto rounded-t-3xl border-t border-x bf-ui-sheet backdrop-blur-xl shadow-2xl max-h-[75vh] flex flex-col"
+        className="w-full max-w-2xl mx-auto rounded-t-3xl border-t border-x bf-ui-surface shadow-2xl max-h-[75vh] flex flex-col"
         style={{ paddingBottom: 'var(--bf-safe-bottom)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag Handle + 5 Moon+ Tabs */}
-        <div className="px-4 pt-2.5 pb-2 border-b bf-ui-border">
+        {/* Drag Handle + 6 Reader Tabs */}
+        <div className="px-3 sm:px-4 pt-2.5 pb-2 border-b bf-ui-border">
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-current opacity-25" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex-1 grid grid-cols-5 gap-0.5 rounded-xl bf-ui-input p-1">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex-1 grid grid-cols-6 gap-1 rounded-xl bf-ui-input p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('visual')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
                   activeTab === 'visual' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
-                <Type className="h-3 w-3 shrink-0" />
+                <Type className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Visual</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('theme')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
                   activeTab === 'theme' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
-                <Palette className="h-3 w-3 shrink-0" />
+                <Palette className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Themes</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('statusbar')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
                   activeTab === 'statusbar' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
-                <PanelBottom className="h-3 w-3 shrink-0" />
+                <PanelBottom className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Status</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('focus')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
                   activeTab === 'focus' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
-                <Eye className="h-3 w-3 shrink-0" />
+                <Eye className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Focus</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('control')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 rounded-lg px-0.5 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
                   activeTab === 'control' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
                 }`}
               >
-                <Grid3X3 className="h-3 w-3 shrink-0" />
+                <Grid3X3 className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Control</span>
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-tts"
+                onClick={() => setActiveTab('tts')}
+                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
+                  activeTab === 'tts' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
+                }`}
+              >
+                <Volume2 className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
+                <span>TTS</span>
               </button>
             </div>
             <button
               type="button"
               aria-label="Close settings"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover transition shrink-0"
+              className="min-h-[38px] min-w-[34px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl bf-ui-muted bf-ui-hover shrink-0"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
           </div>
         </div>
@@ -664,10 +612,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   >
                     <span className="text-xs font-semibold bf-ui-text">Font Name</span>
                     <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs bf-ui-accent font-medium truncate max-w-[175px]">
+                      <span
+                        data-testid="font-picker-current-label"
+                        className="text-xs bf-ui-accent font-medium truncate max-w-[185px]"
+                      >
                         {(() => {
                           if (!settings.fontFamily || settings.fontFamily === 'epub-default') {
-                            return 'EPUB Default';
+                            return bookHasEmbeddedFonts && settings.usePublisherStyles
+                              ? 'EPUB Default'
+                              : 'Helvetica (Default)';
                           }
                           const custom = settings.customFonts.find(
                             (cf) => cf.id === settings.fontFamily
@@ -684,238 +637,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   </button>
 
                   {showFontPicker && (
-                    <div className="px-3.5 pb-3.5 pt-2.5 border-t bf-ui-border space-y-3 bf-ui-input">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="inline-flex items-center gap-2 text-xs font-medium bf-ui-text cursor-pointer">
-                          <span>Load Book CSS</span>
-                          <UiToggleSwitch
-                            ariaLabel="Load Book CSS"
-                            checked={settings.usePublisherStyles}
-                            onChange={(checked) =>
-                              onUpdate({ ...settings, usePublisherStyles: checked })
-                            }
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          data-testid="reset-fonts-section-btn"
-                          onClick={() =>
-                            onUpdate({
-                              ...settings,
-                              fontFamily: DEFAULT_READER_SETTINGS.fontFamily,
-                              usePublisherStyles: DEFAULT_READER_SETTINGS.usePublisherStyles,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent whitespace-nowrap"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Reset
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        data-testid="font-epub-default-btn"
-                        aria-pressed={settings.fontFamily === 'epub-default' || !settings.fontFamily}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          onUpdate({ ...settings, fontFamily: 'epub-default' });
-                        }}
-                        className={`w-full rounded-xl border px-3 py-2 text-left transition flex items-center justify-between gap-2 ${
-                          settings.fontFamily === 'epub-default' || !settings.fontFamily
-                            ? 'bf-ui-option-active font-semibold'
-                            : 'bf-ui-option'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold bf-ui-text">
-                            EPUB Default (Publisher Font)
-                          </div>
-                          <div className="text-[10.5px] bf-ui-muted truncate">
-                            {bookEpubFonts.length > 0
-                              ? `Embedded: ${bookEpubFonts.join(', ')}`
-                              : "Uses EPUB's embedded @font-face & CSS"}
-                          </div>
-                        </div>
-                        {(settings.fontFamily === 'epub-default' || !settings.fontFamily) && (
-                          <Check className="h-4 w-4 bf-ui-accent shrink-0" />
-                        )}
-                      </button>
-
-                      {/* Drag & Drop Custom Font Importer */}
-                      <div
-                        data-testid="font-dropzone"
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setIsFontDragging(true);
-                        }}
-                        onDragLeave={() => setIsFontDragging(false)}
-                        onDrop={handleFontDrop}
-                        className={`rounded-xl border border-dashed p-2.5 transition flex items-center justify-between gap-3 ${
-                          isFontDragging ? 'bf-ui-option-active' : 'bf-ui-card'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Upload className="h-4 w-4 bf-ui-accent shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium bf-ui-text truncate">
-                              Import Custom Font
-                            </div>
-                            <div className="text-[10px] bf-ui-muted">
-                              .TTF, .OTF, .WOFF, .WOFF2
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => fontFileInputRef.current?.click()}
-                          className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border bf-ui-border bf-ui-input px-2.5 text-[11px] font-medium bf-ui-accent hover:border-[var(--ui-primary)] transition shrink-0"
-                        >
-                          <FileUp className="h-3.5 w-3.5" />
-                          Browse
-                        </button>
-                        <input
-                          ref={fontFileInputRef}
-                          type="file"
-                          accept=".ttf,.otf,.woff,.woff2"
-                          onChange={handleImportFont}
-                          className="hidden"
-                        />
-                      </div>
-
-                      {fontUploadError && (
-                        <p role="alert" className="text-[11px] font-medium text-rose-500">
-                          {fontUploadError}
-                        </p>
-                      )}
-
-                      {settings.customFonts.length > 0 && (
-                        <div className="grid grid-cols-2 gap-2">
-                          {settings.customFonts.map((cf) => {
-                            const selected = settings.fontFamily === cf.id;
-                            return (
-                              <div key={cf.id} className="relative">
-                                <button
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={(e) => {
-                                    e.currentTarget.blur();
-                                    onUpdate({
-                                      ...settings,
-                                      fontFamily: toggleFontFamily(settings.fontFamily, cf.id),
-                                    });
-                                  }}
-                                  style={{ fontFamily: `"BF_${cf.id}", serif` }}
-                                  className={`w-full min-h-[36px] rounded-xl border px-3 py-1.5 text-xs transition text-left pr-8 ${
-                                    selected ? 'bf-ui-option-active font-semibold' : 'bf-ui-option'
-                                  }`}
-                                >
-                                  <div className="truncate">{cf.name}</div>
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Remove font ${cf.name}`}
-                                  onClick={() =>
-                                    onUpdate({
-                                      ...settings,
-                                      customFonts: settings.customFonts.filter((f) => f.id !== cf.id),
-                                      fontFamily:
-                                        settings.fontFamily === cf.id
-                                          ? DEFAULT_READER_SETTINGS.fontFamily
-                                          : settings.fontFamily,
-                                    })
-                                  }
-                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center bf-ui-muted hover:text-rose-400"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Available Device Fonts */}
-                      <div className="space-y-2 pt-1 border-t bf-ui-border">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium bf-ui-muted">
-                            Device Fonts ({filteredDeviceFonts.length})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={handleScanSystemFonts}
-                            disabled={isScanningFonts}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium bf-ui-accent hover:underline disabled:opacity-50"
-                          >
-                            <RefreshCw className={`h-3 w-3 ${isScanningFonts ? 'animate-spin' : ''}`} />
-                            {supportsLocalFontAccessApi() ? 'Scan System' : 'Refresh'}
-                          </button>
-                        </div>
-
-                        <div className="relative">
-                          <Search className="h-3.5 w-3.5 bf-ui-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="search"
-                            aria-label="Filter available device fonts"
-                            value={fontSearch}
-                            onChange={(e) => setFontSearch(e.target.value)}
-                            placeholder="Filter fonts..."
-                            className="bf-ui-card w-full min-h-[34px] border bf-ui-border rounded-xl pl-8 pr-3 text-xs focus:outline-none"
-                          />
-                        </div>
-
-                        <div
-                          data-testid="device-fonts-list"
-                          className="max-h-40 overflow-y-auto rounded-xl border bf-ui-card bf-ui-border divide-y"
-                        >
-                          {filteredDeviceFonts.length === 0 ? (
-                            <div className="px-3 py-3 text-center text-[11px] bf-ui-muted">
-                              No matching fonts found.
-                            </div>
-                          ) : (
-                            filteredDeviceFonts.map((entry) => {
-                              const selected = settings.fontFamily === entry.family;
-                              const sourceLabel =
-                                entry.source === 'epub'
-                                  ? 'EPUB'
-                                  : entry.source === 'local-api'
-                                    ? 'System'
-                                    : 'Device';
-                              return (
-                                <button
-                                  key={`${entry.source}_${entry.family}`}
-                                  type="button"
-                                  aria-pressed={selected}
-                                  onClick={(e) => {
-                                    e.currentTarget.blur();
-                                    onUpdate({
-                                      ...settings,
-                                      fontFamily: toggleFontFamily(settings.fontFamily, entry.family),
-                                    });
-                                  }}
-                                  className={`w-full min-h-[36px] px-3 py-1.5 flex items-center justify-between gap-2 text-left transition ${
-                                    selected ? 'bf-ui-option-active font-semibold' : 'bf-ui-muted bf-ui-hover'
-                                  }`}
-                                >
-                                  <span
-                                    className="text-xs truncate"
-                                    style={{ fontFamily: `"${entry.family}", sans-serif` }}
-                                  >
-                                    {entry.family}
-                                  </span>
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bf-ui-input border bf-ui-border bf-ui-muted">
-                                      {sourceLabel}
-                                    </span>
-                                    {selected && <Check className="h-3.5 w-3.5 bf-ui-accent" />}
-                                  </div>
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                    <FontLibraryPicker
+                      settings={settings}
+                      bookEpubFonts={bookEpubFonts}
+                      bookHasEmbeddedFonts={bookHasEmbeddedFonts}
+                      deviceFonts={deviceFonts}
+                      isScanningFonts={isScanningFonts}
+                      onScanSystemFonts={handleScanSystemFonts}
+                      onUpdate={onUpdate}
+                    />
                   )}
                 </div>
               </div>
@@ -949,6 +679,16 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       : settings.fontWeightBold
                         ? 700
                         : 400;
+                  const activePreset = findCuratedReadingFont(
+                    settings.fontFamily === 'epub-default' && !bookHasEmbeddedFonts
+                      ? 'Helvetica'
+                      : settings.fontFamily
+                  );
+                  const resolvedWeightInfo = resolveEffectiveBodyWeight({
+                    requestedWeight: weight,
+                    fontWeightBold: settings.fontWeightBold,
+                    preset: activePreset,
+                  });
                   const weightNames: Record<number, string> = {
                     300: 'Light',
                     400: 'Regular',
@@ -957,12 +697,16 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                     700: 'Bold',
                     800: 'Heavy',
                   };
+                  const weightSuffix =
+                    resolvedWeightInfo.effectiveWeight !== weight && activePreset
+                      ? ` (Native ${resolvedWeightInfo.effectiveWeight})`
+                      : '';
                   return (
                     <div className="space-y-3">
                       <CompactSliderRow
                         label="Font Weight"
                         testId="font-weight-slider"
-                        valueText={`${weight} ${weightNames[weight] || ''}`.trim()}
+                        valueText={`${weight} ${weightNames[weight] || ''}${weightSuffix}`.trim()}
                         value={weight}
                         min={300}
                         max={800}
@@ -976,6 +720,36 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                           });
                         }}
                       />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { w: 400, label: '400 Regular' },
+                            { w: 500, label: '500 Medium' },
+                          ] as const
+                        ).map((presetBtn) => {
+                          const active = weight === presetBtn.w;
+                          return (
+                            <button
+                              key={presetBtn.w}
+                              type="button"
+                              data-testid={`weight-preset-${presetBtn.w}`}
+                              aria-pressed={active}
+                              onClick={() =>
+                                onUpdate({
+                                  ...settings,
+                                  fontWeight: presetBtn.w,
+                                  fontWeightBold: false,
+                                })
+                              }
+                              className={`min-h-[34px] rounded-lg border px-2.5 text-[11px] font-medium transition whitespace-nowrap ${
+                                active ? 'bf-ui-option-active font-semibold' : 'bf-ui-option'
+                              }`}
+                            >
+                              {presetBtn.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                       <CompactSliderRow
                         label="Font Scale"
                         testId="font-scale-slider"
@@ -1316,73 +1090,119 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                   })}
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold bf-ui-text">Page Flip Animation</span>
-                    <span className="bf-ui-accent capitalize">{settings.pageAnimation}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {PAGE_ANIM_CARDS.map((card) => {
-                      const active = settings.pageAnimation === card.id;
-                      return (
-                        <button
-                          key={card.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            onUpdate({ ...settings, pageAnimation: card.id });
-                          }}
-                          className={`rounded-xl border p-2 text-left transition flex flex-col gap-1.5 ${
-                            active ? 'bf-ui-option-active' : 'bf-ui-option'
+                {(() => {
+                  const isVerticalMode = settings.readingMode === 'vertical';
+                  return (
+                    <div
+                      className="space-y-2"
+                      data-testid="page-animation-controls"
+                      data-disabled={isVerticalMode ? 'true' : 'false'}
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span
+                          className={`font-semibold ${
+                            isVerticalMode ? 'bf-ui-muted' : 'bf-ui-text'
                           }`}
                         >
-                          <div className="h-11 w-full rounded bg-[#EAE1CE] relative overflow-hidden p-1.5 flex flex-col justify-between">
-                            <div className="space-y-1">
-                              <div className="h-1 w-4/5 rounded-full bg-slate-700/45" />
-                              <div className="h-1 w-3/5 rounded-full bg-slate-700/35" />
-                              <div className="h-1 w-full rounded-full bg-slate-700/30" />
-                            </div>
-                            {card.previewType === 'curl' && (
-                              <div
-                                className="absolute right-0 top-0 bottom-0 w-5 bg-gradient-to-l from-black/35 via-white/75 to-transparent"
-                                style={{ clipPath: 'polygon(100% 0, 0 100%, 100% 100%)' }}
-                              />
-                            )}
-                            {card.previewType === 'slide' && (
-                              <div className="absolute inset-y-0 left-1/2 w-0.5 bg-slate-700/40" />
-                            )}
-                            {card.previewType === 'cover' && (
-                              <div className="absolute inset-y-0 right-0 w-1/2 bg-[#F8F3E8] shadow-[-4px_0_8px_rgba(0,0,0,0.25)]" />
-                            )}
-                          </div>
-                          <div>
-                            <div
-                              className={`text-[11px] font-semibold leading-tight ${
-                                active ? 'bf-ui-text' : 'bf-ui-muted'
-                              }`}
-                            >
-                              {card.title}
-                            </div>
-                            <div className="text-[10px] bf-ui-muted leading-tight">{card.sub}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          Page Flip Animation
+                        </span>
+                        <span
+                          className={`capitalize ${
+                            isVerticalMode ? 'bf-ui-muted' : 'bf-ui-accent'
+                          }`}
+                        >
+                          {settings.pageAnimation}
+                        </span>
+                      </div>
 
-                  <div className="pt-1">
-                    <CompactSliderRow
-                      label="Animation Speed"
-                      valueText={`${settings.animationSpeedMs}ms`}
-                      value={settings.animationSpeedMs}
-                      min={120}
-                      max={650}
-                      step={20}
-                      onChange={(v) => onUpdate({ ...settings, animationSpeedMs: v })}
-                    />
-                  </div>
-                </div>
+                      {isVerticalMode && (
+                        <p
+                          data-testid="page-animation-disabled-note"
+                          className="text-[11px] bf-ui-muted rounded-lg border bf-ui-border bf-ui-input px-2.5 py-1.5"
+                        >
+                          Page animations are available in Horizontal Paged mode.
+                        </p>
+                      )}
+
+                      <div
+                        className={`grid grid-cols-3 gap-2 ${
+                          isVerticalMode ? 'opacity-50' : ''
+                        }`}
+                      >
+                        {PAGE_ANIM_CARDS.map((card) => {
+                          const active = settings.pageAnimation === card.id;
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              disabled={isVerticalMode}
+                              aria-disabled={isVerticalMode}
+                              aria-pressed={active}
+                              data-testid={`page-anim-card-${card.id}`}
+                              onClick={(e) => {
+                                e.currentTarget.blur();
+                                if (isVerticalMode) return;
+                                onUpdate({ ...settings, pageAnimation: card.id });
+                              }}
+                              className={`rounded-xl border p-2 text-left transition flex flex-col gap-1.5 ${
+                                active ? 'bf-ui-option-active' : 'bf-ui-option'
+                              } ${isVerticalMode ? 'cursor-not-allowed' : ''}`}
+                            >
+                              <div className="h-11 w-full rounded bg-[#EAE1CE] relative overflow-hidden p-1.5 flex flex-col justify-between">
+                                <div className="space-y-1">
+                                  <div className="h-1 w-4/5 rounded-full bg-slate-700/45" />
+                                  <div className="h-1 w-3/5 rounded-full bg-slate-700/35" />
+                                  <div className="h-1 w-full rounded-full bg-slate-700/30" />
+                                </div>
+                                {card.previewType === 'curl' && (
+                                  <div
+                                    className="absolute right-0 top-0 bottom-0 w-5 bg-gradient-to-l from-black/35 via-white/75 to-transparent"
+                                    style={{ clipPath: 'polygon(100% 0, 0 100%, 100% 100%)' }}
+                                  />
+                                )}
+                                {card.previewType === 'slide' && (
+                                  <div className="absolute inset-y-0 left-1/2 w-0.5 bg-slate-700/40" />
+                                )}
+                                {card.previewType === 'cover' && (
+                                  <div className="absolute inset-y-0 right-0 w-1/2 bg-[#F8F3E8] shadow-[-4px_0_8px_rgba(0,0,0,0.25)]" />
+                                )}
+                              </div>
+                              <div>
+                                <div
+                                  className={`text-[11px] font-semibold leading-tight ${
+                                    active ? 'bf-ui-text' : 'bf-ui-muted'
+                                  }`}
+                                >
+                                  {card.title}
+                                </div>
+                                <div className="text-[10px] bf-ui-muted leading-tight">
+                                  {card.sub}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="pt-1">
+                        <CompactSliderRow
+                          label="Animation Speed"
+                          testId="animation-speed-slider"
+                          disabled={isVerticalMode}
+                          valueText={`${settings.animationSpeedMs}ms`}
+                          value={settings.animationSpeedMs}
+                          min={120}
+                          max={650}
+                          step={20}
+                          onChange={(v) => {
+                            if (isVerticalMode) return;
+                            onUpdate({ ...settings, animationSpeedMs: v });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </>
           )}
@@ -2457,6 +2277,15 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
               </div>
             </div>
+          )}
+          {activeTab === 'tts' && (
+            <TtsSettingsTab
+              settings={settings}
+              onUpdateSettings={onUpdate}
+              ttsSession={ttsSession}
+              bookLanguage={bookLanguage}
+              onRequestCloseSheet={onClose}
+            />
           )}
         </div>
       </div>

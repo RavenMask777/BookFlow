@@ -211,6 +211,7 @@ function sanitizeDeclarations(
   body: string,
   options: {
     isRoot: boolean;
+    isParagraphOrBody?: boolean;
     stripDarkInk?: boolean;
     stripLightInk?: boolean;
   }
@@ -229,8 +230,20 @@ function sanitizeDeclarations(
     if (options.isRoot && ROOT_STRIPPED_PROP_RE.test(decl.prop)) {
       continue;
     }
-    const cleanVal = stripImportantFlag(decl.value);
+    let cleanVal = stripImportantFlag(decl.value);
     if (!cleanVal) continue;
+
+    // Avoid automatically rendering main body/paragraph text in Thin (100), ExtraLight (200), or Light (300)
+    if (/^font-weight$/i.test(decl.prop) && (options.isRoot || options.isParagraphOrBody)) {
+      const lowerWeight = cleanVal.toLowerCase();
+      const numericWeight = Number(lowerWeight);
+      if (
+        lowerWeight === 'lighter' ||
+        (Number.isFinite(numericWeight) && numericWeight > 0 && numericWeight < 400)
+      ) {
+        cleanVal = '400';
+      }
+    }
 
     if (/^color$/i.test(decl.prop) && !hasExplicitBackground) {
       if (options.stripDarkInk && isLowContrastDarkNeutralInk(cleanVal)) {
@@ -251,8 +264,8 @@ export function sanitizeAndScopeEpubCss(
   cssBaseDir: string,
   imageUrlByPath: Record<string, string>,
   fontUrlByPath: Record<string, string>
-): { css: string; fontFamilies: string[] } {
-  if (!rawCss || !rawCss.trim()) return { css: '', fontFamilies: [] };
+): { css: string; fontFamilies: string[]; hasEmbeddedFontFace: boolean } {
+  if (!rawCss || !rawCss.trim()) return { css: '', fontFamilies: [], hasEmbeddedFontFace: false };
 
   let cleaned = rawCss
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -293,6 +306,7 @@ export function sanitizeAndScopeEpubCss(
   );
 
   const fontFamilies: string[] = [];
+  let hasEmbeddedFontFace = false;
 
   const processBlocks = (cssText: string): string => {
     const blocks = splitTopLevelCssBlocks(cssText);
@@ -301,17 +315,26 @@ export function sanitizeAndScopeEpubCss(
     for (const block of blocks) {
       const lowerHeader = block.header.toLowerCase();
       if (lowerHeader.startsWith('@font-face')) {
-        const famMatch = block.body.match(
-          /font-family\s*:\s*(?:"([^"]+)"|'([^']+)'|([^;{}]+))/i
-        );
-        if (famMatch) {
-          const fam = (famMatch[1] ?? famMatch[2] ?? famMatch[3] ?? '').trim();
-          if (fam && !fontFamilies.includes(fam)) {
-            fontFamilies.push(fam);
+        // Only register & emit @font-face if src actually resolved to real embedded font binary data URLs
+        const hasRealEmbeddedSrc =
+          /src\s*:[^;{}]*url\(\s*["']?data:(?:font\/|application\/(?:font|x-font|vnd\.ms-fontobject|octet-stream))/i.test(
+            block.body
+          );
+        if (hasRealEmbeddedSrc) {
+          hasEmbeddedFontFace = true;
+          const famMatch = block.body.match(
+            /font-family\s*:\s*(?:"([^"]+)"|'([^']+)'|([^;{}]+))/i
+          );
+          if (famMatch) {
+            const fam = (famMatch[1] ?? famMatch[2] ?? famMatch[3] ?? '').trim();
+            if (fam && !fontFamilies.includes(fam)) {
+              fontFamilies.push(fam);
+            }
           }
-        }
-        if (block.body.includes('src:') || block.body.includes('src :')) {
-          localOut.push(`@font-face {\n${block.body}\n}`);
+          const withDisplaySwap = /font-display\s*:/i.test(block.body)
+            ? block.body
+            : `${block.body.trim().replace(/;?$/, ';')} font-display: swap;`;
+          localOut.push(`@font-face {\n${withDisplaySwap}\n}`);
         }
       } else if (lowerHeader.startsWith('@media') || lowerHeader.startsWith('@supports')) {
         const inner = processBlocks(block.body);
@@ -334,7 +357,10 @@ export function sanitizeAndScopeEpubCss(
         const childSelectors = rawSelectors.filter((s) => !isRootCssSelector(s));
 
         if (rootSelectors.length > 0) {
-          const rootDecls = sanitizeDeclarations(block.body, { isRoot: true });
+          const rootDecls = sanitizeDeclarations(block.body, {
+            isRoot: true,
+            isParagraphOrBody: true,
+          });
           const scopedRoot = Array.from(new Set(rootSelectors.map(scopeSingleSelector).filter(Boolean)));
           if (rootDecls && scopedRoot.length > 0) {
             localOut.push(`${scopedRoot.join(', ')} {\n${rootDecls}\n}`);
@@ -342,7 +368,13 @@ export function sanitizeAndScopeEpubCss(
         }
 
         if (childSelectors.length > 0) {
-          const childDecls = sanitizeDeclarations(block.body, { isRoot: false });
+          const targetsBodyText = childSelectors.some((s) =>
+            /^(?:\.bookflow-reader-prose\b.*\s)?(?:p|div|li|blockquote)(?:[.\s:#\[]|$)/i.test(s)
+          );
+          const childDecls = sanitizeDeclarations(block.body, {
+            isRoot: false,
+            isParagraphOrBody: targetsBodyText,
+          });
           const scopedChild = childSelectors.map(scopeSingleSelector).filter(Boolean);
           if (childDecls && scopedChild.length > 0) {
             localOut.push(`${scopedChild.join(', ')} {\n${childDecls}\n}`);
@@ -357,6 +389,7 @@ export function sanitizeAndScopeEpubCss(
   return {
     css: processBlocks(cleaned),
     fontFamilies,
+    hasEmbeddedFontFace,
   };
 }
 
@@ -403,6 +436,7 @@ export function sanitizeRuntimeEmbeddedCss(
         if (rootSelectors.length > 0) {
           const decls = sanitizeDeclarations(block.body, {
             isRoot: true,
+            isParagraphOrBody: true,
             stripDarkInk,
             stripLightInk,
           });
@@ -412,8 +446,14 @@ export function sanitizeRuntimeEmbeddedCss(
         }
 
         if (childSelectors.length > 0) {
+          const targetsBodyText = childSelectors.some((s) =>
+            /^(?:\.bookflow-reader-prose(?:\.bf-epub-css)?\s+)?(?:p|div|li|blockquote)(?:[.\s:#\[]|$)/i.test(
+              s
+            )
+          );
           const decls = sanitizeDeclarations(block.body, {
             isRoot: false,
+            isParagraphOrBody: targetsBodyText,
             stripDarkInk,
             stripLightInk: false,
           });

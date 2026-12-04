@@ -76,6 +76,7 @@ export interface BookRecord {
   language?: string;
   embeddedCss?: string;
   epubFontFamilies?: string[];
+  hasEmbeddedFonts?: boolean;
 }
 
 export interface BookStats {
@@ -193,6 +194,43 @@ export interface UiThemeConfig {
   colors: UiThemeColors;
 }
 
+export type TtsSleepTimerMode = 'off' | 'duration' | 'end-of-chapter';
+export type TtsResumeAfterCallPolicy = 'auto' | 'manual';
+
+export interface TtsSettings {
+  engineId: string;
+  voiceUri: string;
+  language: string;
+  rate: number;
+  pitch: number;
+  highlightSpokenText: boolean;
+  autoScrollFollow: boolean;
+  resumeAfterCallPolicy: TtsResumeAfterCallPolicy;
+  defaultSleepTimerMinutes: number;
+  usePerBookOverrides: boolean;
+}
+
+export interface TtsBookPreferences {
+  bookId: string;
+  useBookOverride: boolean;
+  engineId?: string;
+  voiceUri?: string;
+  language?: string;
+  rate?: number;
+  pitch?: number;
+  updatedAt: number;
+}
+
+export interface TtsBookProgress {
+  bookId: string;
+  chapterIndex: number;
+  segmentIndex: number;
+  segmentId: string;
+  chapterHref: string;
+  snippet: string;
+  updatedAt: number;
+}
+
 export interface ReaderSettings {
   readingMode: ReadingMode;
   pageAnimation: PageAnimation;
@@ -250,6 +288,7 @@ export interface ReaderSettings {
   contextMenuActions: ContextMenuActionId[];
   statusBar: StatusBarSettings;
   uiTheme: UiThemeConfig;
+  tts: TtsSettings;
 }
 
 export interface BookBackupPayload {
@@ -260,5 +299,7 @@ export interface BookBackupPayload {
   bookmarks: BookmarkItem[];
   glossary: GlossaryRule[];
   stats?: BookStats[];
+  ttsProgress?: TtsBookProgress[];
+  ttsPrefs?: TtsBookPreferences[];
   settings: ReaderSettings;
 }

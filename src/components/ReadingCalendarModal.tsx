@@ -89,7 +89,7 @@ export const ReadingCalendarModal: React.FC<ReadingCalendarModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-5"
       onClick={onClose}
     >
       <div

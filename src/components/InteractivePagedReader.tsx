@@ -21,6 +21,12 @@ interface InteractivePagedReaderProps {
   settings: ReaderSettings;
   activeTheme: ReaderTheme;
   activeFontStack: string | null;
+  effectiveWeightOverride?: number;
+  hasCustomWeightOverride?: boolean;
+  isNativeWeight?: boolean;
+  activeFontLabel?: string;
+  fontSourceTag?: string;
+  fontReadyTick?: number;
   textureClass: string;
   showChrome: boolean;
   isModalOpen?: boolean;
@@ -58,6 +64,12 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   settings,
   activeTheme,
   activeFontStack,
+  effectiveWeightOverride,
+  hasCustomWeightOverride,
+  isNativeWeight = false,
+  activeFontLabel,
+  fontSourceTag,
+  fontReadyTick = 0,
   textureClass,
   showChrome,
   isModalOpen = false,
@@ -218,6 +230,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     settings.fontFamily,
     settings.usePublisherStyles,
     activeFontStack,
+    effectiveWeightOverride,
+    hasCustomWeightOverride,
+    isNativeWeight,
+    fontReadyTick,
     onPagedTotalPagesChange,
   ]);
 
@@ -270,6 +286,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     settings.fontFamily,
     settings.usePublisherStyles,
     activeFontStack,
+    effectiveWeightOverride,
+    hasCustomWeightOverride,
+    isNativeWeight,
+    fontReadyTick,
   ]);
 
   useEffect(() => {
@@ -556,7 +576,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     }
 
     if (g.mode === 'select') {
-      window.setTimeout(onInspectSelection, 40);
+      onInspectSelection();
       return;
     }
 
@@ -682,12 +702,17 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   const hasAlignOverride = settings.textAlign && settings.textAlign !== 'epub-default';
   const computedFontSize = `${(settings.fontSize * settings.fontScale).toFixed(1)}px`;
   const effectiveFontWeight =
-    typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
-      ? settings.fontWeight
-      : settings.fontWeightBold
-        ? 700
-        : 400;
-  const hasCustomWeight = effectiveFontWeight !== 400;
+    typeof effectiveWeightOverride === 'number' && Number.isFinite(effectiveWeightOverride)
+      ? effectiveWeightOverride
+      : typeof settings.fontWeight === 'number' && Number.isFinite(settings.fontWeight)
+        ? settings.fontWeight
+        : settings.fontWeightBold
+          ? 700
+          : 400;
+  const hasCustomWeight =
+    typeof hasCustomWeightOverride === 'boolean'
+      ? hasCustomWeightOverride
+      : effectiveFontWeight !== 400;
 
   const sharedProseStyle: React.CSSProperties = useMemo(
     () => ({
@@ -698,6 +723,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       height: '100%',
       paddingLeft: `${layoutGeo.marginLeft}px`,
       paddingRight: `${layoutGeo.marginRight}px`,
+      fontFamily: activeFontStack || undefined,
       fontSize: computedFontSize,
       fontWeight: hasCustomWeight ? effectiveFontWeight : undefined,
       fontStyle: settings.fontItalic ? 'italic' : undefined,
@@ -753,6 +779,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     activeFontStack ? 'bf-force-font' : '',
     hasAlignOverride ? 'bf-align-override' : '',
     hasCustomWeight ? 'bf-custom-weight' : '',
+    isNativeWeight ? 'bf-no-synth-weight' : '',
     settings.fontWeightBold && !hasCustomWeight ? 'bf-bold' : '',
     settings.fontItalic ? 'bf-italic' : '',
     settings.fontUnderline ? 'bf-underline' : '',
@@ -900,6 +927,9 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         >
           <div
             data-testid="active-paged-prose"
+            data-active-font-family={activeFontLabel || 'EPUB Original'}
+            data-font-source={fontSourceTag || 'epub-embedded'}
+            data-effective-weight={effectiveFontWeight}
             lang={bookLanguage}
             className={`${proseClassNames} h-full`}
             style={{

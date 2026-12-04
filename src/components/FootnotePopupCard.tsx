@@ -34,7 +34,7 @@ export const FootnotePopupCard: React.FC<FootnotePopupCardProps> = ({
         aria-modal="true"
         aria-label={`Note ${footnote.label}`}
         data-testid="footnote-popup-card"
-        className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden transition-all"
+        className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden"
         style={{
           backgroundColor: theme.surfaceColor,
           borderColor: theme.borderColor,

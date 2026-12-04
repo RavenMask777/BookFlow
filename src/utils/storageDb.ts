@@ -9,6 +9,8 @@ import {
   GlossaryRule,
   ReaderSettings,
   ReadingProgress,
+  TtsBookPreferences,
+  TtsBookProgress,
 } from '../types/bookflow';
 import { DEFAULT_READER_SETTINGS, sanitizeReaderSettings } from './themes';
 import { resolveUiTheme } from './uiThemes';
@@ -16,7 +18,7 @@ import { resolveUiTheme } from './uiThemes';
 import { stripInlineEpubImagesFromHtml } from './imageAssetUrl';
 
 const DB_NAME = 'bookflow_offline_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 const STORES = [
   'books',
@@ -28,7 +30,16 @@ const STORES = [
   'glossary',
   'stats',
   'settings',
+  'tts_progress',
+  'tts_prefs',
 ] as const;
+
+const BOOK_ID_KEYED_STORES: ReadonlySet<StoreName> = new Set([
+  'progress',
+  'stats',
+  'tts_progress',
+  'tts_prefs',
+]);
 
 const BOOK_SCOPED_STORES: ReadonlySet<StoreName> = new Set([
   'chapters',
@@ -56,7 +67,7 @@ function openDb(): Promise<IDBDatabase> {
       for (const storeName of STORES) {
         let store: IDBObjectStore;
         if (!db.objectStoreNames.contains(storeName)) {
-          if (storeName === 'progress' || storeName === 'stats') {
+          if (BOOK_ID_KEYED_STORES.has(storeName)) {
             store = db.createObjectStore(storeName, { keyPath: 'bookId' });
           } else {
             store = db.createObjectStore(storeName, { keyPath: 'id' });
@@ -165,7 +176,7 @@ async function putManyToStore<T extends Record<string, unknown>>(
     }
     try {
       const existing = await getAllFromStore<T>(storeName);
-      const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
+      const key = BOOK_ID_KEYED_STORES.has(storeName) ? 'bookId' : 'id';
       const map = new Map<string, T>();
       for (const item of existing) map.set(String(item[key]), item);
       for (const item of items) map.set(String(item[key]), item);
@@ -187,59 +198,61 @@ function supportsLocalStorageMirror(storeName: StoreName): boolean {
 }
 
 async function deleteFromStore(storeName: StoreName, keyVal: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).delete(keyVal);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
+  if (typeof indexedDB === 'undefined') {
     const existing = await getAllFromStore<Record<string, unknown>>(storeName);
-    const key = storeName === 'progress' || storeName === 'stats' ? 'bookId' : 'id';
+    const key = BOOK_ID_KEYED_STORES.has(storeName) ? 'bookId' : 'id';
     const next = existing.filter((item) => String(item[key]) !== keyVal);
     localStorage.setItem(`bf_${storeName}`, JSON.stringify(next));
+    return;
   }
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(keyVal);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error(`Failed to remove entry from ${storeName}`));
+    tx.onabort = () => reject(tx.error || new Error(`Aborted removing entry from ${storeName}`));
+  });
 }
 
 async function deleteByBookIdFromStore(storeName: StoreName, bookId: string): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readwrite');
-      const store = tx.objectStore(storeName);
-      if (store.indexNames.contains('by_bookId')) {
-        const req = store.index('by_bookId').openKeyCursor(IDBKeyRange.only(bookId));
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (!cursor) return;
-          store.delete(cursor.primaryKey);
-          cursor.continue();
-        };
-        req.onerror = () => reject(req.error);
-      } else {
-        const req = store.openCursor();
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (!cursor) return;
-          const val = cursor.value as { bookId?: string };
-          if (val?.bookId === bookId) {
-            cursor.delete();
-          }
-          cursor.continue();
-        };
-        req.onerror = () => reject(req.error);
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
+  if (typeof indexedDB === 'undefined') {
     if (!supportsLocalStorageMirror(storeName)) return;
     const existing = await getAllFromStore<Record<string, unknown>>(storeName);
     const next = existing.filter((item) => String(item.bookId) !== bookId);
     localStorage.setItem(`bf_${storeName}`, JSON.stringify(next));
+    return;
   }
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    if (store.indexNames.contains('by_bookId')) {
+      const req = store.index('by_bookId').openKeyCursor(IDBKeyRange.only(bookId));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        store.delete(cursor.primaryKey);
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error || new Error(`Failed deleting ${storeName} index entries`));
+    } else {
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const val = cursor.value as { bookId?: string };
+        if (val?.bookId === bookId) {
+          cursor.delete();
+        }
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error || new Error(`Failed scanning ${storeName} for deletion`));
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error(`Failed to clear ${storeName} entries`));
+    tx.onabort = () => reject(tx.error || new Error(`Aborted clearing ${storeName} entries`));
+  });
 }
 
 export async function listBooks(): Promise<BookRecord[]> {
@@ -310,12 +323,21 @@ export async function deleteBookAndAssets(bookId: string): Promise<void> {
     deleteFromStore('books', bookId),
     deleteFromStore('progress', bookId),
     deleteFromStore('stats', bookId),
+    deleteFromStore('tts_progress', bookId),
+    deleteFromStore('tts_prefs', bookId),
     deleteByBookIdFromStore('chapters', bookId),
     deleteByBookIdFromStore('images', bookId),
     deleteByBookIdFromStore('annotations', bookId),
     deleteByBookIdFromStore('bookmarks', bookId),
     deleteByBookIdFromStore('glossary', bookId),
   ]);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(`bf_tts_sleep_timer_${bookId}`);
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 export async function getBookChapters(bookId: string): Promise<ChapterData[]> {
@@ -499,6 +521,32 @@ export async function getAllBookStats(): Promise<Record<string, BookStats>> {
 
 export async function saveBookStats(stats: BookStats): Promise<void> {
   await putManyToStore('stats', [stats as unknown as Record<string, unknown>]);
+}
+
+export async function getTtsProgress(bookId: string): Promise<TtsBookProgress | null> {
+  const list = await getAllFromStore<TtsBookProgress>('tts_progress');
+  return list.find((item) => item.bookId === bookId) || null;
+}
+
+export async function saveTtsProgress(progress: TtsBookProgress): Promise<void> {
+  await putManyToStore('tts_progress', [progress as unknown as Record<string, unknown>]);
+}
+
+export async function clearTtsProgress(bookId: string): Promise<void> {
+  await deleteFromStore('tts_progress', bookId);
+}
+
+export async function getTtsBookPreferences(bookId: string): Promise<TtsBookPreferences | null> {
+  const list = await getAllFromStore<TtsBookPreferences>('tts_prefs');
+  return list.find((item) => item.bookId === bookId) || null;
+}
+
+export async function saveTtsBookPreferences(prefs: TtsBookPreferences): Promise<void> {
+  await putManyToStore('tts_prefs', [prefs as unknown as Record<string, unknown>]);
+}
+
+export async function clearTtsBookPreferences(bookId: string): Promise<void> {
+  await deleteFromStore('tts_prefs', bookId);
 }
 
 export async function getBookAnnotations(bookId: string): Promise<AnnotationItem[]> {

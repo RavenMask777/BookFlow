@@ -185,7 +185,7 @@ test('parseEpubFile synthesizes Cover at index 0 when missing from spine and ext
      body { background-color: #ffffff; font-family: "BookCustomSerif", serif; }
      p.callout { color: #b91c1c; }`
   );
-  zip.file('OEBPS/fonts/CustomBook.woff2', new Uint8Array([119, 79, 70, 50, 0, 1]));
+  zip.file('OEBPS/fonts/CustomBook.woff2', new Uint8Array([119, 79, 70, 50, 0, 1, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0]));
   zip.file('OEBPS/images/cover.png', new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
   zip.file(
     'OEBPS/toc.ncx',
