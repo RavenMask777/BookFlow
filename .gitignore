@@ -4,6 +4,8 @@ dist/
 dev-dist/
 coverage/
 android/
+android-signing/
+keystore.properties
 .playwright-cli/
 .aistudio/
 QA/test-results/
@@ -13,6 +15,7 @@ walkthrough.md
 *.aab
 *.keystore
 *.jks
+*.p12
 .DS_Store
 *.log
 .env*

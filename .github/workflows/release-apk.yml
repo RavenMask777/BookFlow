@@ -111,123 +111,59 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Sync Android versionName and versionCode
+      - name: Configure BookFlow Android project, versioning & permanent signing
         env:
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const ver = (process.env.VERSION_NAME || "1.0.0").replace(/[^0-9.]/g, "") || "1.0.0";
-            const parts = ver.split(".").map((n) => parseInt(n, 10) || 0);
-            const code = (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0) || 1;
-            for (const p of ["android/app/build.gradle", "android/app/build.gradle.kts"]) {
-              if (!fs.existsSync(p)) continue;
-              let s = fs.readFileSync(p, "utf8");
-              s = s.replace(/(versionCode\s*=?\s*)\d+/, "$1" + code);
-              s = s.replace(/(versionName\s*=?\s*)"[^"]+"/, "$1\"" + ver + "\"");
-              fs.writeFileSync(p, s);
-            }
-          '
+        run: bun x tsx scripts/configure-android-project.ts
 
-      - name: Configure BookFlow launcher icons & native TTS service
-        run: |
-          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-            mkdir -p "android/app/src/main/res/${dir}"
-            cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher.png"
-            cp public/pwa-192x192.png "android/app/src/main/res/${dir}/ic_launcher_round.png"
-            cp public/pwa-maskable-512x512.png "android/app/src/main/res/${dir}/ic_launcher_foreground.png"
-          done
-
-          # Copy native Java classes (MainActivity + BookFlowTts plugin/service/widget) & XML resources
-          cp -r native-android/java/* android/app/src/main/java/
-          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/layout android/app/src/main/res/xml
-          cp -r native-android/res/drawable/* android/app/src/main/res/drawable/
-          cp -r native-android/res/layout/* android/app/src/main/res/layout/
-          cp -r native-android/res/xml/* android/app/src/main/res/xml/
-
-          # Add androidx.media:media dependency & configure permissions + service + widget receiver
-          node -e '
-            const fs = require("fs");
-
-            for (const gPath of ["android/app/build.gradle", "android/app/build.gradle.kts"]) {
-              if (!fs.existsSync(gPath)) continue;
-              let gradle = fs.readFileSync(gPath, "utf8");
-              if (!gradle.includes("androidx.media:media")) {
-                const depLine = gPath.endsWith(".kts")
-                  ? "    implementation(\"androidx.media:media:1.7.0\")\n"
-                  : "    implementation '\''androidx.media:media:1.7.0'\''\n";
-                gradle = gradle.replace(/dependencies\s*\{/, "dependencies {\n" + depLine);
-                fs.writeFileSync(gPath, gradle);
-              }
-            }
-
-            const manifestPath = "android/app/src/main/AndroidManifest.xml";
-            let manifest = fs.readFileSync(manifestPath, "utf8");
-            const perms = [
-              "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.WAKE_LOCK",
-              "android.permission.READ_PHONE_STATE",
-            ];
-            for (const p of perms) {
-              if (!manifest.includes(p)) {
-                manifest = manifest.replace(
-                  /<application\b/,
-                  `    <uses-permission android:name="${p}" />\n\n    <application`
-                );
-              }
-            }
-
-            if (!manifest.includes("BookFlowTtsService")) {
-              const components = `
-        <service
-            android:name="app.bookflow.reader.tts.BookFlowTtsService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-
-        <receiver
-            android:name="app.bookflow.reader.tts.BookFlowTtsWidgetProvider"
-            android:exported="true"
-            android:label="BookFlow Read Aloud">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/bookflow_tts_widget_info" />
-        </receiver>
-`;
-              manifest = manifest.replace("</application>", components + "    </application>");
-            }
-            fs.writeFileSync(manifestPath, manifest);
-          '
-
-      - name: Build Android APK
-        id: gradle-build
+      - name: Prepare permanent release signing keystore
+        id: signing-prep
         env:
-          TAG: ${{ needs.prepare.outputs.tag }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" ]]; then
+            echo "::error title=Permanent Release Keystore Missing::Configure repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD so every release APK uses the exact same signing certificate and updates in-place without uninstalling."
+            exit 1
+          fi
+          KEYSTORE_PATH="${{ runner.temp }}/bookflow-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release Android APK
+        id: gradle-build
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing-prep.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
           cd android
           chmod +x gradlew
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$(pwd)/release.keystore" \
-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
-            rm -f release.keystore
-          else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../BookFlow-${TAG}.apk"
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
+
+      - name: Verify signed release APK certificate & package identity
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs "BookFlow-${TAG}.apk"
+          if [[ -n "$AAPT2" ]]; then
+            "$AAPT2" dump badging "BookFlow-${TAG}.apk" | head -n 5
           fi
+
+      - name: Clean up temporary keystore from runner
+        if: always()
+        run: rm -f "${{ runner.temp }}/bookflow-release.jks"
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7
@@ -241,5 +177,6 @@ jobs:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: BookFlow ${{ needs.prepare.outputs.tag }}
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: BookFlow-${{ needs.prepare.outputs.tag }}.apk

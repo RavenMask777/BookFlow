@@ -6,7 +6,7 @@
 
 **Offline-first EPUB reader for Android & the Web — built for crisp typography, fluid page turns, and total visual control.**
 
-[![Version](https://img.shields.io/badge/version-v1.3.2-0ea5e9?style=flat-square)](#build--release-android-apk)
+[![Version](https://img.shields.io/badge/version-v1.4.0-0ea5e9?style=flat-square)](#build--release-android-apk)
 [![Platform](https://img.shields.io/badge/platform-Android%20APK%20%7C%20PWA-14b8a6?style=flat-square)](#install--deploy)
 [![Stack](https://img.shields.io/badge/built%20with-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Capacitor-6366f1?style=flat-square)](#local-development)
 [![Storage](https://img.shields.io/badge/privacy-100%25%20Local%20IndexedDB-334155?style=flat-square)](#standout-features)
@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-> Captures from **BookFlow v1.3.2**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette.
+> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (updated for **v1.4.0** with Read Aloud TTS, redesigned selection menu, and 27 curated reading fonts — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md)).
 
 <table>
   <tr>
@@ -56,6 +56,7 @@
 - **Multi-Column Wide View**: Optional two-column book layout on tablets and desktop viewports.
 
 ### Precision Typography Studio
+- **27 Curated Reading Fonts & Live Preview**: Browse categorized **Sans-serif** (`12`, with **Helvetica** as the automatic default for EPUBs without embedded font files), **Serif** (`10`), and **Rounded** (`5`) typefaces rendered with real font previews and a shared comparison paragraph.
 - **Interactive Font Size Wheel**: Scrollable drum-wheel size selector (`10px–36px`) paired with live split-screen text preview.
 - **Dedicated Font Weight & Scale Card**: Fine-tune stroke thickness (`300 Light` to `800 Extra Bold`) and scale (`70%–200%`), synced cleanly with one-tap **Bold**, **Italic**, **Underline**, **Shadow**, **Hyphenation**, and **Justified** formatting toggles.
 - **Independent Spacing & Margins**: Separate control cards for line height, paragraph spacing, letter spacing, and per-edge margins (defaulting to balanced `26px` left/right and `36px` top/bottom).
@@ -66,10 +67,11 @@
 - **Theme-Adaptive Identity**: The origami paper boat line-art emblem (`AppLogoMark` and `icon.svg`) inherits active theme colors across dark, light, and custom color schemes.
 - **Reader Canvas & Image Magic**: Custom reading paper textures, background opacity/blur controls, automatic dark-mode illustration inversion, transparent text-image background processing, **Bluelight Filter**, and **Screen Dimmer**.
 
-### Study, Glossaries & Media Tools
-- **Smart Highlights, Notes & Footnotes**: Custom selection handles, multi-color highlights, attached notes, and instant **Footnote Popups** for inline/endnote links without losing your page.
-- **Term & Name Replacement Glossary**: Define live find-and-replace rules (case-sensitive or whole-word) across chapters—ideal for character aliases and translated terms.
-- **Focus Aids & Gestures**: **Bionic Reading**, 4-style customizable **Reading Ruler**, first-line indentation, blank-line trimming, **9-zone tap grid**, edge-swipe brightness & font resizing, auto-scroll, and built-in **Text-to-Speech (TTS)**.
+### Read Aloud (TTS), Study & Media Tools
+- **Read Aloud (Web Speech & Native Android TTS)**: Floating playback bar with paragraph/chapter navigation, live sentence highlighting, auto-scroll page turning, speech rate (`0.50x–2.50x`) & pitch (`0.50–2.00`) controls, Sleep Timer (`15m–60m` or `End of Chapter`), per-book voice overrides, phone-call interruption policies, Android media notification controls, and a home-screen widget.
+- **Redesigned Selection Context Menu**: Instant-opening floating toolbar with 1-tap highlight swatches & 4 styles (`Solid Fill`, `Underline`, `Strikethrough`, `Squiggly`), draggable teardrop handles with a magnifying loupe, a frequency-ordered 5-action primary bar, and a customizable **More** drawer for *Reading & Tools*, *Reference & Language*, and *Ask AI*.
+- **Smart Footnotes & Replacement Glossaries**: Instant **Footnote Popups** for inline/endnote links, plus live find-and-replace rules (case-sensitive or whole-word) across chapters—ideal for character aliases and translated terms.
+- **Focus Aids & Gestures**: **Bionic Reading**, 4-style customizable **Reading Ruler**, first-line indentation, blank-line trimming, **9-zone tap grid**, edge-swipe brightness & font resizing, and auto-scroll.
 - **EPUB Image Gallery & Quote Cards**: Browse every extracted illustration in a zoomable lightbox with working web & Android APK downloads, or export styled **Quote Cards** as PNG images.
 - **Reading Calendar & 100% Local Backups**: Track daily reading streaks, annual stats, WPM, and time remaining per book—stored privately in IndexedDB with full **JSON Backup & Restore**.
 
@@ -92,17 +94,17 @@
 
 BookFlow ships with `.github/workflows/release-apk.yml`, which compiles the offline bundle into a Capacitor Android APK (`app.bookflow.reader`) with the monochrome origami-boat launcher icons and publishes **`BookFlow-v<version>.apk`** to **GitHub Releases**:
 
-1. **Automatic Release on `main` or Tag (`v*`)**: Pushing a bumped `package.json` version to `main` (e.g. `1.3.2`) or pushing a tag (`git tag v1.3.2 && git push origin v1.3.2`) builds and attaches the `.apk` automatically.
+1. **Automatic Release on `main` or Tag (`v*`)**: Pushing a bumped `package.json` version to `main` (e.g. `1.4.0`) or pushing a tag (`git tag v1.4.0 && git push origin v1.4.0`) builds and attaches the `.apk` automatically using [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 2. **Manual Trigger**: Open **Actions → Build & Release Android APK → Run workflow** on GitHub.
 
 <details>
-<summary>Optional: Sign APK releases with your own Android Keystore</summary>
+<summary>Permanent Android Release Signing (Update In-Place Without Uninstalling)</summary>
 
-Without extra secrets, the workflow outputs a ready-to-install sideload APK. To sign release builds with your keystore, add these 4 repository secrets under **Settings → Secrets and variables → Actions**:
+BookFlow signs release APKs (`android/app/build/outputs/apk/release/app-release.apk`) via `native-android/signing.gradle`, reading credentials from environment variables or a git-ignored `keystore.properties` file (`keystore.properties.example` shows the format). For GitHub Actions releases, set these 4 repository secrets under **Settings → Secrets and variables → Actions** once and never rotate them:
 
-- `ANDROID_KEYSTORE_BASE64` — base64-encoded `.jks` / `.keystore` file
+- `ANDROID_KEYSTORE_BASE64` — base64-encoded `.jks` keystore (`android-signing/bookflow-release.jks`)
 - `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_ALIAS` (`bookflow`)
 - `ANDROID_KEY_PASSWORD`
 
 </details>
@@ -133,8 +135,9 @@ bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 <summary>Project Structure</summary>
 
 ```text
+├── RELEASE_NOTES.md        # Curated release notes attached to GitHub Releases
 ├── public/                 # Minimalist adaptive SVG icon & monochrome PWA/APK launcher PNGs
-├── docs/screenshots/       # Current v1.3.2 UI screenshots featured in README
+├── docs/screenshots/       # Current BookFlow UI screenshots featured in README
 ├── src/
 │   ├── components/         # Bookshelf, Reader, Paged Curl, Settings Sheet, Gallery, Modals
 │   ├── utils/              # EPUB parser, pagination, themes, footnotes, glossary, IndexedDB
