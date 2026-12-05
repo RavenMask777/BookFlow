@@ -146,6 +146,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const proseRef = useRef<HTMLDivElement>(null);
   const verticalLastTapRef = useRef<number>(0);
   const chromeDismissedAtRef = useRef<number>(0);
+  const isProsePointerDownRef = useRef(false);
+  const selChangeTimerRef = useRef<number | null>(null);
 
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const didRestoreInitialScrollRef = useRef(false);
@@ -347,6 +349,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     existing?: AnnotationItem | null;
     style: HighlightStyle;
     color: string;
+    occurrenceIndex?: number;
   } | null>(null);
   const [popoverState, setPopoverState] = useState<{
     annotation: AnnotationItem;
@@ -689,38 +692,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     [renderChapterHtml, chapterIndex, chapters.length]
   );
 
+  const needsImgProcessing =
+    settings.transparentImageBackground ||
+    (activeTheme.isDark && settings.invertImageInDarkMode);
+
   // Transform text-like images into transparent PNGs / dark-mode adapted assets asynchronously
-  const [processedCurrentHtml, setProcessedCurrentHtml] = useState(renderedChapterHtml);
-  const [processedPrevHtml, setProcessedPrevHtml] = useState<string | null>(prevChapterHtml);
-  const [processedNextHtml, setProcessedNextHtml] = useState<string | null>(nextChapterHtml);
+  const [asyncImgCurrent, setAsyncImgCurrent] = useState<{ src: string; out: string } | null>(null);
+  const [asyncImgPrev, setAsyncImgPrev] = useState<{ src: string; out: string } | null>(null);
+  const [asyncImgNext, setAsyncImgNext] = useState<{ src: string; out: string } | null>(null);
 
   useEffect(() => {
+    if (!needsImgProcessing) return;
     let cancelled = false;
-    setProcessedCurrentHtml(renderedChapterHtml);
-    setProcessedPrevHtml(prevChapterHtml);
-    setProcessedNextHtml(nextChapterHtml);
-
     const imgOpts = {
       transparentImageBackground: settings.transparentImageBackground,
       invertImageInDarkMode: settings.invertImageInDarkMode,
       isDarkTheme: activeTheme.isDark,
     };
 
-    if (!imgOpts.transparentImageBackground && !(imgOpts.isDarkTheme && imgOpts.invertImageInDarkMode)) {
-      return;
-    }
-
     processChapterHtmlImages(renderedChapterHtml, imgOpts).then((out) => {
-      if (!cancelled && out !== renderedChapterHtml) setProcessedCurrentHtml(out);
+      if (!cancelled) setAsyncImgCurrent({ src: renderedChapterHtml, out });
     });
     if (prevChapterHtml) {
       processChapterHtmlImages(prevChapterHtml, imgOpts).then((out) => {
-        if (!cancelled && out !== prevChapterHtml) setProcessedPrevHtml(out);
+        if (!cancelled) setAsyncImgPrev({ src: prevChapterHtml, out });
       });
     }
     if (nextChapterHtml) {
       processChapterHtmlImages(nextChapterHtml, imgOpts).then((out) => {
-        if (!cancelled && out !== nextChapterHtml) setProcessedNextHtml(out);
+        if (!cancelled) setAsyncImgNext({ src: nextChapterHtml, out });
       });
     }
 
@@ -731,10 +731,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     renderedChapterHtml,
     prevChapterHtml,
     nextChapterHtml,
+    needsImgProcessing,
     settings.transparentImageBackground,
     settings.invertImageInDarkMode,
     activeTheme.isDark,
   ]);
+
+  const processedCurrentHtml =
+    needsImgProcessing && asyncImgCurrent?.src === renderedChapterHtml
+      ? asyncImgCurrent.out
+      : renderedChapterHtml;
+  const processedPrevHtml =
+    prevChapterHtml && needsImgProcessing && asyncImgPrev?.src === prevChapterHtml
+      ? asyncImgPrev.out
+      : prevChapterHtml;
+  const processedNextHtml =
+    nextChapterHtml && needsImgProcessing && asyncImgNext?.src === nextChapterHtml
+      ? asyncImgNext.out
+      : nextChapterHtml;
 
   // Progress calculation
   const effectiveRatio =
@@ -1082,6 +1096,93 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const firstRect = clientRects[0] || rect;
     const lastRect = clientRects[clientRects.length - 1] || rect;
 
+    // Detect if the selection lies inside or overlaps an existing highlighted span
+    let matchedAnnotationId: string | null = null;
+    const startEl =
+      range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.startContainer as HTMLElement)
+        : range.startContainer.parentElement;
+    const endEl =
+      range.endContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.endContainer as HTMLElement)
+        : range.endContainer.parentElement;
+    const startAnnoId = startEl?.closest('[data-anno-id]')?.getAttribute('data-anno-id') || null;
+    const endAnnoId = endEl?.closest('[data-anno-id]')?.getAttribute('data-anno-id') || null;
+    if (startAnnoId && (!endAnnoId || startAnnoId === endAnnoId)) {
+      matchedAnnotationId = startAnnoId;
+    } else if (endAnnoId && !startAnnoId) {
+      matchedAnnotationId = endAnnoId;
+    } else {
+      const annoNodes = containerEl.querySelectorAll('[data-anno-id]');
+      for (let i = 0; i < annoNodes.length; i++) {
+        const node = annoNodes[i];
+        if (typeof range.intersectsNode === 'function' && range.intersectsNode(node)) {
+          matchedAnnotationId = node.getAttribute('data-anno-id');
+          break;
+        }
+      }
+    }
+
+    // Compute which occurrence index of this quote in the chapter was selected
+    let occurrenceIndex: number | undefined;
+    try {
+      const normQuote = text.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (normQuote.length > 0) {
+        const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT);
+        let beforeText = '';
+        let lastBlockEl: Element | null = null;
+        let node: Node | null;
+        while ((node = walker.nextNode())) {
+          const parentEl = node.parentElement;
+          if (parentEl && /^(style|script|svg|noscript)$/i.test(parentEl.tagName)) {
+            continue;
+          }
+          const cmpStart = range.comparePoint(node, 0);
+          if (cmpStart >= 0) break;
+
+          const blockEl =
+            parentEl?.closest(
+              'p, div, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, td, th, pre, figcaption, article, section'
+            ) ?? null;
+          if (
+            lastBlockEl &&
+            blockEl !== lastBlockEl &&
+            beforeText.length > 0 &&
+            !beforeText.endsWith(' ')
+          ) {
+            beforeText += ' ';
+          }
+          lastBlockEl = blockEl;
+
+          const textNode = node as Text;
+          const cmpEnd = range.comparePoint(textNode, textNode.length);
+          const chunk = cmpEnd > 0 ? textNode.data.slice(0, range.startOffset) : textNode.data;
+          const normalizedChunk = chunk.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ');
+          if (normalizedChunk === ' ') {
+            if (beforeText.length > 0 && !beforeText.endsWith(' ')) beforeText += ' ';
+          } else if (normalizedChunk.startsWith(' ') && beforeText.endsWith(' ')) {
+            beforeText += normalizedChunk.slice(1);
+          } else {
+            beforeText += normalizedChunk;
+          }
+          if (cmpEnd > 0) break;
+        }
+
+        const beforeLower = beforeText.toLowerCase();
+        let count = 0;
+        let searchIdx = 0;
+        while (searchIdx <= beforeLower.length - normQuote.length) {
+          const hit = beforeLower.indexOf(normQuote, searchIdx);
+          if (hit === -1) break;
+          count++;
+          searchIdx = hit + Math.max(1, normQuote.length);
+        }
+        occurrenceIndex = count;
+      }
+    } catch {
+      // Ignore DOM edge cases
+    }
+
     setPopoverState(null);
     setSelectionState({
       text,
@@ -1094,6 +1195,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       },
       startHandle: { x: firstRect.left, y: firstRect.bottom },
       endHandle: { x: lastRect.right, y: lastRect.bottom },
+      matchedAnnotationId,
+      occurrenceIndex,
     });
   }, []);
 
@@ -1106,15 +1209,37 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   }, [inspectSelection]);
 
   useEffect(() => {
+    const onPointerRelease = () => {
+      isProsePointerDownRef.current = false;
+    };
     const onSelChange = () => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) {
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
         setSelectionState(null);
+        return;
+      }
+      if (!isProsePointerDownRef.current) {
+        if (selChangeTimerRef.current !== null) {
+          window.clearTimeout(selChangeTimerRef.current);
+        }
+        selChangeTimerRef.current = window.setTimeout(() => {
+          selChangeTimerRef.current = null;
+          inspectSelection();
+        }, 24);
       }
     };
+    window.addEventListener('pointerup', onPointerRelease, { capture: true });
+    window.addEventListener('pointercancel', onPointerRelease, { capture: true });
     document.addEventListener('selectionchange', onSelChange);
-    return () => document.removeEventListener('selectionchange', onSelChange);
-  }, []);
+    return () => {
+      window.removeEventListener('pointerup', onPointerRelease, { capture: true });
+      window.removeEventListener('pointercancel', onPointerRelease, { capture: true });
+      document.removeEventListener('selectionchange', onSelChange);
+      if (selChangeTimerRef.current !== null) {
+        window.clearTimeout(selChangeTimerRef.current);
+      }
+    };
+  }, [inspectSelection]);
 
   const handleTapAnnotationById = useCallback(
     (annoId: string, rect: { top: number; bottom: number; left: number; width: number }) => {
@@ -1170,6 +1295,28 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       return;
     }
 
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+      inspectSelection();
+      return;
+    }
+
+    // Check existing highlight tap BEFORE chrome dismissal so tapping a highlight always opens its card
+    const annoEl = target.closest('[data-anno-id]') as HTMLElement | null;
+    if (annoEl) {
+      const annoId = annoEl.getAttribute('data-anno-id');
+      if (annoId) {
+        const rect = annoEl.getBoundingClientRect();
+        handleTapAnnotationById(annoId, {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          width: rect.width,
+        });
+        return;
+      }
+    }
+
     if (settings.readingRuler) {
       setRulerYPercent(Math.max(15, Math.min(82, Math.round((e.clientY / window.innerHeight) * 100))));
     }
@@ -1206,27 +1353,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       setSelectionState(null);
       setShowChrome(true);
       return;
-    }
-
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
-      inspectSelection();
-      return;
-    }
-
-    const annoEl = target.closest('[data-anno-id]') as HTMLElement | null;
-    if (annoEl) {
-      const annoId = annoEl.getAttribute('data-anno-id');
-      if (annoId) {
-        const rect = annoEl.getBoundingClientRect();
-        handleTapAnnotationById(annoId, {
-          top: rect.top,
-          bottom: rect.bottom,
-          left: rect.left,
-          width: rect.width,
-        });
-        return;
-      }
     }
 
     verticalLastTapRef.current = chromeDecision.nextLastTapAt;
@@ -1291,6 +1417,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       bookId: book.id,
       chapterIndex,
       quote,
+      occurrenceIndex: selectionState?.occurrenceIndex,
       noteText: '',
       style,
       color,
@@ -1474,13 +1601,30 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const matchingSelectionAnnotation = useMemo(() => {
     if (!selectionState) return null;
-    const norm = selectionState.text.trim().toLowerCase();
+    const norm = selectionState.text.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (selectionState.matchedAnnotationId) {
+      const direct = annotations.find((a) => a.id === selectionState.matchedAnnotationId);
+      if (direct) {
+        const directNorm = direct.quote.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (directNorm === norm || directNorm.includes(norm)) {
+          return direct;
+        }
+      }
+    }
     return (
-      annotations.find(
-        (a) =>
-          a.quote.trim().toLowerCase() === norm &&
-          (a.chapterIndex === chapterIndex || a.highlightAllTerm)
-      ) || null
+      annotations.find((a) => {
+        if (a.chapterIndex !== chapterIndex && !a.highlightAllTerm) return false;
+        const qNorm = a.quote.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (qNorm !== norm) return false;
+        if (
+          typeof selectionState.occurrenceIndex === 'number' &&
+          typeof a.occurrenceIndex === 'number' &&
+          !a.highlightAllTerm
+        ) {
+          return a.occurrenceIndex === selectionState.occurrenceIndex;
+        }
+        return true;
+      }) || null
     );
   }, [selectionState, annotations, chapterIndex]);
 
@@ -1676,7 +1820,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {customFontCss && <style>{customFontCss}</style>}
       {runtimeEmbeddedCss && <style>{runtimeEmbeddedCss}</style>}
       {settings.overrideBookColor && (
-        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${activeTheme.textColor} !important; background-color: transparent !important; }`}</style>
+        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${activeTheme.textColor} !important; } .bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color *:not(.bf-anno-span):not(.bf-tts-seg) { background-color: transparent !important; }`}</style>
       )}
 
       {/* Independent Background Texture / Custom Image Layer with Configurable Opacity & Blur */}
@@ -1936,6 +2080,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               data-active-font-family={fontResolution.displayLabel}
               data-font-source={fontSourceTag}
               data-effective-weight={effectiveFontWeight}
+              onPointerDown={() => {
+                isProsePointerDownRef.current = true;
+              }}
               onMouseDown={(e) => {
                 if (e.detail >= 2) {
                   e.preventDefault();
@@ -1943,9 +2090,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 }
               }}
               onPointerUp={(e) => {
+                isProsePointerDownRef.current = false;
                 if (e.detail < 2) inspectSelection();
               }}
-              onTouchEnd={inspectSelectionImmediate}
+              onPointerCancel={() => {
+                isProsePointerDownRef.current = false;
+                requestAnimationFrame(() => inspectSelection());
+              }}
+              onTouchEnd={() => {
+                isProsePointerDownRef.current = false;
+                inspectSelectionImmediate();
+              }}
               className={verticalProseClasses}
               style={{
                 paddingLeft: `${settings.marginLeft}px`,
@@ -2328,7 +2483,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           activeColor={activeColor}
           preferredLookupApp={settings.preferredLookupApp}
           enabledActions={settings.contextMenuActions}
-          existingAnnotationId={matchingSelectionAnnotation?.id}
+          existingAnnotation={matchingSelectionAnnotation}
           onChangeStyle={(st) => {
             setActiveStyle(st);
             onUpdateSettings({ ...settings, defaultHighlightStyle: st });
@@ -2350,12 +2505,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             showToast('Highlight removed');
           }}
           onOpenNote={(quote, style, color) => {
+            const occ = selectionState.occurrenceIndex;
             setSelectionState(null);
             setNoteDialogState({
               quote,
               style,
               color,
               existing: matchingSelectionAnnotation,
+              occurrenceIndex: occ,
             });
           }}
           onSpeakSelection={(text) => {
@@ -2392,27 +2549,38 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       )}
 
       {/* Illustrated Inline Term Note Popover */}
-      {popoverState && (
-        <TermPopoverCard
-          annotation={popoverState.annotation}
-          anchorRect={popoverState.rect}
-          onEdit={(anno) => {
-            setPopoverState(null);
-            setNoteDialogState({
-              quote: anno.quote,
-              existing: anno,
-              style: anno.style,
-              color: anno.color,
-            });
-          }}
-          onReplaceTerm={(term) => {
-            setPopoverState(null);
-            setGlossaryInitialFind(term);
-            setShowGlossaryDrawer(true);
-          }}
-          onClose={() => setPopoverState(null)}
-        />
-      )}
+      {popoverState && (() => {
+        const liveAnno =
+          annotations.find((a) => a.id === popoverState.annotation.id) || popoverState.annotation;
+        return (
+          <TermPopoverCard
+            annotation={liveAnno}
+            anchorRect={popoverState.rect}
+            onUpdateHighlight={handleUpdateExistingHighlight}
+            onEdit={(anno) => {
+              setPopoverState(null);
+              setNoteDialogState({
+                quote: anno.quote,
+                existing: anno,
+                style: anno.style,
+                color: anno.color,
+                occurrenceIndex: anno.occurrenceIndex,
+              });
+            }}
+            onDelete={(id) => {
+              onDeleteAnnotation(id);
+              setPopoverState(null);
+              showToast('Highlight removed');
+            }}
+            onReplaceTerm={(term) => {
+              setPopoverState(null);
+              setGlossaryInitialFind(term);
+              setShowGlossaryDrawer(true);
+            }}
+            onClose={() => setPopoverState(null)}
+          />
+        );
+      })()}
 
       {/* Note & Image Attachment Dialog */}
       {noteDialogState && (
@@ -2429,6 +2597,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               bookId: book.id,
               chapterIndex: noteDialogState.existing?.chapterIndex ?? chapterIndex,
               quote: payload.quote,
+              occurrenceIndex:
+                noteDialogState.existing?.occurrenceIndex ?? noteDialogState.occurrenceIndex,
               noteText: payload.noteText,
               style: payload.style,
               color: payload.color,

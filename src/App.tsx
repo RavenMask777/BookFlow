@@ -331,7 +331,6 @@ export default function App() {
   }, []);
 
   const handleSaveAnnotation = async (item: AnnotationItem) => {
-    await saveAnnotation(item);
     setActiveAnnotations((prev) => {
       const idx = prev.findIndex((a) => a.id === item.id);
       if (idx >= 0) {
@@ -341,11 +340,12 @@ export default function App() {
       }
       return [item, ...prev];
     });
+    await saveAnnotation(item);
   };
 
   const handleDeleteAnnotation = async (id: string) => {
-    await deleteAnnotation(id);
     setActiveAnnotations((prev) => prev.filter((a) => a.id !== id));
+    await deleteAnnotation(id);
   };
 
   const handleSaveBookmark = async (item: BookmarkItem) => {

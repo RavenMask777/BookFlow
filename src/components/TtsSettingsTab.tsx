@@ -267,8 +267,8 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
                   : 'Browser System Speech'}
               </option>
             ) : (
-              engines.map((eng) => (
-                <option key={eng.id} value={eng.id}>
+              engines.map((eng, idx) => (
+                <option key={`${eng.id}::${idx}`} value={eng.id}>
                   {eng.label}
                   {eng.isDefault ? ' (Default)' : ''}
                 </option>
@@ -319,8 +319,8 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
             <option value="">
               Auto ({voiceSelection?.voice ? voiceSelection.voice.name : 'System Default'})
             </option>
-            {voices.map((v) => (
-              <option key={v.id} value={v.id}>
+            {voices.map((v, idx) => (
+              <option key={`${v.id}::${idx}`} value={v.id}>
                 {v.name} ({v.lang}) {v.localService ? '[Offline]' : '[Network]'}
               </option>
             ))}

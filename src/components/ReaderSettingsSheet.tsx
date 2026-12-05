@@ -1320,6 +1320,7 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                       <span className="text-xs font-medium bf-ui-text">{item.label}</span>
                       <UiToggleSwitch
                         checked={enabled}
+                        ariaLabel={item.label}
                         onChange={(checked) => onUpdate({ ...settings, [item.key]: checked })}
                       />
                     </label>

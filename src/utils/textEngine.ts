@@ -72,17 +72,101 @@ function buildAnnotationStyleAttr(anno: AnnotationItem): string {
     case 'underline':
       return `border-bottom: 2px solid ${hex}; padding-bottom: 1px;`;
     case 'strike':
-      return `text-decoration: line-through; text-decoration-color: ${hex}; text-decoration-thickness: 2px;`;
+      return `text-decoration-line: line-through; text-decoration-color: ${hex}; text-decoration-thickness: 2px;`;
     case 'wavy':
-      return `text-decoration: underline wavy ${hex}; text-underline-offset: 4px;`;
+      return `text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: ${hex}; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none;`;
     case 'fill':
     default:
-      return `background-color: ${hex}3D; border-bottom: 1px solid ${hex}88; padding: 0 2px; border-radius: 3px;`;
+      return `background-color: ${hex}45; border-bottom: 1.5px solid ${hex}99; padding: 0 2px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone;`;
   }
+}
+
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  rsquo: '\u2019',
+  lsquo: '\u2018',
+  ldquo: '\u201C',
+  rdquo: '\u201D',
+  mdash: '\u2014',
+  ndash: '\u2013',
+  hellip: '\u2026',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  middot: '\u00B7',
+  bull: '\u2022',
+  deg: '\u00B0',
+  eacute: '\u00E9',
+  egrave: '\u00E8',
+  aacute: '\u00E1',
+  oacute: '\u00F3',
+  uuml: '\u00FC',
+  ntilde: '\u00F1',
+};
+
+function decodeSingleEntity(entity: string): string {
+  const inner = entity.slice(1, -1);
+  if (inner.startsWith('#x') || inner.startsWith('#X')) {
+    const code = parseInt(inner.slice(2), 16);
+    if (!Number.isNaN(code) && code > 0 && code <= 0x10ffff) {
+      return code === 0xa0 ? ' ' : String.fromCodePoint(code);
+    }
+    return entity;
+  }
+  if (inner.startsWith('#')) {
+    const code = parseInt(inner.slice(1), 10);
+    if (!Number.isNaN(code) && code > 0 && code <= 0x10ffff) {
+      return code === 0xa0 ? ' ' : String.fromCodePoint(code);
+    }
+    return entity;
+  }
+  return NAMED_HTML_ENTITIES[inner.toLowerCase()] ?? entity;
+}
+
+const SKIP_ANNO_TAGS = new Set(['style', 'script', 'svg', 'head', 'title', 'noscript']);
+const BLOCK_BREAK_TAGS = new Set([
+  'p',
+  'div',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'dd',
+  'dt',
+  'td',
+  'th',
+  'pre',
+  'figcaption',
+  'article',
+  'section',
+  'aside',
+  'header',
+  'footer',
+  'br',
+  'hr',
+]);
+
+interface NormalizedStreamChar {
+  ch: string;
+  chLower: string;
+  tokIdx: number;
+  rawStart: number;
+  rawEnd: number;
 }
 
 /**
  * Injects interactive annotation spans into chapter HTML prose.
+ * Handles inline HTML tags (<em>, <strong>, <a>), HTML entities (&rsquo;, &mdash;, &amp;),
+ * source newlines/whitespace, multi-paragraph selections, and exact duplicate occurrences.
  */
 export function injectAnnotationsIntoHtml(
   html: string,
@@ -95,73 +179,223 @@ export function injectAnnotationsIntoHtml(
   if (relevant.length === 0) return html;
 
   const sorted = [...relevant].sort((a, b) => b.quote.length - a.quote.length);
-  const matchedSingleIds = new Set<string>();
+  const tokens = html.split(/(<[^>]+>)/g);
 
-  const segments = html.split(/(<[^>]+>)/g);
-  let insideAnnoDepth = 0;
+  const stream: NormalizedStreamChar[] = [];
+  let skipDepth = 0;
+  let existingAnnoDepth = 0;
 
-  return segments
-    .map((segment) => {
-      if (segment.startsWith('<') && segment.endsWith('>')) {
-        if (/^<span\b[^>]*bf-anno-span/i.test(segment)) {
-          insideAnnoDepth++;
-        } else if (insideAnnoDepth > 0 && /^<\/span>/i.test(segment)) {
-          insideAnnoDepth--;
-        }
-        return segment;
+  const pushSeparatorSpace = () => {
+    if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
+      stream.push({ ch: ' ', chLower: ' ', tokIdx: -1, rawStart: 0, rawEnd: 0 });
+    }
+  };
+
+  for (let tokIdx = 0; tokIdx < tokens.length; tokIdx++) {
+    const seg = tokens[tokIdx];
+    if (!seg) continue;
+
+    if (seg.startsWith('<') && seg.endsWith('>')) {
+      const m = /^<\/?\s*([a-zA-Z0-9:-]+)/.exec(seg);
+      if (!m) continue;
+      const tag = m[1].toLowerCase();
+      const isClosing = seg.startsWith('</');
+      const isSelfClosing = seg.endsWith('/>') || tag === 'br' || tag === 'hr' || tag === 'img';
+
+      if (SKIP_ANNO_TAGS.has(tag)) {
+        if (isClosing) skipDepth = Math.max(0, skipDepth - 1);
+        else if (!isSelfClosing) skipDepth++;
+        continue;
       }
 
-      if (insideAnnoDepth > 0 || !segment.trim()) {
-        return segment;
+      if (!isClosing && /^<span\b[^>]*\bbf-anno-span\b/i.test(seg)) {
+        existingAnnoDepth++;
+      } else if (isClosing && tag === 'span' && existingAnnoDepth > 0) {
+        existingAnnoDepth--;
       }
 
-      let current = segment;
-      for (const anno of sorted) {
-        if (!anno.highlightAllTerm && matchedSingleIds.has(anno.id)) {
-          continue;
-        }
-        const escaped = escapeRegExp(anno.quote);
-        const styleAttr = buildAnnotationStyleAttr(anno);
-        const titleAttr = anno.noteText ? ` title="${escapeHtmlAttr(anno.noteText)}"` : '';
-        const makeReplacement = (matched: string) =>
-          `<span class="bf-anno-span" data-anno-id="${escapeHtmlAttr(anno.id)}" style="${styleAttr}"${titleAttr}>${matched}</span>`;
+      if (skipDepth === 0 && BLOCK_BREAK_TAGS.has(tag)) {
+        pushSeparatorSpace();
+      }
+      continue;
+    }
 
-        // Skip any span already wrapped by an earlier (longer/higher-priority) annotation
-        const parts = current.split(/(<span\b[^>]*\bbf-anno-span\b[^>]*>[\s\S]*?<\/span>)/gi);
-        let didMatch = false;
-        current = parts
-          .map((part) => {
-            if (part.startsWith('<span') && /\bbf-anno-span\b/i.test(part)) {
-              return part;
-            }
-            if (!anno.highlightAllTerm && didMatch) {
-              return part;
-            }
-            const tokens = part.split(/(&[a-z0-9#]+;)/gi);
-            return tokens
-              .map((token) => {
-                if (token.startsWith('&') && token.endsWith(';')) return token;
-                if (!anno.highlightAllTerm && didMatch) return token;
-                const re = new RegExp(
-                  `(${escaped})`,
-                  anno.highlightAllTerm ? 'gi' : 'i'
-                );
-                if (!re.test(token)) return token;
-                didMatch = true;
-                return token.replace(
-                  new RegExp(`(${escaped})`, anno.highlightAllTerm ? 'gi' : 'i'),
-                  makeReplacement
-                );
-              })
-              .join('');
-          })
-          .join('');
+    if (skipDepth > 0 || existingAnnoDepth > 0) continue;
 
-        if (didMatch && !anno.highlightAllTerm) {
-          matchedSingleIds.add(anno.id);
+    let i = 0;
+    while (i < seg.length) {
+      let unitRawEnd = i + 1;
+      let decoded = seg[i];
+      if (seg[i] === '&') {
+        const semi = seg.indexOf(';', i + 1);
+        if (semi !== -1 && semi - i <= 12) {
+          const candidate = seg.slice(i, semi + 1);
+          if (/^&[a-zA-Z0-9#]+;$/.test(candidate)) {
+            decoded = decodeSingleEntity(candidate);
+            unitRawEnd = semi + 1;
+          }
         }
       }
-      return current;
+
+      if (/^[\s\u00A0]+$/.test(decoded)) {
+        // Collapse consecutive whitespace units in this text token into a single space
+        let wsEnd = unitRawEnd;
+        while (wsEnd < seg.length) {
+          if (/^[\s\u00A0]$/.test(seg[wsEnd])) {
+            wsEnd++;
+            continue;
+          }
+          if (seg.startsWith('&nbsp;', wsEnd) || seg.startsWith('&#160;', wsEnd)) {
+            wsEnd += 6;
+            continue;
+          }
+          break;
+        }
+        if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
+          stream.push({ ch: ' ', chLower: ' ', tokIdx, rawStart: i, rawEnd: wsEnd });
+        }
+        i = wsEnd;
+        continue;
+      }
+
+      for (let k = 0; k < decoded.length; k++) {
+        const ch = decoded[k] === '\u00A0' ? ' ' : decoded[k];
+        if (ch === ' ') {
+          if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
+            stream.push({ ch: ' ', chLower: ' ', tokIdx, rawStart: i, rawEnd: unitRawEnd });
+          }
+        } else {
+          stream.push({
+            ch,
+            chLower: ch.toLowerCase(),
+            tokIdx,
+            rawStart: i,
+            rawEnd: unitRawEnd,
+          });
+        }
+      }
+      i = unitRawEnd;
+    }
+  }
+
+  if (stream.length === 0) return html;
+
+  const fullLower = stream.map((c) => c.chLower).join('');
+  const claimed = new Uint8Array(stream.length);
+  const wrapsByToken = new Map<number, Array<{ start: number; end: number; anno: AnnotationItem }>>();
+
+  const isRangeFree = (start: number, end: number): boolean => {
+    let hasTextChar = false;
+    for (let idx = start; idx < end; idx++) {
+      if (claimed[idx]) return false;
+      if (stream[idx].tokIdx !== -1) hasTextChar = true;
+    }
+    return hasTextChar;
+  };
+
+  const claimMatch = (start: number, end: number, anno: AnnotationItem) => {
+    let activeTok = -1;
+    let tokMin = 0;
+    let tokMax = 0;
+
+    const flushTok = () => {
+      if (activeTok !== -1 && tokMax > tokMin) {
+        const list = wrapsByToken.get(activeTok) || [];
+        list.push({ start: tokMin, end: tokMax, anno });
+        wrapsByToken.set(activeTok, list);
+      }
+      activeTok = -1;
+    };
+
+    for (let idx = start; idx < end; idx++) {
+      claimed[idx] = 1;
+      const entry = stream[idx];
+      if (entry.tokIdx === -1) {
+        flushTok();
+        continue;
+      }
+      if (entry.tokIdx !== activeTok) {
+        flushTok();
+        activeTok = entry.tokIdx;
+        tokMin = entry.rawStart;
+        tokMax = entry.rawEnd;
+      } else {
+        tokMin = Math.min(tokMin, entry.rawStart);
+        tokMax = Math.max(tokMax, entry.rawEnd);
+      }
+    }
+    flushTok();
+  };
+
+  for (const anno of sorted) {
+    const normQuote = anno.quote.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!normQuote) continue;
+
+    // Collect all occurrences of normQuote in the normalized stream
+    const candidateStarts: number[] = [];
+    let searchFrom = 0;
+    while (searchFrom <= fullLower.length - normQuote.length) {
+      const hit = fullLower.indexOf(normQuote, searchFrom);
+      if (hit === -1) break;
+      candidateStarts.push(hit);
+      searchFrom = hit + Math.max(1, normQuote.length);
+    }
+    if (candidateStarts.length === 0) continue;
+
+    if (anno.highlightAllTerm) {
+      for (const hit of candidateStarts) {
+        const end = hit + normQuote.length;
+        if (isRangeFree(hit, end)) {
+          claimMatch(hit, end, anno);
+        }
+      }
+      continue;
+    }
+
+    // Single occurrence mode: prefer exact occurrenceIndex if specified and available
+    let chosenHit: number | null = null;
+    if (
+      typeof anno.occurrenceIndex === 'number' &&
+      anno.occurrenceIndex >= 0 &&
+      anno.occurrenceIndex < candidateStarts.length
+    ) {
+      const targetHit = candidateStarts[anno.occurrenceIndex];
+      if (isRangeFree(targetHit, targetHit + normQuote.length)) {
+        chosenHit = targetHit;
+      }
+    }
+    if (chosenHit === null) {
+      for (const hit of candidateStarts) {
+        if (isRangeFree(hit, hit + normQuote.length)) {
+          chosenHit = hit;
+          break;
+        }
+      }
+    }
+    if (chosenHit !== null) {
+      claimMatch(chosenHit, chosenHit + normQuote.length, anno);
+    }
+  }
+
+  if (wrapsByToken.size === 0) return html;
+
+  return tokens
+    .map((seg, tokIdx) => {
+      const wraps = wrapsByToken.get(tokIdx);
+      if (!wraps || wraps.length === 0) return seg;
+      const ordered = [...wraps].sort((a, b) => a.start - b.start);
+      let out = '';
+      let cursor = 0;
+      for (const w of ordered) {
+        if (w.start < cursor) continue;
+        out += seg.slice(cursor, w.start);
+        const styleAttr = buildAnnotationStyleAttr(w.anno);
+        const titleAttr = w.anno.noteText ? ` title="${escapeHtmlAttr(w.anno.noteText)}"` : '';
+        out += `<span class="bf-anno-span" data-anno-id="${escapeHtmlAttr(w.anno.id)}" style="${styleAttr}"${titleAttr}>${seg.slice(w.start, w.end)}</span>`;
+        cursor = w.end;
+      }
+      out += seg.slice(cursor);
+      return out;
     })
     .join('');
 }
@@ -189,12 +423,17 @@ export function applyFocusAndTypesettingToHtml(
 
   const segments = processed.split(/(<[^>]+>)/g);
   let insideHeading = false;
+  let canStartSentence = true;
 
   return segments
     .map((segment) => {
       if (segment.startsWith('<') && segment.endsWith('>')) {
         if (/^<h[1-6]\b/i.test(segment)) insideHeading = true;
         if (/^<\/h[1-6]>/i.test(segment)) insideHeading = false;
+        const m = /^<\/?\s*([a-zA-Z0-9:-]+)/.exec(segment);
+        if (m && BLOCK_BREAK_TAGS.has(m[1].toLowerCase())) {
+          canStartSentence = true;
+        }
         return segment;
       }
       if (insideHeading || !segment.trim()) return segment;
@@ -203,20 +442,39 @@ export function applyFocusAndTypesettingToHtml(
       const tokens = segment.split(/(&[a-z0-9#]+;)/gi);
       return tokens
         .map((token) => {
-          if (token.startsWith('&') && token.endsWith(';')) return token;
+          if (token.startsWith('&') && token.endsWith(';')) {
+            const decoded = decodeSingleEntity(token);
+            if (/[.!?]$/.test(decoded)) canStartSentence = true;
+            else if (decoded.trim().length > 0 && !/^["'“‘(\[]+$/.test(decoded)) {
+              canStartSentence = false;
+            }
+            return token;
+          }
 
           let out = token;
           if (options.highlightFirstWord) {
-            out = out.replace(
-              /(^|[.!?]\s+)(["'“‘(\[]*)([A-Za-z][A-Za-z'’-]*)/g,
-              '$1$2<span class="bf-first-word">$3</span>'
-            );
+            if (canStartSentence) {
+              out = out.replace(
+                /(^|[.!?]\s+)(["'“‘(\[]*)([A-Za-z][A-Za-z'’-]*)/g,
+                '$1$2<span class="bf-first-word">$3</span>'
+              );
+            } else {
+              out = out.replace(
+                /([.!?]\s+)(["'“‘(\[]*)([A-Za-z][A-Za-z'’-]*)/g,
+                '$1$2<span class="bf-first-word">$3</span>'
+              );
+            }
           }
           if (options.bionicReading) {
             out = out.replace(/(?![^<]*>)\b([A-Za-z]{2,})\b/g, (word) => {
               const splitAt = word.length <= 3 ? 1 : Math.ceil(word.length * 0.45);
               return `<strong class="bf-bionic-head">${word.slice(0, splitAt)}</strong>${word.slice(splitAt)}`;
             });
+          }
+
+          const trimmed = token.trimEnd();
+          if (trimmed.length > 0) {
+            canStartSentence = /[.!?]["'”’)\]]*$/.test(trimmed);
           }
           return out;
         })

@@ -358,7 +358,7 @@
 }
 
 .bookflow-reader-prose.bf-underline,
-.bookflow-reader-prose.bf-underline :is(p, div, span, li, blockquote, a) {
+.bookflow-reader-prose.bf-underline :is(p, div, span:not(.bf-anno-span), li, blockquote, a) {
   text-decoration: underline !important;
 }
 
@@ -529,6 +529,8 @@
 .bf-anno-span {
   cursor: pointer;
   border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   transition: filter 140ms ease;
 }
 .bf-anno-span:hover {

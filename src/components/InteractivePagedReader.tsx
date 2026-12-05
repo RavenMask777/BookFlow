@@ -866,6 +866,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       onPointerCancel={() => {
         gestureRef.current.active = false;
         setActiveTurn(null);
+        requestAnimationFrame(() => onInspectSelection());
       }}
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest('a');

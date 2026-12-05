@@ -125,9 +125,11 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
           <h2 className="text-lg font-medium tracking-tight">Note</h2>
           <button
             type="button"
+            data-testid="note-style-toggle-btn"
             aria-label="Toggle highlight style options"
+            aria-expanded={showStyleSettings}
             onClick={() => setShowStyleSettings((s) => !s)}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg hover:bg-black/15 transition"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg hover:bg-black/15"
           >
             <Settings className="h-5 w-5" />
           </button>
@@ -135,14 +137,19 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
 
         {/* Optional Style/Color Selector Row */}
         {showStyleSettings && (
-          <div className="border-b bf-ui-border bf-ui-card rounded-none px-5 py-3 space-y-3">
+          <div
+            data-testid="note-style-panel"
+            className="border-b bf-ui-border bf-ui-card rounded-none px-5 py-3 space-y-3"
+          >
             <div className="flex items-center gap-2">
               {(['fill', 'underline', 'strike', 'wavy'] as HighlightStyle[]).map((s) => (
                 <button
                   key={s}
                   type="button"
+                  data-testid={`note-style-${s}`}
+                  aria-pressed={style === s}
                   onClick={() => setStyle(s)}
-                  className={`flex-1 min-h-[36px] rounded-lg border text-xs font-medium capitalize transition ${
+                  className={`flex-1 min-h-[36px] rounded-lg border text-xs font-medium capitalize ${
                     style === s ? 'bf-ui-primary-btn border-transparent' : 'bf-ui-option'
                   }`}
                 >
@@ -155,7 +162,9 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
                 <button
                   key={sw.id}
                   type="button"
+                  data-testid={`note-swatch-${sw.id}`}
                   aria-label={`Select ${sw.label}`}
+                  aria-pressed={color.toLowerCase() === sw.hex.toLowerCase()}
                   onClick={() => setColor(sw.hex)}
                   className={`h-6 flex-1 rounded-full ${
                     color.toLowerCase() === sw.hex.toLowerCase()
@@ -177,8 +186,23 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
 
         {/* Body */}
         <div className="p-5 space-y-5">
-          <div className="text-xs bf-ui-muted truncate">
-            Term: <span className="bf-ui-text font-medium">"{quote}"</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs bf-ui-muted truncate min-w-0">
+              Term: <span className="bf-ui-text font-medium">"{quote}"</span>
+            </div>
+            <button
+              type="button"
+              data-testid="note-style-summary-btn"
+              onClick={() => setShowStyleSettings((s) => !s)}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-md border bf-ui-option px-2 py-1 text-[11px] font-medium capitalize"
+              title="Change highlight style and color"
+            >
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-black/25 shrink-0"
+                style={{ backgroundColor: color }}
+              />
+              <span>{style}</span>
+            </button>
           </div>
 
           <textarea
@@ -206,7 +230,7 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
                   setAttachedImageId(undefined);
                   setAttachedImageDataUrl(undefined);
                 }}
-                className="absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white hover:bg-red-600 transition"
+                className="absolute top-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-white hover:bg-red-600"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -338,8 +362,9 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
             {initialAnnotation && onDelete ? (
               <button
                 type="button"
+                data-testid="note-delete-btn"
                 onClick={() => onDelete(initialAnnotation.id)}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border bf-ui-option text-sm font-medium hover:bg-red-600/80 hover:text-white transition"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border bf-ui-option text-sm font-medium hover:bg-red-600/80 hover:text-white"
               >
                 <Trash2 className="h-4 w-4" />
                 Delete
@@ -355,13 +380,15 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
             )}
             <button
               type="button"
+              data-testid="note-cancel-btn"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border bf-ui-option text-sm font-medium transition"
+              className="min-h-[44px] rounded-lg border bf-ui-option text-sm font-medium"
             >
               Cancel
             </button>
             <button
               type="button"
+              data-testid="note-ok-btn"
               onClick={() =>
                 onSave({
                   id: initialAnnotation?.id,
@@ -374,7 +401,7 @@ export const NoteDialog: React.FC<NoteDialogProps> = ({
                   attachedImageDataUrl,
                 })
               }
-              className="min-h-[44px] bf-ui-primary-btn text-sm font-semibold transition"
+              className="min-h-[44px] bf-ui-primary-btn text-sm font-semibold"
             >
               OK
             </button>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeSleepTimerRemainingMs,
   createSleepTimerState,
+  normalizeTtsVoices,
   pickBestVoiceForLanguage,
   prepareChapterTtsData,
   resolveCallInterruptionTransition,
@@ -128,4 +129,28 @@ test('SleepTimer tracks remaining duration against wall-clock epochs cleanly', (
   assert.equal(computeSleepTimerRemainingMs(timer, 1_000_000), 900_000);
   assert.equal(computeSleepTimerRemainingMs(timer, 1_300_000), 600_000);
   assert.equal(computeSleepTimerRemainingMs(timer, 2_000_000), 0);
+});
+
+test('normalizeTtsVoices deduplicates identical voices and ensures unique IDs for colliding voiceURIs', () => {
+  const raw: TtsVoiceDescriptor[] = [
+    { id: 'Bosnian Bosnia & Herzegovina', name: 'Bosnian Bosnia & Herzegovina', lang: 'bs-BA', engineId: 'system', localService: true },
+    { id: 'Bosnian Bosnia & Herzegovina', name: 'Bosnian Bosnia & Herzegovina', lang: 'bs-BA', engineId: 'system', localService: true, isDefault: true },
+    { id: 'Serbian Serbia', name: 'Serbian Serbia', lang: 'sr-RS', engineId: 'system', localService: true },
+    { id: 'Serbian Serbia', name: 'Serbian Serbia', lang: 'sr_RS', engineId: 'system', localService: true },
+    { id: 'Chinese Hong Kong', name: 'Chinese Hong Kong', lang: 'zh-HK', engineId: 'system', localService: true },
+    { id: 'Chinese Hong Kong', name: 'Chinese Hong Kong', lang: 'yue-HK', engineId: 'system', localService: true },
+    { id: 'Chinese Macao', name: 'Chinese Macao', lang: 'zh-MO', engineId: 'system', localService: true },
+    { id: 'Chinese Macao', name: 'Chinese Macao', lang: 'zh-MO', engineId: 'system', localService: false },
+  ];
+
+  const normalized = normalizeTtsVoices(raw);
+  // Exact duplicates (Bosnian x2, Serbian x2 normalized bs-BA/sr-RS) collapse to 1 each;
+  // distinct-lang/localService entries (Chinese Hong Kong x2, Chinese Macao x2) remain distinct with unique IDs.
+  assert.equal(normalized.length, 6);
+  const ids = normalized.map((v) => v.id);
+  assert.equal(new Set(ids).size, normalized.length);
+  const bosnian = normalized.find((v) => v.name === 'Bosnian Bosnia & Herzegovina');
+  assert.equal(bosnian?.isDefault, true);
+  const hkPick = pickBestVoiceForLanguage(normalized, 'yue-HK');
+  assert.equal(hkPick.voice?.lang, 'yue-HK');
 });

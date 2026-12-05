@@ -19,6 +19,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  AnnotationItem,
   ContextMenuActionId,
   HighlightStyle,
   PreferredLookupApp,
@@ -46,6 +47,8 @@ export interface SelectionState {
   };
   startHandle?: { x: number; y: number };
   endHandle?: { x: number; y: number };
+  matchedAnnotationId?: string | null;
+  occurrenceIndex?: number;
 }
 
 interface SelectionContextMenuProps {
@@ -54,7 +57,7 @@ interface SelectionContextMenuProps {
   activeColor: string;
   preferredLookupApp: PreferredLookupApp;
   enabledActions: ContextMenuActionId[];
-  existingAnnotationId?: string | null;
+  existingAnnotation?: AnnotationItem | null;
   onChangeStyle: (style: HighlightStyle) => void;
   onChangeColor: (color: string) => void;
   onUpdateExistingHighlight?: (id: string, style: HighlightStyle, color: string) => void;
@@ -98,7 +101,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   activeColor,
   preferredLookupApp,
   enabledActions,
-  existingAnnotationId,
+  existingAnnotation,
   onChangeStyle,
   onChangeColor,
   onUpdateExistingHighlight,
@@ -113,6 +116,9 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   onShareQuote,
   onDismiss,
 }) => {
+  const existingAnnotationId = existingAnnotation?.id ?? null;
+  const displayedStyle = existingAnnotation?.style ?? activeStyle;
+  const displayedColor = existingAnnotation?.color ?? activeColor;
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [showCustomize, setShowCustomize] = useState(false);
   const [loupeState, setLoupeState] = useState<{
@@ -205,18 +211,18 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
 
   const handleStylePick = (nextStyle: HighlightStyle) => {
     onChangeStyle(nextStyle);
-    if (existingAnnotationId && onUpdateExistingHighlight) {
-      onUpdateExistingHighlight(existingAnnotationId, nextStyle, activeColor);
+    if (existingAnnotation && onUpdateExistingHighlight) {
+      onUpdateExistingHighlight(existingAnnotation.id, nextStyle, existingAnnotation.color);
     }
   };
 
   // Instant 1-tap highlight or recolor right from the quick swatch strip
   const handleQuickSwatch = (hex: string) => {
     onChangeColor(hex);
-    if (existingAnnotationId && onUpdateExistingHighlight) {
-      onUpdateExistingHighlight(existingAnnotationId, activeStyle, hex);
+    if (existingAnnotation && onUpdateExistingHighlight) {
+      onUpdateExistingHighlight(existingAnnotation.id, existingAnnotation.style, hex);
     } else {
-      onHighlight(selection.text, activeStyle, hex);
+      onHighlight(selection.text, displayedStyle, hex);
       onDismiss();
     }
   };
@@ -628,7 +634,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
         >
           <div className="flex items-center gap-0.5" role="group" aria-label="Highlight colors">
             {HIGHLIGHT_SWATCHES.map((swatch) => {
-              const isSelected = activeColor.toLowerCase() === swatch.hex.toLowerCase();
+              const isSelected = displayedColor.toLowerCase() === swatch.hex.toLowerCase();
               return (
                 <button
                   key={swatch.id}
@@ -655,7 +661,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
 
           <div className="flex items-center gap-0.5" role="group" aria-label="Highlight styles">
             {styleOptions.map((opt) => {
-              const selected = activeStyle === opt.id;
+              const selected = displayedStyle === opt.id;
               return (
                 <button
                   key={opt.id}
@@ -706,7 +712,7 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
                 onDeleteHighlight(existingAnnotationId);
                 onDismiss();
               } else {
-                onHighlight(selection.text, activeStyle, activeColor);
+                onHighlight(selection.text, displayedStyle, displayedColor);
                 onDismiss();
               }
             }}
@@ -714,14 +720,14 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
               showMoreDrawer ? '' : 'rounded-bl-2xl'
             }`}
           >
-            <Highlighter className="h-3.5 w-3.5" style={{ color: activeColor }} />
+            <Highlighter className="h-3.5 w-3.5" style={{ color: displayedColor }} />
             <span>{existingAnnotationId ? 'Unhighlight' : 'Highlight'}</span>
           </button>
 
           <button
             type="button"
             data-testid="sel-action-note"
-            onClick={() => onOpenNote(selection.text, activeStyle, activeColor)}
+            onClick={() => onOpenNote(selection.text, displayedStyle, displayedColor)}
             className="min-h-[46px] px-1 flex flex-col items-center justify-center gap-0.5 bf-ui-text bf-ui-hover whitespace-nowrap"
           >
             <StickyNote className="h-3.5 w-3.5 bf-ui-accent" />

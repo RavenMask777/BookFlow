@@ -133,6 +133,7 @@ export interface AnnotationItem {
   style: HighlightStyle;
   color: string;
   highlightAllTerm: boolean;
+  occurrenceIndex?: number;
   attachedImageId?: string;
   attachedImageDataUrl?: string;
   createdAt: number;

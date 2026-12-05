@@ -295,6 +295,14 @@ export const TocAndNotesDrawer: React.FC<TocAndNotesDrawerProps> = ({
                         <span className="text-xs font-semibold bf-ui-text truncate">
                           "{anno.quote}"
                         </span>
+                        <span className="shrink-0 rounded border bf-ui-border px-1.5 py-0.5 text-[10px] font-medium capitalize bf-ui-muted">
+                          {anno.style}
+                        </span>
+                        {anno.highlightAllTerm && (
+                          <span className="shrink-0 rounded border bf-ui-border px-1.5 py-0.5 text-[10px] font-medium bf-ui-accent">
+                            All
+                          </span>
+                        )}
                       </div>
                       {anno.noteText && (
                         <p className="text-xs bf-ui-muted mt-1 leading-relaxed">

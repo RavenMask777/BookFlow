@@ -43,6 +43,7 @@ export interface TtsEngineDescriptor {
 
 export interface TtsVoiceDescriptor {
   id: string;
+  rawId?: string;
   name: string;
   lang: string;
   engineId: string;
@@ -719,6 +720,67 @@ export function resolveEffectiveTtsLanguage(
   return { effectiveLang: 'en-US', source: 'fallback' };
 }
 
+export function normalizeTtsVoices(rawVoices: TtsVoiceDescriptor[]): TtsVoiceDescriptor[] {
+  if (!Array.isArray(rawVoices) || rawVoices.length === 0) return [];
+
+  const dedupedBySignature = new Map<string, TtsVoiceDescriptor>();
+  for (const voice of rawVoices) {
+    if (!voice) continue;
+    const baseId = (voice.rawId || voice.id || voice.name || voice.lang || 'voice').trim() || 'voice';
+    const normLang = normalizeLangTag(voice.lang);
+    const sig = [
+      baseId,
+      (voice.name || '').trim(),
+      normLang.toLowerCase(),
+      voice.engineId || 'system',
+      voice.localService ? '1' : '0',
+    ].join('\u0000');
+
+    const existing = dedupedBySignature.get(sig);
+    if (existing) {
+      if (voice.isDefault && !existing.isDefault) {
+        dedupedBySignature.set(sig, { ...existing, isDefault: true });
+      }
+      continue;
+    }
+
+    dedupedBySignature.set(sig, {
+      ...voice,
+      id: baseId,
+      lang: normLang,
+    });
+  }
+
+  const usedIds = new Set<string>();
+  const result: TtsVoiceDescriptor[] = [];
+
+  for (const voice of dedupedBySignature.values()) {
+    const baseId = voice.id;
+    let uniqueId = baseId;
+    if (usedIds.has(uniqueId)) {
+      const locality = voice.localService ? 'offline' : 'network';
+      const langCandidate = `${baseId}::${voice.lang}::${locality}`;
+      uniqueId = langCandidate;
+      let suffix = 2;
+      while (usedIds.has(uniqueId)) {
+        uniqueId = `${langCandidate}#${suffix++}`;
+      }
+    }
+    usedIds.add(uniqueId);
+    result.push(
+      uniqueId === baseId
+        ? voice
+        : {
+            ...voice,
+            id: uniqueId,
+            rawId: voice.rawId || baseId,
+          }
+    );
+  }
+
+  return result;
+}
+
 export function pickBestVoiceForLanguage(
   voices: TtsVoiceDescriptor[],
   targetLang: string,
@@ -1059,7 +1121,7 @@ class BookFlowTtsBridge {
       try {
         const res = await native.getVoices({ engineId });
         if (Array.isArray(res?.voices)) {
-          return res.voices;
+          return normalizeTtsVoices(res.voices);
         }
       } catch {
         // Fallback
@@ -1071,15 +1133,17 @@ class BookFlowTtsBridge {
     }
 
     const readVoices = (): TtsVoiceDescriptor[] =>
-      (window.speechSynthesis.getVoices() || []).map((v) => ({
-        id: v.voiceURI || v.name,
-        name: v.name,
-        lang: v.lang || 'en-US',
-        engineId: 'system',
-        localService: Boolean(v.localService),
-        isDefault: Boolean(v.default),
-        requiresNetwork: !v.localService,
-      }));
+      normalizeTtsVoices(
+        (window.speechSynthesis.getVoices() || []).map((v) => ({
+          id: v.voiceURI || v.name,
+          name: v.name,
+          lang: v.lang || 'en-US',
+          engineId: 'system',
+          localService: Boolean(v.localService),
+          isDefault: Boolean(v.default),
+          requiresNetwork: !v.localService,
+        }))
+      );
 
     let list = readVoices();
     if (list.length === 0) {
@@ -1170,7 +1234,32 @@ class BookFlowTtsBridge {
 
     const voices = window.speechSynthesis.getVoices() || [];
     const chosenVoice = params.voiceId
-      ? voices.find((v) => v.voiceURI === params.voiceId || v.name === params.voiceId)
+      ? (() => {
+          const direct = voices.find((v) => v.voiceURI === params.voiceId || v.name === params.voiceId);
+          if (direct) return direct;
+          const normalized = normalizeTtsVoices(
+            voices.map((v) => ({
+              id: v.voiceURI || v.name,
+              name: v.name,
+              lang: v.lang || 'en-US',
+              engineId: 'system',
+              localService: Boolean(v.localService),
+              isDefault: Boolean(v.default),
+              requiresNetwork: !v.localService,
+            }))
+          );
+          const matchedDesc = normalized.find((d) => d.id === params.voiceId);
+          if (!matchedDesc) return undefined;
+          const baseId = matchedDesc.rawId || matchedDesc.id;
+          return (
+            voices.find(
+              (v) =>
+                (v.voiceURI === baseId || v.name === baseId) &&
+                normalizeLangTag(v.lang).toLowerCase() === matchedDesc.lang.toLowerCase() &&
+                Boolean(v.localService) === matchedDesc.localService
+            ) || voices.find((v) => v.voiceURI === baseId || v.name === baseId)
+          );
+        })()
       : (() => {
           if (voices.length === 0) return undefined;
           const norm = utter.lang.toLowerCase();
