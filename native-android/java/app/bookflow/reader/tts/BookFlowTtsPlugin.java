@@ -1,5 +1,7 @@
 package app.bookflow.reader.tts;
 
+import android.app.NotificationManager;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -51,15 +53,7 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void getEngines(PluginCall call) {
-    TextToSpeech probe = new TextToSpeech(getContext().getApplicationContext(), status -> {
-      JSArray arr = new JSArray();
-      if (status == TextToSpeech.SUCCESS) {
-        try {
-          // Probe engines using a short-lived instance on main thread
-        } catch (Exception ignored) {
-        }
-      }
-    });
+    TextToSpeech probe = new TextToSpeech(getContext().getApplicationContext(), status -> {});
     try {
       List<TextToSpeech.EngineInfo> list = probe.getEngines();
       String defaultEngine = probe.getDefaultEngine();
@@ -152,12 +146,31 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void speakSegment(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    boolean ttsEnabled = Boolean.TRUE.equals(call.getBoolean("ttsEnabled", state.ttsEnabled));
+    boolean showNotification = Boolean.TRUE.equals(call.getBoolean("showNotification", state.showNotification));
+    boolean lockScreenControls = Boolean.TRUE.equals(call.getBoolean("lockScreenControls", state.lockScreenControls));
+    boolean allowBackgroundPlayback = Boolean.TRUE.equals(call.getBoolean("allowBackgroundPlayback", state.allowBackgroundPlayback));
+    boolean isPreview = Boolean.TRUE.equals(call.getBoolean("isPreview", false));
+
+    state.ttsEnabled = ttsEnabled;
+    state.showNotification = showNotification;
+    state.lockScreenControls = lockScreenControls;
+    state.allowBackgroundPlayback = allowBackgroundPlayback;
+    state.save(getContext());
+
     String text = call.getString("text", "");
-    if (text == null || text.trim().isEmpty()) {
+    if (!ttsEnabled || text == null || text.trim().isEmpty()) {
       JSObject res = new JSObject();
       res.put("started", false);
+      res.put("reason", !ttsEnabled ? "Text-to-Speech is turned off." : "No speakable text.");
       call.resolve(res);
       return;
+    }
+
+    if (!isPreview) {
+      state.hasActiveSession = true;
+      state.save(getContext());
     }
 
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
@@ -174,8 +187,17 @@ public class BookFlowTtsPlugin extends Plugin {
     intent.putExtra(BookFlowTtsService.EXTRA_CHAPTER_TITLE, call.getString("chapterTitle", ""));
     intent.putExtra(BookFlowTtsService.EXTRA_PROGRESS_PERCENT, call.getInt("progressPercent", 0));
     intent.putExtra(BookFlowTtsService.EXTRA_RESUME_POLICY, call.getString("resumeAfterCallPolicy", "manual"));
+    intent.putExtra(BookFlowTtsService.EXTRA_TTS_ENABLED, ttsEnabled);
+    intent.putExtra(BookFlowTtsService.EXTRA_SHOW_NOTIFICATION, showNotification);
+    intent.putExtra(BookFlowTtsService.EXTRA_LOCK_SCREEN_CONTROLS, lockScreenControls);
+    intent.putExtra(BookFlowTtsService.EXTRA_ALLOW_BACKGROUND, allowBackgroundPlayback);
+    intent.putExtra(BookFlowTtsService.EXTRA_IS_PREVIEW, isPreview);
 
-    ContextCompat.startForegroundService(getContext(), intent);
+    if (!isPreview && allowBackgroundPlayback) {
+      ContextCompat.startForegroundService(getContext(), intent);
+    } else {
+      getContext().startService(intent);
+    }
     JSObject res = new JSObject();
     res.put("started", true);
     call.resolve(res);
@@ -183,6 +205,11 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void pause(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    if (!state.ttsEnabled || !state.hasActiveSession) {
+      call.resolve();
+      return;
+    }
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_PAUSE);
     getContext().startService(intent);
@@ -191,6 +218,11 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void resume(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    if (!state.ttsEnabled || !state.hasActiveSession) {
+      call.resolve();
+      return;
+    }
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_PLAY);
     getContext().startService(intent);
@@ -199,6 +231,17 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void stop(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    if (!state.hasActiveSession && !state.isPlaying) {
+      NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) {
+        nm.cancel(BookFlowTtsService.NOTIFICATION_ID);
+      }
+      state.clearActiveSession(getContext());
+      BookFlowTtsWidgetProvider.refreshAllWidgets(getContext());
+      call.resolve();
+      return;
+    }
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_STOP);
     getContext().startService(intent);
@@ -207,6 +250,11 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void setRate(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    if (!state.ttsEnabled || !state.hasActiveSession) {
+      call.resolve();
+      return;
+    }
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_SET_RATE);
     intent.putExtra(BookFlowTtsService.EXTRA_RATE, call.getFloat("rate", 1.0f));
@@ -216,6 +264,11 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void setPitch(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    if (!state.ttsEnabled || !state.hasActiveSession) {
+      call.resolve();
+      return;
+    }
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_SET_PITCH);
     intent.putExtra(BookFlowTtsService.EXTRA_PITCH, call.getFloat("pitch", 1.0f));
@@ -225,6 +278,23 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void updateMetadata(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    boolean ttsEnabled = Boolean.TRUE.equals(call.getBoolean("ttsEnabled", state.ttsEnabled));
+    boolean showNotification = Boolean.TRUE.equals(call.getBoolean("showNotification", state.showNotification));
+    boolean lockScreenControls = Boolean.TRUE.equals(call.getBoolean("lockScreenControls", state.lockScreenControls));
+    boolean allowBackgroundPlayback = Boolean.TRUE.equals(call.getBoolean("allowBackgroundPlayback", state.allowBackgroundPlayback));
+
+    state.ttsEnabled = ttsEnabled;
+    state.showNotification = showNotification;
+    state.lockScreenControls = lockScreenControls;
+    state.allowBackgroundPlayback = allowBackgroundPlayback;
+    state.save(getContext());
+
+    if (!ttsEnabled || !state.hasActiveSession) {
+      call.resolve();
+      return;
+    }
+
     Intent intent = new Intent(getContext(), BookFlowTtsService.class);
     intent.setAction(BookFlowTtsService.ACTION_UPDATE_META);
     intent.putExtra(BookFlowTtsService.EXTRA_BOOK_ID, call.getString("bookId", ""));
@@ -233,7 +303,53 @@ public class BookFlowTtsPlugin extends Plugin {
     intent.putExtra(BookFlowTtsService.EXTRA_SEGMENT_LABEL, call.getString("segmentLabel", ""));
     intent.putExtra(BookFlowTtsService.EXTRA_PROGRESS_PERCENT, call.getInt("progressPercent", 0));
     intent.putExtra(BookFlowTtsService.EXTRA_IS_PLAYING, call.getBoolean("isPlaying", false));
+    intent.putExtra(BookFlowTtsService.EXTRA_TTS_ENABLED, ttsEnabled);
+    intent.putExtra(BookFlowTtsService.EXTRA_SHOW_NOTIFICATION, showNotification);
+    intent.putExtra(BookFlowTtsService.EXTRA_LOCK_SCREEN_CONTROLS, lockScreenControls);
+    intent.putExtra(BookFlowTtsService.EXTRA_ALLOW_BACKGROUND, allowBackgroundPlayback);
     getContext().startService(intent);
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void syncPolicy(PluginCall call) {
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    state.ttsEnabled = Boolean.TRUE.equals(call.getBoolean("ttsEnabled", state.ttsEnabled));
+    state.showNotification = Boolean.TRUE.equals(call.getBoolean("showNotification", state.showNotification));
+    state.lockScreenControls = Boolean.TRUE.equals(call.getBoolean("lockScreenControls", state.lockScreenControls));
+    state.allowBackgroundPlayback = Boolean.TRUE.equals(call.getBoolean("allowBackgroundPlayback", state.allowBackgroundPlayback));
+    if (!state.ttsEnabled && !state.hasActiveSession) {
+      state.statusText = "Disabled";
+    }
+    state.save(getContext());
+
+    if (!state.ttsEnabled) {
+      if (state.hasActiveSession || state.isPlaying) {
+        Intent intent = new Intent(getContext(), BookFlowTtsService.class);
+        intent.setAction(BookFlowTtsService.ACTION_STOP);
+        getContext().startService(intent);
+      } else {
+        NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+          nm.cancel(BookFlowTtsService.NOTIFICATION_ID);
+        }
+        BookFlowTtsWidgetProvider.refreshAllWidgets(getContext());
+      }
+      call.resolve();
+      return;
+    }
+
+    if (state.hasActiveSession) {
+      Intent intent = new Intent(getContext(), BookFlowTtsService.class);
+      intent.setAction(BookFlowTtsService.ACTION_SYNC_POLICY);
+      intent.putExtra(BookFlowTtsService.EXTRA_TTS_ENABLED, state.ttsEnabled);
+      intent.putExtra(BookFlowTtsService.EXTRA_SHOW_NOTIFICATION, state.showNotification);
+      intent.putExtra(BookFlowTtsService.EXTRA_LOCK_SCREEN_CONTROLS, state.lockScreenControls);
+      intent.putExtra(BookFlowTtsService.EXTRA_ALLOW_BACKGROUND, state.allowBackgroundPlayback);
+      getContext().startService(intent);
+    } else {
+      BookFlowTtsWidgetProvider.refreshAllWidgets(getContext());
+    }
     call.resolve();
   }
 
@@ -253,11 +369,14 @@ public class BookFlowTtsPlugin extends Plugin {
 
   @PluginMethod
   public void getPendingLaunchBookId(PluginCall call) {
-    String pending = BookFlowTtsSessionState.getInstance(getContext()).consumePendingLaunchBookId(getContext());
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(getContext());
+    String pending = state.consumePendingLaunchBookId(getContext());
+    boolean openSettings = state.consumePendingOpenTtsSettings(getContext());
     JSObject res = new JSObject();
     if (pending != null) {
       res.put("bookId", pending);
     }
+    res.put("openTtsSettings", openSettings);
     call.resolve(res);
   }
 }

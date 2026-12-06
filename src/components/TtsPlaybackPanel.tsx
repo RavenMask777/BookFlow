@@ -80,7 +80,11 @@ export const TtsPlaybackPanel: React.FC<TtsPlaybackPanelProps> = ({
           ? 'Paused'
           : status === 'unavailable'
             ? 'Unavailable'
-            : 'Ready';
+            : status === 'disabled'
+              ? 'Disabled'
+              : status === 'stopped'
+                ? 'Stopped'
+                : 'Idle';
 
   return (
     <section

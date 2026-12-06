@@ -20,6 +20,7 @@ import { DEFAULT_READER_SETTINGS } from './utils/themes';
 import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
 import { parseEpubFile } from './utils/epubParser';
 import { exportBlobFile } from './utils/fileExport';
+import { resolveStartupBookTarget } from './utils/readerFeatures';
 import {
   appendBookImage,
   deleteAnnotation,
@@ -54,6 +55,7 @@ import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars'
 import { ttsBridge } from './utils/ttsEngine';
 import { BookshelfView } from './components/BookshelfView';
 import { ReaderView } from './components/ReaderView';
+import { SettingsTabId } from './components/ReaderSettingsSheet';
 
 const formatMb = (bytes: number) =>
   `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
@@ -105,6 +107,7 @@ export default function App() {
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [appToast, setAppToast] = useState<string | null>(null);
+  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabId | null>(null);
 
   const isOnline = useOnlineStatus();
 
@@ -148,8 +151,15 @@ export default function App() {
       getBookGlossary(book.id),
     ]);
 
+    const touchedAt = Date.now();
     await touchBookLastRead(book.id);
-    setActiveBook(book);
+    const updatedBook = { ...book, lastReadAt: touchedAt };
+    setBooks((prev) =>
+      prev
+        .map((b) => (b.id === book.id ? updatedBook : b))
+        .sort((a, b) => (b.lastReadAt || 0) - (a.lastReadAt || 0))
+    );
+    setActiveBook(updatedBook);
     setActiveChapters(chapters);
     setActiveImages(images);
     setActiveAnnotations(annotations);
@@ -183,16 +193,20 @@ export default function App() {
 
       const params = new URLSearchParams(window.location.search);
       const queryOpenId = params.get('openBookId');
-      const nativeOpenId = await ttsBridge.getPendingLaunchBookId();
-      const targetId = queryOpenId || nativeOpenId;
-      if (targetId) {
-        const matched = loadedBooks.find((b) => b.id === targetId);
-        if (matched) {
-          await openBook(matched);
-          return;
-        }
+      const openLibraryOnly = params.get('view') === 'library';
+      const pendingNative = await ttsBridge.getPendingLaunchTarget();
+      const targetBook = resolveStartupBookTarget({
+        books: loadedBooks,
+        queryOpenBookId: queryOpenId,
+        nativeOpenBookId: pendingNative.bookId,
+        openLibraryOnly,
+      });
+      if (pendingNative.openTtsSettings) {
+        setPendingSettingsTab('tts');
       }
-      if (params.get('autostart') === '1' && loadedBooks[0]) {
+      if (targetBook) {
+        await openBook(targetBook);
+      } else if (pendingNative.openTtsSettings && loadedBooks[0]) {
         await openBook(loadedBooks[0]);
       }
     })();
@@ -204,10 +218,18 @@ export default function App() {
   // Handle widget/notification tap bringing an already-running app to foreground
   useEffect(() => {
     const checkPendingLaunch = async () => {
-      const pendingId = await ttsBridge.getPendingLaunchBookId();
-      if (!pendingId) return;
-      if (activeBook?.id === pendingId) return;
-      const matched = books.find((b) => b.id === pendingId);
+      const pending = await ttsBridge.getPendingLaunchTarget();
+      if (pending.openTtsSettings) {
+        setPendingSettingsTab('tts');
+      }
+      if (!pending.bookId) {
+        if (pending.openTtsSettings && !activeBook && books[0]) {
+          await openBook(books[0]);
+        }
+        return;
+      }
+      if (activeBook?.id === pending.bookId) return;
+      const matched = books.find((b) => b.id === pending.bookId);
       if (matched) {
         await openBook(matched);
       }
@@ -223,7 +245,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('focus', onResume);
     };
-  }, [activeBook?.id, books, openBook]);
+  }, [activeBook, books, openBook]);
 
   const handleImportEpub = async (file: File) => {
     setIsImporting(true);
@@ -432,6 +454,7 @@ export default function App() {
     <>
       {activeBook ? (
         <ReaderView
+          key={activeBook.id}
           book={activeBook}
           chapters={activeChapters}
           images={activeImages}
@@ -441,6 +464,8 @@ export default function App() {
           bookmarks={activeBookmarks}
           glossaryRules={activeGlossary}
           settings={settings}
+          initialSettingsTab={pendingSettingsTab}
+          onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
           onSaveProgress={handleSaveProgress}
           onUpdateBook={handleUpdateBook}
           onUpdateStats={handleUpdateStats}

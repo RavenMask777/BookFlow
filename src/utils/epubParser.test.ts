@@ -317,3 +317,73 @@ test('parseEpubFile with inlineChapterImages: false stores binary Blobs and lazi
   assert.equal(stripped.html.includes(oversized), false);
 });
 
+test('parseEpubFile preserves content when XHTML uses self-closing <script/>, XML namespaces, and Windows backslashes', async () => {
+  const { adaptChapterInlineColorsForTheme, sanitizeAndScopeEpubCss } = await import('./epubCss');
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0"?><c:container version="1.0" xmlns:c="urn:oasis:names:tc:opendocument:xmlns:container"><c:rootfiles><c:rootfile full-path="OEBPS\\content.opf" media-type="application/oebps-package+xml"/></c:rootfiles></c:container>`
+  );
+  zip.file(
+    'OEBPS/content.opf',
+    `<opf:package xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <opf:metadata><dc:title>XHTML Quirks</dc:title><dc:creator>J. Verne</dc:creator></opf:metadata>
+      <opf:manifest>
+        <opf:item id="c1" href="text\\ch1.xhtml" media-type="application/xhtml+xml"/>
+        <opf:item id="css" href="styles\\trap.css" media-type="text/css"/>
+      </opf:manifest>
+      <opf:spine><opf:itemref idref="c1"/></opf:spine>
+    </opf:package>`
+  );
+  zip.file(
+    'OEBPS/styles/trap.css',
+    `.hidden-trap { position: absolute; left: 2500px; opacity: 0; font-size: 0px; text-indent: -9999px; visibility: hidden; color: #111111; }
+     p.readable { margin-bottom: 12px; color: #000000; }`
+  );
+  zip.file(
+    'OEBPS/text/ch1.xhtml',
+    `<xhtml:html xmlns:xhtml="http://www.w3.org/1999/xhtml">
+      <xhtml:head><script src="a.js"/><link rel="stylesheet" href="..\\styles\\trap.css"/></xhtml:head>
+      <xhtml:body>
+        <xhtml:h1>Self Closing Survival</xhtml:h1>
+        <xhtml:p class="hidden-trap" style="position: fixed; left: -3000px; opacity: 0; color: #000000; text-align: left;">Visible paragraph text after self-closing script.</xhtml:p>
+        <xhtml:script>console.log("trailing script")</xhtml:script>
+      </xhtml:body>
+    </xhtml:html>`
+  );
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'quirks.epub');
+  assert.equal(parsed.book.title, 'XHTML Quirks');
+  assert.equal(parsed.chapters.length, 1);
+  assert.equal(parsed.chapters[0].title, 'Self Closing Survival');
+  assert.equal(parsed.chapters[0].htmlContent.includes('Visible paragraph text after self-closing script.'), true);
+  assert.equal(parsed.chapters[0].htmlContent.includes('trailing script'), false);
+
+  // Child trap CSS & inline trap styles must be neutralized
+  assert.equal(parsed.book.embeddedCss?.includes('2500px'), false);
+  assert.equal(parsed.book.embeddedCss?.includes('-9999px'), false);
+  assert.equal(parsed.book.embeddedCss?.includes('visibility: hidden'), false);
+  assert.equal(parsed.chapters[0].htmlContent.includes('-3000px'), false);
+  assert.equal(parsed.chapters[0].htmlContent.includes('text-align: left'), true);
+
+  // Dark theme adaptation strips inline black ink while preserving readable layout styles
+  const darkHtml = adaptChapterInlineColorsForTheme(parsed.chapters[0].htmlContent, {
+    isDarkTheme: true,
+    overrideBookColor: false,
+  });
+  assert.equal(darkHtml.includes('#000000'), false);
+  assert.equal(darkHtml.includes('text-align: left'), true);
+
+  // sanitizeAndScopeEpubCss strips dark ink cleanly on dark theme without destroying classes
+  const scoped = sanitizeAndScopeEpubCss(
+    'p.note { color: #111111; font-style: italic; }',
+    'OEBPS/styles',
+    {},
+    {}
+  );
+  assert.equal(scoped.css.includes('font-style: italic'), true);
+});
+
+

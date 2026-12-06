@@ -10,6 +10,7 @@ import {
   resolveRelativePath,
   safeDecodeUriComponent,
   sanitizeAndScopeEpubCss,
+  sanitizeInlineStyleAttribute,
 } from './epubCss';
 import { isValidFontBinary } from './readerFeatures';
 import { formatBookDescription } from './bookDescription';
@@ -92,7 +93,7 @@ export function decodeXmlEntities(text: string): string {
 
 function findZipEntry(zip: JSZip, targetPath: string): JSZip.JSZipObject | null {
   if (!targetPath) return null;
-  const normalized = targetPath.replace(/^\/+/, '').replace(/^\.\//, '');
+  const normalized = targetPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
   const decoded = safeDecodeUriComponent(normalized);
 
   const direct = zip.file(targetPath) || zip.file(normalized) || zip.file(decoded);
@@ -101,7 +102,7 @@ function findZipEntry(zip: JSZip, targetPath: string): JSZip.JSZipObject | null 
   const lowerTarget = decoded.toLowerCase();
   for (const [entryKey, entryObj] of Object.entries(zip.files)) {
     if (entryObj.dir) continue;
-    const normEntry = entryKey.replace(/^\/+/, '').replace(/^\.\//, '').toLowerCase();
+    const normEntry = entryKey.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '').toLowerCase();
     if (normEntry === lowerTarget || safeDecodeUriComponent(normEntry) === lowerTarget) {
       return entryObj;
     }
@@ -125,16 +126,22 @@ function getAttr(tag: string, attrName: string): string | null {
 }
 
 export function parseContainerXml(xml: string): string | null {
-  const rootfileMatch = xml.match(/<rootfile\b[^>]*>/i);
+  const rootfileMatch = xml.match(/<(?:[a-z0-9_-]+:)?rootfile\b[^>]*>/i);
   if (!rootfileMatch) return null;
   return getAttr(rootfileMatch[0], 'full-path');
 }
 
 export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfResult {
-  const titleMatch = opfXml.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i);
-  const creatorMatches = Array.from(opfXml.matchAll(/<dc:creator\b[^>]*>([\s\S]*?)<\/dc:creator>/gi));
-  const descMatch = opfXml.match(/<dc:description\b[^>]*>([\s\S]*?)<\/dc:description>/i);
-  const langMatch = opfXml.match(/<dc:language\b[^>]*>([\s\S]*?)<\/dc:language>/i);
+  const titleMatch = opfXml.match(/<(?:[a-z0-9_-]+:)?title\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?title>/i);
+  const creatorMatches = Array.from(
+    opfXml.matchAll(/<(?:[a-z0-9_-]+:)?creator\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?creator>/gi)
+  );
+  const descMatch = opfXml.match(
+    /<(?:[a-z0-9_-]+:)?description\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?description>/i
+  );
+  const langMatch = opfXml.match(
+    /<(?:[a-z0-9_-]+:)?language\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?language>/i
+  );
 
   const title = titleMatch ? decodeXmlEntities(titleMatch[1].replace(/<[^>]+>/g, '').trim()) : 'Untitled Book';
   const authors = Array.from(
@@ -150,7 +157,7 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
   const language = rawLang && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(rawLang) ? rawLang : undefined;
 
   const manifestById: Record<string, ParsedOpfManifestItem> = {};
-  const itemRegex = /<item\b[^>]*\/?>/gi;
+  const itemRegex = /<(?:[a-z0-9_-]+:)?item\b[^>]*\/?>/gi;
   let itemMatch: RegExpExecArray | null;
   while ((itemMatch = itemRegex.exec(opfXml)) !== null) {
     const tag = itemMatch[0];
@@ -169,7 +176,7 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
   }
 
   let coverId: string | null = null;
-  const metaRegex = /<meta\b[^>]*\/?>/gi;
+  const metaRegex = /<(?:[a-z0-9_-]+:)?meta\b[^>]*\/?>/gi;
   let metaMatch: RegExpExecArray | null;
   while ((metaMatch = metaRegex.exec(opfXml)) !== null) {
     if (getAttr(metaMatch[0], 'name') === 'cover') {
@@ -188,12 +195,12 @@ export function parseOpfDocument(opfXml: string, opfBaseDir: string): ParsedOpfR
     if (propCover) coverHref = propCover.href;
   }
 
-  const spineMatch = opfXml.match(/<spine\b([^>]*)>([\s\S]*?)<\/spine>/i);
+  const spineMatch = opfXml.match(/<(?:[a-z0-9_-]+:)?spine\b([^>]*)>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?spine>/i);
   const spineIds: string[] = [];
   let tocId: string | null = null;
   if (spineMatch) {
     tocId = getAttr(spineMatch[1], 'toc');
-    const itemrefRegex = /<itemref\b[^>]*\/?>/gi;
+    const itemrefRegex = /<(?:[a-z0-9_-]+:)?itemref\b[^>]*\/?>/gi;
     let refMatch: RegExpExecArray | null;
     while ((refMatch = itemrefRegex.exec(spineMatch[2])) !== null) {
       const idref = getAttr(refMatch[0], 'idref');
@@ -238,7 +245,7 @@ export function parseTocDocument(
 ): Record<string, string> {
   const titleByHref: Record<string, string> = {};
   if (isNavHtml) {
-    const linkRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+    const linkRegex = /<(?:[a-z0-9_-]+:)?a\b([^>]*)>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?a>/gi;
     let match: RegExpExecArray | null;
     while ((match = linkRegex.exec(tocXml)) !== null) {
       const href = getAttr(match[1], 'href');
@@ -251,12 +258,12 @@ export function parseTocDocument(
       }
     }
   } else {
-    const navPointRegex = /<navPoint\b[^>]*>([\s\S]*?)<\/navPoint>/gi;
+    const navPointRegex = /<(?:[a-z0-9_-]+:)?navPoint\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?navPoint>/gi;
     let match: RegExpExecArray | null;
     while ((match = navPointRegex.exec(tocXml)) !== null) {
       const block = match[1];
-      const textMatch = block.match(/<text\b[^>]*>([\s\S]*?)<\/text>/i);
-      const contentMatch = block.match(/<content\b[^>]*\/?>/i);
+      const textMatch = block.match(/<(?:[a-z0-9_-]+:)?text\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?text>/i);
+      const contentMatch = block.match(/<(?:[a-z0-9_-]+:)?content\b[^>]*\/?>/i);
       if (textMatch && contentMatch) {
         const label = decodeXmlEntities(textMatch[1].replace(/<[^>]+>/g, '').trim());
         const src = getAttr(contentMatch[0], 'src');
@@ -282,7 +289,7 @@ export function sanitizeChapterHtml(
 ): { html: string; plainText: string; extractedTitle: string | null; extractedStyleCss: string } {
   // Collect inline <style> blocks before stripping
   const inlineStyles: string[] = [];
-  const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  const styleRegex = /<(?:[a-z0-9_-]+:)?style\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?style>/gi;
   let styleMatch: RegExpExecArray | null;
   while ((styleMatch = styleRegex.exec(rawHtml)) !== null) {
     if (styleMatch[1]?.trim()) {
@@ -290,15 +297,27 @@ export function sanitizeChapterHtml(
     }
   }
 
-  const bodyMatch = rawHtml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyMatch = rawHtml.match(
+    /<(?:[a-z0-9_-]+:)?body\b(?![^>]*\/\s*>)[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?body>/i
+  );
   let html = bodyMatch ? bodyMatch[1] : rawHtml;
 
-  // Strip dangerous block/void elements completely
+  // Strip self-closing void/dangerous elements FIRST so XHTML <script src="..."/> never swallows body up to a later </script>
   html = html
-    .replace(/<(script|style|iframe|object|embed|applet|form|textarea|select|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|style|link|iframe|object|embed|applet|meta|base|input|button)\b[^>]*\/?>/gi, '');
+    .replace(
+      /<(?:[a-z0-9_-]+:)?(script|style|link|iframe|object|embed|applet|meta|base|input|button)\b[^>]*\/\s*>/gi,
+      ''
+    )
+    .replace(
+      /<((?:[a-z0-9_-]+:)?(?:script|style|iframe|object|embed|applet|form|textarea|select|noscript|template))\b[^>]*>[\s\S]*?<\/\1>/gi,
+      ''
+    )
+    .replace(
+      /<(?:[a-z0-9_-]+:)?(script|style|link|iframe|object|embed|applet|meta|base|input|button)\b[^>]*\/?>/gi,
+      ''
+    );
 
-  // Strip inline event handlers (including slash-separated e.g. <img/onload=...>) and unsafe URI schemes
+  // Strip inline event handlers, unsafe URI schemes, and off-screen/hidden CSS layout traps
   html = html.replace(/<([a-zA-Z0-9:-]+)([^>]*)>/g, (full, tagName: string, attrs: string) => {
     if (!attrs) return full;
     const cleaned = attrs
@@ -316,7 +335,11 @@ export function sanitizeChapterHtml(
           }
           return attrFull;
         }
-      );
+      )
+      .replace(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_sFull, dq?: string, sq?: string) => {
+        const sanitizedStyle = sanitizeInlineStyleAttribute(dq ?? sq ?? '');
+        return sanitizedStyle ? `style="${escapeAttrValue(sanitizedStyle)}"` : '';
+      });
     return `<${tagName}${cleaned}>`;
   });
 
@@ -396,9 +419,9 @@ export function sanitizeChapterHtml(
     return `<a ${cleanedAttrs} href="#" data-epub-href="${escapeAttrValue(epubHref)}">`.replace(/\s+/g, ' ');
   });
 
-  const headingMatch = html.match(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i);
+  const headingMatch = html.match(/<(?:[a-z0-9_-]+:)?h([1-3])\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?h\1>/i);
   const extractedTitle = headingMatch
-    ? decodeXmlEntities(headingMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim())
+    ? decodeXmlEntities(headingMatch[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim())
     : null;
 
   const plainText = decodeXmlEntities(

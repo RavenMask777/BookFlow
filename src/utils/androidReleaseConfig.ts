@@ -1,7 +1,10 @@
+export const BOOKFLOW_ANDROID_APP_ID = 'app.bookflow.reader';
+
 export interface AndroidProjectPatchOptions {
   versionCode: number;
   versionName: string;
   isKotlinDsl?: boolean;
+  expectedAppId?: string;
 }
 
 /**
@@ -19,7 +22,8 @@ export function computeAndroidVersionCode(rawVersion: string): number {
 
 /**
  * Patches Capacitor-generated android/app/build.gradle(.kts) idempotently:
- * - Updates versionCode and versionName while preserving applicationId.
+ * - Preserves applicationId (default app.bookflow.reader).
+ * - Updates versionCode and versionName.
  * - Ensures androidx.media:media dependency for BookFlowTtsService.
  * - Applies native-android/signing.gradle(.kts) so release builds always use the permanent keystore.
  */
@@ -28,7 +32,22 @@ export function patchAndroidBuildGradle(
   options: AndroidProjectPatchOptions
 ): string {
   const isKts = Boolean(options.isKotlinDsl);
+  const expectedAppId = options.expectedAppId ?? BOOKFLOW_ANDROID_APP_ID;
   let out = gradleContent;
+
+  const appIdMatch = out.match(/applicationId\s*=?\s*["']([^"']+)["']/);
+  if (!appIdMatch || appIdMatch[1] !== expectedAppId) {
+    throw new Error(
+      `Expected Android applicationId "${expectedAppId}", found "${appIdMatch?.[1] ?? 'missing'}". Refusing to alter package identity.`
+    );
+  }
+
+  if (!/(versionCode\s*=?\s*)\d+/.test(out)) {
+    throw new Error('Could not locate versionCode in Android build.gradle.');
+  }
+  if (!/(versionName\s*=?\s*)"[^"]+"/.test(out)) {
+    throw new Error('Could not locate versionName in Android build.gradle.');
+  }
 
   out = out.replace(/(versionCode\s*=?\s*)\d+/, `$1${options.versionCode}`);
   out = out.replace(/(versionName\s*=?\s*)"[^"]+"/, `$1"${options.versionName}"`);

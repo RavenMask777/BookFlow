@@ -18,23 +18,71 @@ def loadBookFlowSigningProperties = {
     return props
 }
 
+def firstNonBlank = { String... candidates ->
+    for (candidate in candidates) {
+        if (candidate != null && !candidate.trim().isEmpty()) {
+            return candidate.trim()
+        }
+    }
+    return null
+}
+
 def resolveBookFlowStoreFile = { String rawPath ->
-    if (!rawPath) return null
-    def direct = file(rawPath)
+    if (rawPath == null || rawPath.trim().isEmpty()) return null
+    def cleaned = rawPath.trim()
+    def direct = file(cleaned)
     if (direct.exists()) return direct
-    def fromAndroidRoot = rootProject.file(rawPath)
+    def fromAndroidRoot = rootProject.file(cleaned)
     if (fromAndroidRoot.exists()) return fromAndroidRoot
-    def fromRepoRoot = rootProject.file("../${rawPath}")
+    def fromRepoRoot = rootProject.file("../${cleaned}")
     if (fromRepoRoot.exists()) return fromRepoRoot
     return direct
 }
 
 def signingProps = loadBookFlowSigningProperties()
-def resolvedStorePath = System.getenv('ANDROID_KEYSTORE_PATH') ?: signingProps.getProperty('storeFile')
-def resolvedStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD') ?: signingProps.getProperty('storePassword')
-def resolvedKeyAlias = System.getenv('ANDROID_KEY_ALIAS') ?: signingProps.getProperty('keyAlias')
-def resolvedKeyPassword = System.getenv('ANDROID_KEY_PASSWORD') ?: signingProps.getProperty('keyPassword') ?: resolvedStorePassword
+def resolvedStorePath = firstNonBlank(
+    System.getenv('ANDROID_KEYSTORE_PATH'),
+    signingProps.getProperty('storeFile')
+)
+def resolvedStorePassword = firstNonBlank(
+    System.getenv('ANDROID_KEYSTORE_PASSWORD'),
+    signingProps.getProperty('storePassword')
+)
+def resolvedKeyAlias = firstNonBlank(
+    System.getenv('ANDROID_KEY_ALIAS'),
+    signingProps.getProperty('keyAlias')
+)
+def resolvedKeyPassword = firstNonBlank(
+    System.getenv('ANDROID_KEY_PASSWORD'),
+    signingProps.getProperty('keyPassword'),
+    resolvedStorePassword
+)
 def resolvedStoreFile = resolveBookFlowStoreFile(resolvedStorePath)
+
+def hasCompleteReleaseSigning =
+    resolvedStoreFile != null &&
+    resolvedStoreFile.exists() &&
+    resolvedStorePassword != null &&
+    resolvedKeyAlias != null &&
+    resolvedKeyPassword != null
+
+def validatePermanentReleaseSigning = {
+    if (!hasCompleteReleaseSigning) {
+        throw new GradleException(
+            'Missing permanent BookFlow Android release signing configuration. ' +
+            'Release builds cannot fall back to debug or unsigned output. ' +
+            'Set ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD ' +
+            'or create a git-ignored keystore.properties file.'
+        )
+    }
+    def releaseBuildType = android.buildTypes.findByName('release')
+    def configuredSigning = releaseBuildType?.signingConfig
+    if (configuredSigning == null || configuredSigning.name != 'release') {
+        throw new GradleException(
+            "Release buildType must use permanent 'release' signingConfig (found: ${configuredSigning?.name})."
+        )
+    }
+}
 
 def isReleaseBuildRequested = gradle.startParameter.taskNames.any { task ->
     def lower = task.toLowerCase()
@@ -44,13 +92,7 @@ def isReleaseBuildRequested = gradle.startParameter.taskNames.any { task ->
 android {
     signingConfigs {
         release {
-            if (
-                resolvedStoreFile != null &&
-                resolvedStoreFile.exists() &&
-                resolvedStorePassword &&
-                resolvedKeyAlias &&
-                resolvedKeyPassword
-            ) {
+            if (hasCompleteReleaseSigning) {
                 storeFile resolvedStoreFile
                 storePassword resolvedStorePassword
                 keyAlias resolvedKeyAlias
@@ -70,17 +112,23 @@ android {
 }
 
 if (isReleaseBuildRequested) {
-    if (
-        resolvedStoreFile == null ||
-        !resolvedStoreFile.exists() ||
-        !resolvedStorePassword ||
-        !resolvedKeyAlias ||
-        !resolvedKeyPassword
-    ) {
-        throw new GradleException(
-            'Missing permanent BookFlow Android release signing configuration. ' +
-            'Set ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD ' +
-            'or create a git-ignored keystore.properties file.'
-        )
+    validatePermanentReleaseSigning()
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def schedulesReleaseTask = graph.allTasks.any { task ->
+        def lower = task.name.toLowerCase()
+        (task.project == project) &&
+            lower.contains('release') &&
+            (lower.startsWith('assemble') ||
+                lower.startsWith('bundle') ||
+                lower.startsWith('package') ||
+                lower.startsWith('sign') ||
+                lower.startsWith('publish') ||
+                lower.startsWith('install'))
+    }
+    if (schedulesReleaseTask) {
+        validatePermanentReleaseSigning()
     }
 }
+

@@ -2,6 +2,10 @@ import { ReaderSettings, ReaderTheme, TtsSettings } from '../types/bookflow';
 import { DEFAULT_UI_THEME, resolveUiTheme } from './uiThemes';
 
 export const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  enabled: false,
+  showNotification: false,
+  lockScreenControls: false,
+  allowBackgroundPlayback: false,
   engineId: 'system',
   voiceUri: '',
   language: 'auto',
@@ -341,6 +345,22 @@ export function sanitizeReaderSettings(
     tts: (() => {
       const rawTts = raw.tts && typeof raw.tts === 'object' ? raw.tts : undefined;
       return {
+        enabled:
+          typeof rawTts?.enabled === 'boolean'
+            ? rawTts.enabled
+            : DEFAULT_TTS_SETTINGS.enabled,
+        showNotification:
+          typeof rawTts?.showNotification === 'boolean'
+            ? rawTts.showNotification
+            : DEFAULT_TTS_SETTINGS.showNotification,
+        lockScreenControls:
+          typeof rawTts?.lockScreenControls === 'boolean'
+            ? rawTts.lockScreenControls
+            : DEFAULT_TTS_SETTINGS.lockScreenControls,
+        allowBackgroundPlayback:
+          typeof rawTts?.allowBackgroundPlayback === 'boolean'
+            ? rawTts.allowBackgroundPlayback
+            : DEFAULT_TTS_SETTINGS.allowBackgroundPlayback,
         engineId:
           typeof rawTts?.engineId === 'string' && rawTts.engineId.trim()
             ? rawTts.engineId.trim()

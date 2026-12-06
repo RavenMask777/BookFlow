@@ -29,12 +29,13 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
       should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Determine release tag & check whether release is needed
+      - name: Determine release tag, monotonic versionCode & check whether release is needed
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,8 +62,30 @@ jobs:
           fi
 
           VERSION_NAME="${TAG#v}"
+          VERSION_CODE=$(node -e '
+            const raw = (process.argv[1] || "1.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "1.0.0";
+            const parts = raw.split(".").map((p) => Math.max(0, parseInt(p, 10) || 0));
+            console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
+          ' "$VERSION_NAME")
+
+          if [[ "$SHOULD_RELEASE" == "true" ]]; then
+            PREV_TAG=$(gh release list --limit 20 --json tagName --jq '[.[] | .tagName | select(startswith("v") and . != "'"$TAG"'")] | .[0] // ""' 2>/dev/null || true)
+            if [[ -n "$PREV_TAG" ]]; then
+              PREV_CODE=$(node -e '
+                const raw = (process.argv[1] || "1.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "1.0.0";
+                const parts = raw.split(".").map((p) => Math.max(0, parseInt(p, 10) || 0));
+                console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
+              ' "$PREV_TAG")
+              if (( VERSION_CODE <= PREV_CODE )); then
+                echo "::error title=Non-Monotonic versionCode::Target ${TAG} computes versionCode=${VERSION_CODE}, which is not higher than previous release ${PREV_TAG} (versionCode=${PREV_CODE}). Bump package.json version before releasing."
+                exit 1
+              fi
+            fi
+          fi
+
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
   build-apk:
@@ -114,9 +137,10 @@ jobs:
       - name: Configure BookFlow Android project, versioning & permanent signing
         env:
           VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         run: bun x tsx scripts/configure-android-project.ts
 
-      - name: Prepare permanent release signing keystore
+      - name: Prepare & validate permanent release signing keystore
         id: signing-prep
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -125,14 +149,27 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" ]]; then
-            echo "::error title=Permanent Release Keystore Missing::Configure repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD so every release APK uses the exact same signing certificate and updates in-place without uninstalling."
+          set +x
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error title=Permanent Release Keystore Missing::Configure all four repository secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD."
             exit 1
           fi
           KEYSTORE_PATH="${{ runner.temp }}/bookflow-release.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error title=Invalid Keystore Base64::Decoded keystore file is empty."
+            exit 1
+          fi
+          KEYTOOL_OUT=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS")
+          KEYSTORE_SHA256=$(printf '%s\n' "$KEYTOOL_OUT" | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [[ ! "$KEYSTORE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=Keystore Verification Failed::Could not extract certificate SHA-256 fingerprint for configured alias."
+            exit 1
+          fi
+          echo "Validated permanent release keystore (SHA-256: ${KEYSTORE_SHA256})."
           echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${KEYSTORE_SHA256}" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release Android APK
         id: gradle-build
@@ -144,26 +181,83 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          set +x
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+          if [[ -f app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
+            echo "::error title=Unsigned Release APK Detected::Build emitted app-release-unsigned.apk instead of a signed release APK."
+            exit 1
+          fi
+          if [[ ! -f app/build/outputs/apk/release/app-release.apk ]]; then
+            echo "::error title=Missing Release APK::Expected app/build/outputs/apk/release/app-release.apk was not created."
+            exit 1
+          fi
           cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
 
       - name: Verify signed release APK certificate & package identity
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          EXPECTED_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          EXPECTED_VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          EXPECTED_CERT_SHA256: ${{ steps.signing-prep.outputs.cert_sha256 }}
         run: |
           set -euo pipefail
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs "BookFlow-${TAG}.apk"
-          if [[ -n "$AAPT2" ]]; then
-            "$AAPT2" dump badging "BookFlow-${TAG}.apk" | head -n 5
+          if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
+            echo "::error title=Missing apksigner::Could not locate apksigner inside ANDROID_HOME/build-tools."
+            exit 1
+          fi
+          if [[ -z "$AAPT2" || ! -x "$AAPT2" ]]; then
+            echo "::error title=Missing aapt2::Could not locate aapt2 inside ANDROID_HOME/build-tools."
+            exit 1
+          fi
+
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "BookFlow-${TAG}.apk")
+          printf '%s\n' "$VERIFY_OUTPUT"
+
+          if printf '%s\n' "$VERIFY_OUTPUT" | grep -qi 'CN=Android Debug'; then
+            echo "::error title=Debug Certificate Detected::Release APK is signed with an Android Debug certificate."
+            exit 1
+          fi
+
+          APK_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [[ -z "$APK_SHA256" || "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "::error title=Signing Certificate Mismatch::APK SHA-256 (${APK_SHA256}) does not match permanent keystore SHA-256 (${EXPECTED_CERT_SHA256})."
+            exit 1
+          fi
+          echo "Verified apksigner SHA-256 matches permanent release keystore (${APK_SHA256})."
+
+          BADGING_ALL=$("$AAPT2" dump badging "BookFlow-${TAG}.apk")
+          BADGING_PACKAGE=$(printf '%s\n' "$BADGING_ALL" | sed -n '/^package:/p' | head -n 1 || true)
+          printf '%s\n' "$BADGING_PACKAGE"
+
+          if [[ "$BADGING_PACKAGE" != *"name='app.bookflow.reader'"* ]]; then
+            echo "::error title=Package Name Mismatch::Expected applicationId app.bookflow.reader in APK manifest."
+            exit 1
+          fi
+          if [[ "$BADGING_PACKAGE" != *"versionCode='${EXPECTED_VERSION_CODE}'"* ]]; then
+            echo "::error title=versionCode Mismatch::Expected versionCode='${EXPECTED_VERSION_CODE}' in APK manifest."
+            exit 1
+          fi
+          if [[ "$BADGING_PACKAGE" != *"versionName='${EXPECTED_VERSION_NAME}'"* ]]; then
+            echo "::error title=versionName Mismatch::Expected versionName='${EXPECTED_VERSION_NAME}' in APK manifest."
+            exit 1
           fi
 
       - name: Clean up temporary keystore from runner
         if: always()
         run: rm -f "${{ runner.temp }}/bookflow-release.jks"
+
+      - name: Ensure no keystore or credential files exist in workspace
+        run: |
+          set -euo pipefail
+          LEAKED=$(find . -maxdepth 3 \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' -o -name 'keystore.properties' \) ! -path './.git/*' || true)
+          if [[ -n "$LEAKED" ]]; then
+            echo "::error title=Unexpected Signing File::Detected signing files in workspace: ${LEAKED}"
+            exit 1
+          fi
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7

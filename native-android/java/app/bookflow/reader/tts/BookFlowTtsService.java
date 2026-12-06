@@ -15,7 +15,9 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -35,6 +37,7 @@ import java.util.Locale;
 public class BookFlowTtsService extends Service {
   public static final String CHANNEL_ID = "bookflow_tts_playback";
   public static final int NOTIFICATION_ID = 4201;
+  private static final long PAUSE_IDLE_TIMEOUT_MS = 5 * 60 * 1000L;
 
   public static final String ACTION_SPEAK = "app.bookflow.reader.tts.ACTION_SPEAK";
   public static final String ACTION_PLAY = "app.bookflow.reader.tts.ACTION_PLAY";
@@ -46,6 +49,7 @@ public class BookFlowTtsService extends Service {
   public static final String ACTION_UPDATE_META = "app.bookflow.reader.tts.ACTION_UPDATE_META";
   public static final String ACTION_SET_RATE = "app.bookflow.reader.tts.ACTION_SET_RATE";
   public static final String ACTION_SET_PITCH = "app.bookflow.reader.tts.ACTION_SET_PITCH";
+  public static final String ACTION_SYNC_POLICY = "app.bookflow.reader.tts.ACTION_SYNC_POLICY";
 
   public static final String EXTRA_UTTERANCE_ID = "utteranceId";
   public static final String EXTRA_TEXT = "text";
@@ -61,6 +65,11 @@ public class BookFlowTtsService extends Service {
   public static final String EXTRA_PROGRESS_PERCENT = "progressPercent";
   public static final String EXTRA_IS_PLAYING = "isPlaying";
   public static final String EXTRA_RESUME_POLICY = "resumeAfterCallPolicy";
+  public static final String EXTRA_TTS_ENABLED = "ttsEnabled";
+  public static final String EXTRA_SHOW_NOTIFICATION = "showNotification";
+  public static final String EXTRA_LOCK_SCREEN_CONTROLS = "lockScreenControls";
+  public static final String EXTRA_ALLOW_BACKGROUND = "allowBackgroundPlayback";
+  public static final String EXTRA_IS_PREVIEW = "isPreview";
 
   private BookFlowTtsSessionState state;
   private TextToSpeech tts;
@@ -73,6 +82,14 @@ public class BookFlowTtsService extends Service {
   private AudioFocusRequest audioFocusRequest;
   private boolean hasAudioFocus = false;
   private boolean wasPlayingBeforeCall = false;
+  private boolean isForeground = false;
+
+  private final Handler pauseIdleHandler = new Handler(Looper.getMainLooper());
+  private final Runnable pauseIdleRunnable = () -> {
+    if (state != null && !state.isPlaying) {
+      stopAllAndFinish(false);
+    }
+  };
 
   private PowerManager.WakeLock wakeLock;
   private TelephonyManager telephonyManager;
@@ -122,14 +139,14 @@ public class BookFlowTtsService extends Service {
     super.onCreate();
     state = BookFlowTtsSessionState.getInstance(this);
     audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-    createNotificationChannel();
-    setupMediaSession();
-    registerPrivacySafeCallMonitor();
   }
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     if (intent == null || intent.getAction() == null) {
+      if (state == null || !state.ttsEnabled || !state.hasActiveSession) {
+        stopAllAndFinish(false);
+      }
       return START_NOT_STICKY;
     }
 
@@ -142,7 +159,9 @@ public class BookFlowTtsService extends Service {
         handlePlayRequest();
         break;
       case ACTION_TOGGLE:
-        if (state.isPlaying) {
+        if (!state.ttsEnabled || !state.hasActiveSession) {
+          stopAllAndFinish(false);
+        } else if (state.isPlaying) {
           pauseInternal("Paused", true);
         } else {
           handlePlayRequest();
@@ -152,16 +171,28 @@ public class BookFlowTtsService extends Service {
         pauseInternal("Paused", true);
         break;
       case ACTION_NEXT:
-        notifySimpleAction("actionNext");
+        if (state.ttsEnabled && state.hasActiveSession) {
+          notifySimpleAction("actionNext");
+        }
         break;
       case ACTION_PREV:
-        notifySimpleAction("actionPrev");
+        if (state.ttsEnabled && state.hasActiveSession) {
+          notifySimpleAction("actionPrev");
+        }
         break;
       case ACTION_STOP:
         stopAllAndFinish(true);
         break;
       case ACTION_UPDATE_META:
         handleUpdateMetaIntent(intent);
+        break;
+      case ACTION_SYNC_POLICY:
+        syncPolicyFromIntent(intent);
+        if (!state.ttsEnabled) {
+          stopAllAndFinish(true);
+        } else {
+          syncNotificationAndMediaSession();
+        }
         break;
       case ACTION_SET_RATE:
         state.rate = clampFloat(intent.getFloatExtra(EXTRA_RATE, state.rate), 0.5f, 2.5f);
@@ -182,7 +213,29 @@ public class BookFlowTtsService extends Service {
     return START_NOT_STICKY;
   }
 
+  private void syncPolicyFromIntent(Intent intent) {
+    if (intent.hasExtra(EXTRA_TTS_ENABLED)) {
+      state.ttsEnabled = intent.getBooleanExtra(EXTRA_TTS_ENABLED, state.ttsEnabled);
+    }
+    if (intent.hasExtra(EXTRA_SHOW_NOTIFICATION)) {
+      state.showNotification = intent.getBooleanExtra(EXTRA_SHOW_NOTIFICATION, state.showNotification);
+    }
+    if (intent.hasExtra(EXTRA_LOCK_SCREEN_CONTROLS)) {
+      state.lockScreenControls = intent.getBooleanExtra(EXTRA_LOCK_SCREEN_CONTROLS, state.lockScreenControls);
+    }
+    if (intent.hasExtra(EXTRA_ALLOW_BACKGROUND)) {
+      state.allowBackgroundPlayback = intent.getBooleanExtra(EXTRA_ALLOW_BACKGROUND, state.allowBackgroundPlayback);
+    }
+  }
+
   private void handleSpeakIntent(Intent intent) {
+    syncPolicyFromIntent(intent);
+    boolean isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false);
+    if (!state.ttsEnabled) {
+      stopAllAndFinish(false);
+      return;
+    }
+
     String utteranceId = nonEmptyOr(intent.getStringExtra(EXTRA_UTTERANCE_ID), "bf_utt_" + System.currentTimeMillis());
     String text = intent.getStringExtra(EXTRA_TEXT);
     if (text == null || text.trim().isEmpty()) {
@@ -195,6 +248,14 @@ public class BookFlowTtsService extends Service {
     float rate = clampFloat(intent.getFloatExtra(EXTRA_RATE, 1.0f), 0.5f, 2.5f);
     float pitch = clampFloat(intent.getFloatExtra(EXTRA_PITCH, 1.0f), 0.5f, 2.0f);
 
+    if (isPreview) {
+      cancelPauseIdleTimer();
+      requestAudioFocusIfNeeded();
+      ensureTtsEngine(engineId, new PendingSpeak(utteranceId, text, voiceId, language, rate, pitch));
+      return;
+    }
+
+    cancelPauseIdleTimer();
     String bookId = intent.getStringExtra(EXTRA_BOOK_ID);
     if (bookId != null) state.bookId = bookId;
     String bookTitle = intent.getStringExtra(EXTRA_BOOK_TITLE);
@@ -210,33 +271,47 @@ public class BookFlowTtsService extends Service {
     state.language = language;
     state.rate = rate;
     state.pitch = pitch;
+    state.hasActiveSession = true;
     state.isPlaying = true;
     state.statusText = "Speaking";
     state.save(this);
 
     requestAudioFocusIfNeeded();
     acquireWakeLock();
-    promoteForegroundAndRefreshUi();
+    registerPrivacySafeCallMonitor();
+    syncNotificationAndMediaSession();
 
     ensureTtsEngine(engineId, new PendingSpeak(utteranceId, text, voiceId, language, rate, pitch));
   }
 
   private void handlePlayRequest() {
+    if (!state.ttsEnabled || !state.hasActiveSession) {
+      stopAllAndFinish(false);
+      return;
+    }
+    cancelPauseIdleTimer();
+    state.isPlaying = true;
+    state.statusText = "Speaking";
+    state.save(this);
     requestAudioFocusIfNeeded();
-    promoteForegroundAndRefreshUi();
+    syncNotificationAndMediaSession();
     Bundle b = new Bundle();
     b.putString("bookId", state.bookId);
     state.dispatchEvent("actionPlay", b);
-
-    // If WebView isn't mounted (e.g. cold widget tap), bring user straight to their open book
-    if (pendingSpeak == null && !state.isPlaying && state.bookId != null && !state.bookId.isEmpty()) {
-      state.statusText = "Opening BookFlow...";
-      state.save(this);
-      refreshWidgets();
-    }
   }
 
   private void handleUpdateMetaIntent(Intent intent) {
+    syncPolicyFromIntent(intent);
+    if (!state.ttsEnabled) {
+      stopAllAndFinish(false);
+      return;
+    }
+    if (!state.hasActiveSession) {
+      state.save(this);
+      clearNotificationAndMediaSession();
+      refreshWidgets();
+      return;
+    }
     String bId = intent.getStringExtra(EXTRA_BOOK_ID);
     if (bId != null) state.bookId = bId;
     String bTitle = intent.getStringExtra(EXTRA_BOOK_TITLE);
@@ -253,13 +328,7 @@ public class BookFlowTtsService extends Service {
       state.statusText = state.isPlaying ? "Speaking" : "Paused";
     }
     state.save(this);
-    updateMediaSessionMetadataAndState();
-    if (state.isPlaying) {
-      promoteForegroundAndRefreshUi();
-    } else {
-      updateNotificationOnly();
-      refreshWidgets();
-    }
+    syncNotificationAndMediaSession();
   }
 
   private void ensureTtsEngine(String engineId, PendingSpeak speakRequest) {
@@ -376,6 +445,15 @@ public class BookFlowTtsService extends Service {
     }
   }
 
+  private void cancelPauseIdleTimer() {
+    pauseIdleHandler.removeCallbacks(pauseIdleRunnable);
+  }
+
+  private void schedulePauseIdleTimer() {
+    cancelPauseIdleTimer();
+    pauseIdleHandler.postDelayed(pauseIdleRunnable, PAUSE_IDLE_TIMEOUT_MS);
+  }
+
   private void pauseInternal(String label, boolean notifyJs) {
     pendingSpeak = null;
     if (tts != null) {
@@ -388,9 +466,10 @@ public class BookFlowTtsService extends Service {
     state.statusText = label;
     state.save(this);
     releaseWakeLock();
-    updateMediaSessionMetadataAndState();
-    updateNotificationOnly();
-    refreshWidgets();
+    if (state.hasActiveSession) {
+      schedulePauseIdleTimer();
+    }
+    syncNotificationAndMediaSession();
 
     if (notifyJs) {
       notifySimpleAction("actionPause");
@@ -398,28 +477,29 @@ public class BookFlowTtsService extends Service {
   }
 
   private void stopAllAndFinish(boolean notifyJs) {
+    cancelPauseIdleTimer();
     pendingSpeak = null;
     if (tts != null) {
       try {
         tts.stop();
+        tts.shutdown();
       } catch (Exception ignored) {
       }
+      tts = null;
+      ttsReady = false;
+      activeEngineId = "";
     }
-    state.isPlaying = false;
-    state.statusText = "Stopped";
-    state.save(this);
+    if (state != null) {
+      state.clearActiveSession(this);
+    }
     abandonAudioFocus();
     releaseWakeLock();
-    updateMediaSessionMetadataAndState();
+    unregisterCallMonitor();
+    clearNotificationAndMediaSession();
     refreshWidgets();
 
-    if (notifyJs) {
+    if (notifyJs && state != null) {
       notifySimpleAction("actionStop");
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      stopForeground(STOP_FOREGROUND_REMOVE);
-    } else {
-      stopForeground(true);
     }
     stopSelf();
   }
@@ -430,7 +510,8 @@ public class BookFlowTtsService extends Service {
     state.dispatchEvent(type, b);
   }
 
-  private void setupMediaSession() {
+  private void ensureMediaSession() {
+    if (mediaSession != null) return;
     mediaSession = new MediaSessionCompat(this, "BookFlowTtsSession");
     mediaSession.setCallback(new MediaSessionCompat.Callback() {
       @Override
@@ -461,6 +542,23 @@ public class BookFlowTtsService extends Service {
     mediaSession.setActive(true);
   }
 
+  private void releaseMediaSession() {
+    if (mediaSession == null) return;
+    try {
+      mediaSession.setPlaybackState(
+        new PlaybackStateCompat.Builder()
+          .setActions(0)
+          .setState(PlaybackStateCompat.STATE_NONE, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+          .build()
+      );
+      mediaSession.setMetadata(null);
+      mediaSession.setActive(false);
+      mediaSession.release();
+    } catch (Exception ignored) {
+    }
+    mediaSession = null;
+  }
+
   private void updateMediaSessionMetadataAndState() {
     if (mediaSession == null) return;
     MediaMetadataCompat meta = new MediaMetadataCompat.Builder()
@@ -485,7 +583,64 @@ public class BookFlowTtsService extends Service {
     );
   }
 
-  private Notification buildNotification() {
+  private void syncNotificationAndMediaSession() {
+    boolean allowMediaSession = state.ttsEnabled && state.hasActiveSession && state.lockScreenControls;
+    boolean requireForegroundService = state.ttsEnabled && state.hasActiveSession && state.allowBackgroundPlayback;
+    boolean allowNotification = state.ttsEnabled && state.hasActiveSession && (state.allowBackgroundPlayback || state.showNotification);
+
+    if (allowMediaSession) {
+      ensureMediaSession();
+      updateMediaSessionMetadataAndState();
+    } else {
+      releaseMediaSession();
+    }
+
+    if (requireForegroundService) {
+      createNotificationChannel();
+      Notification notification = buildNotification(allowMediaSession);
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+      } else {
+        startForeground(NOTIFICATION_ID, notification);
+      }
+      isForeground = true;
+    } else if (allowNotification) {
+      if (isForeground) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+          stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+          stopForeground(true);
+        }
+        isForeground = false;
+      }
+      createNotificationChannel();
+      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+      if (nm != null) {
+        nm.notify(NOTIFICATION_ID, buildNotification(allowMediaSession));
+      }
+    } else {
+      clearNotificationAndMediaSession();
+    }
+    refreshWidgets();
+  }
+
+  private void clearNotificationAndMediaSession() {
+    releaseMediaSession();
+    if (isForeground) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        stopForeground(STOP_FOREGROUND_REMOVE);
+      } else {
+        stopForeground(true);
+      }
+      isForeground = false;
+    }
+    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+    if (nm != null) {
+      nm.cancel(NOTIFICATION_ID);
+    }
+  }
+
+  private Notification buildNotification(boolean attachMediaStyle) {
     Intent openIntent = new Intent(this, getMainActivityClass());
     openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     if (state.bookId != null && !state.bookId.isEmpty()) {
@@ -506,7 +661,7 @@ public class BookFlowTtsService extends Service {
     String sub = nonEmptyOr(state.chapterTitle, "Narration")
       + (state.segmentLabel != null && !state.segmentLabel.isEmpty() ? " • " + state.segmentLabel : "");
 
-    return new NotificationCompat.Builder(this, CHANNEL_ID)
+    NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
       .setContentTitle(nonEmptyOr(state.bookTitle, "BookFlow"))
       .setContentText(sub)
@@ -521,13 +676,17 @@ public class BookFlowTtsService extends Service {
         togglePi
       )
       .addAction(android.R.drawable.ic_media_next, "Next", nextPi)
-      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi)
-      .setStyle(
+      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi);
+
+    if (attachMediaStyle && mediaSession != null) {
+      builder.setStyle(
         new MediaStyle()
           .setMediaSession(mediaSession.getSessionToken())
           .setShowActionsInCompactView(0, 1, 2)
-      )
-      .build();
+      );
+    }
+
+    return builder.build();
   }
 
   private PendingIntent serviceActionPi(String action, int reqCode) {
@@ -539,24 +698,6 @@ public class BookFlowTtsService extends Service {
       i,
       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
     );
-  }
-
-  private void promoteForegroundAndRefreshUi() {
-    updateMediaSessionMetadataAndState();
-    Notification notification = buildNotification();
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-    } else {
-      startForeground(NOTIFICATION_ID, notification);
-    }
-    refreshWidgets();
-  }
-
-  private void updateNotificationOnly() {
-    NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-    if (nm != null) {
-      nm.notify(NOTIFICATION_ID, buildNotification());
-    }
   }
 
   private void refreshWidgets() {
@@ -616,6 +757,7 @@ public class BookFlowTtsService extends Service {
 
   // Privacy-safe call interruption detection: reads ONLY coarse call state, never phone numbers/contacts/logs.
   private void registerPrivacySafeCallMonitor() {
+    if (telephonyCallbackOrListener != null) return;
     if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE)
       != PackageManager.PERMISSION_GRANTED) {
       return; // AudioManager audio focus still protects playback automatically without phone permission.
@@ -640,6 +782,22 @@ public class BookFlowTtsService extends Service {
         telephonyCallbackOrListener = legacyListener;
       }
     } catch (SecurityException ignored) {
+    }
+  }
+
+  private void unregisterCallMonitor() {
+    if (telephonyManager != null && telephonyCallbackOrListener != null) {
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && telephonyCallbackOrListener instanceof TelephonyCallback) {
+          telephonyManager.unregisterTelephonyCallback((TelephonyCallback) telephonyCallbackOrListener);
+        } else if (telephonyCallbackOrListener instanceof PhoneStateListener) {
+          @SuppressWarnings("deprecation")
+          PhoneStateListener listener = (PhoneStateListener) telephonyCallbackOrListener;
+          telephonyManager.listen(listener, PhoneStateListener.LISTEN_NONE);
+        }
+      } catch (Exception ignored) {
+      }
+      telephonyCallbackOrListener = null;
     }
   }
 
@@ -691,20 +849,10 @@ public class BookFlowTtsService extends Service {
 
   @Override
   public void onDestroy() {
+    cancelPauseIdleTimer();
     releaseWakeLock();
     abandonAudioFocus();
-    if (telephonyManager != null && telephonyCallbackOrListener != null) {
-      try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && telephonyCallbackOrListener instanceof TelephonyCallback) {
-          telephonyManager.unregisterTelephonyCallback((TelephonyCallback) telephonyCallbackOrListener);
-        } else if (telephonyCallbackOrListener instanceof PhoneStateListener) {
-          @SuppressWarnings("deprecation")
-          PhoneStateListener listener = (PhoneStateListener) telephonyCallbackOrListener;
-          telephonyManager.listen(listener, PhoneStateListener.LISTEN_NONE);
-        }
-      } catch (Exception ignored) {
-      }
-    }
+    unregisterCallMonitor();
     if (tts != null) {
       try {
         tts.stop();
@@ -712,11 +860,9 @@ public class BookFlowTtsService extends Service {
       } catch (Exception ignored) {
       }
       tts = null;
+      ttsReady = false;
     }
-    if (mediaSession != null) {
-      mediaSession.setActive(false);
-      mediaSession.release();
-    }
+    clearNotificationAndMediaSession();
     super.onDestroy();
   }
 

@@ -11,10 +11,11 @@ export function safeDecodeUriComponent(value: string): string {
 }
 
 export function resolveRelativePath(baseDir: string, relativePath: string): string {
-  const cleanRel = relativePath.split('#')[0].split('?')[0];
+  const cleanRel = relativePath.replace(/\\/g, '/').split('#')[0].split('?')[0];
   if (!cleanRel) return '';
   if (cleanRel.startsWith('/')) return cleanRel.slice(1);
-  const stack = baseDir ? baseDir.split('/').filter(Boolean) : [];
+  const cleanBase = baseDir.replace(/\\/g, '/');
+  const stack = cleanBase ? cleanBase.split('/').filter(Boolean) : [];
   const parts = cleanRel.split('/');
   for (const part of parts) {
     if (!part || part === '.') continue;
@@ -28,8 +29,9 @@ export function resolveRelativePath(baseDir: string, relativePath: string): stri
 }
 
 export function getParentDir(filePath: string): string {
-  const idx = filePath.lastIndexOf('/');
-  return idx === -1 ? '' : filePath.slice(0, idx);
+  const normalized = filePath.replace(/\\/g, '/');
+  const idx = normalized.lastIndexOf('/');
+  return idx === -1 ? '' : normalized.slice(0, idx);
 }
 
 export function splitTopLevelCssBlocks(css: string): Array<{ header: string; body: string }> {
@@ -207,6 +209,57 @@ function isNearWhiteNeutralInk(rawValue: string): boolean {
   return lum > 0.82 && chroma < 0.18;
 }
 
+const OFFSCREEN_OFFSET_RE = /^-?\d+(?:\.\d+)?(?:px|pt|em|rem|vw|vh|%)?$/i;
+
+function isDangerousChildTrapDeclaration(
+  prop: string,
+  cleanVal: string,
+  hasDangerousPosition: boolean
+): boolean {
+  const lowerProp = prop.toLowerCase();
+  const lowerVal = cleanVal.toLowerCase();
+
+  if (lowerProp === 'position' && /^(fixed|absolute)$/i.test(lowerVal)) {
+    return true;
+  }
+  if (
+    /^(?:top|right|bottom|left|inset|inset-inline|inset-block)$/i.test(lowerProp) &&
+    hasDangerousPosition
+  ) {
+    return true;
+  }
+  if (/^(?:top|right|bottom|left|inset|inset-inline|inset-block)$/i.test(lowerProp)) {
+    if (OFFSCREEN_OFFSET_RE.test(lowerVal)) {
+      const num = parseFloat(lowerVal);
+      if (Number.isFinite(num) && Math.abs(num) >= 400) return true;
+    }
+  }
+  if (lowerProp === 'text-indent' && OFFSCREEN_OFFSET_RE.test(lowerVal)) {
+    const num = parseFloat(lowerVal);
+    if (Number.isFinite(num) && (num <= -50 || num >= 999)) return true;
+  }
+  if (lowerProp === 'visibility' && /^(hidden|collapse)$/i.test(lowerVal)) {
+    return true;
+  }
+  if (lowerProp === 'opacity') {
+    const num = Number(lowerVal);
+    if (Number.isFinite(num) && num <= 0.02) return true;
+  }
+  if (lowerProp === 'font-size' && /^(?:0+(?:\.0+)?(?:px|pt|em|rem|ex|ch|%)?)$/i.test(lowerVal)) {
+    return true;
+  }
+  if (lowerProp === '-webkit-text-fill-color' && lowerVal === 'transparent') {
+    return true;
+  }
+  if (lowerProp === 'clip' && /^rect\(\s*0/i.test(lowerVal)) {
+    return true;
+  }
+  if (lowerProp === 'clip-path' && /^inset\(\s*50%/i.test(lowerVal)) {
+    return true;
+  }
+  return false;
+}
+
 function sanitizeDeclarations(
   body: string,
   options: {
@@ -217,6 +270,11 @@ function sanitizeDeclarations(
   }
 ): string {
   const decls = splitCssDeclarations(body);
+  const hasDangerousPosition = decls.some(
+    (d) =>
+      /^position$/i.test(d.prop) &&
+      /^(fixed|absolute)$/i.test(stripImportantFlag(d.value))
+  );
   const hasExplicitBackground =
     !options.isRoot &&
     decls.some(
@@ -233,6 +291,10 @@ function sanitizeDeclarations(
     let cleanVal = stripImportantFlag(decl.value);
     if (!cleanVal) continue;
 
+    if (!options.isRoot && isDangerousChildTrapDeclaration(decl.prop, cleanVal, hasDangerousPosition)) {
+      continue;
+    }
+
     // Avoid automatically rendering main body/paragraph text in Thin (100), ExtraLight (200), or Light (300)
     if (/^font-weight$/i.test(decl.prop) && (options.isRoot || options.isParagraphOrBody)) {
       const lowerWeight = cleanVal.toLowerCase();
@@ -245,7 +307,7 @@ function sanitizeDeclarations(
       }
     }
 
-    if (/^color$/i.test(decl.prop) && !hasExplicitBackground) {
+    if (/^(?:color|-webkit-text-fill-color)$/i.test(decl.prop) && !hasExplicitBackground) {
       if (options.stripDarkInk && isLowContrastDarkNeutralInk(cleanVal)) {
         continue;
       }
@@ -455,7 +517,7 @@ export function sanitizeRuntimeEmbeddedCss(
             isRoot: false,
             isParagraphOrBody: targetsBodyText,
             stripDarkInk,
-            stripLightInk: false,
+            stripLightInk,
           });
           if (decls) {
             localOut.push(`${childSelectors.join(', ')} {\n${decls}\n}`);
@@ -469,3 +531,79 @@ export function sanitizeRuntimeEmbeddedCss(
 
   return processBlocks(embeddedCss);
 }
+
+/**
+ * Strips blank-screen / off-screen CSS layout traps from an element's inline `style="..."` attribute
+ * while preserving benign formatting like text-align, italic, margins, etc.
+ */
+export function sanitizeInlineStyleAttribute(rawStyle: string): string {
+  if (!rawStyle || !rawStyle.trim()) return '';
+  const cleanedRaw = rawStyle
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/expression\s*\([^)]*\)/gi, 'none')
+    .replace(/(?:javascript|vbscript):-?/gi, '');
+  return sanitizeDeclarations(cleanedRaw, {
+    isRoot: false,
+    isParagraphOrBody: false,
+  });
+}
+
+/**
+ * Adapts inline `style="color: ..."` declarations inside rendered chapter HTML so dark text
+ * doesn't become invisible on dark reader themes (and white text doesn't vanish on light themes).
+ */
+export function adaptChapterInlineColorsForTheme(
+  html: string,
+  options: { isDarkTheme: boolean; overrideBookColor: boolean }
+): string {
+  if (!html || (!options.isDarkTheme && !options.overrideBookColor && !/color\s*:/i.test(html))) {
+    return html;
+  }
+  return html.replace(
+    /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi,
+    (full, dq?: string, sq?: string) => {
+      const raw = dq ?? sq ?? '';
+      if (!raw || (!/color\s*:/i.test(raw) && !/position\s*:/i.test(raw) && !/opacity\s*:/i.test(raw))) {
+        return full;
+      }
+      const stripDarkInk = options.isDarkTheme || options.overrideBookColor;
+      const stripLightInk = !options.isDarkTheme || options.overrideBookColor;
+      const decls = splitCssDeclarations(raw);
+      const hasExplicitBackground = decls.some(
+        (d) =>
+          /^background(?:-color)?$/i.test(d.prop) &&
+          !/^(transparent|none|inherit|initial)$/i.test(stripImportantFlag(d.value))
+      );
+      const hasDangerousPosition = decls.some(
+        (d) =>
+          /^position$/i.test(d.prop) &&
+          /^(fixed|absolute)$/i.test(stripImportantFlag(d.value))
+      );
+
+      const kept: string[] = [];
+      for (const decl of decls) {
+        const cleanVal = stripImportantFlag(decl.value);
+        if (!cleanVal) continue;
+        if (isDangerousChildTrapDeclaration(decl.prop, cleanVal, hasDangerousPosition)) {
+          continue;
+        }
+        if (options.overrideBookColor && /^background-color$/i.test(decl.prop)) {
+          continue;
+        }
+        if (/^(?:color|-webkit-text-fill-color)$/i.test(decl.prop)) {
+          if (options.overrideBookColor) continue;
+          if (!hasExplicitBackground) {
+            if (stripDarkInk && isLowContrastDarkNeutralInk(cleanVal)) continue;
+            if (stripLightInk && isNearWhiteNeutralInk(cleanVal)) continue;
+          }
+        }
+        kept.push(`${decl.prop}: ${cleanVal};`);
+      }
+
+      if (kept.length === 0) return '';
+      const escaped = kept.join(' ').replace(/"/g, '&quot;');
+      return `style="${escaped}"`;
+    }
+  );
+}
+

@@ -1,4 +1,4 @@
-import { TtsResumeAfterCallPolicy, TtsSleepTimerMode } from '../types/bookflow';
+import { TtsResumeAfterCallPolicy, TtsSettings, TtsSleepTimerMode } from '../types/bookflow';
 
 export interface TtsSegment {
   id: string;
@@ -17,8 +17,9 @@ export interface PreparedChapterTts {
 }
 
 export type TtsEngineStatus =
+  | 'disabled'
+  | 'idle'
   | 'initializing'
-  | 'ready'
   | 'speaking'
   | 'paused'
   | 'interrupted'
@@ -27,12 +28,69 @@ export type TtsEngineStatus =
 
 export type TtsPauseReason =
   | 'none'
+  | 'disabled'
   | 'user'
   | 'call'
   | 'audio_focus'
   | 'sleep_timer'
+  | 'idle_timeout'
   | 'end_of_book'
   | 'error';
+
+export interface TtsSessionPolicy {
+  ttsEnabled: boolean;
+  hasActiveSession: boolean;
+  shouldPublishNotification: boolean;
+  shouldActivateMediaSession: boolean;
+  shouldRunForegroundService: boolean;
+  shouldKeepScreenAwake: boolean;
+}
+
+export function isTtsPlaybackActiveStatus(status: TtsEngineStatus): boolean {
+  return (
+    status === 'speaking' ||
+    status === 'paused' ||
+    status === 'interrupted' ||
+    status === 'initializing'
+  );
+}
+
+export function resolveTtsSessionPolicy(
+  tts: Pick<
+    TtsSettings,
+    'enabled' | 'showNotification' | 'lockScreenControls' | 'allowBackgroundPlayback'
+  >,
+  status: TtsEngineStatus,
+  hasExplicitSession: boolean,
+  isPreview = false
+): TtsSessionPolicy {
+  const active = Boolean(
+    tts.enabled && hasExplicitSession && !isPreview && isTtsPlaybackActiveStatus(status)
+  );
+  if (!active) {
+    return {
+      ttsEnabled: Boolean(tts.enabled),
+      hasActiveSession: false,
+      shouldPublishNotification: false,
+      shouldActivateMediaSession: false,
+      shouldRunForegroundService: false,
+      shouldKeepScreenAwake: false,
+    };
+  }
+  const shouldRunForegroundService = Boolean(tts.allowBackgroundPlayback);
+  const shouldPublishNotification = Boolean(
+    tts.allowBackgroundPlayback || tts.showNotification
+  );
+  const shouldActivateMediaSession = Boolean(tts.lockScreenControls);
+  return {
+    ttsEnabled: true,
+    hasActiveSession: true,
+    shouldPublishNotification,
+    shouldActivateMediaSession,
+    shouldRunForegroundService,
+    shouldKeepScreenAwake: status === 'speaking',
+  };
+}
 
 export interface TtsEngineDescriptor {
   id: string;
@@ -812,7 +870,7 @@ export function pickBestVoiceForLanguage(
 }
 
 export interface CallInterruptionDecision {
-  nextStatus: 'paused' | 'speaking' | 'stopped';
+  nextStatus: 'disabled' | 'idle' | 'paused' | 'speaking' | 'stopped';
   nextPauseReason: TtsPauseReason;
   shouldAutoResume: boolean;
   wasPlayingBeforeCall: boolean;
@@ -838,6 +896,15 @@ export function resolveCallInterruptionTransition(params: {
     sessionValid,
   } = params;
 
+  if (currentStatus === 'disabled') {
+    return {
+      nextStatus: 'disabled',
+      nextPauseReason: 'disabled',
+      shouldAutoResume: false,
+      wasPlayingBeforeCall: false,
+    };
+  }
+
   if (event === 'manual_stop') {
     return {
       nextStatus: 'stopped',
@@ -858,9 +925,10 @@ export function resolveCallInterruptionTransition(params: {
 
   if (event === 'call_started') {
     const wasPlaying = currentStatus === 'speaking' || wasPlayingBeforeInterruption;
+    const isInactive = currentStatus === 'stopped' || currentStatus === 'idle';
     return {
-      nextStatus: currentStatus === 'stopped' ? 'stopped' : 'paused',
-      nextPauseReason: currentStatus === 'stopped' ? 'none' : 'call',
+      nextStatus: isInactive ? currentStatus : 'paused',
+      nextPauseReason: isInactive ? 'none' : 'call',
       shouldAutoResume: false,
       wasPlayingBeforeCall: wasPlaying,
     };
@@ -872,7 +940,8 @@ export function resolveCallInterruptionTransition(params: {
     wasPlayingBeforeInterruption &&
     resumePolicy === 'auto' &&
     hasAudioFocus &&
-    currentStatus !== 'stopped';
+    currentStatus !== 'stopped' &&
+    currentStatus !== 'idle';
 
   if (canResume) {
     return {
@@ -883,9 +952,10 @@ export function resolveCallInterruptionTransition(params: {
     };
   }
 
+  const isInactive = currentStatus === 'stopped' || currentStatus === 'idle';
   return {
-    nextStatus: currentStatus === 'stopped' ? 'stopped' : 'paused',
-    nextPauseReason: currentStatus === 'stopped' ? 'none' : 'call',
+    nextStatus: isInactive ? currentStatus : 'paused',
+    nextPauseReason: isInactive ? 'none' : 'call',
     shouldAutoResume: false,
     wasPlayingBeforeCall: false,
   };
@@ -1003,7 +1073,12 @@ interface CapacitorBookFlowTtsPlugin {
     chapterTitle: string;
     progressPercent: number;
     resumeAfterCallPolicy: TtsResumeAfterCallPolicy;
-  }) => Promise<{ started: boolean }>;
+    ttsEnabled: boolean;
+    showNotification: boolean;
+    lockScreenControls: boolean;
+    allowBackgroundPlayback: boolean;
+    isPreview?: boolean;
+  }) => Promise<{ started: boolean; reason?: string }>;
   pause?: (opts?: { reason?: string }) => Promise<void>;
   resume?: () => Promise<void>;
   stop?: () => Promise<void>;
@@ -1016,9 +1091,19 @@ interface CapacitorBookFlowTtsPlugin {
     segmentLabel?: string;
     progressPercent: number;
     isPlaying: boolean;
+    ttsEnabled: boolean;
+    showNotification: boolean;
+    lockScreenControls: boolean;
+    allowBackgroundPlayback: boolean;
+  }) => Promise<void>;
+  syncPolicy?: (opts: {
+    ttsEnabled: boolean;
+    showNotification: boolean;
+    lockScreenControls: boolean;
+    allowBackgroundPlayback: boolean;
   }) => Promise<void>;
   openTtsSettings?: () => Promise<{ opened: boolean }>;
-  getPendingLaunchBookId?: () => Promise<{ bookId?: string | null }>;
+  getPendingLaunchBookId?: () => Promise<{ bookId?: string | null; openTtsSettings?: boolean }>;
   addListener?: (
     eventName: string,
     listenerFunc: (event: NativeTtsPlaybackEvent) => void
@@ -1035,6 +1120,7 @@ function getNativeTtsPlugin(): CapacitorBookFlowTtsPlugin | null {
 class BookFlowTtsBridge {
   private activeWebUtteranceId: string | null = null;
   private webSpeaking = false;
+  private nativeSessionActive = false;
   private pendingNativeCallbacks = new Map<
     string,
     { onStart?: () => void; onDone?: () => void; onError?: (err: string) => void }
@@ -1180,10 +1266,20 @@ class BookFlowTtsBridge {
     chapterTitle: string;
     progressPercent: number;
     resumeAfterCallPolicy: TtsResumeAfterCallPolicy;
+    ttsEnabled?: boolean;
+    showNotification?: boolean;
+    lockScreenControls?: boolean;
+    allowBackgroundPlayback?: boolean;
+    isPreview?: boolean;
     onStart?: () => void;
     onDone?: () => void;
     onError?: (err: string) => void;
   }): Promise<void> {
+    if (params.ttsEnabled === false) {
+      params.onError?.('Text-to-Speech is turned off.');
+      return;
+    }
+
     const native = getNativeTtsPlugin();
     if (native?.speakSegment) {
       this.ensureNativeUtteranceListener();
@@ -1207,10 +1303,17 @@ class BookFlowTtsBridge {
           chapterTitle: params.chapterTitle,
           progressPercent: params.progressPercent,
           resumeAfterCallPolicy: params.resumeAfterCallPolicy,
+          ttsEnabled: true,
+          showNotification: Boolean(params.showNotification),
+          lockScreenControls: Boolean(params.lockScreenControls),
+          allowBackgroundPlayback: Boolean(params.allowBackgroundPlayback),
+          isPreview: Boolean(params.isPreview),
         });
         if (res && res.started === false) {
           this.pendingNativeCallbacks.delete(params.utteranceId);
-          params.onError?.('Unable to start Android Text-to-Speech engine.');
+          params.onError?.(res.reason || 'Unable to start Android Text-to-Speech engine.');
+        } else if (!params.isPreview) {
+          this.nativeSessionActive = true;
         }
       } catch (err) {
         this.pendingNativeCallbacks.delete(params.utteranceId);
@@ -1307,24 +1410,29 @@ class BookFlowTtsBridge {
     this.pendingNativeCallbacks.clear();
     const native = getNativeTtsPlugin();
     if (native?.pause) {
-      await native.pause({ reason: 'user' });
+      if (!this.nativeSessionActive) return;
+      await native.pause({ reason: 'user' }).catch(() => {});
       return;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (!this.webSpeaking && !this.activeWebUtteranceId) return;
       this.activeWebUtteranceId = null;
       this.webSpeaking = false;
       window.speechSynthesis.cancel();
     }
   }
 
-  async stop(): Promise<void> {
+  async stop(force = false): Promise<void> {
     this.pendingNativeCallbacks.clear();
     const native = getNativeTtsPlugin();
     if (native?.stop) {
-      await native.stop();
+      if (!force && !this.nativeSessionActive) return;
+      this.nativeSessionActive = false;
+      await native.stop().catch(() => {});
       return;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (!force && !this.webSpeaking && !this.activeWebUtteranceId) return;
       this.activeWebUtteranceId = null;
       this.webSpeaking = false;
       window.speechSynthesis.cancel();
@@ -1333,15 +1441,27 @@ class BookFlowTtsBridge {
 
   async setRate(rate: number): Promise<void> {
     const native = getNativeTtsPlugin();
-    if (native?.setRate) {
-      await native.setRate({ rate });
+    if (native?.setRate && this.nativeSessionActive) {
+      await native.setRate({ rate }).catch(() => {});
     }
   }
 
   async setPitch(pitch: number): Promise<void> {
     const native = getNativeTtsPlugin();
-    if (native?.setPitch) {
-      await native.setPitch({ pitch });
+    if (native?.setPitch && this.nativeSessionActive) {
+      await native.setPitch({ pitch }).catch(() => {});
+    }
+  }
+
+  async syncPolicy(opts: {
+    ttsEnabled: boolean;
+    showNotification: boolean;
+    lockScreenControls: boolean;
+    allowBackgroundPlayback: boolean;
+  }): Promise<void> {
+    const native = getNativeTtsPlugin();
+    if (native?.syncPolicy) {
+      await native.syncPolicy(opts).catch(() => {});
     }
   }
 
@@ -1352,7 +1472,12 @@ class BookFlowTtsBridge {
     segmentLabel?: string;
     progressPercent: number;
     isPlaying: boolean;
+    ttsEnabled: boolean;
+    showNotification: boolean;
+    lockScreenControls: boolean;
+    allowBackgroundPlayback: boolean;
   }): Promise<void> {
+    if (!meta.ttsEnabled || !this.nativeSessionActive) return;
     const native = getNativeTtsPlugin();
     if (native?.updateMetadata) {
       await native.updateMetadata(meta).catch(() => {});
@@ -1372,17 +1497,25 @@ class BookFlowTtsBridge {
     return false;
   }
 
-  async getPendingLaunchBookId(): Promise<string | null> {
+  async getPendingLaunchTarget(): Promise<{ bookId: string | null; openTtsSettings: boolean }> {
     const native = getNativeTtsPlugin();
     if (native?.getPendingLaunchBookId) {
       try {
         const res = await native.getPendingLaunchBookId();
-        return res?.bookId || null;
+        return {
+          bookId: res?.bookId || null,
+          openTtsSettings: Boolean(res?.openTtsSettings),
+        };
       } catch {
-        return null;
+        return { bookId: null, openTtsSettings: false };
       }
     }
-    return null;
+    return { bookId: null, openTtsSettings: false };
+  }
+
+  async getPendingLaunchBookId(): Promise<string | null> {
+    const target = await this.getPendingLaunchTarget();
+    return target.bookId;
   }
 
   subscribeNativeEvents(handler: (event: NativeTtsPlaybackEvent) => void): () => void {

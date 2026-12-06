@@ -67,7 +67,7 @@ import {
   computeReaderSystemBarsVisibility,
   setNativeBarsVisibility,
 } from '../utils/systemBars';
-import { sanitizeRuntimeEmbeddedCss } from '../utils/epubCss';
+import { sanitizeRuntimeEmbeddedCss, adaptChapterInlineColorsForTheme } from '../utils/epubCss';
 import {
   bookHasRealEmbeddedFonts,
   ensureReadingFontLoaded,
@@ -102,6 +102,8 @@ interface ReaderViewProps {
   bookmarks: BookmarkItem[];
   glossaryRules: GlossaryRule[];
   settings: ReaderSettings;
+  initialSettingsTab?: SettingsTabId | null;
+  onConsumeInitialSettingsTab?: () => void;
   onSaveProgress: (progress: ReadingProgress) => void;
   onUpdateBook: (book: BookRecord) => void;
   onUpdateStats: (stats: BookStats) => void;
@@ -128,6 +130,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   bookmarks,
   glossaryRules,
   settings,
+  initialSettingsTab,
+  onConsumeInitialSettingsTab,
   onSaveProgress,
   onUpdateBook,
   onUpdateStats,
@@ -151,6 +155,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const didRestoreInitialScrollRef = useRef(false);
+  const didRestoreInitialPagedRef = useRef(false);
+  const userScrolledInitialRef = useRef(false);
+  const programmaticScrollRef = useRef(false);
   const latestSettingsRef = useRef(settings);
   latestSettingsRef.current = settings;
   const pendingFragmentTargetRef = useRef<{
@@ -262,34 +269,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   useEffect(() => {
     didRestoreInitialScrollRef.current = false;
+    didRestoreInitialPagedRef.current = false;
+    userScrolledInitialRef.current = false;
     pendingPagedRatioRef.current =
       initialProgress?.scrollRatio && initialProgress.scrollRatio > 0
         ? initialProgress.scrollRatio
         : null;
   }, [book.id]);
-
-  useEffect(() => {
-    if (didRestoreInitialScrollRef.current) return;
-    if (settings.readingMode !== 'vertical') return;
-    const targetRatio = initialProgress?.scrollRatio ?? 0;
-    if (targetRatio <= 0) {
-      didRestoreInitialScrollRef.current = true;
-      return;
-    }
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    didRestoreInitialScrollRef.current = true;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
-        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
-        if (maxScroll > 0) {
-          container.scrollTop = targetRatio * maxScroll;
-        }
-      });
-    });
-  }, [book.id, settings.readingMode, initialProgress?.scrollRatio]);
 
   useEffect(() => {
     const prevMode = prevReadingModeRef.current;
@@ -315,34 +301,56 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           if (!container) return;
           const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
           if (maxScroll > 0) {
+            programmaticScrollRef.current = true;
             container.scrollTop = ratio * maxScroll;
+            requestAnimationFrame(() => {
+              programmaticScrollRef.current = false;
+            });
           }
         });
       });
     }
   }, [settings.readingMode]);
 
-  const handlePagedTotalPagesChange = useCallback((total: number) => {
-    const safeTotal = Math.max(1, total);
-    setPagedTotalPages(safeTotal);
-    const pendingRatio = pendingPagedRatioRef.current;
-    if (pendingRatio !== null && safeTotal > 1) {
-      const targetPage = Math.min(
-        safeTotal - 1,
-        Math.max(0, Math.round(pendingRatio * (safeTotal - 1)))
-      );
-      setPagedPageIndex(targetPage);
-      if (pendingPagedTimerRef.current !== null) {
-        window.clearTimeout(pendingPagedTimerRef.current);
-      }
-      pendingPagedTimerRef.current = window.setTimeout(() => {
+  const handlePagedTotalPagesChange = useCallback(
+    (total: number) => {
+      const safeTotal = Math.max(1, total);
+      setPagedTotalPages(safeTotal);
+      if (
+        !didRestoreInitialPagedRef.current &&
+        initialProgress &&
+        initialProgress.pageIndex >= 1 &&
+        initialProgress.totalPagesInChapter === safeTotal
+      ) {
+        didRestoreInitialPagedRef.current = true;
         pendingPagedRatioRef.current = null;
-        pendingPagedTimerRef.current = null;
-      }, 220);
-      return;
-    }
-    setPagedPageIndex((cur) => Math.min(cur, safeTotal - 1));
-  }, []);
+        setPagedPageIndex(Math.min(safeTotal - 1, Math.max(0, initialProgress.pageIndex - 1)));
+        return;
+      }
+      const pendingRatio = pendingPagedRatioRef.current;
+      if (pendingRatio !== null && safeTotal > 1) {
+        didRestoreInitialPagedRef.current = true;
+        const targetPage = Math.min(
+          safeTotal - 1,
+          Math.max(0, Math.round(pendingRatio * (safeTotal - 1)))
+        );
+        setPagedPageIndex(targetPage);
+        if (pendingPagedTimerRef.current !== null) {
+          window.clearTimeout(pendingPagedTimerRef.current);
+        }
+        pendingPagedTimerRef.current = window.setTimeout(() => {
+          pendingPagedRatioRef.current = null;
+          pendingPagedTimerRef.current = null;
+        }, 220);
+        return;
+      }
+      if (safeTotal > 1) {
+        didRestoreInitialPagedRef.current = true;
+      }
+      setPagedPageIndex((cur) => Math.min(cur, safeTotal - 1));
+    },
+    [initialProgress]
+  );
   const [fragmentJumpTick, setFragmentJumpTick] = useState(0);
   const [noteDialogState, setNoteDialogState] = useState<{
     quote: string;
@@ -536,6 +544,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setShowOverflowMenu(false);
   }, []);
 
+  useEffect(() => {
+    if (initialSettingsTab) {
+      setSettingsInitialTab(initialSettingsTab);
+      setShowSettingsSheet(true);
+      setShowOverflowMenu(false);
+      onConsumeInitialSettingsTab?.();
+    }
+  }, [initialSettingsTab, onConsumeInitialSettingsTab]);
+
   // Dynamic @font-face rules for custom imported .ttf/.otf/.woff2 fonts
   const customFontCss = useMemo(() => {
     return settings.customFonts
@@ -654,13 +671,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
   }, [book.id]);
 
-  // Apply lazy image URLs + glossary replacement + annotations + Bionic/Focus/Trimming
+  // Apply lazy image URLs + theme-safe inline colors + glossary replacement + annotations + Bionic/Focus/Trimming
   const renderChapterHtml = useCallback(
     (targetIdx: number): string | null => {
       const ch = chapters[targetIdx];
       if (!ch) return null;
       const hydrated = hydrateChapterHtmlWithImageUrls(ch.htmlContent, hydratedImageUrls);
-      const afterGlossary = applyGlossaryToHtml(hydrated, glossaryRules);
+      const afterInlineColors = adaptChapterInlineColorsForTheme(hydrated, {
+        isDarkTheme: activeTheme.isDark,
+        overrideBookColor: settings.overrideBookColor,
+      });
+      const afterGlossary = applyGlossaryToHtml(afterInlineColors, glossaryRules);
       const afterAnnotations = injectAnnotationsIntoHtml(afterGlossary, annotations, targetIdx);
       return applyFocusAndTypesettingToHtml(afterAnnotations, {
         bionicReading: settings.bionicReading,
@@ -671,6 +692,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     [
       chapters,
       hydratedImageUrls,
+      activeTheme.isDark,
+      settings.overrideBookColor,
       glossaryRules,
       annotations,
       settings.bionicReading,
@@ -683,6 +706,39 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     () => renderChapterHtml(chapterIndex) || '',
     [renderChapterHtml, chapterIndex]
   );
+
+  useEffect(() => {
+    if (didRestoreInitialScrollRef.current || userScrolledInitialRef.current) return;
+    if (settings.readingMode !== 'vertical') return;
+    const targetRatio = initialProgress?.scrollRatio ?? 0;
+    if (targetRatio <= 0) {
+      didRestoreInitialScrollRef.current = true;
+      return;
+    }
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (didRestoreInitialScrollRef.current || userScrolledInitialRef.current) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        if (maxScroll > 0) {
+          programmaticScrollRef.current = true;
+          container.scrollTop = targetRatio * maxScroll;
+          didRestoreInitialScrollRef.current = true;
+          requestAnimationFrame(() => {
+            programmaticScrollRef.current = false;
+          });
+        }
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [
+    book.id,
+    settings.readingMode,
+    initialProgress?.scrollRatio,
+    renderedChapterHtml,
+    fontReadyTick,
+  ]);
   const prevChapterHtml = useMemo(
     () => (chapterIndex > 0 ? renderChapterHtml(chapterIndex - 1) : null),
     [renderChapterHtml, chapterIndex]
@@ -1382,7 +1438,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       } else if (zoneAction === 'bookmarks') handleToggleBookmark();
       else if (zoneAction === 'toc') setShowTocDrawer(true);
       else if (zoneAction === 'options') openSettingsTab('visual');
-      else if (zoneAction === 'tts') void ttsSession.togglePlayPause();
+      else if (zoneAction === 'tts') ttsSession.requestTtsAction({ kind: 'toggle' });
       return;
     }
   };
@@ -1580,7 +1636,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       else if (action === 'bookmarks') handleToggleBookmark();
       else if (action === 'toc') setShowTocDrawer(true);
       else if (action === 'options') openSettingsTab('visual');
-      else if (action === 'tts') void ttsSession.togglePlayPause();
+      else if (action === 'tts') ttsSession.requestTtsAction({ kind: 'toggle' });
     },
     [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, ttsSession]
   );
@@ -1941,12 +1997,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                     type="button"
                     data-testid="overflow-speak-tts-btn"
                     onClick={() => {
-                      if (ttsSession.panelVisible && ttsSession.status === 'speaking') {
+                      if (!settings.tts.enabled) {
+                        ttsSession.requestTtsAction({ kind: 'play', fromVisible: true });
+                      } else if (ttsSession.panelVisible && ttsSession.status === 'speaking') {
                         void ttsSession.pauseTts('user');
                       } else if (ttsSession.panelVisible) {
-                        void ttsSession.stopTts();
+                        void ttsSession.stopTts('user');
                       } else {
-                        void ttsSession.startOrResumeTts({ fromVisible: true });
+                        ttsSession.requestTtsAction({ kind: 'play', fromVisible: true });
                       }
                     }}
                     className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left font-medium bf-ui-accent"
@@ -2061,6 +2119,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             data-testid="vertical-reader-scroll"
             onClick={handleProseClick}
             onScroll={(e) => {
+              if (!programmaticScrollRef.current) {
+                userScrolledInitialRef.current = true;
+              }
               const el = e.currentTarget;
               const max = Math.max(1, el.scrollHeight - el.clientHeight);
               setScrollRatio(Math.min(1, Math.max(0, el.scrollTop / max)));
@@ -2516,7 +2577,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             });
           }}
           onSpeakSelection={(text) => {
-            void ttsSession.startFromSelectedText(text);
+            setSelectionState(null);
+            ttsSession.requestTtsAction({ kind: 'selection', text });
           }}
           onOpenReplaceTerm={(term) => {
             setSelectionState(null);
@@ -2731,6 +2793,62 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           }}
           onClose={() => setConfirmRemoveOpen(false)}
         />
+      )}
+
+      {/* Opt-In TTS Confirmation Dialog (when TTS is disabled) */}
+      {ttsSession.optInPrompt && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={ttsSession.dismissOptInPrompt}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Enable Text-to-Speech"
+            data-testid="tts-opt-in-dialog"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border bf-ui-surface p-4 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <Volume2 className="h-4 w-4 bf-ui-accent shrink-0" />
+              <h3 className="text-sm font-semibold bf-ui-text">
+                Text-to-Speech is Turned Off
+              </h3>
+            </div>
+            <p className="text-xs bf-ui-muted leading-relaxed">
+              BookFlow keeps speech synthesis, playback notifications, and lock-screen media controls off until you choose to enable Read Aloud.
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="tts-opt-in-confirm-btn"
+                onClick={ttsSession.confirmEnableTts}
+                className="bf-ui-primary-btn min-h-[40px] px-3.5 text-xs font-semibold w-full"
+              >
+                Enable Text-to-Speech
+              </button>
+              <button
+                type="button"
+                data-testid="tts-opt-in-settings-btn"
+                onClick={() => {
+                  ttsSession.dismissOptInPrompt();
+                  openSettingsTab('tts');
+                }}
+                className="min-h-[38px] rounded-xl border bf-ui-option px-3.5 text-xs font-medium bf-ui-text w-full"
+              >
+                Open TTS Settings
+              </button>
+              <button
+                type="button"
+                data-testid="tts-opt-in-cancel-btn"
+                onClick={ttsSession.dismissOptInPrompt}
+                className="min-h-[36px] rounded-xl px-3.5 text-xs font-medium bf-ui-muted hover:bf-ui-text w-full"
+              >
+                Not Now
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Subtle Toast */}

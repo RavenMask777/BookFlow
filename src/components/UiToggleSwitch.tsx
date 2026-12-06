@@ -5,6 +5,7 @@ interface UiToggleSwitchProps {
   onChange: (checked: boolean) => void;
   ariaLabel?: string;
   dataTestId?: string;
+  disabled?: boolean;
 }
 
 export const UiToggleSwitch: React.FC<UiToggleSwitchProps> = ({
@@ -12,16 +13,27 @@ export const UiToggleSwitch: React.FC<UiToggleSwitchProps> = ({
   onChange,
   ariaLabel,
   dataTestId,
+  disabled = false,
 }) => {
   return (
-    <span className="relative inline-flex items-center justify-center w-11 h-8 shrink-0 cursor-pointer select-none">
+    <span
+      className={`relative inline-flex items-center justify-center w-11 h-8 shrink-0 select-none ${
+        disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+      }`}
+    >
       <input
         type="checkbox"
         data-testid={dataTestId}
         aria-label={ariaLabel}
         checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 m-0"
+        disabled={disabled}
+        onChange={(e) => {
+          if (disabled) return;
+          onChange(e.target.checked);
+        }}
+        className={`peer absolute inset-0 w-full h-full opacity-0 z-10 m-0 ${
+          disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+        }`}
       />
       <span
         aria-hidden="true"

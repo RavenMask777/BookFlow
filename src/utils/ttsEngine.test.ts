@@ -154,3 +154,123 @@ test('normalizeTtsVoices deduplicates identical voices and ensures unique IDs fo
   const hkPick = pickBestVoiceForLanguage(normalized, 'yue-HK');
   assert.equal(hkPick.voice?.lang, 'yue-HK');
 });
+
+test('Opt-in TTS defaults are false on fresh installs & legacy upgrades while preserving saved voice/rate prefs', async () => {
+  const { DEFAULT_TTS_SETTINGS, sanitizeReaderSettings } = await import('./themes');
+  assert.equal(DEFAULT_TTS_SETTINGS.enabled, false);
+  assert.equal(DEFAULT_TTS_SETTINGS.showNotification, false);
+  assert.equal(DEFAULT_TTS_SETTINGS.lockScreenControls, false);
+  assert.equal(DEFAULT_TTS_SETTINGS.allowBackgroundPlayback, false);
+
+  // Legacy settings stored before opt-in flags existed
+  const upgraded = sanitizeReaderSettings({
+    tts: {
+      engineId: 'com.google.android.tts',
+      voiceUri: 'en-us-x-sfg-local',
+      language: 'en-US',
+      rate: 1.4,
+      pitch: 1.1,
+      highlightSpokenText: false,
+      autoScrollFollow: true,
+      resumeAfterCallPolicy: 'manual',
+      defaultSleepTimerMinutes: 30,
+      usePerBookOverrides: false,
+    } as never,
+  });
+
+  assert.equal(upgraded.tts.enabled, false);
+  assert.equal(upgraded.tts.showNotification, false);
+  assert.equal(upgraded.tts.lockScreenControls, false);
+  assert.equal(upgraded.tts.allowBackgroundPlayback, false);
+  assert.equal(upgraded.tts.voiceUri, 'en-us-x-sfg-local');
+  assert.equal(upgraded.tts.rate, 1.4);
+  assert.equal(upgraded.tts.pitch, 1.1);
+  assert.equal(upgraded.tts.resumeAfterCallPolicy, 'manual');
+  assert.equal(upgraded.tts.defaultSleepTimerMinutes, 30);
+});
+
+test('resolveTtsSessionPolicy enforces strict opt-in notification, MediaSession, and foreground gating', async () => {
+  const { resolveTtsSessionPolicy } = await import('./ttsEngine');
+
+  // Even if sub-toggles are true, disabled master switch or preview or idle state blocks notification & MediaSession
+  const disabledPolicy = resolveTtsSessionPolicy(
+    { enabled: false, showNotification: true, lockScreenControls: true, allowBackgroundPlayback: true },
+    'speaking',
+    true,
+    false
+  );
+  assert.equal(disabledPolicy.hasActiveSession, false);
+  assert.equal(disabledPolicy.shouldPublishNotification, false);
+  assert.equal(disabledPolicy.shouldActivateMediaSession, false);
+  assert.equal(disabledPolicy.shouldRunForegroundService, false);
+
+  const previewPolicy = resolveTtsSessionPolicy(
+    { enabled: true, showNotification: true, lockScreenControls: true, allowBackgroundPlayback: true },
+    'speaking',
+    true,
+    true
+  );
+  assert.equal(previewPolicy.hasActiveSession, false);
+  assert.equal(previewPolicy.shouldPublishNotification, false);
+  assert.equal(previewPolicy.shouldActivateMediaSession, false);
+
+  const idlePolicy = resolveTtsSessionPolicy(
+    { enabled: true, showNotification: true, lockScreenControls: true, allowBackgroundPlayback: true },
+    'idle',
+    false,
+    false
+  );
+  assert.equal(idlePolicy.shouldPublishNotification, false);
+  assert.equal(idlePolicy.shouldActivateMediaSession, false);
+
+  // Foreground-only reading with TTS enabled, notification OFF, lockScreen OFF, background OFF
+  const silentActive = resolveTtsSessionPolicy(
+    { enabled: true, showNotification: false, lockScreenControls: false, allowBackgroundPlayback: false },
+    'speaking',
+    true,
+    false
+  );
+  assert.equal(silentActive.hasActiveSession, true);
+  assert.equal(silentActive.shouldPublishNotification, false);
+  assert.equal(silentActive.shouldActivateMediaSession, false);
+  assert.equal(silentActive.shouldRunForegroundService, false);
+  assert.equal(silentActive.shouldKeepScreenAwake, true);
+
+  // Background playback requires notification, without MediaSession if lockScreenControls is false
+  const bgNoLockscreen = resolveTtsSessionPolicy(
+    { enabled: true, showNotification: false, lockScreenControls: false, allowBackgroundPlayback: true },
+    'paused',
+    true,
+    false
+  );
+  assert.equal(bgNoLockscreen.shouldRunForegroundService, true);
+  assert.equal(bgNoLockscreen.shouldPublishNotification, true);
+  assert.equal(bgNoLockscreen.shouldActivateMediaSession, false);
+  assert.equal(bgNoLockscreen.shouldKeepScreenAwake, false);
+});
+
+test('resolveCallInterruptionTransition never auto-resumes when disabled or idle', () => {
+  const disabledCallEnd = resolveCallInterruptionTransition({
+    event: 'call_ended',
+    currentStatus: 'disabled',
+    wasPlayingBeforeInterruption: true,
+    resumePolicy: 'auto',
+    hasAudioFocus: true,
+    sessionValid: true,
+  });
+  assert.equal(disabledCallEnd.shouldAutoResume, false);
+  assert.equal(disabledCallEnd.nextStatus, 'disabled');
+
+  const idleCallStart = resolveCallInterruptionTransition({
+    event: 'call_started',
+    currentStatus: 'idle',
+    wasPlayingBeforeInterruption: false,
+    resumePolicy: 'auto',
+    hasAudioFocus: true,
+    sessionValid: true,
+  });
+  assert.equal(idleCallStart.shouldAutoResume, false);
+  assert.equal(idleCallStart.wasPlayingBeforeCall, false);
+  assert.equal(idleCallStart.nextStatus, 'idle');
+});
+

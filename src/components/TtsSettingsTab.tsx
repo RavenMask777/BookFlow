@@ -49,7 +49,13 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
   const effectiveRate = ttsSession ? ttsSession.effectiveConfig.rate : ttsSettings.rate;
   const effectivePitch = ttsSession ? ttsSession.effectiveConfig.pitch : ttsSettings.pitch;
 
-  const status = ttsSession?.status ?? (ttsBridge.getCapabilities().available ? 'ready' : 'unavailable');
+  const status =
+    ttsSession?.status ??
+    (!ttsSettings.enabled
+      ? 'disabled'
+      : ttsBridge.getCapabilities().available
+        ? 'idle'
+        : 'unavailable');
   const capabilities = ttsSession?.capabilities ?? ttsBridge.getCapabilities();
   const engines = ttsSession?.engines ?? [];
   const voices = ttsSession?.voices ?? [];
@@ -72,8 +78,9 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
   };
 
   const statusBadgeText: Record<typeof status, string> = {
+    disabled: 'Disabled',
+    idle: 'Idle',
     initializing: 'Initializing',
-    ready: 'Ready',
     speaking: 'Speaking',
     paused: 'Paused',
     interrupted: 'Call Pause',
@@ -82,13 +89,14 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
   };
 
   const matchQualityText = (() => {
+    if (!ttsSettings.enabled) return 'Turn on Text-to-Speech above to load device voices.';
     if (!voiceSelection) return null;
     if (voiceSelection.matchQuality === 'preferred') return 'Selected voice active';
     if (voiceSelection.matchQuality === 'exact') return `Exact language match (${resolvedLang.effectiveLang})`;
     if (voiceSelection.matchQuality === 'base') return `Base language match (${resolvedLang.effectiveLang})`;
     if (voiceSelection.matchQuality === 'fallback')
       return `No exact voice for ${resolvedLang.effectiveLang}; using fallback voice`;
-    return 'No speech voices reported by device';
+    return 'No speech voices loaded yet — tap Refresh Voices';
   })();
 
   const stepRate = (delta: number) => {
@@ -105,13 +113,13 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
 
   return (
     <div className="space-y-4" data-testid="tts-settings-tab">
-      {/* Engine Status & Quick Playback Controls */}
-      <div className="bf-ui-card border p-3.5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+      {/* Opt-In Activation & System Controls */}
+      <div className="bf-ui-card border divide-y bf-ui-border overflow-hidden">
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Volume2 className="h-4 w-4 bf-ui-accent shrink-0" />
             <span className="text-xs font-semibold bf-ui-text truncate">
-              Read Aloud (TTS)
+              Read Aloud (Opt-In)
             </span>
           </div>
           <span
@@ -126,6 +134,98 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
           >
             {statusBadgeText[status]}
           </span>
+        </div>
+
+        <label className="flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer">
+          <div>
+            <div className="text-xs font-medium bf-ui-text">Enable Text-to-Speech</div>
+            <div className="text-[11px] bf-ui-muted">
+              Keep OFF to read silently without initializing speech engines or media controls. Saved voice &amp; speed settings stay intact.
+            </div>
+          </div>
+          <UiToggleSwitch
+            dataTestId="tts-master-toggle"
+            ariaLabel="Enable Text-to-Speech"
+            checked={ttsSettings.enabled}
+            onChange={(checked) => {
+              updateGlobalTts({ enabled: checked });
+              if (!checked && !ttsSession) {
+                void ttsBridge.stop(false);
+              }
+            }}
+          />
+        </label>
+
+        <label
+          className={`flex items-center justify-between gap-3 px-3.5 py-3 ${
+            ttsSettings.enabled ? 'cursor-pointer' : 'opacity-55'
+          }`}
+        >
+          <div>
+            <div className="text-xs font-medium bf-ui-text">Show TTS playback notification</div>
+            <div className="text-[11px] bf-ui-muted">
+              Only appears while narration is actively speaking or paused
+            </div>
+          </div>
+          <UiToggleSwitch
+            dataTestId="tts-notification-toggle"
+            ariaLabel="Show TTS playback notification"
+            disabled={!ttsSettings.enabled}
+            checked={ttsSettings.showNotification}
+            onChange={(checked) => updateGlobalTts({ showNotification: checked })}
+          />
+        </label>
+
+        <label
+          className={`flex items-center justify-between gap-3 px-3.5 py-3 ${
+            ttsSettings.enabled ? 'cursor-pointer' : 'opacity-55'
+          }`}
+        >
+          <div>
+            <div className="text-xs font-medium bf-ui-text">Enable lock-screen playback controls</div>
+            <div className="text-[11px] bf-ui-muted">
+              Allow media transport controls on lock screen during active playback
+            </div>
+          </div>
+          <UiToggleSwitch
+            dataTestId="tts-lockscreen-toggle"
+            ariaLabel="Enable lock-screen playback controls"
+            disabled={!ttsSettings.enabled}
+            checked={ttsSettings.lockScreenControls}
+            onChange={(checked) => updateGlobalTts({ lockScreenControls: checked })}
+          />
+        </label>
+
+        <label
+          className={`flex items-center justify-between gap-3 px-3.5 py-3 ${
+            ttsSettings.enabled ? 'cursor-pointer' : 'opacity-55'
+          }`}
+        >
+          <div>
+            <div className="text-xs font-medium bf-ui-text">Allow background TTS playback</div>
+            <div className="text-[11px] bf-ui-muted">
+              Keep reading when switching apps or locking screen (Android requires a playback notification during background playback)
+            </div>
+          </div>
+          <UiToggleSwitch
+            dataTestId="tts-background-toggle"
+            ariaLabel="Allow background TTS playback"
+            disabled={!ttsSettings.enabled}
+            checked={ttsSettings.allowBackgroundPlayback}
+            onChange={(checked) => updateGlobalTts({ allowBackgroundPlayback: checked })}
+          />
+        </label>
+      </div>
+
+      {/* Engine Status & Quick Playback Controls */}
+      <div className="bf-ui-card border p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Volume2 className="h-4 w-4 bf-ui-accent shrink-0" />
+            <span className="text-xs font-semibold bf-ui-text truncate">
+              Playback Controls
+            </span>
+          </div>
         </div>
 
         {(ttsSession?.statusNotice || status === 'unavailable') && (
@@ -149,7 +249,7 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
               <button
                 type="button"
                 data-testid="tts-tab-play-btn"
-                disabled={!capabilities.available}
+                disabled={!capabilities.available || !ttsSettings.enabled}
                 onClick={() => {
                   const wasSpeaking = status === 'speaking';
                   void ttsSession.togglePlayPause();
@@ -188,8 +288,9 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
           <button
             type="button"
             data-testid="tts-test-voice-btn"
-            disabled={!capabilities.available}
+            disabled={!capabilities.available || !ttsSettings.enabled}
             onClick={() => {
+              if (!ttsSettings.enabled) return;
               if (ttsSession) {
                 void ttsSession.testVoice();
               } else {
@@ -206,6 +307,11 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
                   chapterTitle: 'Preview',
                   progressPercent: 0,
                   resumeAfterCallPolicy: ttsSettings.resumeAfterCallPolicy,
+                  ttsEnabled: true,
+                  showNotification: false,
+                  lockScreenControls: false,
+                  allowBackgroundPlayback: false,
+                  isPreview: true,
                 });
               }
             }}
@@ -237,8 +343,9 @@ export const TtsSettingsTab: React.FC<TtsSettingsTabProps> = ({
             <button
               type="button"
               data-testid="tts-refresh-voices-btn"
+              disabled={!ttsSettings.enabled}
               onClick={() => void ttsSession.refreshVoices(effectiveEngineId)}
-              className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent"
+              className="inline-flex items-center gap-1 text-[11px] bf-ui-muted hover:bf-ui-accent disabled:opacity-50"
             >
               <RefreshCw className="h-3 w-3" />
               Refresh Voices

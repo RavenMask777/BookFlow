@@ -260,5 +260,37 @@ test('toggleTextAlign supports left, center, right, and resetting to epub-defaul
   assert.equal(toggleTextAlign('center', 'epub-default'), 'epub-default');
 });
 
+test('resolveStartupBookTarget opens most recently read book by default and respects escape hatches', async () => {
+  const { resolveStartupBookTarget } = await import('./readerFeatures');
+  assert.equal(resolveStartupBookTarget({ books: [] }), null);
+
+  const older = makeBook('b-old', 'Older Book', 1000);
+  const recent = makeBook('b-new', 'Recent Book', 5000);
+  const mid = makeBook('b-mid', 'Mid Book', 2500);
+  const books = [older, mid, recent];
+
+  // Auto-picks most recently read book on startup
+  assert.equal(resolveStartupBookTarget({ books })?.id, 'b-new');
+
+  // Honors ?view=library when no explicit book is targeted
+  assert.equal(resolveStartupBookTarget({ books, openLibraryOnly: true }), null);
+
+  // Explicit query or native intent wins over lastReadAt and openLibraryOnly
+  assert.equal(
+    resolveStartupBookTarget({ books, queryOpenBookId: 'b-old', openLibraryOnly: true })?.id,
+    'b-old'
+  );
+  assert.equal(
+    resolveStartupBookTarget({ books, nativeOpenBookId: 'b-mid' })?.id,
+    'b-mid'
+  );
+  // Unknown explicit ID falls back to most recent unless openLibraryOnly is set
+  assert.equal(
+    resolveStartupBookTarget({ books, queryOpenBookId: 'missing' })?.id,
+    'b-new'
+  );
+});
+
+
 
 

@@ -533,3 +533,34 @@ export function scrollTopForFontSize(
   return (clamped - min) * Math.max(1, itemHeight);
 }
 
+/**
+ * Resolves which book (if any) BookFlow should open immediately at startup:
+ * - Honors explicit launch targets (?openBookId= or native pending intent) even if library view wasn't requested
+ * - Respects ?view=library escape hatch when no explicit book ID was targeted
+ * - Otherwise picks the most recently read book (`lastReadAt` descending), or null if library is empty
+ */
+export function resolveStartupBookTarget(params: {
+  books: BookRecord[];
+  queryOpenBookId?: string | null;
+  nativeOpenBookId?: string | null;
+  openLibraryOnly?: boolean;
+}): BookRecord | null {
+  const { books, queryOpenBookId, nativeOpenBookId, openLibraryOnly } = params;
+  if (!Array.isArray(books) || books.length === 0) return null;
+
+  const explicitId = queryOpenBookId || nativeOpenBookId || null;
+  if (explicitId) {
+    const matched = books.find((b) => b.id === explicitId);
+    if (matched) return matched;
+  }
+
+  if (openLibraryOnly) return null;
+
+  let best = books[0];
+  for (let i = 1; i < books.length; i++) {
+    if ((books[i].lastReadAt || 0) > (best.lastReadAt || 0)) {
+      best = books[i];
+    }
+  }
+  return best;
+}

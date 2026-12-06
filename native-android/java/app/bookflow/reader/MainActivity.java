@@ -23,9 +23,13 @@ public class MainActivity extends BridgeActivity {
 
   private void handleLaunchIntent(Intent intent) {
     if (intent == null) return;
+    BookFlowTtsSessionState state = BookFlowTtsSessionState.getInstance(this);
     String openBookId = intent.getStringExtra("openBookId");
     if (openBookId != null && !openBookId.trim().isEmpty()) {
-      BookFlowTtsSessionState.getInstance(this).setPendingLaunchBookId(this, openBookId);
+      state.setPendingLaunchBookId(this, openBookId);
+    }
+    if (intent.getBooleanExtra("openTtsSettings", false)) {
+      state.setPendingOpenTtsSettings(this, true);
     }
   }
 }

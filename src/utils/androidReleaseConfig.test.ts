@@ -83,6 +83,26 @@ dependencies {
   assert.equal(patched.includes('apply(from = "../../native-android/signing.gradle.kts")'), true);
 });
 
+test('patchAndroidBuildGradle rejects unexpected applicationId changes', () => {
+  const wrongAppIdGradle = `
+android {
+    defaultConfig {
+        applicationId "com.other.app"
+        versionCode 1
+        versionName "1.0"
+    }
+}
+`;
+  assert.throws(
+    () =>
+      patchAndroidBuildGradle(wrongAppIdGradle, {
+        versionCode: 10400,
+        versionName: '1.4.0',
+      }),
+    /app\.bookflow\.reader/
+  );
+});
+
 test('patchAndroidManifest adds TTS permissions, service, and widget receiver once without duplication', () => {
   const baseManifest = `<manifest><application android:label="BookFlow"></application></manifest>`;
   const once = patchAndroidManifest(baseManifest);
@@ -92,3 +112,4 @@ test('patchAndroidManifest adds TTS permissions, service, and widget receiver on
   const twice = patchAndroidManifest(once);
   assert.equal(twice, once);
 });
+

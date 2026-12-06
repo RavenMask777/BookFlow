@@ -199,6 +199,10 @@ export type TtsSleepTimerMode = 'off' | 'duration' | 'end-of-chapter';
 export type TtsResumeAfterCallPolicy = 'auto' | 'manual';
 
 export interface TtsSettings {
+  enabled: boolean;
+  showNotification: boolean;
+  lockScreenControls: boolean;
+  allowBackgroundPlayback: boolean;
   engineId: string;
   voiceUri: string;
   language: string;

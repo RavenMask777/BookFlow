@@ -46,31 +46,37 @@ public class BookFlowTtsWidgetProvider extends AppWidgetProvider {
       useLarge ? R.layout.widget_bookflow_tts_large : R.layout.widget_bookflow_tts_compact
     );
 
+    boolean active = state.ttsEnabled && state.hasActiveSession;
+
     views.setTextViewText(R.id.widget_book_title, state.bookTitle != null && !state.bookTitle.isEmpty() ? state.bookTitle : "BookFlow");
-    views.setTextViewText(
-      R.id.widget_chapter_title,
-      state.chapterTitle != null && !state.chapterTitle.isEmpty() ? state.chapterTitle : "Ready to narrate"
-    );
+    if (!state.ttsEnabled) {
+      views.setTextViewText(R.id.widget_chapter_title, "TTS is turned off — tap to enable");
+    } else if (!state.hasActiveSession) {
+      views.setTextViewText(
+        R.id.widget_chapter_title,
+        state.chapterTitle != null && !state.chapterTitle.isEmpty() ? state.chapterTitle : "Idle — tap a book to listen"
+      );
+    } else {
+      views.setTextViewText(
+        R.id.widget_chapter_title,
+        state.chapterTitle != null && !state.chapterTitle.isEmpty() ? state.chapterTitle : "Narrating"
+      );
+    }
 
     if (useLarge) {
-      String statusMeta = state.statusText + (state.segmentLabel != null && !state.segmentLabel.isEmpty() ? " • " + state.segmentLabel : "");
+      String statusMeta = !state.ttsEnabled
+        ? "Disabled"
+        : !state.hasActiveSession
+          ? "Idle"
+          : state.statusText + (state.segmentLabel != null && !state.segmentLabel.isEmpty() ? " • " + state.segmentLabel : "");
       views.setTextViewText(R.id.widget_status_text, statusMeta);
-      views.setProgressBar(R.id.widget_progress_bar, 100, Math.max(0, Math.min(100, state.progressPercent)), false);
-      views.setOnClickPendingIntent(R.id.widget_btn_stop, servicePi(context, BookFlowTtsService.ACTION_STOP, 204, false));
+      views.setProgressBar(R.id.widget_progress_bar, 100, active ? Math.max(0, Math.min(100, state.progressPercent)) : 0, false);
     }
 
     views.setImageViewResource(
       R.id.widget_btn_play_pause,
-      state.isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play
+      active && state.isPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play
     );
-    views.setOnClickPendingIntent(R.id.widget_btn_prev, servicePi(context, BookFlowTtsService.ACTION_PREV, 201, false));
-    views.setOnClickPendingIntent(
-      R.id.widget_btn_play_pause,
-      state.isPlaying
-        ? servicePi(context, BookFlowTtsService.ACTION_PAUSE, 202, false)
-        : servicePi(context, BookFlowTtsService.ACTION_PLAY, 202, Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-    );
-    views.setOnClickPendingIntent(R.id.widget_btn_next, servicePi(context, BookFlowTtsService.ACTION_NEXT, 203, false));
 
     Intent launchIntent;
     try {
@@ -78,18 +84,48 @@ public class BookFlowTtsWidgetProvider extends AppWidgetProvider {
     } catch (ClassNotFoundException e) {
       launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
     }
+    PendingIntent openAppPi = null;
     if (launchIntent != null) {
       launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
       if (state.bookId != null && !state.bookId.isEmpty()) {
         launchIntent.putExtra("openBookId", state.bookId);
       }
-      PendingIntent openPi = PendingIntent.getActivity(
+      if (!state.ttsEnabled) {
+        launchIntent.putExtra("openTtsSettings", true);
+      }
+      openAppPi = PendingIntent.getActivity(
         context,
-        200,
+        !state.ttsEnabled ? 205 : 200,
         launchIntent,
         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
       );
-      views.setOnClickPendingIntent(R.id.widget_root, openPi);
+      views.setOnClickPendingIntent(R.id.widget_root, openAppPi);
+    }
+
+    if (active) {
+      views.setOnClickPendingIntent(R.id.widget_btn_prev, servicePi(context, BookFlowTtsService.ACTION_PREV, 201, false));
+      views.setOnClickPendingIntent(
+        R.id.widget_btn_play_pause,
+        state.isPlaying
+          ? servicePi(context, BookFlowTtsService.ACTION_PAUSE, 202, false)
+          : servicePi(
+              context,
+              BookFlowTtsService.ACTION_PLAY,
+              202,
+              state.allowBackgroundPlayback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            )
+      );
+      views.setOnClickPendingIntent(R.id.widget_btn_next, servicePi(context, BookFlowTtsService.ACTION_NEXT, 203, false));
+      if (useLarge) {
+        views.setOnClickPendingIntent(R.id.widget_btn_stop, servicePi(context, BookFlowTtsService.ACTION_STOP, 204, false));
+      }
+    } else if (openAppPi != null) {
+      views.setOnClickPendingIntent(R.id.widget_btn_prev, openAppPi);
+      views.setOnClickPendingIntent(R.id.widget_btn_play_pause, openAppPi);
+      views.setOnClickPendingIntent(R.id.widget_btn_next, openAppPi);
+      if (useLarge) {
+        views.setOnClickPendingIntent(R.id.widget_btn_stop, openAppPi);
+      }
     }
 
     manager.updateAppWidget(widgetId, views);

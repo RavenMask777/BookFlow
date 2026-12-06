@@ -58,6 +58,13 @@ interface UseTtsSessionParams {
   findVisibleStartSegmentId?: () => string | null;
 }
 
+export type TtsOptInRequest =
+  | { kind: 'play'; fromVisible?: boolean; resumeSaved?: boolean }
+  | { kind: 'selection'; text: string }
+  | { kind: 'toggle' };
+
+const PAUSE_IDLE_TIMEOUT_MS = 5 * 60_000;
+
 export function useTtsSession({
   book,
   chapters,
@@ -78,10 +85,14 @@ export function useTtsSession({
   const [savedTtsProgress, setSavedTtsProgress] = useState<TtsBookProgress | null>(null);
 
   const [panelVisible, setPanelVisible] = useState(false);
-  const [status, setStatus] = useState<TtsEngineStatus>(() =>
-    ttsBridge.getCapabilities().available ? 'ready' : 'unavailable'
+  const [optInPrompt, setOptInPrompt] = useState<TtsOptInRequest | null>(null);
+  const [status, setStatus] = useState<TtsEngineStatus>(() => {
+    if (!settings.tts.enabled) return 'disabled';
+    return ttsBridge.getCapabilities().available ? 'idle' : 'unavailable';
+  });
+  const [pauseReason, setPauseReason] = useState<TtsPauseReason>(() =>
+    settings.tts.enabled ? 'none' : 'disabled'
   );
-  const [pauseReason, setPauseReason] = useState<TtsPauseReason>('none');
   const [activeSegmentIndex, setActiveSegmentIndex] = useState(0);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -115,6 +126,9 @@ export function useTtsSession({
 
   const wasPlayingBeforeCallRef = useRef(false);
   const hasAudioFocusRef = useRef(true);
+  const hasActiveSessionRef = useRef(false);
+  const ttsSettingsRef = useRef(settings.tts);
+  ttsSettingsRef.current = settings.tts;
   const pendingStartRef = useRef<{
     targetChapterIndex: number;
     targetSegmentIndex: number;
@@ -157,8 +171,11 @@ export function useTtsSession({
   const voiceSelectionRef = useRef(voiceSelection);
   voiceSelectionRef.current = voiceSelection;
 
-  // Load engines & voices on mount / engine switch
+  // Load engines & voices ONLY on explicit user action when TTS is enabled
   const refreshVoices = useCallback(async (engineId?: string) => {
+    if (!ttsSettingsRef.current.enabled) {
+      return;
+    }
     const caps = ttsBridge.getCapabilities();
     setCapabilities(caps);
     if (!caps.available) {
@@ -183,18 +200,24 @@ export function useTtsSession({
     }
   }, []);
 
-  useEffect(() => {
-    void refreshVoices(effectiveConfig.engineId);
-  }, [effectiveConfig.engineId, refreshVoices]);
-
-  // Load per-book preferences & TTS progress whenever book switches
+  // Load per-book preferences & TTS progress whenever book switches (without initializing TTS engine)
   useEffect(() => {
     let cancelled = false;
     generationRef.current += 1;
-    void ttsBridge.stop();
+    if (hasActiveSessionRef.current) {
+      hasActiveSessionRef.current = false;
+      void ttsBridge.stop(true);
+    }
     setPanelVisible(false);
-    setStatus(ttsBridge.getCapabilities().available ? 'ready' : 'unavailable');
-    setPauseReason('none');
+    setOptInPrompt(null);
+    setStatus(
+      !ttsSettingsRef.current.enabled
+        ? 'disabled'
+        : ttsBridge.getCapabilities().available
+          ? 'idle'
+          : 'unavailable'
+    );
+    setPauseReason(ttsSettingsRef.current.enabled ? 'none' : 'disabled');
     setActiveSegmentIndex(0);
     setStatusNotice(null);
     wasPlayingBeforeCallRef.current = false;
@@ -212,7 +235,7 @@ export function useTtsSession({
       setBookPrefs(prefs);
       setSavedTtsProgress(prog);
 
-      // Inform user gracefully if saved voice is no longer installed
+      // Inform user gracefully if saved voice is no longer installed (only when voices were loaded)
       if (prefs?.useBookOverride && prefs.voiceUri && voicesLoaded && voices.length > 0) {
         const exists = voices.some((v) => v.id === prefs.voiceUri);
         if (!exists) {
@@ -226,11 +249,14 @@ export function useTtsSession({
     };
   }, [book.id]);
 
-  // Cleanup on unmount
+  // Cleanup on unmount only if an active session existed
   useEffect(() => {
     return () => {
       generationRef.current += 1;
-      void ttsBridge.stop();
+      if (hasActiveSessionRef.current) {
+        hasActiveSessionRef.current = false;
+        void ttsBridge.stop(true);
+      }
     };
   }, []);
 
@@ -317,27 +343,82 @@ export function useTtsSession({
     onToast('Using general TTS defaults for this book');
   }, [book.id, onToast]);
 
-  const stopTts = useCallback(async () => {
-    generationRef.current += 1;
-    wasPlayingBeforeCallRef.current = false;
-    pendingStartRef.current = null;
-    await ttsBridge.stop();
-    setStatus(capabilities.available ? 'stopped' : 'unavailable');
-    setPauseReason('user');
-    setPanelVisible(false);
-    // Do not keep sleep timer dangling after explicit stop
-    const cleared = createSleepTimerState(book.id, 'off', 0);
-    setSleepTimer(cleared);
-    setSleepRemainingMs(0);
-    persistSleepTimer(cleared);
-    await ttsBridge.updateNowPlaying({
-      bookId: book.id,
-      bookTitle: book.title,
-      chapterTitle: chaptersRef.current[chapterIndexRef.current]?.title || '',
-      progressPercent: 0,
-      isPlaying: false,
+  const stopTts = useCallback(
+    async (reason: TtsPauseReason = 'user') => {
+      generationRef.current += 1;
+      wasPlayingBeforeCallRef.current = false;
+      pendingStartRef.current = null;
+      if (hasActiveSessionRef.current) {
+        hasActiveSessionRef.current = false;
+        await ttsBridge.stop(true);
+      }
+      const nextStatus: TtsEngineStatus = !ttsSettingsRef.current.enabled
+        ? 'disabled'
+        : !capabilities.available
+          ? 'unavailable'
+          : reason === 'idle_timeout'
+            ? 'idle'
+            : 'stopped';
+      setStatus(nextStatus);
+      setPauseReason(ttsSettingsRef.current.enabled ? reason : 'disabled');
+      setPanelVisible(false);
+      // Do not keep sleep timer dangling after explicit stop
+      const cleared = createSleepTimerState(book.id, 'off', 0);
+      setSleepTimer(cleared);
+      setSleepRemainingMs(0);
+      persistSleepTimer(cleared);
+    },
+    [book.id, capabilities.available]
+  );
+
+  // Enforce master toggle OFF immediately: stop playback, clear notification & hide controls while preserving preferences
+  useEffect(() => {
+    if (!settings.tts.enabled) {
+      generationRef.current += 1;
+      wasPlayingBeforeCallRef.current = false;
+      pendingStartRef.current = null;
+      if (hasActiveSessionRef.current) {
+        hasActiveSessionRef.current = false;
+        void ttsBridge.stop(true);
+      }
+      setPanelVisible(false);
+      setStatus('disabled');
+      setPauseReason('disabled');
+      setStatusNotice(null);
+    } else if (statusRef.current === 'disabled') {
+      setStatus(ttsBridge.getCapabilities().available ? 'idle' : 'unavailable');
+      setPauseReason('none');
+      setStatusNotice(null);
+    }
+  }, [settings.tts.enabled]);
+
+  // Sync live notification/lock-screen/background toggles ONLY when an active session is already running
+  useEffect(() => {
+    if (!settings.tts.enabled || !hasActiveSessionRef.current) return;
+    void ttsBridge.syncPolicy({
+      ttsEnabled: settings.tts.enabled,
+      showNotification: settings.tts.showNotification,
+      lockScreenControls: settings.tts.lockScreenControls,
+      allowBackgroundPlayback: settings.tts.allowBackgroundPlayback,
     });
-  }, [book.id, book.title, capabilities.available]);
+  }, [
+    settings.tts.enabled,
+    settings.tts.showNotification,
+    settings.tts.lockScreenControls,
+    settings.tts.allowBackgroundPlayback,
+  ]);
+
+  // Auto-expire paused/interrupted sessions after 5 minutes of idle so notifications never linger indefinitely
+  useEffect(() => {
+    if (!hasActiveSessionRef.current) return;
+    if (status !== 'paused' && status !== 'interrupted') return;
+    const timer = window.setTimeout(() => {
+      if (statusRef.current === 'paused' || statusRef.current === 'interrupted') {
+        void stopTts('idle_timeout');
+      }
+    }, PAUSE_IDLE_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [status, stopTts]);
 
   const pauseTts = useCallback(
     async (reason: TtsPauseReason = 'user') => {
@@ -355,6 +436,7 @@ export function useTtsSession({
       );
       const ch = chaptersRef.current[chapterIndexRef.current];
       const segCount = Math.max(1, segmentsRef.current.length);
+      const policy = ttsSettingsRef.current;
       await ttsBridge.updateNowPlaying({
         bookId: book.id,
         bookTitle: book.title,
@@ -362,6 +444,10 @@ export function useTtsSession({
         segmentLabel: `${activeSegmentIndexRef.current + 1} / ${segCount}`,
         progressPercent: Math.round(((activeSegmentIndexRef.current + 1) / segCount) * 100),
         isPlaying: false,
+        ttsEnabled: policy.enabled,
+        showNotification: policy.showNotification,
+        lockScreenControls: policy.lockScreenControls,
+        allowBackgroundPlayback: policy.allowBackgroundPlayback,
       });
     },
     [book.id, book.title, persistCurrentTtsPosition]
@@ -370,6 +456,11 @@ export function useTtsSession({
   // Core speak driver for a specific segment & chunk queue inside current chapter
   const speakSegmentAt = useCallback(
     async (segIndex: number) => {
+      if (!ttsSettingsRef.current.enabled) {
+        setStatus('disabled');
+        setPauseReason('disabled');
+        return;
+      }
       if (!ttsBridge.getCapabilities().available) {
         setStatus('unavailable');
         setStatusNotice('Speech synthesis is unavailable in this environment.');
@@ -407,10 +498,7 @@ export function useTtsSession({
           };
           onNavigateToChapter(nextReadableIdx, 0);
         } else {
-          generationRef.current += 1;
-          await ttsBridge.stop();
-          setStatus('stopped');
-          setPauseReason('end_of_book');
+          await stopTts('end_of_book');
           onToast('Reached end of book');
         }
         return;
@@ -420,9 +508,11 @@ export function useTtsSession({
       const seg = list[clampedIdx];
       const gen = ++generationRef.current;
       const cfg = effectiveConfigRef.current;
+      const policy = ttsSettingsRef.current;
       const lang = resolveEffectiveTtsLanguage(cfg.language, book.language).effectiveLang;
       const pickedVoice = voiceSelectionRef.current.voice;
 
+      hasActiveSessionRef.current = true;
       setActiveSegmentIndex(clampedIdx);
       setStatus('speaking');
       setPauseReason('none');
@@ -439,6 +529,10 @@ export function useTtsSession({
         segmentLabel: `${clampedIdx + 1} / ${list.length}`,
         progressPercent: pct,
         isPlaying: true,
+        ttsEnabled: policy.enabled,
+        showNotification: policy.showNotification,
+        lockScreenControls: policy.lockScreenControls,
+        allowBackgroundPlayback: policy.allowBackgroundPlayback,
       });
 
       const chunks = splitSpeakableChunks(seg.text, 360);
@@ -450,12 +544,13 @@ export function useTtsSession({
       }
 
       const speakChunkIdx = async (chunkIdx: number): Promise<void> => {
-        if (generationRef.current !== gen) return;
+        if (generationRef.current !== gen || !ttsSettingsRef.current.enabled) return;
         if (chunkIdx >= chunks.length) {
           void speakSegmentAt(clampedIdx + 1);
           return;
         }
         const utteranceId = `bf_utt_${gen}_${clampedIdx}_${chunkIdx}`;
+        const latestPolicy = ttsSettingsRef.current;
         await ttsBridge.speakUtterance({
           utteranceId,
           text: chunks[chunkIdx],
@@ -468,7 +563,12 @@ export function useTtsSession({
           bookTitle: book.title,
           chapterTitle: curChapter?.title || `Chapter ${curChIdx + 1}`,
           progressPercent: pct,
-          resumeAfterCallPolicy: settings.tts.resumeAfterCallPolicy as TtsResumeAfterCallPolicy,
+          resumeAfterCallPolicy: latestPolicy.resumeAfterCallPolicy as TtsResumeAfterCallPolicy,
+          ttsEnabled: latestPolicy.enabled,
+          showNotification: latestPolicy.showNotification,
+          lockScreenControls: latestPolicy.lockScreenControls,
+          allowBackgroundPlayback: latestPolicy.allowBackgroundPlayback,
+          isPreview: false,
           onDone: () => {
             if (generationRef.current !== gen) return;
             void speakChunkIdx(chunkIdx + 1);
@@ -492,8 +592,8 @@ export function useTtsSession({
       onToast,
       pauseTts,
       persistCurrentTtsPosition,
-      settings.tts.resumeAfterCallPolicy,
       sleepTimer.mode,
+      stopTts,
     ]
   );
 
@@ -519,6 +619,14 @@ export function useTtsSession({
 
   const startOrResumeTts = useCallback(
     async (opts?: { fromVisible?: boolean; resumeSaved?: boolean }) => {
+      if (!ttsSettingsRef.current.enabled) {
+        setOptInPrompt({
+          kind: 'play',
+          fromVisible: opts?.fromVisible,
+          resumeSaved: opts?.resumeSaved,
+        });
+        return;
+      }
       if (!ttsBridge.getCapabilities().available) {
         setPanelVisible(true);
         setStatus('unavailable');
@@ -593,6 +701,10 @@ export function useTtsSession({
 
   const startFromSelectedText = useCallback(
     async (selectedText: string) => {
+      if (!ttsSettingsRef.current.enabled) {
+        setOptInPrompt({ kind: 'selection', text: selectedText });
+        return;
+      }
       if (!ttsBridge.getCapabilities().available) {
         setPanelVisible(true);
         setStatus('unavailable');
@@ -618,12 +730,54 @@ export function useTtsSession({
   );
 
   const togglePlayPause = useCallback(async () => {
+    if (!ttsSettingsRef.current.enabled) {
+      setOptInPrompt({ kind: 'toggle' });
+      return;
+    }
     if (statusRef.current === 'speaking') {
       await pauseTts('user');
     } else {
-      await startOrResumeTts({ fromVisible: statusRef.current === 'ready' || statusRef.current === 'stopped' });
+      await startOrResumeTts({
+        fromVisible: statusRef.current === 'idle' || statusRef.current === 'stopped',
+      });
     }
   }, [pauseTts, startOrResumeTts]);
+
+  const requestTtsAction = useCallback(
+    (req: TtsOptInRequest) => {
+      if (!ttsSettingsRef.current.enabled) {
+        setOptInPrompt(req);
+        return;
+      }
+      if (req.kind === 'selection') {
+        void startFromSelectedText(req.text);
+      } else if (req.kind === 'toggle') {
+        void togglePlayPause();
+      } else {
+        void startOrResumeTts({ fromVisible: req.fromVisible, resumeSaved: req.resumeSaved });
+      }
+    },
+    [startFromSelectedText, startOrResumeTts, togglePlayPause]
+  );
+
+  const dismissOptInPrompt = useCallback(() => {
+    setOptInPrompt(null);
+  }, []);
+
+  const confirmEnableTts = useCallback(() => {
+    setOptInPrompt(null);
+    onUpdateSettings({
+      ...settings,
+      tts: {
+        ...settings.tts,
+        enabled: true,
+      },
+    });
+    setStatus(ttsBridge.getCapabilities().available ? 'idle' : 'unavailable');
+    setPauseReason('none');
+    setPanelVisible(true);
+    onToast('Text-to-Speech enabled — tap Play when ready');
+  }, [onToast, onUpdateSettings, settings]);
 
   const nextParagraph = useCallback(async () => {
     const list = segmentsRef.current;
@@ -756,6 +910,10 @@ export function useTtsSession({
 
   const testVoice = useCallback(
     async (voiceId?: string) => {
+      if (!ttsSettingsRef.current.enabled) {
+        onToast('Enable Text-to-Speech first to preview voices.');
+        return;
+      }
       if (!ttsBridge.getCapabilities().available) {
         onToast('Speech synthesis unavailable');
         return;
@@ -778,6 +936,11 @@ export function useTtsSession({
         chapterTitle: 'Voice Test',
         progressPercent: 0,
         resumeAfterCallPolicy: settings.tts.resumeAfterCallPolicy,
+        ttsEnabled: true,
+        showNotification: false,
+        lockScreenControls: false,
+        allowBackgroundPlayback: false,
+        isPreview: true,
         onError: (err) => {
           setStatusNotice(err);
           onToast(err);
@@ -840,7 +1003,12 @@ export function useTtsSession({
         return; // Validate against active book identity
       }
       if (event.type === 'voicesChanged') {
-        void refreshVoices(effectiveConfigRef.current.engineId);
+        if (ttsSettingsRef.current.enabled) {
+          void refreshVoices(effectiveConfigRef.current.engineId);
+        }
+        return;
+      }
+      if (!ttsSettingsRef.current.enabled) {
         return;
       }
       if (event.type === 'actionPause') {
@@ -852,7 +1020,7 @@ export function useTtsSession({
         return;
       }
       if (event.type === 'actionStop') {
-        void stopTts();
+        void stopTts('user');
         return;
       }
       if (event.type === 'actionNext') {
@@ -936,6 +1104,10 @@ export function useTtsSession({
     segments,
     panelVisible,
     setPanelVisible,
+    optInPrompt,
+    requestTtsAction,
+    dismissOptInPrompt,
+    confirmEnableTts,
     status,
     pauseReason,
     statusNotice,
