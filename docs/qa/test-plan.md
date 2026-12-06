@@ -19,7 +19,7 @@ BookFlow is an offline-first EPUB reader organized around:
 
 1. **Batch 1 — Inspection & Suite Bootstrap**:
    - Inspect all source files, configs, workflows, and utilities.
-   - Generate `QA/feature-inventory.md`, `QA/test-plan.md`, `QA/regression-suite.md`, and `QA/test-matrix.csv`.
+   - Generate `docs/qa/feature-inventory.md`, `docs/qa/test-plan.md`, `docs/qa/regression-suite.md`, and `docs/qa/test-matrix.csv`.
 2. **Batch 2 — Executable Automated Unit, Synthetic EPUB, Boundary & Combination Suite (`tsx --test`)**:
    - Existing unit suites (`src/utils/*.test.ts`) + new exhaustive QA suite (`QA/scripts/qa-exhaustive.test.ts`).
    - Generates real disposable binary EPUB archives in memory using `JSZip` covering:
@@ -34,12 +34,12 @@ BookFlow is an offline-first EPUB reader organized around:
    - **Round C (Themes, Background Images, Material UI Colors, Interactions & Viewports)**: All 7 presets, Day/Night toggle, custom live + HSV ColorPickerModal + save/delete custom preset, `Override Book Color`, `Invert Image In Dark Mode`, `Transparent Image Background`, Background Gallery (`Solid Flat`, `Starry Night`, `Fine Paper`, `Woven Linen`, `Aged Parchment`, `Midnight Mist`, opacity/blur sliders, `Library`/`Reader` scope, upload/clear), AppThemeModal (`material-you`/`tonal`/`crisp`, light/dark presets, individual color slots, reset), Text Selection -> Highlight/Note/Term Popover/Glossary/Quote Share, Search overlay, Status Bar options, Reading Ruler (4 styles), Bluelight/Dimmer/Auto-Scroll/TTS, 9-Grid Tap Zones across `1440x900`, `390x844`, and `844x390`.
    - **Round D (Persistence, Multi-Book Isolation, Performance & Heap Stability)**: Cross-book switching, full page reload persistence, 20x rapid chapter switches, 15x rapid font/theme toggles, `performance.memory` & latency capture, zero console/page errors.
 4. **Batch 4 — Defect Logging, Fixes & Regression Verification**:
-   - Log all defects in `QA/bug-report.md` and `QA/test-results/initial-test.md`.
+   - Log all defects in `docs/qa/bug-report.md` and `QA/test-results/initial-test.md`.
    - Apply minimal surgical fixes preserving existing architecture & validation.
    - Rebuild (`compile_applet`), restart dev server, run unit tests + targeted Playwright regression round (`QA/test-results/regression-test-01.md`).
 5. **Batch 5 — Final Verification & Cleanup**:
    - Run `compile_applet` + `lint_applet` + `npm run build` + full `tsx --test` after last edit.
-   - Final Playwright verification (`QA/test-results/final-test.md`), finalize `QA/test-matrix.csv` and clean temporary `.playwright-cli/` scratch artifacts.
+   - Final Playwright verification (`QA/test-results/final-test.md`), finalize `docs/qa/test-matrix.csv` and clean temporary `.playwright-cli/` scratch artifacts.
 
 ---
 

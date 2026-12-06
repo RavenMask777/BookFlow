@@ -4,6 +4,9 @@ dist/
 dev-dist/
 coverage/
 android/
+.gradle/
+.idea/
+*.iml
 android-signing/
 keystore.properties
 .playwright-cli/
