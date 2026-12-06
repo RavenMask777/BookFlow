@@ -46,6 +46,7 @@ import {
   searchChapters,
 } from '../utils/textEngine';
 import {
+  clearPendingBookOpen,
   decideChromeTapAction,
   formatLocalDateKey,
   isSafeImageUrl,
@@ -166,15 +167,43 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     annotationId?: string | null;
   } | null>(null);
 
+  const safeInitialChapter = Number.isFinite(initialProgress?.chapterIndex)
+    ? Math.trunc(initialProgress!.chapterIndex)
+    : 0;
+  const safeInitialRatio = Number.isFinite(initialProgress?.scrollRatio)
+    ? Math.min(1, Math.max(0, initialProgress!.scrollRatio))
+    : 0;
+  const safeInitialPage = Number.isFinite(initialProgress?.pageIndex)
+    ? Math.trunc(initialProgress!.pageIndex)
+    : 1;
+
   const [chapterIndex, setChapterIndex] = useState(
-    Math.min(Math.max(0, initialProgress?.chapterIndex ?? 0), Math.max(0, chapters.length - 1))
+    Math.min(Math.max(0, safeInitialChapter), Math.max(0, chapters.length - 1))
   );
-  const [scrollRatio, setScrollRatio] = useState(initialProgress?.scrollRatio ?? 0);
+  const [scrollRatio, setScrollRatio] = useState(safeInitialRatio);
   const [pagedPageIndex, setPagedPageIndex] = useState(() =>
-    settings.readingMode === 'paged' ? Math.max(0, (initialProgress?.pageIndex ?? 1) - 1) : 0
+    settings.readingMode === 'paged' ? Math.max(0, safeInitialPage - 1) : 0
   );
   const [pagedTotalPages, setPagedTotalPages] = useState(1);
   const [fontReadyTick, setFontReadyTick] = useState(0);
+
+  // Clear pending-open crash guard only after ReaderView mounts and paints cleanly
+  useEffect(() => {
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (!cancelled) {
+          clearPendingBookOpen(book.id);
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [book.id]);
 
   const [showChrome, setShowChrome] = useState(false);
   const [showOverflowMenu, setShowOverflowMenu] = useState(false);
@@ -254,9 +283,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   }, [showOverflowMenu, showSearchBar]);
 
   const pendingPagedRatioRef = useRef<number | null>(
-    initialProgress?.scrollRatio && initialProgress.scrollRatio > 0
-      ? initialProgress.scrollRatio
-      : null
+    safeInitialRatio > 0 ? safeInitialRatio : null
   );
   const pendingPagedTimerRef = useRef<number | null>(null);
   const prevReadingModeRef = useRef(settings.readingMode);
@@ -271,10 +298,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     didRestoreInitialScrollRef.current = false;
     didRestoreInitialPagedRef.current = false;
     userScrolledInitialRef.current = false;
-    pendingPagedRatioRef.current =
-      initialProgress?.scrollRatio && initialProgress.scrollRatio > 0
-        ? initialProgress.scrollRatio
-        : null;
+    pendingPagedRatioRef.current = safeInitialRatio > 0 ? safeInitialRatio : null;
   }, [book.id]);
 
   useEffect(() => {
@@ -571,10 +595,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       .join('\n');
   }, [settings.customFonts]);
 
-  // Lazily hydrate binary Blobs -> blob: URLs for ONLY [prev, current, next] chapters
+  // Lazily hydrate binary Blobs -> blob: URLs for ONLY current chapter in vertical mode, or [prev, current, next] in paged mode
   const windowImagePaths = useMemo(() => {
+    const indices =
+      settings.readingMode === 'paged'
+        ? [chapterIndex - 1, chapterIndex, chapterIndex + 1]
+        : [chapterIndex];
     const paths = new Set<string>();
-    for (const idx of [chapterIndex - 1, chapterIndex, chapterIndex + 1]) {
+    for (const idx of indices) {
       const ch = chapters[idx];
       if (ch) {
         for (const p of extractEpubImagePathsFromHtml(ch.htmlContent)) {
@@ -583,7 +611,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
     }
     return Array.from(paths);
-  }, [chapters, chapterIndex]);
+  }, [chapters, chapterIndex, settings.readingMode]);
 
   const activeWindowBlobUrlsRef = useRef<Map<string, string>>(new Map());
   const [hydratedImageUrls, setHydratedImageUrls] = useState<Record<string, string>>({});
@@ -710,7 +738,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   useEffect(() => {
     if (didRestoreInitialScrollRef.current || userScrolledInitialRef.current) return;
     if (settings.readingMode !== 'vertical') return;
-    const targetRatio = initialProgress?.scrollRatio ?? 0;
+    const targetRatio = safeInitialRatio;
     if (targetRatio <= 0) {
       didRestoreInitialScrollRef.current = true;
       return;
@@ -735,17 +763,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   }, [
     book.id,
     settings.readingMode,
-    initialProgress?.scrollRatio,
+    safeInitialRatio,
     renderedChapterHtml,
     fontReadyTick,
   ]);
   const prevChapterHtml = useMemo(
-    () => (chapterIndex > 0 ? renderChapterHtml(chapterIndex - 1) : null),
-    [renderChapterHtml, chapterIndex]
+    () =>
+      settings.readingMode === 'paged' && chapterIndex > 0
+        ? renderChapterHtml(chapterIndex - 1)
+        : null,
+    [renderChapterHtml, chapterIndex, settings.readingMode]
   );
   const nextChapterHtml = useMemo(
-    () => (chapterIndex + 1 < chapters.length ? renderChapterHtml(chapterIndex + 1) : null),
-    [renderChapterHtml, chapterIndex, chapters.length]
+    () =>
+      settings.readingMode === 'paged' && chapterIndex + 1 < chapters.length
+        ? renderChapterHtml(chapterIndex + 1)
+        : null,
+    [renderChapterHtml, chapterIndex, chapters.length, settings.readingMode]
   );
 
   const needsImgProcessing =
@@ -1526,6 +1560,37 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     return segEls[0]?.getAttribute('data-tts-seg') || null;
   }, [settings.readingMode]);
 
+  const findVisibleStartText = useCallback((): string | null => {
+    const isVertical = settings.readingMode === 'vertical';
+    const root = isVertical
+      ? proseRef.current
+      : (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null);
+    if (!root) return null;
+
+    const bounds = isVertical
+      ? scrollContainerRef.current?.getBoundingClientRect()
+      : (document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null)?.getBoundingClientRect();
+
+    const blocks = root.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, dd, dt');
+    for (let i = 0; i < blocks.length; i++) {
+      const el = blocks[i] as HTMLElement;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || !/[a-zA-Z0-9\u00C0-\uFFFF]/.test(text)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (!bounds) return text;
+      if (
+        rect.bottom >= bounds.top + 8 &&
+        rect.top <= bounds.bottom - 8 &&
+        rect.right >= bounds.left + 8 &&
+        rect.left <= bounds.right - 8
+      ) {
+        return text;
+      }
+    }
+    return null;
+  }, [settings.readingMode]);
+
   const ttsSession = useTtsSession({
     book,
     chapters,
@@ -1536,6 +1601,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     onNavigateToChapter: jumpToChapter,
     onToast: showToast,
     findVisibleStartSegmentId,
+    findVisibleStartText,
   });
 
   const ttsHtmlActive =

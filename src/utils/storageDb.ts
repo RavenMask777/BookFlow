@@ -83,8 +83,25 @@ function openDb(): Promise<IDBDatabase> {
         }
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error || new Error('Failed to open IndexedDB'));
+    };
+    req.onblocked = () => {
+      dbPromise = null;
+      reject(new Error('IndexedDB open blocked'));
+    };
   });
   return dbPromise;
 }
@@ -294,12 +311,12 @@ export async function saveImportedBook(
       .filter((img) => !nextImageIds.has(img.id))
       .map((img) => deleteFromStore('images', img.id)),
   ]);
-  await putManyToStore('books', [book as unknown as Record<string, unknown>]);
-  // Chunk large chapter & binary image writes so 150MB EPUB imports stay well under IPC transaction limits
+  // Persist chapters and images BEFORE the book record so failed writes never leave an unopenable 0-chapter book on the shelf
   await putManyToStore('chapters', chapters as unknown as Record<string, unknown>[], 20);
   if (!options?.imagesAlreadyStored) {
     await putManyToStore('images', images as unknown as Record<string, unknown>[], 10);
   }
+  await putManyToStore('books', [book as unknown as Record<string, unknown>]);
 }
 
 export async function updateBookRecord(book: BookRecord): Promise<void> {

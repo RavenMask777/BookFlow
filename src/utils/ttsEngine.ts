@@ -653,60 +653,89 @@ function wrapRawTokenWithSegments(
   );
   if (overlapping.length === 0) return run.rawText;
 
-  // Map each decoded char index in run.decodedText to its [rawStart, rawEnd) span in run.rawText
-  const rawUnits: Array<{ raw: string; decLen: number }> = [];
+  const out: string[] = [];
+  let cursorDec = run.decodedStart;
+  let curSegId: string | null = null;
+  let curRawParts: string[] = [];
+  let segIdx = 0;
+
+  const flush = () => {
+    if (curRawParts.length === 0) return;
+    const chunk = curRawParts.length === 1 ? curRawParts[0] : curRawParts.join('');
+    if (curSegId) {
+      out.push(
+        `<span class="bf-tts-seg" data-tts-seg="${escapeHtmlAttr(curSegId)}" data-tts-para="${paragraphIndex}">${chunk}</span>`
+      );
+    } else {
+      out.push(chunk);
+    }
+    curRawParts = [];
+  };
+
+  const appendRawChunk = (segId: string | null, rawSlice: string) => {
+    if (!rawSlice) return;
+    if (segId !== curSegId) {
+      flush();
+      curSegId = segId;
+    }
+    curRawParts.push(rawSlice);
+  };
+
+  const appendPlainRange = (rawStart: number, rawEnd: number) => {
+    let pos = rawStart;
+    while (pos < rawEnd) {
+      while (segIdx < overlapping.length && overlapping[segIdx].end <= cursorDec) {
+        segIdx++;
+      }
+      const remaining = rawEnd - pos;
+      if (segIdx >= overlapping.length) {
+        appendRawChunk(null, run.rawText.slice(pos, rawEnd));
+        cursorDec += remaining;
+        pos = rawEnd;
+        break;
+      }
+      const seg = overlapping[segIdx];
+      if (cursorDec < seg.start) {
+        const take = Math.min(remaining, seg.start - cursorDec);
+        appendRawChunk(null, run.rawText.slice(pos, pos + take));
+        pos += take;
+        cursorDec += take;
+      } else {
+        const take = Math.min(remaining, seg.end - cursorDec);
+        appendRawChunk(seg.id, run.rawText.slice(pos, pos + take));
+        pos += take;
+        cursorDec += take;
+      }
+    }
+  };
+
   const entityRegex = /&(?:#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi;
   let lastRaw = 0;
   let m: RegExpExecArray | null;
   while ((m = entityRegex.exec(run.rawText)) !== null) {
     if (m.index > lastRaw) {
-      const plain = run.rawText.slice(lastRaw, m.index);
-      for (const ch of plain) {
-        rawUnits.push({ raw: ch, decLen: ch.length });
-      }
+      appendPlainRange(lastRaw, m.index);
     }
-    const decodedEntity = decodeHtmlEntities(m[0]);
-    rawUnits.push({ raw: m[0], decLen: decodedEntity.length });
+    const rawEntity = m[0];
+    const decLen = decodeHtmlEntities(rawEntity).length;
+    const mid = cursorDec + decLen * 0.5;
+    while (segIdx < overlapping.length && overlapping[segIdx].end <= mid) {
+      segIdx++;
+    }
+    const matched =
+      segIdx < overlapping.length && mid >= overlapping[segIdx].start && mid < overlapping[segIdx].end
+        ? overlapping[segIdx]
+        : null;
+    appendRawChunk(matched ? matched.id : null, rawEntity);
+    cursorDec += decLen;
     lastRaw = entityRegex.lastIndex;
   }
+
   if (lastRaw < run.rawText.length) {
-    const tail = run.rawText.slice(lastRaw);
-    for (const ch of tail) {
-      rawUnits.push({ raw: ch, decLen: ch.length });
-    }
+    appendPlainRange(lastRaw, run.rawText.length);
   }
 
-  // Group contiguous units by active segment ID
-  const out: string[] = [];
-  let cursorDec = run.decodedStart;
-  let curSegId: string | null = null;
-  let curRawBuf = '';
-
-  const flush = () => {
-    if (!curRawBuf) return;
-    if (curSegId) {
-      out.push(
-        `<span class="bf-tts-seg" data-tts-seg="${escapeHtmlAttr(curSegId)}" data-tts-para="${paragraphIndex}">${curRawBuf}</span>`
-      );
-    } else {
-      out.push(curRawBuf);
-    }
-    curRawBuf = '';
-  };
-
-  for (const unit of rawUnits) {
-    const mid = cursorDec + unit.decLen * 0.5;
-    const matched = overlapping.find((seg) => mid >= seg.start && mid < seg.end);
-    const nextSegId = matched ? matched.id : null;
-    if (nextSegId !== curSegId) {
-      flush();
-      curSegId = nextSegId;
-    }
-    curRawBuf += unit.raw;
-    cursorDec += unit.decLen;
-  }
   flush();
-
   return out.join('');
 }
 

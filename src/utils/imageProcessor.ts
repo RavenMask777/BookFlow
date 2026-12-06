@@ -302,6 +302,28 @@ export async function processImageSrcForReader(
   }
 }
 
+export async function runWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  workerFn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.floor(concurrency));
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+
+  const worker = async () => {
+    while (nextIdx < items.length) {
+      const idx = nextIdx++;
+      results[idx] = await workerFn(items[idx], idx);
+    }
+  };
+
+  const count = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: count }, () => worker()));
+  return results;
+}
+
 /**
  * Transforms all non-cover inline <img> elements in a chapter HTML fragment asynchronously.
  * Book covers tagged with data-bf-cover="true" are never altered.
@@ -325,38 +347,36 @@ export async function processChapterHtmlImages(
   const matches = Array.from(html.matchAll(/<img\b([^>]*)>/gi));
   if (matches.length === 0) return html;
 
-  const replacements = await Promise.all(
-    matches.map(async (m) => {
-      const fullTag = m[0];
-      const attrs = m[1] || '';
-      if (/\bdata-bf-cover\s*=\s*(?:"true"|'true')/i.test(attrs)) {
-        return fullTag;
-      }
-      const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const rawSrc = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? '') : '';
-      if (!rawSrc) return fullTag;
-
-      const decodedSrc = rawSrc
-        .replace(/&amp;/g, '&')
-        .replace(/&quot;/g, '"')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
-
-      const res = await processImageSrcForReader(decodedSrc, options);
-      if (res.mode === 'transparent-text') {
-        const cleanAttrs = attrs
-          .replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*')/i, '')
-          .replace(/\bdata-bf-processed\s*=\s*(?:"[^"]*"|'[^']*')/i, '')
-          .trim();
-        return `<img ${cleanAttrs} src="${res.src}" data-bf-processed="transparent" />`.replace(/\s+/g, ' ');
-      }
-      if (res.mode === 'css-invert') {
-        if (/\bdata-bf-invert\s*=/i.test(attrs)) return fullTag;
-        return `<img ${attrs.trim()} data-bf-invert="true" />`.replace(/\s+/g, ' ');
-      }
+  const replacements = await runWithConcurrency(matches, 2, async (m) => {
+    const fullTag = m[0];
+    const attrs = m[1] || '';
+    if (/\bdata-bf-cover\s*=\s*(?:"true"|'true')/i.test(attrs)) {
       return fullTag;
-    })
-  );
+    }
+    const srcMatch = attrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const rawSrc = srcMatch ? (srcMatch[1] ?? srcMatch[2] ?? '') : '';
+    if (!rawSrc) return fullTag;
+
+    const decodedSrc = rawSrc
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+
+    const res = await processImageSrcForReader(decodedSrc, options);
+    if (res.mode === 'transparent-text') {
+      const cleanAttrs = attrs
+        .replace(/\bsrc\s*=\s*(?:"[^"]*"|'[^']*')/i, '')
+        .replace(/\bdata-bf-processed\s*=\s*(?:"[^"]*"|'[^']*')/i, '')
+        .trim();
+      return `<img ${cleanAttrs} src="${res.src}" data-bf-processed="transparent" />`.replace(/\s+/g, ' ');
+    }
+    if (res.mode === 'css-invert') {
+      if (/\bdata-bf-invert\s*=/i.test(attrs)) return fullTag;
+      return `<img ${attrs.trim()} data-bf-invert="true" />`.replace(/\s+/g, ' ');
+    }
+    return fullTag;
+  });
 
   let idx = 0;
   return html.replace(/<img\b([^>]*)>/gi, () => replacements[idx++] || '');

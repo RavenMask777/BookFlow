@@ -289,7 +289,55 @@ test('resolveStartupBookTarget opens most recently read book by default and resp
     resolveStartupBookTarget({ books, queryOpenBookId: 'missing' })?.id,
     'b-new'
   );
+
+  // skipBookId skips crashed book and returns null if no other books exist
+  assert.equal(resolveStartupBookTarget({ books, skipBookId: 'b-new' })?.id, 'b-mid');
+  assert.equal(resolveStartupBookTarget({ books: [recent], skipBookId: 'b-new' }), null);
+  // Explicit target still overrides skipBookId
+  assert.equal(
+    resolveStartupBookTarget({ books, queryOpenBookId: 'b-new', skipBookId: 'b-new' })?.id,
+    'b-new'
+  );
 });
+
+test('crash-loop guard marks, clears, and consumes pending open book ID safely', async () => {
+  const {
+    clearPendingBookOpen,
+    consumePendingBookCrashId,
+    markPendingBookOpen,
+    PENDING_OPEN_BOOK_STORAGE_KEY,
+  } = await import('./readerFeatures');
+
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  assert.equal(consumePendingBookCrashId(mockStorage), null);
+
+  markPendingBookOpen('book-1', mockStorage);
+  assert.equal(store.get(PENDING_OPEN_BOOK_STORAGE_KEY), 'book-1');
+
+  // clearPendingBookOpen with mismatched expected ID leaves marker intact
+  clearPendingBookOpen('other-book', mockStorage);
+  assert.equal(store.get(PENDING_OPEN_BOOK_STORAGE_KEY), 'book-1');
+
+  // Simulated crash/reload consumes and clears marker
+  assert.equal(consumePendingBookCrashId(mockStorage), 'book-1');
+  assert.equal(consumePendingBookCrashId(mockStorage), null);
+
+  // Clean mount clears matching marker
+  markPendingBookOpen('book-2', mockStorage);
+  clearPendingBookOpen('book-2', mockStorage);
+  assert.equal(consumePendingBookCrashId(mockStorage), null);
+});
+
 
 
 

@@ -20,7 +20,12 @@ import { DEFAULT_READER_SETTINGS } from './utils/themes';
 import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
 import { parseEpubFile } from './utils/epubParser';
 import { exportBlobFile } from './utils/fileExport';
-import { resolveStartupBookTarget } from './utils/readerFeatures';
+import {
+  clearPendingBookOpen,
+  consumePendingBookCrashId,
+  markPendingBookOpen,
+  resolveStartupBookTarget,
+} from './utils/readerFeatures';
 import {
   appendBookImage,
   deleteAnnotation,
@@ -54,6 +59,7 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars';
 import { ttsBridge } from './utils/ttsEngine';
 import { BookshelfView } from './components/BookshelfView';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReaderView } from './components/ReaderView';
 import { SettingsTabId } from './components/ReaderSettingsSheet';
 
@@ -142,35 +148,54 @@ export default function App() {
     }
   }, [settings.uiTheme, activeBook]);
 
-  const openBook = useCallback(async (book: BookRecord) => {
-    const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
-      getBookChapters(book.id),
-      getBookImageMetas(book.id),
-      getBookAnnotations(book.id),
-      getBookBookmarks(book.id),
-      getBookGlossary(book.id),
-    ]);
+  const openBook = useCallback(async (book: BookRecord): Promise<boolean> => {
+    markPendingBookOpen(book.id);
+    try {
+      const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
+        getBookChapters(book.id),
+        getBookImageMetas(book.id),
+        getBookAnnotations(book.id),
+        getBookBookmarks(book.id),
+        getBookGlossary(book.id),
+      ]);
 
-    const touchedAt = Date.now();
-    await touchBookLastRead(book.id);
-    const updatedBook = { ...book, lastReadAt: touchedAt };
-    setBooks((prev) =>
-      prev
-        .map((b) => (b.id === book.id ? updatedBook : b))
-        .sort((a, b) => (b.lastReadAt || 0) - (a.lastReadAt || 0))
-    );
-    setActiveBook(updatedBook);
-    setActiveChapters(chapters);
-    setActiveImages(images);
-    setActiveAnnotations(annotations);
-    setActiveBookmarks(bookmarks);
-    setActiveGlossary(glossary);
+      if (chapters.length === 0) {
+        clearPendingBookOpen(book.id);
+        setImportError(
+          `"${book.title}" has no readable chapters stored. Remove it from the shelf and re-import the EPUB.`
+        );
+        return false;
+      }
+
+      const touchedAt = Date.now();
+      void touchBookLastRead(book.id).catch(() => {});
+      const updatedBook = { ...book, lastReadAt: touchedAt };
+      setBooks((prev) =>
+        prev
+          .map((b) => (b.id === book.id ? updatedBook : b))
+          .sort((a, b) => (b.lastReadAt || 0) - (a.lastReadAt || 0))
+      );
+      setImportError(null);
+      setActiveBook(updatedBook);
+      setActiveChapters(chapters);
+      setActiveImages(images);
+      setActiveAnnotations(annotations);
+      setActiveBookmarks(bookmarks);
+      setActiveGlossary(glossary);
+      return true;
+    } catch (err) {
+      clearPendingBookOpen(book.id);
+      const raw = err instanceof Error ? err.message : '';
+      setImportError(raw || `Unable to open "${book.title}".`);
+      return false;
+    }
   }, []);
 
   // Bootstrap offline DB (purge legacy bundled samples while keeping user EPUBs intact)
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      const crashedBookId = consumePendingBookCrashId();
       const initialBooks = await listBooks();
       const legacySamples = initialBooks.filter(
         (b) => b.isSample || b.id === 'sample_midnight_lane' || b.id === 'sample_glass_observatory'
@@ -195,18 +220,28 @@ export default function App() {
       const queryOpenId = params.get('openBookId');
       const openLibraryOnly = params.get('view') === 'library';
       const pendingNative = await ttsBridge.getPendingLaunchTarget();
+      const hasExplicitTarget = Boolean(queryOpenId || pendingNative.bookId);
+
+      if (crashedBookId && !hasExplicitTarget && !openLibraryOnly) {
+        const crashedBook = loadedBooks.find((b) => b.id === crashedBookId);
+        setImportError(
+          `"${crashedBook?.title || 'The previous book'}" closed unexpectedly while opening. Returned to your library so you can pick another book or re-import it.`
+        );
+      }
+
       const targetBook = resolveStartupBookTarget({
         books: loadedBooks,
         queryOpenBookId: queryOpenId,
         nativeOpenBookId: pendingNative.bookId,
-        openLibraryOnly,
+        openLibraryOnly: openLibraryOnly || (Boolean(crashedBookId) && !hasExplicitTarget),
+        skipBookId: hasExplicitTarget ? null : crashedBookId,
       });
       if (pendingNative.openTtsSettings) {
         setPendingSettingsTab('tts');
       }
       if (targetBook) {
         await openBook(targetBook);
-      } else if (pendingNative.openTtsSettings && loadedBooks[0]) {
+      } else if (pendingNative.openTtsSettings && !crashedBookId && loadedBooks[0]) {
         await openBook(loadedBooks[0]);
       }
     })();
@@ -254,38 +289,36 @@ export default function App() {
     let streamedBookId: string | null = null;
     try {
       await assertRoomForImport(file);
-      // Parse inside its own scope: the ArrayBuffer is the size of the EPUB itself, and
-      // holding it while the chapters/images are written to IndexedDB peaks at roughly
-      // three times the file size — enough to have the Android WebView killed on a
-      // 150 MB import. Letting the buffer go first keeps the write phase at one copy.
-      const parsed = await (async () => {
-        const buffer = await file.arrayBuffer();
-        return parseEpubFile(buffer, file.name, {
-          inlineChapterImages: false,
-          // Every image is written to IndexedDB the moment it is read out of the archive,
-          // which lets the parser drop its bytes straight away instead of holding a whole
-          // illustrated library in memory until the import finishes.
-          onImageAsset: async (asset) => {
-            streamedBookId = asset.bookId;
-            await appendBookImage(asset);
-            streamedImageIds.push(asset.id);
-          },
+      // Parse and persist inside a scoped async helper so the ArrayBuffer, parsed chapters,
+      // and image metadata are all eligible for GC before opening ReaderView.
+      const bookToSave = await (async (): Promise<BookRecord> => {
+        const parsed = await (async () => {
+          const buffer = await file.arrayBuffer();
+          return parseEpubFile(buffer, file.name, {
+            inlineChapterImages: false,
+            onImageAsset: async (asset) => {
+              streamedBookId = asset.bookId;
+              await appendBookImage(asset);
+              streamedImageIds.push(asset.id);
+            },
+          });
+        })();
+        const existing = books.find((b) => b.id === parsed.book.id);
+        const record: BookRecord = existing
+          ? {
+              ...parsed.book,
+              addedAt: existing.addedAt,
+              category: existing.category,
+              series: existing.series,
+              tags: existing.tags,
+              lastReadAt: Date.now(),
+            }
+          : parsed.book;
+        await saveImportedBook(record, parsed.chapters, parsed.images, {
+          imagesAlreadyStored: true,
         });
+        return record;
       })();
-      const existing = books.find((b) => b.id === parsed.book.id);
-      const bookToSave: BookRecord = existing
-        ? {
-            ...parsed.book,
-            addedAt: existing.addedAt,
-            category: existing.category,
-            series: existing.series,
-            tags: existing.tags,
-            lastReadAt: Date.now(),
-          }
-        : parsed.book;
-      await saveImportedBook(bookToSave, parsed.chapters, parsed.images, {
-        imagesAlreadyStored: true,
-      });
       const updatedBooks = await listBooks();
       setBooks(updatedBooks);
       await openBook(bookToSave);
@@ -442,6 +475,23 @@ export default function App() {
     }
   };
 
+  const handleReturnToLibrary = useCallback(async () => {
+    clearPendingBookOpen();
+    await flushPendingReaderSettings();
+    setActiveBook(null);
+    setActiveChapters([]);
+    setActiveImages([]);
+    setActiveAnnotations([]);
+    setActiveBookmarks([]);
+    setActiveGlossary([]);
+    void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
+    try {
+      setBooks(await listBooks());
+    } catch {
+      // Keep existing shelf list if refresh fails
+    }
+  }, []);
+
   if (!isReady) {
     return (
       <div className="min-h-screen bf-ui-bg bf-ui-muted flex items-center justify-center text-sm">
@@ -453,42 +503,40 @@ export default function App() {
   return (
     <>
       {activeBook ? (
-        <ReaderView
-          key={activeBook.id}
-          book={activeBook}
-          chapters={activeChapters}
-          images={activeImages}
-          initialProgress={progressMap[activeBook.id]}
-          stats={statsMap[activeBook.id]}
-          annotations={activeAnnotations}
-          bookmarks={activeBookmarks}
-          glossaryRules={activeGlossary}
-          settings={settings}
-          initialSettingsTab={pendingSettingsTab}
-          onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
-          onSaveProgress={handleSaveProgress}
-          onUpdateBook={handleUpdateBook}
-          onUpdateStats={handleUpdateStats}
-          onSaveAnnotation={handleSaveAnnotation}
-          onDeleteAnnotation={handleDeleteAnnotation}
-          onSaveBookmark={handleSaveBookmark}
-          onDeleteBookmark={handleDeleteBookmark}
-          onSaveGlossaryRule={handleSaveGlossaryRule}
-          onDeleteGlossaryRule={handleDeleteGlossaryRule}
-          onUpdateSettings={handleUpdateSettings}
-          onRemoveBook={handleDeleteBook}
-          onBackToLibrary={async () => {
-            await flushPendingReaderSettings();
-            setActiveBook(null);
-            setActiveChapters([]);
-            setActiveImages([]);
-            setActiveAnnotations([]);
-            setActiveBookmarks([]);
-            setActiveGlossary([]);
-            void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
-            setBooks(await listBooks());
+        <ErrorBoundary
+          resetKey={activeBook.id}
+          contextLabel={`"${activeBook.title}"`}
+          onReturnToLibrary={() => {
+            void handleReturnToLibrary();
           }}
-        />
+        >
+          <ReaderView
+            key={activeBook.id}
+            book={activeBook}
+            chapters={activeChapters}
+            images={activeImages}
+            initialProgress={progressMap[activeBook.id]}
+            stats={statsMap[activeBook.id]}
+            annotations={activeAnnotations}
+            bookmarks={activeBookmarks}
+            glossaryRules={activeGlossary}
+            settings={settings}
+            initialSettingsTab={pendingSettingsTab}
+            onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
+            onSaveProgress={handleSaveProgress}
+            onUpdateBook={handleUpdateBook}
+            onUpdateStats={handleUpdateStats}
+            onSaveAnnotation={handleSaveAnnotation}
+            onDeleteAnnotation={handleDeleteAnnotation}
+            onSaveBookmark={handleSaveBookmark}
+            onDeleteBookmark={handleDeleteBookmark}
+            onSaveGlossaryRule={handleSaveGlossaryRule}
+            onDeleteGlossaryRule={handleDeleteGlossaryRule}
+            onUpdateSettings={handleUpdateSettings}
+            onRemoveBook={handleDeleteBook}
+            onBackToLibrary={handleReturnToLibrary}
+          />
+        </ErrorBoundary>
       ) : (
         <BookshelfView
           books={books}

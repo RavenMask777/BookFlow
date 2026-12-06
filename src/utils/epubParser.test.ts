@@ -386,4 +386,36 @@ test('parseEpubFile preserves content when XHTML uses self-closing <script/>, XM
   assert.equal(scoped.css.includes('font-style: italic'), true);
 });
 
+test('parseEpubFile deduplicates identical inline <style> blocks across chapters', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
+  );
+
+  const sharedStyle = 'p.notice { font-style: italic; margin-left: 1em; }';
+  const manifestItems: string[] = [];
+  const spineItems: string[] = [];
+  for (let i = 1; i <= 20; i++) {
+    manifestItems.push(`<item id="c${i}" href="ch${i}.xhtml" media-type="application/xhtml+xml"/>`);
+    spineItems.push(`<itemref idref="c${i}"/>`);
+    zip.file(
+      `ch${i}.xhtml`,
+      `<html><head><style>${sharedStyle}</style></head><body><p class="notice">Chapter ${i}</p></body></html>`
+    );
+  }
+  zip.file(
+    'content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Dedup CSS</dc:title><dc:creator>Author</dc:creator></metadata><manifest>${manifestItems.join('')}</manifest><spine>${spineItems.join('')}</spine></package>`
+  );
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'dedup.epub');
+  const css = parsed.book.embeddedCss || '';
+  const occurrences = css.match(/p\.notice/g)?.length || 0;
+  assert.equal(occurrences, 1);
+});
+
+
 

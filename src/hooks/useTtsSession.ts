@@ -56,6 +56,11 @@ interface UseTtsSessionParams {
   onNavigateToChapter: (targetChapterIndex: number, scrollRatio?: number) => void;
   onToast: (msg: string) => void;
   findVisibleStartSegmentId?: () => string | null;
+  findVisibleStartText?: () => string | null;
+}
+
+export function isTtsPlaybackActiveStatus(status: TtsEngineStatus): boolean {
+  return status === 'speaking' || status === 'paused' || status === 'interrupted';
 }
 
 export type TtsOptInRequest =
@@ -75,6 +80,7 @@ export function useTtsSession({
   onNavigateToChapter,
   onToast,
   findVisibleStartSegmentId,
+  findVisibleStartText,
 }: UseTtsSessionParams) {
   const [capabilities, setCapabilities] = useState<TtsCapabilities>(() => ttsBridge.getCapabilities());
   const [engines, setEngines] = useState<TtsEngineDescriptor[]>([]);
@@ -103,14 +109,6 @@ export function useTtsSession({
     computeSleepTimerRemainingMs(readPersistedSleepTimer(book.id))
   );
 
-  // Prepare deterministic TTS segment map for current chapter HTML without modifying stored EPUB
-  const preparedChapter: PreparedChapterTts = useMemo(
-    () => prepareChapterTtsData(processedChapterHtml, chapterIndex),
-    [processedChapterHtml, chapterIndex]
-  );
-
-  const segments = preparedChapter.segments;
-
   // Refs for authoritative async queue control (eliminates stale closures & overlapping queues)
   const generationRef = useRef(0);
   const statusRef = useRef<TtsEngineStatus>(status);
@@ -119,8 +117,6 @@ export function useTtsSession({
   activeSegmentIndexRef.current = activeSegmentIndex;
   const chapterIndexRef = useRef(chapterIndex);
   chapterIndexRef.current = chapterIndex;
-  const segmentsRef = useRef<TtsSegment[]>(segments);
-  segmentsRef.current = segments;
   const chaptersRef = useRef<ChapterData[]>(chapters);
   chaptersRef.current = chapters;
 
@@ -134,6 +130,54 @@ export function useTtsSession({
     targetSegmentIndex: number;
     autoplay: boolean;
   } | null>(null);
+
+  const processedChapterHtmlRef = useRef(processedChapterHtml);
+  processedChapterHtmlRef.current = processedChapterHtml;
+  const onDemandPreparedRef = useRef<{
+    html: string;
+    chapterIndex: number;
+    result: PreparedChapterTts;
+  } | null>(null);
+
+  const shouldPrepareChapter =
+    settings.tts.enabled &&
+    (panelVisible || isTtsPlaybackActiveStatus(status) || Boolean(pendingStartRef.current));
+
+  // Prepare deterministic TTS segment map ONLY when TTS is enabled and active/visible
+  const preparedChapter: PreparedChapterTts = useMemo(() => {
+    if (!shouldPrepareChapter) {
+      return {
+        segments: [],
+        markedHtml: processedChapterHtml,
+        granularity: 'sentence',
+      };
+    }
+    const cached = onDemandPreparedRef.current;
+    if (cached && cached.html === processedChapterHtml && cached.chapterIndex === chapterIndex) {
+      return cached.result;
+    }
+    const result = prepareChapterTtsData(processedChapterHtml, chapterIndex);
+    onDemandPreparedRef.current = { html: processedChapterHtml, chapterIndex, result };
+    return result;
+  }, [shouldPrepareChapter, processedChapterHtml, chapterIndex]);
+
+  const segments = preparedChapter.segments;
+  const segmentsRef = useRef<TtsSegment[]>(segments);
+  segmentsRef.current = segments;
+
+  const prepareOnDemand = useCallback((): PreparedChapterTts => {
+    const html = processedChapterHtmlRef.current;
+    const chIdx = chapterIndexRef.current;
+    const cached = onDemandPreparedRef.current;
+    if (cached && cached.html === html && cached.chapterIndex === chIdx) {
+      segmentsRef.current = cached.result.segments;
+      return cached.result;
+    }
+    const result = prepareChapterTtsData(html, chIdx);
+    onDemandPreparedRef.current = { html, chapterIndex: chIdx, result };
+    segmentsRef.current = result.segments;
+    return result;
+  }, []);
 
   const effectiveConfig: EffectiveTtsConfig = useMemo(() => {
     const useOverride = Boolean(settings.tts.usePerBookOverrides && bookPrefs?.useBookOverride);
@@ -600,7 +644,7 @@ export function useTtsSession({
   // Trigger pending cross-chapter autoplay once new chapter segments settle
   useEffect(() => {
     const pending = pendingStartRef.current;
-    if (!pending || pending.targetChapterIndex !== chapterIndex) return;
+    if (!pending || pending.targetChapterIndex !== chapterIndex || !shouldPrepareChapter) return;
     pendingStartRef.current = null;
 
     if (segments.length === 0) {
@@ -615,7 +659,7 @@ export function useTtsSession({
     if (pending.autoplay) {
       void speakSegmentAt(clamped);
     }
-  }, [chapterIndex, segments, speakSegmentAt]);
+  }, [chapterIndex, segments, shouldPrepareChapter, speakSegmentAt]);
 
   const startOrResumeTts = useCallback(
     async (opts?: { fromVisible?: boolean; resumeSaved?: boolean }) => {
@@ -635,6 +679,9 @@ export function useTtsSession({
       }
 
       setPanelVisible(true);
+      if (segmentsRef.current.length === 0) {
+        prepareOnDemand();
+      }
 
       if (statusRef.current === 'paused' || statusRef.current === 'interrupted') {
         await speakSegmentAt(activeSegmentIndexRef.current);
@@ -659,11 +706,21 @@ export function useTtsSession({
       }
 
       let startSegIdx = 0;
-      if (opts?.fromVisible && findVisibleStartSegmentId) {
-        const visibleId = findVisibleStartSegmentId();
+      if (opts?.fromVisible) {
+        const visibleId = findVisibleStartSegmentId?.();
         if (visibleId) {
           const foundIdx = segmentsRef.current.findIndex((s) => s.id === visibleId);
           if (foundIdx >= 0) startSegIdx = foundIdx;
+        } else {
+          const visibleText = findVisibleStartText?.()?.replace(/\s+/g, ' ').trim().toLowerCase() || '';
+          if (visibleText) {
+            const prefix = visibleText.slice(0, Math.min(36, visibleText.length));
+            const foundIdx = segmentsRef.current.findIndex((seg) => {
+              const segNorm = seg.text.replace(/\s+/g, ' ').trim().toLowerCase();
+              return segNorm.includes(prefix) || visibleText.includes(segNorm.slice(0, Math.min(28, segNorm.length)));
+            });
+            if (foundIdx >= 0) startSegIdx = foundIdx;
+          }
         }
       }
 
@@ -692,8 +749,10 @@ export function useTtsSession({
       book.id,
       chapters,
       findVisibleStartSegmentId,
+      findVisibleStartText,
       onNavigateToChapter,
       onToast,
+      prepareOnDemand,
       savedTtsProgress,
       speakSegmentAt,
     ]
@@ -713,6 +772,9 @@ export function useTtsSession({
       }
       const norm = selectedText.replace(/\s+/g, ' ').trim().toLowerCase();
       setPanelVisible(true);
+      if (segmentsRef.current.length === 0) {
+        prepareOnDemand();
+      }
       if (norm && segmentsRef.current.length > 0) {
         const prefix = norm.slice(0, Math.min(36, norm.length));
         const matchIdx = segmentsRef.current.findIndex((seg) => {
@@ -726,7 +788,7 @@ export function useTtsSession({
       }
       await startOrResumeTts({ fromVisible: true });
     },
-    [speakSegmentAt, startOrResumeTts]
+    [prepareOnDemand, speakSegmentAt, startOrResumeTts]
   );
 
   const togglePlayPause = useCallback(async () => {

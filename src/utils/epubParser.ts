@@ -661,6 +661,13 @@ export async function parseEpubFile(
 
   // 3. Extract and scope all EPUB CSS stylesheets referenced in manifest
   const cssSegments: string[] = [];
+  const seenCssSegments = new Set<string>();
+  const pushUniqueCss = (css: string) => {
+    const normalized = css.trim();
+    if (!normalized || seenCssSegments.has(normalized)) return;
+    seenCssSegments.add(normalized);
+    cssSegments.push(normalized);
+  };
   const epubFontSet = new Set<string>();
   let hasEmbeddedFontFace = false;
   for (const item of Object.values(opf.manifestById)) {
@@ -684,7 +691,7 @@ export async function parseEpubFile(
           cssImgMap,
           fontUrlByPath
         );
-        if (css) cssSegments.push(css);
+        if (css) pushUniqueCss(css);
         if (cssHasEmbedded) hasEmbeddedFontFace = true;
         for (const fam of fontFamilies) epubFontSet.add(fam);
       }
@@ -727,7 +734,7 @@ export async function parseEpubFile(
         cssImgMap,
         fontUrlByPath
       );
-      if (css) cssSegments.push(css);
+      if (css) pushUniqueCss(css);
       if (inlineHasEmbedded) hasEmbeddedFontFace = true;
       for (const fam of fontFamilies) epubFontSet.add(fam);
     }

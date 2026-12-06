@@ -274,3 +274,30 @@ test('resolveCallInterruptionTransition never auto-resumes when disabled or idle
   assert.equal(idleCallStart.nextStatus, 'idle');
 });
 
+test('prepareChapterTtsData preserves HTML entities across multi-sentence tokens cleanly and quickly', () => {
+  const html = `
+    <p>&ldquo;First sentence &mdash; with entities&#8217; intact.&rdquo; Second sentence&#x2026; Third! And a stray &amp; middle.</p>
+  `;
+  const prep = prepareChapterTtsData(html, 2);
+  assert.equal(prep.segments.length, 3);
+  assert.equal(prep.segments[0].text, '“First sentence — with entities’ intact.”');
+  assert.equal(prep.segments[1].text, 'Second sentence… Third!');
+  assert.equal(prep.segments[2].text, 'And a stray & middle.');
+  // Every entity stays intact (never split mid-entity)
+  assert.equal(prep.markedHtml.includes('&ldquo;'), true);
+  assert.equal(prep.markedHtml.includes('&mdash;'), true);
+  assert.equal(prep.markedHtml.includes('&#8217;'), true);
+  assert.equal(prep.markedHtml.includes('&#x2026;'), true);
+  assert.equal(prep.markedHtml.includes('&amp;'), true);
+
+  // Stress check: 5,000 paragraphs must complete quickly without multi-second stall
+  const bigPara = '<p>&ldquo;Hello &mdash; world.&rdquo; Another quick sentence here.</p>';
+  const bigHtml = bigPara.repeat(5000);
+  const t0 = performance.now();
+  const bigPrep = prepareChapterTtsData(bigHtml, 0);
+  const elapsed = performance.now() - t0;
+  assert.equal(bigPrep.segments.length, 10000);
+  assert.ok(elapsed < 2000, `Expected 5,000 paragraphs under 2000ms, got ${elapsed.toFixed(1)}ms`);
+});
+
+

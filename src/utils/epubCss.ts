@@ -370,7 +370,8 @@ export function sanitizeAndScopeEpubCss(
   const fontFamilies: string[] = [];
   let hasEmbeddedFontFace = false;
 
-  const processBlocks = (cssText: string): string => {
+  const processBlocks = (cssText: string, depth = 0): string => {
+    if (depth > 12) return '';
     const blocks = splitTopLevelCssBlocks(cssText);
     const localOut: string[] = [];
 
@@ -399,7 +400,7 @@ export function sanitizeAndScopeEpubCss(
           localOut.push(`@font-face {\n${withDisplaySwap}\n}`);
         }
       } else if (lowerHeader.startsWith('@media') || lowerHeader.startsWith('@supports')) {
-        const inner = processBlocks(block.body);
+        const inner = processBlocks(block.body, depth + 1);
         if (inner.trim()) {
           localOut.push(`${block.header} {\n${inner}\n}`);
         }
@@ -465,7 +466,8 @@ export function sanitizeRuntimeEmbeddedCss(
 ): string {
   if (!embeddedCss || !embeddedCss.trim()) return '';
 
-  const processBlocks = (cssText: string): string => {
+  const processBlocks = (cssText: string, depth = 0): string => {
+    if (depth > 12) return '';
     const blocks = splitTopLevelCssBlocks(cssText);
     const localOut: string[] = [];
 
@@ -478,7 +480,7 @@ export function sanitizeRuntimeEmbeddedCss(
       ) {
         localOut.push(`${block.header} {\n${block.body}\n}`);
       } else if (lowerHeader.startsWith('@media') || lowerHeader.startsWith('@supports')) {
-        const inner = processBlocks(block.body);
+        const inner = processBlocks(block.body, depth + 1);
         if (inner.trim()) {
           localOut.push(`${block.header} {\n${inner}\n}`);
         }

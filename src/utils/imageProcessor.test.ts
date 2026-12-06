@@ -83,3 +83,23 @@ test('computeImageCacheKey differentiates same-length data URLs with identical p
   });
   assert.notEqual(keyA, keyB);
 });
+
+test('runWithConcurrency caps simultaneous active tasks and preserves output order', async () => {
+  const { runWithConcurrency } = await import('./imageProcessor');
+  let active = 0;
+  let maxActive = 0;
+  const items = [10, 20, 30, 40, 50, 60, 70];
+
+  const out = await runWithConcurrency(items, 2, async (val, idx) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 4));
+    active--;
+    return `${idx}:${val * 2}`;
+  });
+
+  assert.equal(maxActive <= 2, true);
+  assert.equal(maxActive, 2);
+  assert.deepEqual(out, ['0:20', '1:40', '2:60', '3:80', '4:100', '5:120', '6:140']);
+});
+

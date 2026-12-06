@@ -533,10 +533,60 @@ export function scrollTopForFontSize(
   return (clamped - min) * Math.max(1, itemHeight);
 }
 
+export const PENDING_OPEN_BOOK_STORAGE_KEY = 'bf_pending_open_book_id';
+
+export function markPendingBookOpen(
+  bookId: string,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!target || !bookId) return;
+  try {
+    target.setItem(PENDING_OPEN_BOOK_STORAGE_KEY, bookId);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function clearPendingBookOpen(
+  expectedBookId?: string,
+  storage?: Pick<Storage, 'getItem' | 'removeItem'> | null
+): void {
+  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!target) return;
+  try {
+    if (expectedBookId) {
+      const current = target.getItem(PENDING_OPEN_BOOK_STORAGE_KEY);
+      if (current && current !== expectedBookId) return;
+    }
+    target.removeItem(PENDING_OPEN_BOOK_STORAGE_KEY);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function consumePendingBookCrashId(
+  storage?: Pick<Storage, 'getItem' | 'removeItem'> | null
+): string | null {
+  const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!target) return null;
+  try {
+    const val = target.getItem(PENDING_OPEN_BOOK_STORAGE_KEY);
+    if (val) {
+      target.removeItem(PENDING_OPEN_BOOK_STORAGE_KEY);
+      return val;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves which book (if any) BookFlow should open immediately at startup:
  * - Honors explicit launch targets (?openBookId= or native pending intent) even if library view wasn't requested
  * - Respects ?view=library escape hatch when no explicit book ID was targeted
+ * - Skips `skipBookId` when recovering from a previous mid-open crash
  * - Otherwise picks the most recently read book (`lastReadAt` descending), or null if library is empty
  */
 export function resolveStartupBookTarget(params: {
@@ -544,8 +594,9 @@ export function resolveStartupBookTarget(params: {
   queryOpenBookId?: string | null;
   nativeOpenBookId?: string | null;
   openLibraryOnly?: boolean;
+  skipBookId?: string | null;
 }): BookRecord | null {
-  const { books, queryOpenBookId, nativeOpenBookId, openLibraryOnly } = params;
+  const { books, queryOpenBookId, nativeOpenBookId, openLibraryOnly, skipBookId } = params;
   if (!Array.isArray(books) || books.length === 0) return null;
 
   const explicitId = queryOpenBookId || nativeOpenBookId || null;
@@ -556,10 +607,13 @@ export function resolveStartupBookTarget(params: {
 
   if (openLibraryOnly) return null;
 
-  let best = books[0];
-  for (let i = 1; i < books.length; i++) {
-    if ((books[i].lastReadAt || 0) > (best.lastReadAt || 0)) {
-      best = books[i];
+  const candidates = skipBookId ? books.filter((b) => b.id !== skipBookId) : books;
+  if (candidates.length === 0) return null;
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if ((candidates[i].lastReadAt || 0) > (best.lastReadAt || 0)) {
+      best = candidates[i];
     }
   }
   return best;
