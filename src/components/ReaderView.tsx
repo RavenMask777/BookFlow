@@ -19,7 +19,6 @@ import {
   Share2,
   SlidersHorizontal,
   Sun,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -86,8 +85,6 @@ import { FootnotePopupCard } from './FootnotePopupCard';
 import type { SettingsTabId } from './ReaderSettingsSheet';
 import { InteractivePagedReader } from './InteractivePagedReader';
 import { RemoveBookModal } from './RemoveBookModal';
-import { TtsPlaybackPanel } from './TtsPlaybackPanel';
-import { useTtsSession } from '../hooks/useTtsSession';
 
 const ReaderSettingsSheet = lazy(() =>
   import('./ReaderSettingsSheet').then((m) => ({ default: m.ReaderSettingsSheet }))
@@ -118,8 +115,6 @@ interface ReaderViewProps {
   bookmarks: BookmarkItem[];
   glossaryRules: GlossaryRule[];
   settings: ReaderSettings;
-  initialSettingsTab?: SettingsTabId | null;
-  onConsumeInitialSettingsTab?: () => void;
   onSaveProgress: (progress: ReadingProgress) => void;
   onUpdateBook: (book: BookRecord) => void;
   onUpdateStats: (stats: BookStats) => void;
@@ -146,8 +141,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   bookmarks,
   glossaryRules,
   settings,
-  initialSettingsTab,
-  onConsumeInitialSettingsTab,
   onSaveProgress,
   onUpdateBook,
   onUpdateStats,
@@ -251,9 +244,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }, 120);
     return () => window.clearTimeout(id);
   }, [searchQuery, showSearchBar]);
-
-  // User manual scroll timestamp so TTS follow-along auto-scroll pauses briefly after manual scrolling
-  const lastManualScrollAtRef = useRef<number>(0);
 
   // Focus & Auto-scroll states
   const [rulerYPercent, setRulerYPercent] = useState(44);
@@ -622,15 +612,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setShowSettingsSheet(true);
     setShowOverflowMenu(false);
   }, []);
-
-  useEffect(() => {
-    if (initialSettingsTab) {
-      setSettingsInitialTab(initialSettingsTab);
-      setShowSettingsSheet(true);
-      setShowOverflowMenu(false);
-      onConsumeInitialSettingsTab?.();
-    }
-  }, [initialSettingsTab, onConsumeInitialSettingsTab]);
 
   // Dynamic @font-face rules for custom imported .ttf/.otf/.woff2 fonts
   const customFontCss = useMemo(() => {
@@ -1202,7 +1183,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const handleTouchMove = (e: React.TouchEvent) => {
     const touch = e.touches[0];
     if (!touch) return;
-    lastManualScrollAtRef.current = Date.now();
 
     if (edgeSwipeRef.current) {
       const dy = edgeSwipeRef.current.startY - touch.clientY;
@@ -1262,7 +1242,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    lastManualScrollAtRef.current = Date.now();
     if (settings.readingMode !== 'vertical' || isLoadingChapter) return;
     const el = scrollContainerRef.current;
     if (!el) return;
@@ -1615,7 +1594,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       } else if (zoneAction === 'bookmarks') handleToggleBookmark();
       else if (zoneAction === 'toc') setShowTocDrawer(true);
       else if (zoneAction === 'options') openSettingsTab('visual');
-      else if (zoneAction === 'tts') ttsSession.requestTtsAction({ kind: 'toggle' });
       return;
     }
   };
@@ -1674,167 +1652,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     else if (action === 'toc') setShowTocDrawer(true);
   };
 
-  const findVisibleStartSegmentId = useCallback((): string | null => {
-    const isVertical = settings.readingMode === 'vertical';
-    const root = isVertical
-      ? proseRef.current
-      : (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null);
-    if (!root) return null;
-
-    const bounds = isVertical
-      ? scrollContainerRef.current?.getBoundingClientRect()
-      : (document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null)?.getBoundingClientRect();
-
-    const segEls = root.querySelectorAll('.bf-tts-seg[data-tts-seg]');
-    for (let i = 0; i < segEls.length; i++) {
-      const el = segEls[i] as HTMLElement;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) continue;
-      if (!bounds) return el.getAttribute('data-tts-seg');
-      if (
-        rect.bottom >= bounds.top + 8 &&
-        rect.top <= bounds.bottom - 8 &&
-        rect.right >= bounds.left + 8 &&
-        rect.left <= bounds.right - 8
-      ) {
-        return el.getAttribute('data-tts-seg');
-      }
-    }
-    return segEls[0]?.getAttribute('data-tts-seg') || null;
-  }, [settings.readingMode]);
-
-  const findVisibleStartText = useCallback((): string | null => {
-    const isVertical = settings.readingMode === 'vertical';
-    const root = isVertical
-      ? proseRef.current
-      : (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null);
-    if (!root) return null;
-
-    const bounds = isVertical
-      ? scrollContainerRef.current?.getBoundingClientRect()
-      : (document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null)?.getBoundingClientRect();
-
-    const blocks = root.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, dd, dt');
-    for (let i = 0; i < blocks.length; i++) {
-      const el = blocks[i] as HTMLElement;
-      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!text || !/[a-zA-Z0-9\u00C0-\uFFFF]/.test(text)) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) continue;
-      if (!bounds) return text;
-      if (
-        rect.bottom >= bounds.top + 8 &&
-        rect.top <= bounds.bottom - 8 &&
-        rect.right >= bounds.left + 8 &&
-        rect.left <= bounds.right - 8
-      ) {
-        return text;
-      }
-    }
-    return null;
-  }, [settings.readingMode]);
-
-  const ttsSession = useTtsSession({
-    book,
-    chapters,
-    chapterIndex,
-    processedChapterHtml: processedCurrentHtml,
-    settings,
-    onUpdateSettings,
-    onNavigateToChapter: jumpToChapter,
-    onToast: showToast,
-    findVisibleStartSegmentId,
-    findVisibleStartText,
-  });
-
-  const ttsHtmlActive =
-    ttsSession.panelVisible ||
-    ttsSession.status === 'speaking' ||
-    ttsSession.status === 'paused' ||
-    ttsSession.status === 'interrupted';
-
-  const effectiveChapterHtml = ttsHtmlActive
-    ? ttsSession.preparedChapter.markedHtml
-    : processedCurrentHtml;
-
-  // Apply non-destructive DOM highlight & auto-scroll/page follow for active spoken segment
-  useEffect(() => {
-    const containers = [
-      proseRef.current,
-      settings.readingMode === 'paged'
-        ? (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null)
-        : null,
-    ].filter(Boolean) as HTMLElement[];
-
-    for (const c of containers) {
-      c.querySelectorAll('.bf-tts-seg[data-tts-active="true"]').forEach((node) => {
-        node.removeAttribute('data-tts-active');
-      });
-    }
-
-    const activeId = ttsSession.activeSegmentId;
-    if (!activeId) return;
-
-    const escapedId = activeId.replace(/["\\]/g, '\\$&');
-    const matchedEls: HTMLElement[] = [];
-    for (const c of containers) {
-      c.querySelectorAll(`.bf-tts-seg[data-tts-seg="${escapedId}"]`).forEach((node) => {
-        node.setAttribute('data-tts-active', 'true');
-        matchedEls.push(node as HTMLElement);
-      });
-    }
-
-    const primaryEl = matchedEls[0];
-    if (!primaryEl) return;
-
-    const shouldFollow =
-      settings.tts.autoScrollFollow &&
-      ttsSession.status === 'speaking' &&
-      Date.now() - lastManualScrollAtRef.current > 4500;
-    if (!shouldFollow) return;
-
-    if (settings.readingMode === 'vertical') {
-      const containerRect = scrollContainerRef.current?.getBoundingClientRect();
-      const elRect = primaryEl.getBoundingClientRect();
-      if (
-        !containerRect ||
-        elRect.top < containerRect.top + 48 ||
-        elRect.bottom > containerRect.bottom - 120
-      ) {
-        primaryEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      return;
-    }
-
-    const pagedActive = document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null;
-    const pagedSurface = document.querySelector('[data-testid="paged-reader-surface"]') as HTMLElement | null;
-    if (pagedActive && pagedSurface && pagedActive.contains(primaryEl)) {
-      const pageW = pagedSurface.clientWidth || pagedSurface.getBoundingClientRect().width;
-      if (pageW > 0) {
-        const rect = primaryEl.getClientRects()[0] || primaryEl.getBoundingClientRect();
-        const proseRect = pagedActive.getBoundingClientRect();
-        const targetPage = computeFragmentPageIndex({
-          elementLeft: rect.left,
-          proseLeft: proseRect.left,
-          pageWidth: pageW,
-          totalPages: pagedTotalPages,
-        });
-        if (targetPage !== pagedPageIndex) {
-          setPagedPageIndex(targetPage);
-        }
-      }
-    }
-  }, [
-    ttsSession.activeSegmentId,
-    ttsSession.status,
-    effectiveChapterHtml,
-    chapterIndex,
-    settings.readingMode,
-    settings.tts.autoScrollFollow,
-    pagedTotalPages,
-    pagedPageIndex,
-  ]);
-
   const executeTapZoneAction = useCallback(
     (action: TapZoneAction) => {
       if (action === 'toggleChrome') {
@@ -1847,9 +1664,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       else if (action === 'bookmarks') handleToggleBookmark();
       else if (action === 'toc') setShowTocDrawer(true);
       else if (action === 'options') openSettingsTab('visual');
-      else if (action === 'tts') ttsSession.requestTtsAction({ kind: 'toggle' });
     },
-    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab, ttsSession]
+    [chapterIndex, chapters.length, jumpToChapter, handleToggleBookmark, openSettingsTab]
   );
 
   const handleUpdateExistingHighlight = useCallback(
@@ -2129,7 +1945,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {customFontCss && <style>{customFontCss}</style>}
       {runtimeEmbeddedCss && <style>{runtimeEmbeddedCss}</style>}
       {settings.overrideBookColor && (
-        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${sanitizeHexColor(activeTheme.textColor, '#e2e8f0')} !important; } .bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color *:not(.bf-anno-span):not(.bf-tts-seg) { background-color: transparent !important; }`}</style>
+        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${sanitizeHexColor(activeTheme.textColor, '#e2e8f0')} !important; } .bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color *:not(.bf-anno-span) { background-color: transparent !important; }`}</style>
       )}
 
       {/* Independent Background Texture / Custom Image Layer with Configurable Opacity & Blur */}
@@ -2246,26 +2062,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   className="absolute right-0 top-12 z-50 w-56 rounded-2xl border bf-ui-surface p-1.5 shadow-2xl text-xs"
                   onClick={() => setShowOverflowMenu(false)}
                 >
-                  <button
-                    type="button"
-                    data-testid="overflow-speak-tts-btn"
-                    onClick={() => {
-                      if (!settings.tts.enabled) {
-                        ttsSession.requestTtsAction({ kind: 'play', fromVisible: true });
-                      } else if (ttsSession.panelVisible && ttsSession.status === 'speaking') {
-                        void ttsSession.pauseTts('user');
-                      } else if (ttsSession.panelVisible) {
-                        void ttsSession.stopTts('user');
-                      } else {
-                        ttsSession.requestTtsAction({ kind: 'play', fromVisible: true });
-                      }
-                    }}
-                    className="w-full min-h-[40px] flex items-center gap-2.5 rounded-xl px-3 bf-ui-hover text-left font-medium bf-ui-accent"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                    {ttsSession.panelVisible ? 'Close Speak (TTS)' : 'Speak (TTS)'}
-                  </button>
-                  <div className="my-1 border-t bf-ui-border" />
                   <button
                     type="button"
                     onClick={() =>
@@ -2472,7 +2268,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                       ? `translate3d(0, ${Math.round(pullDistance * 0.42)}px, 0)`
                       : 'translate3d(0, 0, 0)',
               }}
-              dangerouslySetInnerHTML={{ __html: effectiveChapterHtml }}
+              dangerouslySetInnerHTML={{ __html: processedCurrentHtml }}
             />
           </div>
 
@@ -2491,7 +2287,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       ) : (
         /* Interactive Finger-Following Paged Mode */
         <InteractivePagedReader
-          currentChapterHtml={effectiveChapterHtml}
+          currentChapterHtml={processedCurrentHtml}
           prevChapterHtml={processedPrevHtml}
           nextChapterHtml={processedNextHtml}
           bookLanguage={book.language || 'en'}
@@ -2641,19 +2437,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           </button>
           <span className="font-mono text-[11px] tabular-nums pr-1">{settings.autoScrollSpeed}x</span>
         </div>
-      )}
-
-      {/* Audiobook Text-to-Speech Playback Panel */}
-      {ttsSession.panelVisible && (
-        <TtsPlaybackPanel
-          bookTitle={book.title}
-          chapterTitle={currentChapter?.title || `Chapter ${chapterIndex + 1}`}
-          chapterIndex={chapterIndex}
-          totalChapters={chapters.length}
-          ttsSession={ttsSession}
-          showChrome={showChrome}
-          onOpenTtsSettings={() => openSettingsTab('tts')}
-        />
       )}
 
       {/* Edge Swipe Brightness / Font Size HUD */}
@@ -2807,10 +2590,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               occurrenceIndex: occ,
             });
           }}
-          onSpeakSelection={(text) => {
-            setSelectionState(null);
-            ttsSession.requestTtsAction({ kind: 'selection', text });
-          }}
           onOpenReplaceTerm={(term) => {
             setSelectionState(null);
             setGlossaryInitialFind(term);
@@ -2921,8 +2700,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             settings={settings}
             bookEpubFonts={book.epubFontFamilies || []}
             bookHasEmbeddedFonts={bookHasEmbeddedFonts}
-            bookLanguage={book.language}
-            ttsSession={ttsSession}
             initialTab={settingsInitialTab}
             onUpdate={onUpdateSettings}
             onClose={() => setShowSettingsSheet(false)}
@@ -3017,7 +2794,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           book={book}
           isCurrentlyOpen
           onConfirm={async () => {
-            await ttsSession.stopTts();
             if (document.fullscreenElement) {
               exitFullscreen();
             }
@@ -3026,62 +2802,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           }}
           onClose={() => setConfirmRemoveOpen(false)}
         />
-      )}
-
-      {/* Opt-In TTS Confirmation Dialog (when TTS is disabled) */}
-      {ttsSession.optInPrompt && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4"
-          onClick={ttsSession.dismissOptInPrompt}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Enable Text-to-Speech"
-            data-testid="tts-opt-in-dialog"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border bf-ui-surface p-4 shadow-2xl space-y-3"
-          >
-            <div className="flex items-center gap-2">
-              <Volume2 className="h-4 w-4 bf-ui-accent shrink-0" />
-              <h3 className="text-sm font-semibold bf-ui-text">
-                Text-to-Speech is Turned Off
-              </h3>
-            </div>
-            <p className="text-xs bf-ui-muted leading-relaxed">
-              BookFlow keeps speech synthesis, playback notifications, and lock-screen media controls off until you choose to enable Read Aloud.
-            </p>
-            <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="button"
-                data-testid="tts-opt-in-confirm-btn"
-                onClick={ttsSession.confirmEnableTts}
-                className="bf-ui-primary-btn min-h-[40px] px-3.5 text-xs font-semibold w-full"
-              >
-                Enable Text-to-Speech
-              </button>
-              <button
-                type="button"
-                data-testid="tts-opt-in-settings-btn"
-                onClick={() => {
-                  ttsSession.dismissOptInPrompt();
-                  openSettingsTab('tts');
-                }}
-                className="min-h-[38px] rounded-xl border bf-ui-option px-3.5 text-xs font-medium bf-ui-text w-full"
-              >
-                Open TTS Settings
-              </button>
-              <button
-                type="button"
-                data-testid="tts-opt-in-cancel-btn"
-                onClick={ttsSession.dismissOptInPrompt}
-                className="min-h-[36px] rounded-xl px-3.5 text-xs font-medium bf-ui-muted hover:bf-ui-text w-full"
-              >
-                Not Now
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Subtle Toast */}

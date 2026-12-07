@@ -3,12 +3,8 @@ import assert from 'node:assert/strict';
 import {
   getBookChapters,
   getReaderSettings,
-  getTtsBookPreferences,
-  getTtsProgress,
   listBooks,
   saveReaderSettings,
-  saveTtsBookPreferences,
-  saveTtsProgress,
   touchBookLastRead,
 } from './storageDb';
 
@@ -46,7 +42,7 @@ test('storageDb recovers cleanly from corrupted localStorage JSON without throwi
   assert.ok(settings.themeId.length > 0);
 });
 
-test('storageDb keyed lookups read and update settings, TTS progress, TTS prefs, and books', async () => {
+test('storageDb keyed lookups read and update settings and books', async () => {
   const store = installMockLocalStorage({
     bf_books: JSON.stringify([
       {
@@ -64,31 +60,6 @@ test('storageDb keyed lookups read and update settings, TTS progress, TTS prefs,
       },
     ]),
   });
-
-  await saveTtsProgress({
-    bookId: 'book_1',
-    chapterIndex: 1,
-    segmentIndex: 4,
-    segmentId: 'seg_1_4',
-    chapterHref: 'OEBPS/ch1.xhtml',
-    snippet: 'Lantern light',
-    updatedAt: 100,
-  });
-  const ttsProg = await getTtsProgress('book_1');
-  assert.equal(ttsProg?.segmentId, 'seg_1_4');
-  assert.equal(await getTtsProgress('missing_book'), null);
-
-  await saveTtsBookPreferences({
-    bookId: 'book_1',
-    useBookOverride: true,
-    rate: 1.35,
-    pitch: 1.0,
-    language: 'en-US',
-    voiceUri: 'voice-1',
-    updatedAt: 200,
-  });
-  const ttsPrefs = await getTtsBookPreferences('book_1');
-  assert.equal(ttsPrefs?.rate, 1.35);
 
   const curSettings = await getReaderSettings();
   await saveReaderSettings({ ...curSettings, fontSize: 22 });

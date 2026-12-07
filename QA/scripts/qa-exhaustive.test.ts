@@ -470,7 +470,7 @@ test('QA-CTL-01: All 9 Tap Zone coordinates map strictly to row-major indices 0.
     'nextPage',
     'bookmarks',
     'options',
-    'tts',
+    'none',
   ];
   const coords = [
     [0.1, 0.1, 'prevChapter'],
@@ -481,7 +481,7 @@ test('QA-CTL-01: All 9 Tap Zone coordinates map strictly to row-major indices 0.
     [0.9, 0.5, 'nextPage'],
     [0.1, 0.9, 'bookmarks'],
     [0.5, 0.9, 'options'],
-    [0.9, 0.9, 'tts'],
+    [0.9, 0.9, 'none'],
   ] as const;
   for (const [x, y, expected] of coords) {
     assert.equal(resolveTapZoneAction(x, y, zones), expected);
@@ -617,7 +617,7 @@ test('QA-EPUB-07: onImageAsset streams blobs out during parse and releases non-c
   assert.equal(sceneAsset?.blob, undefined, 'Non-cover blob should be released after streaming');
 });
 
-test('QA-UI-08: EPUB parser cleans HTML descriptions and preserves TTS settings on typography reset', async () => {
+test('QA-UI-08: EPUB parser cleans HTML descriptions and typography reset preserves non-typography settings', async () => {
   const buf = await buildSyntheticEpub({
     title: 'Clean Description Novel',
     authors: ['Tester'],
@@ -632,23 +632,14 @@ test('QA-UI-08: EPUB parser cleans HTML descriptions and preserves TTS settings 
     readingMode: 'vertical',
     pageAnimation: 'curl',
     animationSpeedMs: 420,
-    tts: {
-      ...DEFAULT_READER_SETTINGS.tts,
-      rate: 1.85,
-      pitch: 1.25,
-      language: 'ja-JP',
-      resumeAfterCallPolicy: 'auto',
-    },
+    themeId: 'warm-sepia',
   });
   assert.equal(modified.readingMode, 'vertical');
   assert.equal(modified.pageAnimation, 'curl');
   assert.equal(modified.animationSpeedMs, 420);
-  assert.equal(modified.tts.rate, 1.85);
-  assert.equal(modified.tts.pitch, 1.25);
 
   const afterReset = resetTypographyToEpubOriginal(modified);
-  assert.equal(afterReset.tts.rate, 1.85);
-  assert.equal(afterReset.tts.language, 'ja-JP');
+  assert.equal(afterReset.themeId, 'warm-sepia');
   assert.equal(afterReset.pageAnimation, 'curl');
 });
 

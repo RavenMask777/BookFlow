@@ -56,10 +56,8 @@ import {
 } from './utils/storageDb';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars';
-import { ttsBridge } from './utils/ttsEngine';
 import { BookshelfView } from './components/BookshelfView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import type { SettingsTabId } from './components/ReaderSettingsSheet';
 
 const ReaderView = lazy(() =>
   import('./components/ReaderView').then((m) => ({ default: m.ReaderView }))
@@ -115,7 +113,6 @@ export default function App() {
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [appToast, setAppToast] = useState<string | null>(null);
-  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabId | null>(null);
 
   const isOnline = useOnlineStatus();
 
@@ -243,12 +240,7 @@ export default function App() {
         const params = new URLSearchParams(window.location.search);
         const queryOpenId = params.get('openBookId');
         const openLibraryOnly = params.get('view') === 'library';
-        const pendingNative = await ttsBridge.getPendingLaunchTarget().catch(() => ({
-          bookId: null,
-          openTtsSettings: false,
-        }));
-        if (cancelled) return;
-        const hasExplicitTarget = Boolean(queryOpenId || pendingNative.bookId);
+        const hasExplicitTarget = Boolean(queryOpenId);
 
         if (crashedBookId && !hasExplicitTarget && !openLibraryOnly) {
           const crashedBook = loadedBooks.find((b) => b.id === crashedBookId);
@@ -260,17 +252,11 @@ export default function App() {
         const targetBook = resolveStartupBookTarget({
           books: loadedBooks,
           queryOpenBookId: queryOpenId,
-          nativeOpenBookId: pendingNative.bookId,
           openLibraryOnly: openLibraryOnly || (Boolean(crashedBookId) && !hasExplicitTarget),
           skipBookId: hasExplicitTarget ? null : crashedBookId,
         });
-        if (pendingNative.openTtsSettings) {
-          setPendingSettingsTab('tts');
-        }
         if (targetBook) {
           await openBook(targetBook);
-        } else if (pendingNative.openTtsSettings && !crashedBookId && loadedBooks[0]) {
-          await openBook(loadedBooks[0]);
         }
       } catch (err) {
         if (!cancelled) {
@@ -284,38 +270,6 @@ export default function App() {
       cancelled = true;
     };
   }, [openBook]);
-
-  // Handle widget/notification tap bringing an already-running app to foreground
-  useEffect(() => {
-    const checkPendingLaunch = async () => {
-      const pending = await ttsBridge.getPendingLaunchTarget();
-      if (pending.openTtsSettings) {
-        setPendingSettingsTab('tts');
-      }
-      if (!pending.bookId) {
-        if (pending.openTtsSettings && !activeBook && books[0]) {
-          await openBook(books[0]);
-        }
-        return;
-      }
-      if (activeBook?.id === pending.bookId) return;
-      const matched = books.find((b) => b.id === pending.bookId);
-      if (matched) {
-        await openBook(matched);
-      }
-    };
-    const onResume = () => {
-      if (document.visibilityState === 'visible') {
-        void checkPendingLaunch();
-      }
-    };
-    document.addEventListener('visibilitychange', onResume);
-    window.addEventListener('focus', onResume);
-    return () => {
-      document.removeEventListener('visibilitychange', onResume);
-      window.removeEventListener('focus', onResume);
-    };
-  }, [activeBook, books, openBook]);
 
   const handleImportEpub = async (file: File) => {
     setIsImporting(true);
@@ -563,8 +517,6 @@ export default function App() {
               bookmarks={activeBookmarks}
               glossaryRules={activeGlossary}
               settings={settings}
-              initialSettingsTab={pendingSettingsTab}
-              onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
               onSaveProgress={handleSaveProgress}
               onUpdateBook={handleUpdateBook}
               onUpdateStats={handleUpdateStats}

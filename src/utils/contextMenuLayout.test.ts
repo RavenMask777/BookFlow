@@ -6,11 +6,11 @@ import {
 } from './contextMenuLayout';
 
 test('filterVisibleSecondaryActions preserves reader-priority groups and excludes disabled actions', () => {
-  const grouped = filterVisibleSecondaryActions(['translate', 'gemini', 'wikipedia'], true);
+  const grouped = filterVisibleSecondaryActions(['translate', 'gemini', 'wikipedia']);
 
   assert.deepEqual(
     grouped.reading.map((i) => i.id),
-    ['speak', 'quoteCard']
+    ['quoteCard']
   );
   assert.deepEqual(
     grouped.lookup.map((i) => i.id),
@@ -21,17 +21,17 @@ test('filterVisibleSecondaryActions preserves reader-priority groups and exclude
     ['gemini']
   );
 
-  const withoutSpeak = filterVisibleSecondaryActions(['replace', 'chatgpt'], false);
+  const customReading = filterVisibleSecondaryActions(['replace', 'chatgpt']);
   assert.deepEqual(
-    withoutSpeak.reading.map((i) => i.id),
+    customReading.reading.map((i) => i.id),
     ['quoteCard', 'replace']
   );
   assert.deepEqual(
-    withoutSpeak.lookup.map((i) => i.id),
+    customReading.lookup.map((i) => i.id),
     []
   );
   assert.deepEqual(
-    withoutSpeak.ai.map((i) => i.id),
+    customReading.ai.map((i) => i.id),
     ['chatgpt']
   );
 });

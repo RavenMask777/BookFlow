@@ -31,7 +31,7 @@ export interface ComputedMenuPosition {
 }
 
 export interface SecondaryActionDescriptor {
-  id: ContextMenuActionId | 'speak' | 'quoteCard';
+  id: ContextMenuActionId | 'quoteCard';
   label: string;
   group: 'reading' | 'lookup' | 'ai';
   alwaysVisible?: boolean;
@@ -44,7 +44,6 @@ export interface SecondaryActionDescriptor {
  * Reading Tools first, Reference/Language second, and AI Assistants third.
  */
 export const SECONDARY_READER_ACTIONS: SecondaryActionDescriptor[] = [
-  { id: 'speak', label: 'Read Aloud', group: 'reading', alwaysVisible: true },
   { id: 'quoteCard', label: 'Quote Card', group: 'reading', alwaysVisible: true },
   { id: 'replace', label: 'Replace Term', group: 'reading' },
   { id: 'share', label: 'Share Text', group: 'reading' },
@@ -70,8 +69,7 @@ export const CUSTOMIZABLE_SECONDARY_ITEMS: Array<{ id: ContextMenuActionId; labe
 ];
 
 export function filterVisibleSecondaryActions(
-  enabledActions: ContextMenuActionId[],
-  hasSpeakHandler: boolean
+  enabledActions: ContextMenuActionId[]
 ): {
   reading: SecondaryActionDescriptor[];
   lookup: SecondaryActionDescriptor[];
@@ -83,7 +81,6 @@ export function filterVisibleSecondaryActions(
   const ai: SecondaryActionDescriptor[] = [];
 
   for (const item of SECONDARY_READER_ACTIONS) {
-    if (item.id === 'speak' && !hasSpeakHandler) continue;
     const isShown =
       item.alwaysVisible || enabledSet.has(item.id as ContextMenuActionId);
     if (!isShown) continue;

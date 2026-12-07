@@ -69,9 +69,7 @@
 - **Theme-Adaptive Identity**: The origami paper boat line-art emblem (`AppLogoMark` and `icon.svg`) inherits active theme colors across dark, light, and custom color schemes.
 - **Reader Canvas & Image Magic**: Custom reading paper textures, background opacity/blur controls, automatic dark-mode illustration inversion, transparent text-image background processing, **Bluelight Filter**, and **Screen Dimmer**.
 
-### Opt-In Read Aloud (TTS), Study & Media Tools
-- **Strictly Opt-In Read Aloud (Web Speech & Native Android TTS)**: Disabled by default so normal reading never initializes speech engines, notifications, or lock-screen media controls unless you explicitly turn TTS on (`Options → TTS`) or confirm the Read Aloud prompt.
-- **Optional Playback Controls & Android Integration**: When enabled, enjoy a floating playback bar, paragraph/chapter navigation, live sentence highlighting, auto-scroll page turning, rate (`0.50x–2.50x`) & pitch (`0.50–2.00`) tuning, Sleep Timer (`15m–60m` or `End of Chapter`), per-book voice overrides, optional playback notifications, lock-screen controls, background playback, and a passive-until-active home-screen widget.
+### Study, Focus & Media Tools
 - **Redesigned Selection Context Menu**: Instant-opening floating toolbar with 1-tap highlight swatches & 4 styles (`Solid Fill`, `Underline`, `Strikethrough`, `Squiggly`), draggable teardrop handles with a magnifying loupe, a frequency-ordered 5-action primary bar, and a customizable **More** drawer for *Reading & Tools*, *Reference & Language*, and *Ask AI*.
 - **Smart Footnotes & Replacement Glossaries**: Instant **Footnote Popups** for inline/endnote links, plus live find-and-replace rules (case-sensitive or whole-word) across chapters—ideal for character aliases and translated terms.
 - **Focus Aids & Gestures**: **Bionic Reading**, 4-style customizable **Reading Ruler**, first-line indentation, blank-line trimming, **9-zone tap grid**, edge-swipe brightness & font resizing, and auto-scroll.
@@ -105,7 +103,7 @@
 
 ### Updating an Existing Installation
 - **Install directly over your previous BookFlow version without uninstalling.**
-- Because every official release uses the same package ID (`app.bookflow.reader`), a higher monotonic `versionCode`, and the same permanent release signing certificate, Android performs an in-place update while keeping your imported EPUBs, saved chapters/positions, notes, highlights, glossaries, themes, and TTS settings intact.
+- Because every official release uses the same package ID (`app.bookflow.reader`), a higher monotonic `versionCode`, and the same permanent release signing certificate, Android performs an in-place update while keeping your imported EPUBs, saved chapters/positions, notes, highlights, glossaries, and themes intact.
 - **Important**: Never uninstall BookFlow before updating unless you intend to wipe local IndexedDB storage (or first export a **JSON Backup** from the Library drawer).
 
 ### Deploy Offline PWA to GitHub Pages
@@ -168,7 +166,6 @@ BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, veri
 ## Troubleshooting
 
 - **APK Update Blocked ("App not installed as package conflicts / signature mismatch")**: Ensure both the installed APK and the new APK came from official signed **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (do not mix debug builds with permanent release-signed APKs). Do not uninstall first—export a JSON backup if needed.
-- **No TTS Sound or Want Playback Notifications**: Read Aloud is opt-in starting in `v1.4.1`. Open a book → **Options → TTS**, turn **Enable Text-to-Speech** ON, and enable **Show TTS playback notification**, **Enable lock-screen playback controls**, or **Allow background TTS playback** as desired.
 - **Want the Library Shelf Instead of Auto-Resuming Last Book**: Tap the top-left **Back to library** arrow in reader chrome, or open with `?view=library` in the browser.
 - **Bug Reports**: Open an issue at **[GitHub Issues](https://github.com/RavenMask777/BookFlow/issues)**.
 
@@ -179,7 +176,7 @@ BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, veri
 
 ```text
 ├── .github/workflows/      # Release APK build/sign/publish & GitHub Pages deploy workflows
-├── native-android/         # Native Java TTS plugin/service/widget, widget XML, and signing.gradle(.kts)
+├── native-android/         # Minimal MainActivity & permanent signing.gradle(.kts)
 ├── scripts/                # Capacitor Android project configurator & local keystore bootstrapper
 ├── public/                 # Minimalist adaptive SVG icon & monochrome PWA/APK launcher PNGs
 ├── docs/
@@ -187,8 +184,8 @@ BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, veri
 │   └── qa/                 # Historical QA plans, bug reports, feature inventory, and test matrix
 ├── QA/scripts/             # Exhaustive automated unit & EPUB stress tests executed in CI
 ├── src/
-│   ├── components/         # Bookshelf, Reader, Paged Curl, Settings Sheet, TTS Panel, Modals
-│   ├── hooks/              # TTS session, SystemBars, fullscreen, image hydration, PWA install
+│   ├── components/         # Bookshelf, Reader, Paged Curl, Settings Sheet & Modals
+│   ├── hooks/              # SystemBars, fullscreen, image hydration & PWA install hooks
 │   ├── utils/              # EPUB parser/CSS, pagination, themes, footnotes, glossary, IndexedDB
 │   └── types/              # TypeScript interfaces for books, settings & reader state
 ├── CHANGELOG.md            # Versioned change history

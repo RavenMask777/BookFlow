@@ -5,18 +5,18 @@ All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in th
 ## [1.5.0]
 
 ### Changed & Optimized
+- **Reader-Only Architecture & Native Cleanup** (`src/App.tsx`, `src/components/ReaderView.tsx`, `src/components/ReaderSettingsSheet.tsx`, `src/components/SelectionContextMenu.tsx`, `native-android/`):
+  - Removed all Text-to-Speech modules, settings tab, playback panel, context menu entry, Android foreground service, playback notifications, lock-screen controls, and home-screen widgets to keep BookFlow focused strictly on offline EPUB reading.
 - **Bundle Splitting & Lazy Module Loading** (`vite.config.ts`, `src/App.tsx`, `src/components/ReaderView.tsx`):
-  - Split vendor chunks (`vendor-react`, `vendor-epub`, `vendor-icons`) and lazy-loaded `ReaderView`, `epubParser`, and secondary reader drawers/modals (`ReaderSettingsSheet`, `TocAndNotesDrawer`, `GlossaryDrawer`, `ImageGalleryModal`, `QuoteShareModal`, `BookInfoModal`), reducing initial entry JS from `1,076.14 kB` to `~198 kB` (`~51 kB` gzip) with zero Vite build warnings.
+  - Split vendor chunks (`vendor-react`, `vendor-epub`, `vendor-icons`) and lazy-loaded `ReaderView`, `epubParser`, and secondary reader drawers/modals (`ReaderSettingsSheet`, `TocAndNotesDrawer`, `GlossaryDrawer`, `ImageGalleryModal`, `QuoteShareModal`, `BookInfoModal`), reducing initial entry JS by over **80%** with zero Vite build warnings.
 - **EPUB Parsing & Runtime CSS Caching** (`src/utils/epubParser.ts`, `src/utils/epubCss.ts`):
   - Indexed EPUB ZIP entries in `Map` (`buildZipLookupIndex`) to eliminate repeated linear archive scans during manifest/CSS/image lookups, shared bounded CSS inline-image state (`32` entries / `2 MB` cap) across chapters, and added an LRU cache in `sanitizeRuntimeEmbeddedCss`.
 - **Text Annotation & Reader Responsiveness** (`src/utils/textEngine.ts`, `src/components/ReaderView.tsx`, `src/components/InteractivePagedReader.tsx`):
   - Replaced per-character object arrays in `injectAnnotationsIntoHtml` with typed arrays (`Uint16Array`/`Int32Array`), coalesced scroll and edge-swipe HUD updates via `requestAnimationFrame`, debounced in-book chapter search (`120 ms`), sanitized override theme color injection, and wrapped `InteractivePagedReader` with `React.memo`.
 - **O(1) Keyed Storage Lookups & Resilience** (`src/utils/storageDb.ts`, `src/App.tsx`):
-  - Replaced full-store scans with direct primary-key IndexedDB `.get()` lookups for book touch timestamps, TTS progress/preferences, and reader settings; hardened startup bootstrap and corrupt `localStorage` JSON recovery.
+  - Replaced full-store scans with direct primary-key IndexedDB `.get()` lookups for book touch timestamps and reader settings; hardened startup bootstrap and corrupt `localStorage` JSON recovery.
 
 ### Fixed
-- **Android Native `BookFlowTts.addListener` Book-Open Crash** (`src/utils/ttsEngine.ts`):
-  - Fixed `t.addListener(...).then is not a function` crash when opening any EPUB inside the Android APK WebView where Capacitor's native plugin proxy returns a synchronous `{ remove }` listener handle directly instead of a `Promise`, and guarded void-returning native TTS control methods cleanly.
 - **Reading Position & Rapid Paged Turn Reliability** (`src/components/ReaderView.tsx`, `src/components/InteractivePagedReader.tsx`):
   - Flushed live reading progress immediately on Back to Library, `pagehide`, `visibilitychange`, and unmount; synced `latestScrollRatioRef` when switching between Paged and Vertical modes; cleaned up nested `requestAnimationFrame` restoration callbacks; and committed in-flight paged turn animations synchronously before starting subsequent keyboard/tap turns so rapid page turns never drop intermediate pages.
 

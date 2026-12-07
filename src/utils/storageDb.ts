@@ -9,8 +9,6 @@ import {
   GlossaryRule,
   ReaderSettings,
   ReadingProgress,
-  TtsBookPreferences,
-  TtsBookProgress,
 } from '../types/bookflow';
 import { DEFAULT_READER_SETTINGS, sanitizeReaderSettings } from './themes';
 import { resolveUiTheme } from './uiThemes';
@@ -30,15 +28,11 @@ const STORES = [
   'glossary',
   'stats',
   'settings',
-  'tts_progress',
-  'tts_prefs',
 ] as const;
 
 const BOOK_ID_KEYED_STORES: ReadonlySet<StoreName> = new Set([
   'progress',
   'stats',
-  'tts_progress',
-  'tts_prefs',
 ]);
 
 const BOOK_SCOPED_STORES: ReadonlySet<StoreName> = new Set([
@@ -361,21 +355,12 @@ export async function deleteBookAndAssets(bookId: string): Promise<void> {
     deleteFromStore('books', bookId),
     deleteFromStore('progress', bookId),
     deleteFromStore('stats', bookId),
-    deleteFromStore('tts_progress', bookId),
-    deleteFromStore('tts_prefs', bookId),
     deleteByBookIdFromStore('chapters', bookId),
     deleteByBookIdFromStore('images', bookId),
     deleteByBookIdFromStore('annotations', bookId),
     deleteByBookIdFromStore('bookmarks', bookId),
     deleteByBookIdFromStore('glossary', bookId),
   ]);
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(`bf_tts_sleep_timer_${bookId}`);
-    } catch {
-      // Ignore
-    }
-  }
 }
 
 export async function getBookChapters(bookId: string): Promise<ChapterData[]> {
@@ -563,30 +548,6 @@ export async function getAllBookStats(): Promise<Record<string, BookStats>> {
 
 export async function saveBookStats(stats: BookStats): Promise<void> {
   await putManyToStore('stats', [stats as unknown as Record<string, unknown>]);
-}
-
-export async function getTtsProgress(bookId: string): Promise<TtsBookProgress | null> {
-  return getByKeyFromStore<TtsBookProgress>('tts_progress', bookId);
-}
-
-export async function saveTtsProgress(progress: TtsBookProgress): Promise<void> {
-  await putManyToStore('tts_progress', [progress as unknown as Record<string, unknown>]);
-}
-
-export async function clearTtsProgress(bookId: string): Promise<void> {
-  await deleteFromStore('tts_progress', bookId);
-}
-
-export async function getTtsBookPreferences(bookId: string): Promise<TtsBookPreferences | null> {
-  return getByKeyFromStore<TtsBookPreferences>('tts_prefs', bookId);
-}
-
-export async function saveTtsBookPreferences(prefs: TtsBookPreferences): Promise<void> {
-  await putManyToStore('tts_prefs', [prefs as unknown as Record<string, unknown>]);
-}
-
-export async function clearTtsBookPreferences(bookId: string): Promise<void> {
-  await deleteFromStore('tts_prefs', bookId);
 }
 
 export async function getBookAnnotations(bookId: string): Promise<AnnotationItem[]> {

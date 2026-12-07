@@ -1,22 +1,5 @@
-import { ReaderSettings, ReaderTheme, TtsSettings } from '../types/bookflow';
+import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { DEFAULT_UI_THEME, resolveUiTheme } from './uiThemes';
-
-export const DEFAULT_TTS_SETTINGS: TtsSettings = {
-  enabled: false,
-  showNotification: false,
-  lockScreenControls: false,
-  allowBackgroundPlayback: false,
-  engineId: 'system',
-  voiceUri: '',
-  language: 'auto',
-  rate: 1.0,
-  pitch: 1.0,
-  highlightSpokenText: true,
-  autoScrollFollow: true,
-  resumeAfterCallPolicy: 'auto',
-  defaultSleepTimerMinutes: 0,
-  usePerBookOverrides: true,
-};
 
 export const HIGHLIGHT_SWATCHES = [
   { id: 'sage', label: 'Sage Green', hex: '#A5C48D', textBg: 'rgba(165, 196, 141, 0.28)' },
@@ -215,7 +198,6 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
     tapRightAction: 'bookmarks',
   },
   uiTheme: DEFAULT_UI_THEME,
-  tts: DEFAULT_TTS_SETTINGS,
 };
 
 export function resolveActiveTheme(settings: ReaderSettings): ReaderTheme {
@@ -228,6 +210,19 @@ function clampNumber(val: unknown, min: number, max: number, fallback: number): 
   return Math.min(max, Math.max(min, val));
 }
 
+const VALID_TAP_ZONE_ACTIONS: ReadonlySet<TapZoneAction> = new Set([
+  'default',
+  'none',
+  'nextPage',
+  'prevPage',
+  'toggleChrome',
+  'nextChapter',
+  'prevChapter',
+  'bookmarks',
+  'toc',
+  'options',
+]);
+
 export function sanitizeReaderSettings(
   raw?: Partial<ReaderSettings> | null
 ): ReaderSettings {
@@ -236,14 +231,17 @@ export function sanitizeReaderSettings(
       ...DEFAULT_READER_SETTINGS,
       statusBar: { ...DEFAULT_READER_SETTINGS.statusBar },
       uiTheme: resolveUiTheme(DEFAULT_READER_SETTINGS.uiTheme),
-      tts: { ...DEFAULT_TTS_SETTINGS },
     };
   }
 
   const d = DEFAULT_READER_SETTINGS;
   const rawTapZones = raw.tapZones;
-  const tapZones =
-    Array.isArray(rawTapZones) && rawTapZones.length === 9 ? rawTapZones : d.tapZones;
+  const tapZones: TapZoneAction[] =
+    Array.isArray(rawTapZones) && rawTapZones.length === 9
+      ? rawTapZones.map((zone) =>
+          VALID_TAP_ZONE_ACTIONS.has(zone as TapZoneAction) ? (zone as TapZoneAction) : 'default'
+        )
+      : d.tapZones;
 
   const rawActions = raw.contextMenuActions;
   const contextMenuActions =
@@ -262,9 +260,12 @@ export function sanitizeReaderSettings(
   const rawStatus =
     raw.statusBar && typeof raw.statusBar === 'object' ? raw.statusBar : undefined;
 
+  const restRaw = { ...(raw as Record<string, unknown>) };
+  delete restRaw.tts;
+
   return {
     ...d,
-    ...raw,
+    ...(restRaw as Partial<ReaderSettings>),
     hideNotificationPanel:
       typeof raw.hideNotificationPanel === 'boolean'
         ? raw.hideNotificationPanel
@@ -342,54 +343,5 @@ export function sanitizeReaderSettings(
       margin: Math.round(clampNumber(rawStatus?.margin, 0, 48, d.statusBar.margin)),
     },
     uiTheme: resolveUiTheme(raw.uiTheme),
-    tts: (() => {
-      const rawTts = raw.tts && typeof raw.tts === 'object' ? raw.tts : undefined;
-      return {
-        enabled:
-          typeof rawTts?.enabled === 'boolean'
-            ? rawTts.enabled
-            : DEFAULT_TTS_SETTINGS.enabled,
-        showNotification:
-          typeof rawTts?.showNotification === 'boolean'
-            ? rawTts.showNotification
-            : DEFAULT_TTS_SETTINGS.showNotification,
-        lockScreenControls:
-          typeof rawTts?.lockScreenControls === 'boolean'
-            ? rawTts.lockScreenControls
-            : DEFAULT_TTS_SETTINGS.lockScreenControls,
-        allowBackgroundPlayback:
-          typeof rawTts?.allowBackgroundPlayback === 'boolean'
-            ? rawTts.allowBackgroundPlayback
-            : DEFAULT_TTS_SETTINGS.allowBackgroundPlayback,
-        engineId:
-          typeof rawTts?.engineId === 'string' && rawTts.engineId.trim()
-            ? rawTts.engineId.trim()
-            : DEFAULT_TTS_SETTINGS.engineId,
-        voiceUri: typeof rawTts?.voiceUri === 'string' ? rawTts.voiceUri : DEFAULT_TTS_SETTINGS.voiceUri,
-        language:
-          typeof rawTts?.language === 'string' && rawTts.language.trim()
-            ? rawTts.language.trim()
-            : DEFAULT_TTS_SETTINGS.language,
-        rate: Number(clampNumber(rawTts?.rate, 0.5, 2.5, DEFAULT_TTS_SETTINGS.rate).toFixed(2)),
-        pitch: Number(clampNumber(rawTts?.pitch, 0.5, 2.0, DEFAULT_TTS_SETTINGS.pitch).toFixed(2)),
-        highlightSpokenText:
-          typeof rawTts?.highlightSpokenText === 'boolean'
-            ? rawTts.highlightSpokenText
-            : DEFAULT_TTS_SETTINGS.highlightSpokenText,
-        autoScrollFollow:
-          typeof rawTts?.autoScrollFollow === 'boolean'
-            ? rawTts.autoScrollFollow
-            : DEFAULT_TTS_SETTINGS.autoScrollFollow,
-        resumeAfterCallPolicy:
-          rawTts?.resumeAfterCallPolicy === 'manual' ? 'manual' : DEFAULT_TTS_SETTINGS.resumeAfterCallPolicy,
-        defaultSleepTimerMinutes: Math.round(
-          clampNumber(rawTts?.defaultSleepTimerMinutes, 0, 180, DEFAULT_TTS_SETTINGS.defaultSleepTimerMinutes)
-        ),
-        usePerBookOverrides:
-          typeof rawTts?.usePerBookOverrides === 'boolean'
-            ? rawTts.usePerBookOverrides
-            : DEFAULT_TTS_SETTINGS.usePerBookOverrides,
-      };
-    })(),
   };
 }

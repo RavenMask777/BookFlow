@@ -173,4 +173,22 @@ test('sanitizeReaderSettings clamps out-of-range numbers, rejects NaN, and valid
   });
   assert.equal(decimalAndRight.fontSize, 20);
   assert.equal(decimalAndRight.textAlign, 'right');
+
+  const legacyWithTts = sanitizeReaderSettings({
+    tapZones: [
+      'tts' as never,
+      'nextPage',
+      'prevPage',
+      'toggleChrome',
+      'default',
+      'bookmarks',
+      'toc',
+      'options',
+      'none',
+    ],
+    tts: { enabled: true },
+  } as never);
+  assert.equal(legacyWithTts.tapZones[0], 'default');
+  assert.equal(legacyWithTts.tapZones[1], 'nextPage');
+  assert.equal('tts' in legacyWithTts, false);
 });

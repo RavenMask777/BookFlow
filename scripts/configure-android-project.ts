@@ -49,7 +49,7 @@ for (const dir of ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi'
   );
 }
 
-// 2. Copy native Java classes & XML resources (MainActivity + BookFlowTts plugin/service/widget)
+// 2. Copy native Java classes (MainActivity) and optional XML resources
 fs.cpSync(path.join(rootDir, 'native-android/java'), path.join(androidDir, 'app/src/main/java'), {
   recursive: true,
   force: true,
@@ -63,7 +63,7 @@ for (const resSub of ['drawable', 'layout', 'xml']) {
   }
 }
 
-// 3. Patch build.gradle(.kts) with versionCode, versionName, androidx.media, and signing.gradle
+// 3. Patch build.gradle(.kts) with versionCode, versionName, and signing.gradle
 let patchedGradleCount = 0;
 for (const gradleName of ['build.gradle', 'build.gradle.kts']) {
   const gradlePath = path.join(androidDir, 'app', gradleName);
@@ -84,7 +84,7 @@ if (patchedGradleCount === 0) {
   process.exit(1);
 }
 
-// 4. Patch AndroidManifest.xml with TTS permissions, service, and widget receiver
+// 4. Validate/normalize AndroidManifest.xml
 const manifestPath = path.join(androidDir, 'app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   const originalManifest = fs.readFileSync(manifestPath, 'utf8');

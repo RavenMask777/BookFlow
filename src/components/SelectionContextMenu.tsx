@@ -16,7 +16,6 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
-  Volume2,
 } from 'lucide-react';
 import {
   AnnotationItem,
@@ -67,7 +66,6 @@ interface SelectionContextMenuProps {
   onHighlight: (text: string, style: HighlightStyle, color: string) => void;
   onDeleteHighlight?: (id: string) => void;
   onOpenNote: (text: string, style: HighlightStyle, color: string) => void;
-  onSpeakSelection?: (text: string) => void;
   onOpenReplaceTerm: (text: string) => void;
   onShareQuote: (text: string) => void;
   onDismiss: () => void;
@@ -111,7 +109,6 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
   onHighlight,
   onDeleteHighlight,
   onOpenNote,
-  onSpeakSelection,
   onOpenReplaceTerm,
   onShareQuote,
   onDismiss,
@@ -370,29 +367,10 @@ export const SelectionContextMenu: React.FC<SelectionContextMenuProps> = ({
     },
   ];
 
-  const groupedSecondary = filterVisibleSecondaryActions(
-    enabledActions,
-    Boolean(onSpeakSelection)
-  );
+  const groupedSecondary = filterVisibleSecondaryActions(enabledActions);
 
   const renderSecondaryItem = (item: SecondaryActionDescriptor) => {
     switch (item.id) {
-      case 'speak':
-        return (
-          <button
-            key={item.id}
-            type="button"
-            data-testid="sel-action-speak"
-            onClick={() => {
-              onSpeakSelection?.(selection.text);
-              onDismiss();
-            }}
-            className="min-h-[34px] flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium bf-ui-text bf-ui-hover text-left whitespace-nowrap"
-          >
-            <Volume2 className="h-3.5 w-3.5 bf-ui-accent shrink-0" />
-            <span className="truncate">{item.label}</span>
-          </button>
-        );
       case 'quoteCard':
         return (
           <button

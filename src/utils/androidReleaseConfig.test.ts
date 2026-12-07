@@ -47,7 +47,7 @@ dependencies {
   assert.equal(once.includes('applicationId "app.bookflow.reader"'), true);
   assert.equal(once.includes('versionCode 10400'), true);
   assert.equal(once.includes('versionName "1.4.0"'), true);
-  assert.equal(once.includes("implementation 'androidx.media:media:1.7.0'"), true);
+  assert.equal(once.includes('androidx.media:media'), false);
   assert.equal(once.includes("apply from: '../../native-android/signing.gradle'"), true);
 
   // Must not duplicate dependencies or apply lines on repeated runs
@@ -82,7 +82,7 @@ dependencies {
   assert.equal(patched.includes('applicationId = "app.bookflow.reader"'), true);
   assert.equal(patched.includes('versionCode = 10400'), true);
   assert.equal(patched.includes('versionName = "1.4.0"'), true);
-  assert.equal(patched.includes('implementation("androidx.media:media:1.7.0")'), true);
+  assert.equal(patched.includes('androidx.media:media'), false);
   assert.equal(patched.includes('apply(from = "../../native-android/signing.gradle.kts")'), true);
 });
 
@@ -106,13 +106,12 @@ android {
   );
 });
 
-test('patchAndroidManifest adds TTS permissions, service, and widget receiver once without duplication', () => {
+test('patchAndroidManifest keeps reader-only manifest clean without foreground media services or widgets', () => {
   const baseManifest = `<manifest><application android:label="BookFlow"></application></manifest>`;
   const once = patchAndroidManifest(baseManifest);
-  assert.equal(once.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK'), true);
-  assert.equal(once.includes('BookFlowTtsService'), true);
-  assert.equal(once.includes('BookFlowTtsWidgetProvider'), true);
-  const twice = patchAndroidManifest(once);
-  assert.equal(twice, once);
+  assert.equal(once.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK'), false);
+  assert.equal(once.includes('POST_NOTIFICATIONS'), false);
+  assert.equal(once.includes('WidgetProvider'), false);
+  assert.equal(once, baseManifest);
 });
 

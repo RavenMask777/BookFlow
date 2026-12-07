@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Trash2,
   Type,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -48,17 +47,14 @@ import { findCuratedReadingFont, resolveEffectiveBodyWeight } from '../utils/rea
 import { ColorPickerModal } from './ColorPickerModal';
 import { FontLibraryPicker } from './FontLibraryPicker';
 import { FontSizeScrollWheel } from './FontSizeScrollWheel';
-import { TtsSessionController, TtsSettingsTab } from './TtsSettingsTab';
 import { UiToggleSwitch } from './UiToggleSwitch';
 
-export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control' | 'tts';
+export type SettingsTabId = 'visual' | 'theme' | 'statusbar' | 'focus' | 'control';
 
 interface ReaderSettingsSheetProps {
   settings: ReaderSettings;
   bookEpubFonts?: string[];
   bookHasEmbeddedFonts?: boolean;
-  bookLanguage?: string;
-  ttsSession?: TtsSessionController | null;
   initialTab?: SettingsTabId;
   onUpdate: (next: ReaderSettings) => void;
   onClose: () => void;
@@ -89,7 +85,6 @@ const TAP_ZONE_LABELS: Record<TapZoneAction, string> = {
   bookmarks: 'Bookmark',
   toc: 'Contents',
   options: 'Options',
-  tts: 'Speak TTS',
 };
 
 const TAP_ZONE_LIST: TapZoneAction[] = [
@@ -102,7 +97,6 @@ const TAP_ZONE_LIST: TapZoneAction[] = [
   'bookmarks',
   'toc',
   'options',
-  'tts',
   'none',
 ];
 
@@ -184,8 +178,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
   settings,
   bookEpubFonts = [],
   bookHasEmbeddedFonts = false,
-  bookLanguage,
-  ttsSession,
   initialTab = 'visual',
   onUpdate,
   onClose,
@@ -454,11 +446,11 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
         style={{ paddingBottom: 'var(--bf-safe-bottom)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag Handle + 6 Reader Tabs */}
+        {/* Drag Handle + 5 Reader Tabs */}
         <div className="px-3 sm:px-4 pt-2.5 pb-2 border-b bf-ui-border">
           <div className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-current opacity-25" />
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <div className="flex-1 grid grid-cols-6 gap-1 rounded-xl bf-ui-input p-1">
+            <div className="flex-1 grid grid-cols-5 gap-1 rounded-xl bf-ui-input p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('visual')}
@@ -508,17 +500,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
               >
                 <Grid3X3 className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
                 <span>Control</span>
-              </button>
-              <button
-                type="button"
-                data-testid="settings-tab-tts"
-                onClick={() => setActiveTab('tts')}
-                className={`min-h-[38px] inline-flex items-center justify-center gap-0.5 sm:gap-1 rounded-lg px-0.5 text-[9.5px] sm:text-[10.5px] font-semibold whitespace-nowrap ${
-                  activeTab === 'tts' ? 'bf-ui-primary-btn' : 'bf-ui-muted hover:text-[var(--ui-text)]'
-                }`}
-              >
-                <Volume2 className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
-                <span>TTS</span>
               </button>
             </div>
             <button
@@ -2278,15 +2259,6 @@ export const ReaderSettingsSheet: React.FC<ReaderSettingsSheetProps> = ({
                 </div>
               </div>
             </div>
-          )}
-          {activeTab === 'tts' && (
-            <TtsSettingsTab
-              settings={settings}
-              onUpdateSettings={onUpdate}
-              ttsSession={ttsSession}
-              bookLanguage={bookLanguage}
-              onRequestCloseSheet={onClose}
-            />
           )}
         </div>
       </div>
