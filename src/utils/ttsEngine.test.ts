@@ -300,4 +300,77 @@ test('prepareChapterTtsData preserves HTML entities across multi-sentence tokens
   assert.ok(elapsed < 2000, `Expected 5,000 paragraphs under 2000ms, got ${elapsed.toFixed(1)}ms`);
 });
 
+test('ttsBridge handles both synchronous and Promise Capacitor addListener handles cleanly', async () => {
+  const { ttsBridge } = await import('./ttsEngine');
+  const prevWindow = (globalThis as { window?: unknown }).window;
 
+  try {
+    // Case 1: Capacitor 9 native-bridge style synchronous return { remove } (no .then/.catch)
+    let syncRemoved = 0;
+    const listenerHolder: { current: ((ev: { type: string; bookId?: string }) => void) | null } = {
+      current: null,
+    };
+    (globalThis as { window?: unknown }).window = {
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          BookFlowTts: {
+            addListener: (_name: string, fn: (ev: { type: string; bookId?: string }) => void) => {
+              listenerHolder.current = fn;
+              return {
+                remove: () => {
+                  syncRemoved += 1;
+                },
+              };
+            },
+            syncPolicy: () => undefined,
+            stop: () => undefined,
+          },
+        },
+      },
+    };
+
+    const seenSync: string[] = [];
+    const unsubSync = ttsBridge.subscribeNativeEvents((ev) => seenSync.push(ev.type));
+    await Promise.resolve();
+    listenerHolder.current?.({ type: 'actionPlay', bookId: 'b1' });
+    assert.deepEqual(seenSync, ['actionPlay']);
+    unsubSync();
+    assert.equal(syncRemoved, 1);
+    await ttsBridge.syncPolicy({
+      ttsEnabled: false,
+      showNotification: false,
+      lockScreenControls: false,
+      allowBackgroundPlayback: false,
+    });
+    await ttsBridge.stop(true);
+
+    // Case 2: Async Promise<{ remove }> return with immediate dispose before resolution
+    let asyncRemoved = 0;
+    (globalThis as { window?: unknown }).window = {
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          BookFlowTts: {
+            addListener: async () => ({
+              remove: async () => {
+                asyncRemoved += 1;
+              },
+            }),
+          },
+        },
+      },
+    };
+
+    const unsubAsync = ttsBridge.subscribeNativeEvents(() => {});
+    unsubAsync();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(asyncRemoved, 1);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});

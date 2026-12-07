@@ -15,6 +15,8 @@ All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in th
   - Replaced full-store scans with direct primary-key IndexedDB `.get()` lookups for book touch timestamps, TTS progress/preferences, and reader settings; hardened startup bootstrap and corrupt `localStorage` JSON recovery.
 
 ### Fixed
+- **Android Native `BookFlowTts.addListener` Book-Open Crash** (`src/utils/ttsEngine.ts`):
+  - Fixed `t.addListener(...).then is not a function` crash when opening any EPUB inside the Android APK WebView where Capacitor's native plugin proxy returns a synchronous `{ remove }` listener handle directly instead of a `Promise`, and guarded void-returning native TTS control methods cleanly.
 - **Reading Position & Rapid Paged Turn Reliability** (`src/components/ReaderView.tsx`, `src/components/InteractivePagedReader.tsx`):
   - Flushed live reading progress immediately on Back to Library, `pagehide`, `visibilitychange`, and unmount; synced `latestScrollRatioRef` when switching between Paged and Vertical modes; cleaned up nested `requestAnimationFrame` restoration callbacks; and committed in-flight paged turn animations synchronously before starting subsequent keyboard/tap turns so rapid page turns never drop intermediate pages.
 

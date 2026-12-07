@@ -1136,7 +1136,20 @@ interface CapacitorBookFlowTtsPlugin {
   addListener?: (
     eventName: string,
     listenerFunc: (event: NativeTtsPlaybackEvent) => void
-  ) => Promise<{ remove: () => Promise<void> }>;
+  ) => Promise<CapacitorListenerHandle> | CapacitorListenerHandle;
+}
+
+interface CapacitorListenerHandle {
+  remove?: () => Promise<void> | void;
+}
+
+function removeListenerHandle(handle: CapacitorListenerHandle | null | undefined): void {
+  if (!handle || typeof handle.remove !== 'function') return;
+  try {
+    void Promise.resolve(handle.remove()).catch(() => {});
+  } catch {
+    // Ignore synchronous remove errors
+  }
 }
 
 function getNativeTtsPlugin(): CapacitorBookFlowTtsPlugin | null {
@@ -1159,26 +1172,30 @@ class BookFlowTtsBridge {
   private ensureNativeUtteranceListener() {
     if (this.nativeUtteranceListenerRegistered) return;
     const native = getNativeTtsPlugin();
-    if (!native?.addListener) return;
+    if (!native || typeof native.addListener !== 'function') return;
     this.nativeUtteranceListenerRegistered = true;
-    native
-      .addListener('ttsEvent', (ev) => {
-        if (!ev.utteranceId) return;
-        const cb = this.pendingNativeCallbacks.get(ev.utteranceId);
-        if (!cb) return;
-        if (ev.type === 'utteranceStart') {
-          cb.onStart?.();
-        } else if (ev.type === 'utteranceDone') {
-          this.pendingNativeCallbacks.delete(ev.utteranceId);
-          cb.onDone?.();
-        } else if (ev.type === 'utteranceError') {
-          this.pendingNativeCallbacks.delete(ev.utteranceId);
-          cb.onError?.(ev.error || 'Native speech synthesis error');
-        }
-      })
-      .catch(() => {
+    try {
+      Promise.resolve(
+        native.addListener('ttsEvent', (ev) => {
+          if (!ev?.utteranceId) return;
+          const cb = this.pendingNativeCallbacks.get(ev.utteranceId);
+          if (!cb) return;
+          if (ev.type === 'utteranceStart') {
+            cb.onStart?.();
+          } else if (ev.type === 'utteranceDone') {
+            this.pendingNativeCallbacks.delete(ev.utteranceId);
+            cb.onDone?.();
+          } else if (ev.type === 'utteranceError') {
+            this.pendingNativeCallbacks.delete(ev.utteranceId);
+            cb.onError?.(ev.error || 'Native speech synthesis error');
+          }
+        })
+      ).catch(() => {
         this.nativeUtteranceListenerRegistered = false;
       });
+    } catch {
+      this.nativeUtteranceListenerRegistered = false;
+    }
   }
 
   getCapabilities(): TtsCapabilities {
@@ -1440,7 +1457,11 @@ class BookFlowTtsBridge {
     const native = getNativeTtsPlugin();
     if (native?.pause) {
       if (!this.nativeSessionActive) return;
-      await native.pause({ reason: 'user' }).catch(() => {});
+      try {
+        await native.pause({ reason: 'user' });
+      } catch {
+        // Ignore
+      }
       return;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -1457,7 +1478,11 @@ class BookFlowTtsBridge {
     if (native?.stop) {
       if (!force && !this.nativeSessionActive) return;
       this.nativeSessionActive = false;
-      await native.stop().catch(() => {});
+      try {
+        await native.stop();
+      } catch {
+        // Ignore
+      }
       return;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -1471,14 +1496,22 @@ class BookFlowTtsBridge {
   async setRate(rate: number): Promise<void> {
     const native = getNativeTtsPlugin();
     if (native?.setRate && this.nativeSessionActive) {
-      await native.setRate({ rate }).catch(() => {});
+      try {
+        await native.setRate({ rate });
+      } catch {
+        // Ignore
+      }
     }
   }
 
   async setPitch(pitch: number): Promise<void> {
     const native = getNativeTtsPlugin();
     if (native?.setPitch && this.nativeSessionActive) {
-      await native.setPitch({ pitch }).catch(() => {});
+      try {
+        await native.setPitch({ pitch });
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -1490,7 +1523,11 @@ class BookFlowTtsBridge {
   }): Promise<void> {
     const native = getNativeTtsPlugin();
     if (native?.syncPolicy) {
-      await native.syncPolicy(opts).catch(() => {});
+      try {
+        await native.syncPolicy(opts);
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -1509,7 +1546,11 @@ class BookFlowTtsBridge {
     if (!meta.ttsEnabled || !this.nativeSessionActive) return;
     const native = getNativeTtsPlugin();
     if (native?.updateMetadata) {
-      await native.updateMetadata(meta).catch(() => {});
+      try {
+        await native.updateMetadata(meta);
+      } catch {
+        // Ignore
+      }
     }
   }
 
@@ -1549,25 +1590,31 @@ class BookFlowTtsBridge {
 
   subscribeNativeEvents(handler: (event: NativeTtsPlaybackEvent) => void): () => void {
     const native = getNativeTtsPlugin();
-    if (!native?.addListener) return () => {};
-    let handle: { remove: () => Promise<void> } | null = null;
+    if (!native || typeof native.addListener !== 'function') return () => {};
+    let handle: CapacitorListenerHandle | null = null;
     let disposed = false;
-    native
-      .addListener('ttsEvent', (ev) => {
-        if (!disposed) handler(ev);
-      })
-      .then((h) => {
-        if (disposed) {
-          void h.remove();
-        } else {
-          handle = h;
-        }
-      })
-      .catch(() => {});
+    try {
+      Promise.resolve(
+        native.addListener('ttsEvent', (ev) => {
+          if (!disposed && ev) handler(ev);
+        })
+      )
+        .then((h) => {
+          if (disposed) {
+            removeListenerHandle(h);
+          } else {
+            handle = h || null;
+          }
+        })
+        .catch(() => {});
+    } catch {
+      return () => {};
+    }
 
     return () => {
       disposed = true;
-      if (handle) void handle.remove();
+      removeListenerHandle(handle);
+      handle = null;
     };
   }
 }

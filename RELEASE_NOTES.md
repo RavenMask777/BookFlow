@@ -14,6 +14,7 @@
 - **Typed-Array Annotation Highlighting & Debounced Search**: Eliminated per-character heap object allocations when applying highlights/notes to long chapters, debounced chapter search (`120 ms`), and coalesced scroll and edge-gesture updates with `requestAnimationFrame`.
 - **Keyed Local Storage Lookups**: Switched single-book reads (TTS progress, per-book preferences, reader settings, and last-read timestamps) to direct IndexedDB primary-key lookups with hardened JSON fallback recovery.
 
-### Reading Position & Navigation Reliability
+### Reading Position, Android Stability & Navigation Reliability
+- **Fixed Android `addListener(...).then` Book-Open Crash**: Wrapped native Capacitor `BookFlowTts.addListener` and listener cleanup handles safely so opening any EPUB inside the Android APK never fails with `t.addListener(...).then is not a function`.
 - **Reliable Progress Flush & Mode Sync**: Flushes live reading position immediately on exit (`Back to library`, `pagehide`, and backgrounding) and keeps vertical scroll ratio synchronized when switching between Paged and Vertical Scroll modes.
 - **Zero-Drop Rapid Page Turns**: Rapid consecutive `ArrowRight`/`ArrowLeft` presses and quick taps now commit in-flight turn animations cleanly without dropping intermediate pages.
