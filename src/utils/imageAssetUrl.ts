@@ -1,4 +1,4 @@
-import { decodeXmlEntities } from './epubParser';
+import { decodeXmlEntities } from './xmlEntities';
 
 export const LAZY_IMAGE_PLACEHOLDER_SRC =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';

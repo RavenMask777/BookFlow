@@ -6,7 +6,7 @@
 
 **Offline-first EPUB reader for Android & the Web — built for crisp typography, fluid page turns, and total visual control.**
 
-[![Version](https://img.shields.io/badge/version-v1.4.1-0ea5e9?style=flat-square)](#download--install-android-apk)
+[![Version](https://img.shields.io/badge/version-v1.5.0-0ea5e9?style=flat-square)](#download--install-android-apk)
 [![Platform](https://img.shields.io/badge/platform-Android%20APK%20%7C%20PWA-14b8a6?style=flat-square)](#download--install-android-apk)
 [![Stack](https://img.shields.io/badge/built%20with-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Capacitor-6366f1?style=flat-square)](#local-development)
 [![Storage](https://img.shields.io/badge/privacy-100%25%20Local%20IndexedDB-334155?style=flat-square)](#standout-features)
@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (currently at **v1.4.1** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
+> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (currently at **v1.5.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
 
 <table>
   <tr>
@@ -96,7 +96,7 @@
 ### Download
 - **Latest Stable Releases**: **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)**
 - **Package ID**: `app.bookflow.reader`
-- **Current Release**: `v1.4.1` (`versionCode 10401`)
+- **Current Release**: `v1.5.0` (`versionCode 10500`)
 
 ### Fresh Installation
 1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on your Android device and download the latest `BookFlow-v*.apk`.
@@ -161,7 +161,7 @@ bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes **`BookFlow-v<version>.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** on pushes to `main` (when `package.json` version has not been released yet), pushes of `v*` tags, or manual `workflow_dispatch`:
 
 - Reads release credentials exclusively from GitHub Actions secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and cleans up the temporary runner keystore immediately after Gradle finishes.
-- Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`) and `applicationId = app.bookflow.reader`.
+- Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`, `1.5.0 -> 10500`) and `applicationId = app.bookflow.reader`.
 
 ---
 

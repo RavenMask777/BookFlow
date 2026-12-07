@@ -155,14 +155,6 @@ const BLOCK_BREAK_TAGS = new Set([
   'hr',
 ]);
 
-interface NormalizedStreamChar {
-  ch: string;
-  chLower: string;
-  tokIdx: number;
-  rawStart: number;
-  rawEnd: number;
-}
-
 /**
  * Injects interactive annotation spans into chapter HTML prose.
  * Handles inline HTML tags (<em>, <strong>, <a>), HTML entities (&rsquo;, &mdash;, &amp;),
@@ -181,13 +173,46 @@ export function injectAnnotationsIntoHtml(
   const sorted = [...relevant].sort((a, b) => b.quote.length - a.quote.length);
   const tokens = html.split(/(<[^>]+>)/g);
 
-  const stream: NormalizedStreamChar[] = [];
+  let cap = Math.max(256, Math.min(html.length, 4096));
+  let len = 0;
+  let lowerCodes = new Uint16Array(cap);
+  let tokIdxs = new Int32Array(cap);
+  let rawStarts = new Int32Array(cap);
+  let rawEnds = new Int32Array(cap);
+
+  const ensureCapacity = () => {
+    if (len < cap) return;
+    const nextCap = cap * 2;
+    const nextLower = new Uint16Array(nextCap);
+    nextLower.set(lowerCodes);
+    lowerCodes = nextLower;
+    const nextTok = new Int32Array(nextCap);
+    nextTok.set(tokIdxs);
+    tokIdxs = nextTok;
+    const nextStart = new Int32Array(nextCap);
+    nextStart.set(rawStarts);
+    rawStarts = nextStart;
+    const nextEnd = new Int32Array(nextCap);
+    nextEnd.set(rawEnds);
+    rawEnds = nextEnd;
+    cap = nextCap;
+  };
+
+  const pushEntry = (lowerCode: number, tokIdx: number, rawStart: number, rawEnd: number) => {
+    ensureCapacity();
+    lowerCodes[len] = lowerCode;
+    tokIdxs[len] = tokIdx;
+    rawStarts[len] = rawStart;
+    rawEnds[len] = rawEnd;
+    len++;
+  };
+
   let skipDepth = 0;
   let existingAnnoDepth = 0;
 
   const pushSeparatorSpace = () => {
-    if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
-      stream.push({ ch: ' ', chLower: ' ', tokIdx: -1, rawStart: 0, rawEnd: 0 });
+    if (len > 0 && lowerCodes[len - 1] !== 32) {
+      pushEntry(32, -1, 0, 0);
     }
   };
 
@@ -251,44 +276,46 @@ export function injectAnnotationsIntoHtml(
           }
           break;
         }
-        if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
-          stream.push({ ch: ' ', chLower: ' ', tokIdx, rawStart: i, rawEnd: wsEnd });
+        if (len > 0 && lowerCodes[len - 1] !== 32) {
+          pushEntry(32, tokIdx, i, wsEnd);
         }
         i = wsEnd;
         continue;
       }
 
       for (let k = 0; k < decoded.length; k++) {
-        const ch = decoded[k] === '\u00A0' ? ' ' : decoded[k];
-        if (ch === ' ') {
-          if (stream.length > 0 && stream[stream.length - 1].ch !== ' ') {
-            stream.push({ ch: ' ', chLower: ' ', tokIdx, rawStart: i, rawEnd: unitRawEnd });
+        const rawCode = decoded.charCodeAt(k);
+        if (rawCode === 160 || rawCode === 32) {
+          if (len > 0 && lowerCodes[len - 1] !== 32) {
+            pushEntry(32, tokIdx, i, unitRawEnd);
           }
         } else {
-          stream.push({
-            ch,
-            chLower: ch.toLowerCase(),
-            tokIdx,
-            rawStart: i,
-            rawEnd: unitRawEnd,
-          });
+          const chLower = decoded[k].toLowerCase();
+          const lowerCode = chLower.length === 1 ? chLower.charCodeAt(0) : rawCode;
+          pushEntry(lowerCode, tokIdx, i, unitRawEnd);
         }
       }
       i = unitRawEnd;
     }
   }
 
-  if (stream.length === 0) return html;
+  if (len === 0) return html;
 
-  const fullLower = stream.map((c) => c.chLower).join('');
-  const claimed = new Uint8Array(stream.length);
+  const CHUNK = 4096;
+  const lowerParts: string[] = [];
+  for (let offset = 0; offset < len; offset += CHUNK) {
+    const slice = lowerCodes.subarray(offset, Math.min(len, offset + CHUNK));
+    lowerParts.push(String.fromCharCode(...slice));
+  }
+  const fullLower = lowerParts.length === 1 ? lowerParts[0] : lowerParts.join('');
+  const claimed = new Uint8Array(len);
   const wrapsByToken = new Map<number, Array<{ start: number; end: number; anno: AnnotationItem }>>();
 
   const isRangeFree = (start: number, end: number): boolean => {
     let hasTextChar = false;
     for (let idx = start; idx < end; idx++) {
       if (claimed[idx]) return false;
-      if (stream[idx].tokIdx !== -1) hasTextChar = true;
+      if (tokIdxs[idx] !== -1) hasTextChar = true;
     }
     return hasTextChar;
   };
@@ -309,19 +336,21 @@ export function injectAnnotationsIntoHtml(
 
     for (let idx = start; idx < end; idx++) {
       claimed[idx] = 1;
-      const entry = stream[idx];
-      if (entry.tokIdx === -1) {
+      const tIdx = tokIdxs[idx];
+      if (tIdx === -1) {
         flushTok();
         continue;
       }
-      if (entry.tokIdx !== activeTok) {
+      const rStart = rawStarts[idx];
+      const rEnd = rawEnds[idx];
+      if (tIdx !== activeTok) {
         flushTok();
-        activeTok = entry.tokIdx;
-        tokMin = entry.rawStart;
-        tokMax = entry.rawEnd;
+        activeTok = tIdx;
+        tokMin = rStart;
+        tokMax = rEnd;
       } else {
-        tokMin = Math.min(tokMin, entry.rawStart);
-        tokMax = Math.max(tokMax, entry.rawEnd);
+        if (rStart < tokMin) tokMin = rStart;
+        if (rEnd > tokMax) tokMax = rEnd;
       }
     }
     flushTok();
@@ -466,7 +495,8 @@ export function applyFocusAndTypesettingToHtml(
             }
           }
           if (options.bionicReading) {
-            out = out.replace(/(?![^<]*>)\b([A-Za-z]{2,})\b/g, (word) => {
+            out = out.replace(/(<[^>]+>)|\b([A-Za-z]{2,})\b/g, (_full, tag?: string, word?: string) => {
+              if (tag || !word) return _full;
               const splitAt = word.length <= 3 ? 1 : Math.ceil(word.length * 0.45);
               return `<strong class="bf-bionic-head">${word.slice(0, splitAt)}</strong>${word.slice(splitAt)}`;
             });

@@ -238,3 +238,56 @@ test('searchChapters counts multi-matches and respects glossary replacements', (
   assert.equal(hits[0].snippet.includes('Evelyn Cho'), true);
   assert.deepEqual(searchChapters(chapters, 'x', rules), []);
 });
+
+test('injectAnnotationsIntoHtml scales across >10KB prose (typed-array growth) and preserves exact offsets', () => {
+  const filler = '<p>Quiet rain tapped against the observatory glass while distant bells rang. </p>'.repeat(160);
+  const html = `${filler}<p>Special <em>cross-tag</em> lantern &mdash; signal here.</p>${filler}`;
+  const out = injectAnnotationsIntoHtml(
+    html,
+    [
+      {
+        id: 'large_hit',
+        bookId: 'b1',
+        chapterIndex: 0,
+        quote: 'Special cross-tag lantern — signal',
+        noteText: 'Anchor',
+        style: 'fill',
+        color: '#38BDF8',
+        highlightAllTerm: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: 'repeat_glass',
+        bookId: 'b1',
+        chapterIndex: 0,
+        quote: 'observatory glass',
+        noteText: '',
+        style: 'underline',
+        color: '#10B981',
+        highlightAllTerm: true,
+        createdAt: 2,
+        updatedAt: 2,
+      },
+    ],
+    0
+  );
+  assert.equal((out.match(/data-anno-id="repeat_glass"/g) || []).length, 320);
+  assert.equal(out.includes('<em><span class="bf-anno-span" data-anno-id="large_hit"'), true);
+});
+
+test('sanitizeRuntimeEmbeddedCss LRU cache preserves exact outputs across dark/light/override mode switches', async () => {
+  const { sanitizeRuntimeEmbeddedCss } = await import('./epubCss');
+  const css = `.bookflow-reader-prose.bf-epub-css p.lead { color: #111111; font-style: italic; }
+.bookflow-reader-prose.bf-epub-css p.white { color: #ffffff; }`;
+
+  const dark1 = sanitizeRuntimeEmbeddedCss(css, { isDarkTheme: true, overrideBookColor: false });
+  const light1 = sanitizeRuntimeEmbeddedCss(css, { isDarkTheme: false, overrideBookColor: false });
+  const override1 = sanitizeRuntimeEmbeddedCss(css, { isDarkTheme: true, overrideBookColor: true });
+  const dark2 = sanitizeRuntimeEmbeddedCss(css, { isDarkTheme: true, overrideBookColor: false });
+
+  assert.equal(dark1, dark2);
+  assert.equal(dark1.includes('#111111'), false);
+  assert.equal(light1.includes('#ffffff'), false);
+  assert.equal(override1.includes('#111111'), true);
+});

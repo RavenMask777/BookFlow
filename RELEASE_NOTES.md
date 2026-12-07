@@ -1,26 +1,19 @@
-# BookFlow v1.4.1 — EPUB Rendering Fixes, Resume Reading & Opt-In TTS
+# BookFlow v1.5.0 — Performance Optimization, Instant Startup & Stability Release
 
-**BookFlow v1.4.1** (`versionCode 10401`, package `app.bookflow.reader`) is a stability and usability release focused on fixing EPUB blank-screen rendering bugs, reopening your last read book automatically at its saved position, and making Text-to-Speech strictly opt-in without unwanted notifications.
+**BookFlow v1.5.0** (`versionCode 10500`, package `app.bookflow.reader`) is a performance, memory efficiency, and stability release delivering faster startup, smoother chapter navigation, tighter reading-position persistence, and zero-drop rapid page turns.
 
-> **Updating from v1.4.0:** Install `BookFlow-v1.4.1.apk` directly over your existing BookFlow installation—do **not** uninstall first. It uses the exact same `app.bookflow.reader` package ID and permanent release signing certificate, so your offline library, reading progress, bookmarks, annotations, themes, and saved TTS preferences remain intact.
+> **Updating from v1.4.0 / v1.4.1:** Install `BookFlow-v1.5.0.apk` directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID and permanent release signing certificate, so your offline library, reading progress, bookmarks, annotations, themes, and saved TTS preferences remain intact.
 
 ---
 
-## What's Fixed & Improved in v1.4.1
+## What's Improved & Fixed in v1.5.0
 
-### Reader & EPUB Compatibility Fixes
-- **Fixed Blank-Screen EPUB Rendering**:
-  - Corrected XHTML sanitization order so self-closing `<script .../>` and `<style .../>` tags no longer swallow chapter body HTML.
-  - Added support for XML namespace prefixes (`<opf:...>`, `<xhtml:...>`, `<c:...>`) and Windows backslash (`\`) archive paths inside container, OPF, TOC, and chapter files.
-  - Filtered off-screen and invisible CSS layout traps (`position: fixed|absolute` offsets, negative/huge `text-indent`, `opacity: 0`, `font-size: 0`, `visibility: hidden`, clip traps) while preserving normal book styling.
-  - Adapted inline text colors (`color: #000` / near-white) against dark and light reader themes so text stays legible.
-- **Open Directly to Your Last Book & Saved Position**:
-  - Launching BookFlow now opens straight into your most recently read EPUB at its saved chapter and vertical scroll offset or paged page index instead of stopping on the bookshelf first (while still supporting **Back to library** and explicit launch intents).
+### Performance, Startup & Memory Optimization
+- **Code-Split Startup & On-Demand Reader Modules**: Lazy-loaded the reader canvas, EPUB archive parser, and secondary drawers/modals (`Options`, `Contents`, `Glossary`, `Gallery`, `Book Info`, `Quote Share`) with vendor chunking, cutting initial entry JavaScript by over **80%** (`1,076 kB` → `~198 kB`).
+- **Faster EPUB Import & CSS Sanitization**: Indexed archive lookups (`O(1)` ZIP map), bounded CSS inline-image caching across chapters, and LRU-cached runtime CSS sanitization.
+- **Typed-Array Annotation Highlighting & Debounced Search**: Eliminated per-character heap object allocations when applying highlights/notes to long chapters, debounced chapter search (`120 ms`), and coalesced scroll and edge-gesture updates with `requestAnimationFrame`.
+- **Keyed Local Storage Lookups**: Switched single-book reads (TTS progress, per-book preferences, reader settings, and last-read timestamps) to direct IndexedDB primary-key lookups with hardened JSON fallback recovery.
 
-### Text-to-Speech (TTS) Opt-In & Notification Fixes
-- **Strictly Opt-In TTS**: TTS, playback notifications, lock-screen media controls, and background playback now all default to **OFF** on fresh installs and `v1.4.0 -> v1.4.1` upgrades, while preserving your existing voice, language, speed, pitch, and per-book overrides.
-- **Zero Automatic Engine or Notification Startup**: Opening BookFlow, importing an EPUB, switching chapters, or reading silently no longer initializes `TextToSpeech`, publishes playback notifications, or activates a `MediaSession`.
-- **Clean On-Demand Controls & Cleanup**:
-  - Tapping **Speak (TTS)** while turned off opens a confirmation prompt instead of starting playback silently.
-  - Background foreground services, notifications, and lock-screen controls activate only during explicit active playback when enabled in **Options → TTS**, and automatically tear down on Stop, Disable, chapter completion, or a 5-minute pause timeout.
-  - Home-screen **BookFlow Read Aloud** widget remains passive when TTS is turned off or idle.
+### Reading Position & Navigation Reliability
+- **Reliable Progress Flush & Mode Sync**: Flushes live reading position immediately on exit (`Back to library`, `pagehide`, and backgrounding) and keeps vertical scroll ratio synchronized when switching between Paged and Vertical Scroll modes.
+- **Zero-Drop Rapid Page Turns**: Rapid consecutive `ArrowRight`/`ArrowLeft` presses and quick taps now commit in-flight turn animations cleanly without dropping intermediate pages.

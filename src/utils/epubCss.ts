@@ -456,6 +456,25 @@ export function sanitizeAndScopeEpubCss(
   };
 }
 
+interface RuntimeCssCacheEntry {
+  key: string;
+  input: string;
+  output: string;
+}
+
+const RUNTIME_CSS_CACHE: RuntimeCssCacheEntry[] = [];
+const MAX_RUNTIME_CSS_CACHE = 4;
+
+function hashCssSample(css: string): number {
+  let h = 0x811c9dc5;
+  const step = css.length > 4096 ? Math.max(1, Math.floor(css.length / 2048)) : 1;
+  for (let i = 0; i < css.length; i += step) {
+    h ^= css.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
 /**
  * Normalizes already-persisted `book.embeddedCss` at render time so older IndexedDB books
  * immediately benefit from root box-model stripping, `!important` removal, and dark/light ink guard.
@@ -465,6 +484,19 @@ export function sanitizeRuntimeEmbeddedCss(
   options: { isDarkTheme: boolean; overrideBookColor: boolean }
 ): string {
   if (!embeddedCss || !embeddedCss.trim()) return '';
+
+  const cacheKey = `${embeddedCss.length}:${hashCssSample(embeddedCss)}:${options.isDarkTheme ? 1 : 0}:${options.overrideBookColor ? 1 : 0}`;
+  const hitIdx = RUNTIME_CSS_CACHE.findIndex(
+    (entry) => entry.key === cacheKey && entry.input === embeddedCss
+  );
+  if (hitIdx !== -1) {
+    const hit = RUNTIME_CSS_CACHE[hitIdx];
+    if (hitIdx > 0) {
+      RUNTIME_CSS_CACHE.splice(hitIdx, 1);
+      RUNTIME_CSS_CACHE.unshift(hit);
+    }
+    return hit.output;
+  }
 
   const processBlocks = (cssText: string, depth = 0): string => {
     if (depth > 12) return '';
@@ -531,7 +563,14 @@ export function sanitizeRuntimeEmbeddedCss(
     return localOut.join('\n');
   };
 
-  return processBlocks(embeddedCss);
+  const output = processBlocks(embeddedCss);
+  if (embeddedCss.length <= 512 * 1024) {
+    RUNTIME_CSS_CACHE.unshift({ key: cacheKey, input: embeddedCss, output });
+    if (RUNTIME_CSS_CACHE.length > MAX_RUNTIME_CSS_CACHE) {
+      RUNTIME_CSS_CACHE.pop();
+    }
+  }
+  return output;
 }
 
 /**

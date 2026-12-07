@@ -417,5 +417,84 @@ test('parseEpubFile deduplicates identical inline <style> blocks across chapters
   assert.equal(occurrences, 1);
 });
 
+test('parseEpubFile rejects EPUBs missing container.xml, OPF file, or readable chapters with clear errors', async () => {
+  const noContainer = new JSZip();
+  noContainer.file('mimetype', 'application/epub+zip');
+  const noContainerBuf = await noContainer.generateAsync({ type: 'arraybuffer' });
+  await assert.rejects(
+    () => parseEpubFile(noContainerBuf, 'no-container.epub'),
+    /missing META-INF\/container\.xml/i
+  );
+
+  const noOpf = new JSZip();
+  noOpf.file(
+    'META-INF/container.xml',
+    `<container><rootfiles><rootfile full-path="OEBPS/missing.opf"/></rootfiles></container>`
+  );
+  const noOpfBuf = await noOpf.generateAsync({ type: 'arraybuffer' });
+  await assert.rejects(
+    () => parseEpubFile(noOpfBuf, 'no-opf.epub'),
+    /missing package OPF file/i
+  );
+
+  const emptySpine = new JSZip();
+  emptySpine.file(
+    'META-INF/container.xml',
+    `<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>`
+  );
+  emptySpine.file(
+    'content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Empty</dc:title></metadata><manifest></manifest><spine></spine></package>`
+  );
+  const emptySpineBuf = await emptySpine.generateAsync({ type: 'arraybuffer' });
+  await assert.rejects(
+    () => parseEpubFile(emptySpineBuf, 'empty.epub'),
+    /No readable chapters found/i
+  );
+});
+
+test('parseEpubFile stress-parses 220 chapters and bounds CSS inline image expansion', async () => {
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip');
+  zip.file(
+    'META-INF/container.xml',
+    `<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>`
+  );
+
+  const tinyPng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+  const manifestItems: string[] = [
+    `<item id="css" href="styles/main.css" media-type="text/css"/>`,
+  ];
+  const spineItems: string[] = [];
+  let css = '';
+  for (let i = 0; i < 40; i++) {
+    zip.file(`OEBPS/images/bg${i}.png`, tinyPng);
+    manifestItems.push(`<item id="bg${i}" href="images/bg${i}.png" media-type="image/png"/>`);
+    css += `.ornament-${i} { background-image: url("../images/bg${i}.png"); }\n`;
+  }
+  zip.file('OEBPS/styles/main.css', css);
+
+  for (let c = 0; c < 220; c++) {
+    zip.file(
+      `OEBPS/text/ch${c}.xhtml`,
+      `<html><head><link rel="stylesheet" href="../styles/main.css"/></head><body><h1>Chapter ${c + 1}</h1><p>Long shelf stress chapter ${c + 1} content.</p></body></html>`
+    );
+    manifestItems.push(`<item id="ch${c}" href="text/ch${c}.xhtml" media-type="application/xhtml+xml"/>`);
+    spineItems.push(`<itemref idref="ch${c}"/>`);
+  }
+
+  zip.file(
+    'OEBPS/content.opf',
+    `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>220 Chapter Stress</dc:title><dc:creator>Bench</dc:creator></metadata><manifest>${manifestItems.join('')}</manifest><spine>${spineItems.join('')}</spine></package>`
+  );
+
+  const buf = await zip.generateAsync({ type: 'arraybuffer' });
+  const parsed = await parseEpubFile(buf, 'stress220.epub', { inlineChapterImages: false });
+  assert.equal(parsed.chapters.length, 220);
+  assert.equal(parsed.images.length, 40);
+  const embeddedDataUrlCount = (parsed.book.embeddedCss?.match(/data:image\/png;base64,/g) || []).length;
+  assert.ok(embeddedDataUrlCount <= 32);
+});
+
 
 

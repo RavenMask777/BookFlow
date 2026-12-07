@@ -116,8 +116,30 @@ async function getAllFromStore<T>(storeName: StoreName): Promise<T[]> {
       req.onerror = () => reject(req.error);
     });
   } catch {
-    const raw = localStorage.getItem(`bf_${storeName}`);
-    return raw ? (JSON.parse(raw) as T[]) : [];
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(`bf_${storeName}`) : null;
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+async function getByKeyFromStore<T>(storeName: StoreName, keyVal: string): Promise<T | null> {
+  try {
+    const db = await openDb();
+    return await new Promise<T | null>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).get(keyVal);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    const all = await getAllFromStore<Record<string, unknown>>(storeName);
+    const key = BOOK_ID_KEYED_STORES.has(storeName) ? 'bookId' : 'id';
+    return ((all.find((item) => String(item[key]) === keyVal) as T | undefined) ?? null);
   }
 }
 
@@ -324,8 +346,7 @@ export async function updateBookRecord(book: BookRecord): Promise<void> {
 }
 
 export async function touchBookLastRead(bookId: string): Promise<void> {
-  const books = await listBooks();
-  const found = books.find((b) => b.id === bookId);
+  const found = await getByKeyFromStore<BookRecord>('books', bookId);
   if (!found) return;
   await putManyToStore('books', [{ ...found, lastReadAt: Date.now() } as unknown as Record<string, unknown>]);
 }
@@ -374,7 +395,11 @@ export async function getBookChapters(bookId: string): Promise<ChapterData[]> {
   }
   if (slimmedUpdates.length > 0) {
     // Lazily persist stripped chapters back to IDB so legacy heavy imports never OOM again
-    void putManyToStore('chapters', slimmedUpdates as unknown as Record<string, unknown>[], 15);
+    void putManyToStore('chapters', slimmedUpdates as unknown as Record<string, unknown>[], 15).catch(
+      () => {
+        // Non-fatal background optimization; chapters remain slimmed in memory for this session
+      }
+    );
   }
   return sorted;
 }
@@ -541,8 +566,7 @@ export async function saveBookStats(stats: BookStats): Promise<void> {
 }
 
 export async function getTtsProgress(bookId: string): Promise<TtsBookProgress | null> {
-  const list = await getAllFromStore<TtsBookProgress>('tts_progress');
-  return list.find((item) => item.bookId === bookId) || null;
+  return getByKeyFromStore<TtsBookProgress>('tts_progress', bookId);
 }
 
 export async function saveTtsProgress(progress: TtsBookProgress): Promise<void> {
@@ -554,8 +578,7 @@ export async function clearTtsProgress(bookId: string): Promise<void> {
 }
 
 export async function getTtsBookPreferences(bookId: string): Promise<TtsBookPreferences | null> {
-  const list = await getAllFromStore<TtsBookPreferences>('tts_prefs');
-  return list.find((item) => item.bookId === bookId) || null;
+  return getByKeyFromStore<TtsBookPreferences>('tts_prefs', bookId);
 }
 
 export async function saveTtsBookPreferences(prefs: TtsBookPreferences): Promise<void> {
@@ -606,8 +629,10 @@ export async function deleteGlossaryRule(id: string): Promise<void> {
 }
 
 export async function getReaderSettings(): Promise<ReaderSettings> {
-  const all = await getAllFromStore<{ id: string; value: ReaderSettings }>('settings');
-  const found = all.find((item) => item.id === 'reader_settings');
+  const found = await getByKeyFromStore<{ id: string; value: ReaderSettings }>(
+    'settings',
+    'reader_settings'
+  );
   return sanitizeReaderSettings(found?.value);
 }
 

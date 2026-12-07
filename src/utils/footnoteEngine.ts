@@ -1,5 +1,5 @@
 import { ChapterData } from '../types/bookflow';
-import { decodeXmlEntities } from './epubParser';
+import { decodeXmlEntities } from './xmlEntities';
 
 export interface ResolvedFootnotePopup {
   label: string;

@@ -14,8 +14,9 @@ import {
 } from './epubCss';
 import { isValidFontBinary } from './readerFeatures';
 import { formatBookDescription } from './bookDescription';
+import { decodeXmlEntities } from './xmlEntities';
 
-export { getParentDir, resolveRelativePath, sanitizeAndScopeEpubCss };
+export { decodeXmlEntities, getParentDir, resolveRelativePath, sanitizeAndScopeEpubCss };
 
 export interface ParseEpubOptions {
   inlineChapterImages?: boolean;
@@ -47,57 +48,47 @@ export interface ParsedOpfResult {
   spineIds: string[];
 }
 
-const NAMED_XML_HTML_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-  ndash: '–',
-  mdash: '—',
-  lsquo: '‘',
-  rsquo: '’',
-  ldquo: '“',
-  rdquo: '”',
-  hellip: '…',
-  copy: '©',
-  reg: '®',
-  trade: '™',
-  bull: '•',
-  middot: '·',
-  sect: '§',
-  deg: '°',
-  times: '×',
-};
 
-export function decodeXmlEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, (full, entity: string) => {
-    const lower = entity.toLowerCase();
-    if (lower.startsWith('#x')) {
-      const code = parseInt(lower.slice(2), 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
-    }
-    if (lower.startsWith('#')) {
-      const code = parseInt(lower.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
-    }
-    return NAMED_XML_HTML_ENTITIES[lower] ?? full;
-  });
+interface ZipLookupIndex {
+  byNorm: Map<string, JSZip.JSZipObject>;
+  byLower: Map<string, JSZip.JSZipObject>;
 }
 
+function buildZipLookupIndex(zip: JSZip): ZipLookupIndex {
+  const byNorm = new Map<string, JSZip.JSZipObject>();
+  const byLower = new Map<string, JSZip.JSZipObject>();
+  for (const [entryKey, entryObj] of Object.entries(zip.files)) {
+    if (entryObj.dir) continue;
+    const norm = entryKey.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
+    const decoded = safeDecodeUriComponent(norm);
+    if (!byNorm.has(norm)) byNorm.set(norm, entryObj);
+    if (!byNorm.has(decoded)) byNorm.set(decoded, entryObj);
+    const lowerNorm = norm.toLowerCase();
+    const lowerDecoded = decoded.toLowerCase();
+    if (!byLower.has(lowerNorm)) byLower.set(lowerNorm, entryObj);
+    if (!byLower.has(lowerDecoded)) byLower.set(lowerDecoded, entryObj);
+  }
+  return { byNorm, byLower };
+}
 
-function findZipEntry(zip: JSZip, targetPath: string): JSZip.JSZipObject | null {
+function findZipEntry(
+  zip: JSZip,
+  targetPath: string,
+  index?: ZipLookupIndex
+): JSZip.JSZipObject | null {
   if (!targetPath) return null;
   const normalized = targetPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
   const decoded = safeDecodeUriComponent(normalized);
 
   const direct = zip.file(targetPath) || zip.file(normalized) || zip.file(decoded);
   if (direct) return direct;
+
+  if (index) {
+    const byExact = index.byNorm.get(normalized) || index.byNorm.get(decoded);
+    if (byExact) return byExact;
+    const lowerTarget = decoded.toLowerCase();
+    return index.byLower.get(normalized.toLowerCase()) || index.byLower.get(lowerTarget) || null;
+  }
 
   const lowerTarget = decoded.toLowerCase();
   for (const [entryKey, entryObj] of Object.entries(zip.files)) {
@@ -494,27 +485,55 @@ function computeEpubContentId(buffer: ArrayBuffer): string {
   return `epub_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${bytes.length.toString(36)}`;
 }
 
+interface CssInlineImageState {
+  cache: Record<string, string>;
+  entryCount: number;
+  totalChars: number;
+  mergedMap: Record<string, string> | null;
+}
+
+const MAX_CSS_INLINE_IMAGE_ENTRIES = 32;
+const MAX_CSS_INLINE_IMAGE_CHARS = 2 * 1024 * 1024;
+
 async function resolveCssSmallImageUrls(
   rawCss: string,
   cssBaseDir: string,
   imageAssetsMap: Record<string, BookImageAsset>,
   baseMap: Record<string, string>,
-  cache: Record<string, string>
+  state: CssInlineImageState
 ): Promise<Record<string, string>> {
-  if (!rawCss || !/url\(/i.test(rawCss)) return baseMap;
+  if (!rawCss || !/url\(/i.test(rawCss)) {
+    return state.mergedMap ?? baseMap;
+  }
   const urlMatches = rawCss.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi);
   for (const m of urlMatches) {
     const rawUrl = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (!rawUrl || /^(data:|https?:|mailto:|javascript:)/i.test(rawUrl)) continue;
     const resolved = resolveRelativePath(cssBaseDir, safeDecodeUriComponent(rawUrl));
-    if (!resolved || cache[resolved]) continue;
+    if (!resolved || state.cache[resolved]) continue;
+    if (
+      state.entryCount >= MAX_CSS_INLINE_IMAGE_ENTRIES ||
+      state.totalChars >= MAX_CSS_INLINE_IMAGE_CHARS
+    ) {
+      break;
+    }
     const asset = imageAssetsMap[resolved] || imageAssetsMap[rawUrl];
     if (asset && asset.blob && asset.blob.size <= 256 * 1024) {
       const buf = await asset.blob.arrayBuffer();
-      cache[resolved] = arrayBufferToDataUrl(buf, asset.mimeType || inferMimeType(resolved));
+      const dataUrl = arrayBufferToDataUrl(buf, asset.mimeType || inferMimeType(resolved));
+      if (state.totalChars + dataUrl.length > MAX_CSS_INLINE_IMAGE_CHARS) {
+        continue;
+      }
+      state.cache[resolved] = dataUrl;
+      state.entryCount++;
+      state.totalChars += dataUrl.length;
+      if (!state.mergedMap) {
+        state.mergedMap = { ...baseMap };
+      }
+      state.mergedMap[resolved] = dataUrl;
     }
   }
-  return Object.keys(cache).length > 0 ? { ...baseMap, ...cache } : baseMap;
+  return state.mergedMap ?? baseMap;
 }
 
 export async function parseEpubFile(
@@ -534,14 +553,15 @@ export async function parseEpubFile(
   } catch {
     throw new Error('Unable to open file: it does not appear to be a valid EPUB archive.');
   }
-  const containerEntry = findZipEntry(zip, 'META-INF/container.xml');
+  const zipIndex = buildZipLookupIndex(zip);
+  const containerEntry = findZipEntry(zip, 'META-INF/container.xml', zipIndex);
   if (!containerEntry) {
     throw new Error('Invalid EPUB: missing META-INF/container.xml');
   }
 
   const containerXml = await containerEntry.async('text');
   const opfPath = parseContainerXml(containerXml);
-  const opfEntry = opfPath ? findZipEntry(zip, opfPath) : null;
+  const opfEntry = opfPath ? findZipEntry(zip, opfPath, zipIndex) : null;
   if (!opfPath || !opfEntry) {
     throw new Error('Invalid EPUB: missing package OPF file');
   }
@@ -551,7 +571,7 @@ export async function parseEpubFile(
   const opf = parseOpfDocument(opfXml, opfBaseDir);
 
   let tocMap: Record<string, string> = {};
-  const tocEntry = opf.tocHref ? findZipEntry(zip, opf.tocHref) : null;
+  const tocEntry = opf.tocHref ? findZipEntry(zip, opf.tocHref, zipIndex) : null;
   if (opf.tocHref && tocEntry) {
     const tocXml = await tocEntry.async('text');
     tocMap = parseTocDocument(tocXml, opf.tocIsNav, getParentDir(opf.tocHref));
@@ -562,12 +582,17 @@ export async function parseEpubFile(
   // 1. Extract all image resources referenced in manifest
   const imageUrlByPath: Record<string, string> = {};
   const imageAssetsMap: Record<string, BookImageAsset> = {};
-  const cssImageCache: Record<string, string> = {};
+  const cssImageState: CssInlineImageState = {
+    cache: {},
+    entryCount: 0,
+    totalChars: 0,
+    mergedMap: null,
+  };
   let extractedImgCount = 0;
 
   for (const item of Object.values(opf.manifestById)) {
     if (item.mediaType.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(item.href)) {
-      const zipFile = findZipEntry(zip, item.href);
+      const zipFile = findZipEntry(zip, item.href, zipIndex);
       if (zipFile) {
         const imgBuf = await zipFile.async('arraybuffer');
         const mime = item.mediaType || inferMimeType(item.href);
@@ -634,7 +659,7 @@ export async function parseEpubFile(
       item.mediaType.includes('font') ||
       /\.(ttf|otf|woff2?|eot)$/i.test(item.href)
     ) {
-      const zipFile = findZipEntry(zip, item.href);
+      const zipFile = findZipEntry(zip, item.href, zipIndex);
       if (zipFile) {
         const fontBuf = await zipFile.async('arraybuffer');
         if (isValidFontBinary(new Uint8Array(fontBuf))) {
@@ -672,7 +697,7 @@ export async function parseEpubFile(
   let hasEmbeddedFontFace = false;
   for (const item of Object.values(opf.manifestById)) {
     if (item.mediaType === 'text/css' || /\.css$/i.test(item.href)) {
-      const zipFile = findZipEntry(zip, item.href);
+      const zipFile = findZipEntry(zip, item.href, zipIndex);
       if (zipFile) {
         const rawCss = await zipFile.async('text');
         const cssBaseDir = getParentDir(item.href);
@@ -683,7 +708,7 @@ export async function parseEpubFile(
               cssBaseDir,
               imageAssetsMap,
               imageUrlByPath,
-              cssImageCache
+              cssImageState
             );
         const { css, fontFamilies, hasEmbeddedFontFace: cssHasEmbedded } = sanitizeAndScopeEpubCss(
           rawCss,
@@ -706,7 +731,7 @@ export async function parseEpubFile(
     const spineId = opf.spineIds[i];
     const manifestItem = opf.manifestById[spineId];
     if (!manifestItem) continue;
-    const chapterFile = findZipEntry(zip, manifestItem.href);
+    const chapterFile = findZipEntry(zip, manifestItem.href, zipIndex);
     if (!chapterFile) continue;
 
     const rawHtml = await chapterFile.async('text');
@@ -726,7 +751,7 @@ export async function parseEpubFile(
             chapterBaseDir,
             imageAssetsMap,
             imageUrlByPath,
-            cssImageCache
+            cssImageState
           );
       const { css, fontFamilies, hasEmbeddedFontFace: inlineHasEmbedded } = sanitizeAndScopeEpubCss(
         extractedStyleCss,

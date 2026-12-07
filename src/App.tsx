@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AnnotationItem,
   BookBackupPayload,
@@ -18,7 +18,6 @@ import {
 } from './types/bookflow';
 import { DEFAULT_READER_SETTINGS } from './utils/themes';
 import { buildUiThemeCssVars, resolveUiTheme } from './utils/uiThemes';
-import { parseEpubFile } from './utils/epubParser';
 import { exportBlobFile } from './utils/fileExport';
 import {
   clearPendingBookOpen,
@@ -60,8 +59,11 @@ import { setNativeBarsStyle, setNativeBarsVisibility } from './utils/systemBars'
 import { ttsBridge } from './utils/ttsEngine';
 import { BookshelfView } from './components/BookshelfView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ReaderView } from './components/ReaderView';
-import { SettingsTabId } from './components/ReaderSettingsSheet';
+import type { SettingsTabId } from './components/ReaderSettingsSheet';
+
+const ReaderView = lazy(() =>
+  import('./components/ReaderView').then((m) => ({ default: m.ReaderView }))
+);
 
 const formatMb = (bytes: number) =>
   `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
@@ -191,58 +193,91 @@ export default function App() {
     }
   }, []);
 
+  const appToastTimerRef = useRef<number | null>(null);
+  const showAppToast = useCallback((message: string, durationMs = 2600) => {
+    setAppToast(message);
+    if (appToastTimerRef.current !== null) {
+      window.clearTimeout(appToastTimerRef.current);
+    }
+    appToastTimerRef.current = window.setTimeout(() => {
+      appToastTimerRef.current = null;
+      setAppToast(null);
+    }, durationMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (appToastTimerRef.current !== null) {
+        window.clearTimeout(appToastTimerRef.current);
+        appToastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // Bootstrap offline DB (purge legacy bundled samples while keeping user EPUBs intact)
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const crashedBookId = consumePendingBookCrashId();
-      const initialBooks = await listBooks();
-      const legacySamples = initialBooks.filter(
-        (b) => b.isSample || b.id === 'sample_midnight_lane' || b.id === 'sample_glass_observatory'
-      );
-      if (legacySamples.length > 0) {
-        await Promise.all(legacySamples.map((b) => deleteBookAndAssets(b.id)));
-      }
-      const [loadedBooks, loadedProgress, loadedStats, loadedSettings] = await Promise.all([
-        legacySamples.length > 0 ? listBooks() : Promise.resolve(initialBooks),
-        getAllProgress(),
-        getAllBookStats(),
-        getReaderSettings(),
-      ]);
-      if (cancelled) return;
-      setBooks(loadedBooks);
-      setProgressMap(loadedProgress);
-      setStatsMap(loadedStats);
-      setSettings(loadedSettings);
-      setIsReady(true);
-
-      const params = new URLSearchParams(window.location.search);
-      const queryOpenId = params.get('openBookId');
-      const openLibraryOnly = params.get('view') === 'library';
-      const pendingNative = await ttsBridge.getPendingLaunchTarget();
-      const hasExplicitTarget = Boolean(queryOpenId || pendingNative.bookId);
-
-      if (crashedBookId && !hasExplicitTarget && !openLibraryOnly) {
-        const crashedBook = loadedBooks.find((b) => b.id === crashedBookId);
-        setImportError(
-          `"${crashedBook?.title || 'The previous book'}" closed unexpectedly while opening. Returned to your library so you can pick another book or re-import it.`
+      try {
+        const crashedBookId = consumePendingBookCrashId();
+        const initialBooks = await listBooks();
+        const legacySamples = initialBooks.filter(
+          (b) => b.isSample || b.id === 'sample_midnight_lane' || b.id === 'sample_glass_observatory'
         );
-      }
+        if (legacySamples.length > 0) {
+          await Promise.all(legacySamples.map((b) => deleteBookAndAssets(b.id)));
+        }
+        const [loadedBooks, loadedProgress, loadedStats, loadedSettings] = await Promise.all([
+          legacySamples.length > 0 ? listBooks() : Promise.resolve(initialBooks),
+          getAllProgress(),
+          getAllBookStats(),
+          getReaderSettings(),
+        ]);
+        if (cancelled) return;
+        setBooks(loadedBooks);
+        setProgressMap(loadedProgress);
+        setStatsMap(loadedStats);
+        setSettings(loadedSettings);
+        setIsReady(true);
 
-      const targetBook = resolveStartupBookTarget({
-        books: loadedBooks,
-        queryOpenBookId: queryOpenId,
-        nativeOpenBookId: pendingNative.bookId,
-        openLibraryOnly: openLibraryOnly || (Boolean(crashedBookId) && !hasExplicitTarget),
-        skipBookId: hasExplicitTarget ? null : crashedBookId,
-      });
-      if (pendingNative.openTtsSettings) {
-        setPendingSettingsTab('tts');
-      }
-      if (targetBook) {
-        await openBook(targetBook);
-      } else if (pendingNative.openTtsSettings && !crashedBookId && loadedBooks[0]) {
-        await openBook(loadedBooks[0]);
+        const params = new URLSearchParams(window.location.search);
+        const queryOpenId = params.get('openBookId');
+        const openLibraryOnly = params.get('view') === 'library';
+        const pendingNative = await ttsBridge.getPendingLaunchTarget().catch(() => ({
+          bookId: null,
+          openTtsSettings: false,
+        }));
+        if (cancelled) return;
+        const hasExplicitTarget = Boolean(queryOpenId || pendingNative.bookId);
+
+        if (crashedBookId && !hasExplicitTarget && !openLibraryOnly) {
+          const crashedBook = loadedBooks.find((b) => b.id === crashedBookId);
+          setImportError(
+            `"${crashedBook?.title || 'The previous book'}" closed unexpectedly while opening. Returned to your library so you can pick another book or re-import it.`
+          );
+        }
+
+        const targetBook = resolveStartupBookTarget({
+          books: loadedBooks,
+          queryOpenBookId: queryOpenId,
+          nativeOpenBookId: pendingNative.bookId,
+          openLibraryOnly: openLibraryOnly || (Boolean(crashedBookId) && !hasExplicitTarget),
+          skipBookId: hasExplicitTarget ? null : crashedBookId,
+        });
+        if (pendingNative.openTtsSettings) {
+          setPendingSettingsTab('tts');
+        }
+        if (targetBook) {
+          await openBook(targetBook);
+        } else if (pendingNative.openTtsSettings && !crashedBookId && loadedBooks[0]) {
+          await openBook(loadedBooks[0]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '';
+          setImportError(msg || 'Failed to load offline library storage.');
+          setIsReady(true);
+        }
       }
     })();
     return () => {
@@ -293,7 +328,10 @@ export default function App() {
       // and image metadata are all eligible for GC before opening ReaderView.
       const bookToSave = await (async (): Promise<BookRecord> => {
         const parsed = await (async () => {
-          const buffer = await file.arrayBuffer();
+          const [{ parseEpubFile }, buffer] = await Promise.all([
+            import('./utils/epubParser'),
+            file.arrayBuffer(),
+          ]);
           return parseEpubFile(buffer, file.name, {
             inlineChapterImages: false,
             onImageAsset: async (asset) => {
@@ -364,8 +402,7 @@ export default function App() {
     setProgressMap(updatedProgress);
     setStatsMap(updatedStats);
     if (targetBook) {
-      setAppToast(`Removed "${targetBook.title}" from library`);
-      window.setTimeout(() => setAppToast(null), 2600);
+      showAppToast(`Removed "${targetBook.title}" from library`, 2600);
     }
   };
 
@@ -448,11 +485,10 @@ export default function App() {
         blob,
         title: 'BookFlow Library Backup',
       });
-      setAppToast(res.message);
+      showAppToast(res.message, 3200);
     } catch {
-      setAppToast('Unable to export backup JSON.');
+      showAppToast('Unable to export backup JSON.', 3200);
     }
-    window.setTimeout(() => setAppToast(null), 3200);
   };
 
   const handleImportBackup = async (file: File) => {
@@ -468,8 +504,7 @@ export default function App() {
       setProgressMap(updatedProgress);
       setStatsMap(updatedStats);
       setSettings(updatedSettings);
-      setAppToast('Backup restored');
-      window.setTimeout(() => setAppToast(null), 2000);
+      showAppToast('Backup restored', 2000);
     } catch {
       setImportError('Invalid BookFlow backup JSON file.');
     }
@@ -510,32 +545,40 @@ export default function App() {
             void handleReturnToLibrary();
           }}
         >
-          <ReaderView
-            key={activeBook.id}
-            book={activeBook}
-            chapters={activeChapters}
-            images={activeImages}
-            initialProgress={progressMap[activeBook.id]}
-            stats={statsMap[activeBook.id]}
-            annotations={activeAnnotations}
-            bookmarks={activeBookmarks}
-            glossaryRules={activeGlossary}
-            settings={settings}
-            initialSettingsTab={pendingSettingsTab}
-            onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
-            onSaveProgress={handleSaveProgress}
-            onUpdateBook={handleUpdateBook}
-            onUpdateStats={handleUpdateStats}
-            onSaveAnnotation={handleSaveAnnotation}
-            onDeleteAnnotation={handleDeleteAnnotation}
-            onSaveBookmark={handleSaveBookmark}
-            onDeleteBookmark={handleDeleteBookmark}
-            onSaveGlossaryRule={handleSaveGlossaryRule}
-            onDeleteGlossaryRule={handleDeleteGlossaryRule}
-            onUpdateSettings={handleUpdateSettings}
-            onRemoveBook={handleDeleteBook}
-            onBackToLibrary={handleReturnToLibrary}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-screen bf-ui-bg bf-ui-muted flex items-center justify-center text-sm">
+                Opening book...
+              </div>
+            }
+          >
+            <ReaderView
+              key={activeBook.id}
+              book={activeBook}
+              chapters={activeChapters}
+              images={activeImages}
+              initialProgress={progressMap[activeBook.id]}
+              stats={statsMap[activeBook.id]}
+              annotations={activeAnnotations}
+              bookmarks={activeBookmarks}
+              glossaryRules={activeGlossary}
+              settings={settings}
+              initialSettingsTab={pendingSettingsTab}
+              onConsumeInitialSettingsTab={() => setPendingSettingsTab(null)}
+              onSaveProgress={handleSaveProgress}
+              onUpdateBook={handleUpdateBook}
+              onUpdateStats={handleUpdateStats}
+              onSaveAnnotation={handleSaveAnnotation}
+              onDeleteAnnotation={handleDeleteAnnotation}
+              onSaveBookmark={handleSaveBookmark}
+              onDeleteBookmark={handleDeleteBookmark}
+              onSaveGlossaryRule={handleSaveGlossaryRule}
+              onDeleteGlossaryRule={handleDeleteGlossaryRule}
+              onUpdateSettings={handleUpdateSettings}
+              onRemoveBook={handleDeleteBook}
+              onBackToLibrary={handleReturnToLibrary}
+            />
+          </Suspense>
         </ErrorBoundary>
       ) : (
         <BookshelfView

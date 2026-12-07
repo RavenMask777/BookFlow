@@ -52,7 +52,7 @@ interface ActiveTurnState {
   isAnimating: boolean;
 }
 
-export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
+export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = React.memo(({
   currentChapterHtml,
   prevChapterHtml,
   nextChapterHtml,
@@ -97,6 +97,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
 
   // Refs for smooth 60fps rAF completion / spring-back & gesture tracking
   const rafRef = useRef<number | null>(null);
+  const edgeSwipeRafRef = useRef<number | null>(null);
+  const edgeHudTimerRef = useRef<number | null>(null);
   const tapTimerRef = useRef<number | null>(null);
   const lastTapTimeRef = useRef<number>(0);
   const chromeDismissedAtRef = useRef<number>(0);
@@ -107,6 +109,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     targetPageIndex: number;
     targetKind: ActiveTurnState['targetKind'];
   } | null>(null);
+  const livePageRef = useRef({ chapterIndex, pagedPageIndex });
+  livePageRef.current = { chapterIndex, pagedPageIndex };
   const triggerAnimatedTurnRef = useRef<(dir: 'next' | 'prev', fingerYRatio?: number) => void>(() => {});
 
   const gestureRef = useRef<{
@@ -295,29 +299,40 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (edgeSwipeRafRef.current) cancelAnimationFrame(edgeSwipeRafRef.current);
+      if (edgeHudTimerRef.current) window.clearTimeout(edgeHudTimerRef.current);
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
     };
   }, []);
 
   const canTurnDirection = useCallback(
-    (dir: 'next' | 'prev'): {
+    (
+      dir: 'next' | 'prev',
+      curPageOverride?: number,
+      curChapterOverride?: number
+    ): {
       allowed: boolean;
       targetKind: 'same-chapter' | 'next-chapter' | 'prev-chapter';
       targetPageIndex: number;
     } => {
+      const curPage = curPageOverride ?? pagedPageIndex;
+      const curCh = curChapterOverride ?? chapterIndex;
+      if (curCh !== chapterIndex) {
+        return { allowed: false, targetKind: 'same-chapter', targetPageIndex: curPage };
+      }
       if (dir === 'next') {
-        if (pagedPageIndex + 1 < pagedTotalPages) {
-          return { allowed: true, targetKind: 'same-chapter', targetPageIndex: pagedPageIndex + 1 };
+        if (curPage + 1 < pagedTotalPages) {
+          return { allowed: true, targetKind: 'same-chapter', targetPageIndex: curPage + 1 };
         }
-        if (chapterIndex + 1 < totalChapters && nextChapterHtml) {
+        if (curCh + 1 < totalChapters && nextChapterHtml) {
           return { allowed: true, targetKind: 'next-chapter', targetPageIndex: 0 };
         }
-        return { allowed: false, targetKind: 'same-chapter', targetPageIndex: pagedPageIndex };
+        return { allowed: false, targetKind: 'same-chapter', targetPageIndex: curPage };
       } else {
-        if (pagedPageIndex > 0) {
-          return { allowed: true, targetKind: 'same-chapter', targetPageIndex: pagedPageIndex - 1 };
+        if (curPage > 0) {
+          return { allowed: true, targetKind: 'same-chapter', targetPageIndex: curPage - 1 };
         }
-        if (chapterIndex > 0 && prevChapterHtml) {
+        if (curCh > 0 && prevChapterHtml) {
           return {
             allowed: true,
             targetKind: 'prev-chapter',
@@ -338,6 +353,32 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     ]
   );
 
+  const flushPendingTurnCommit = useCallback((): {
+    chapterIndex: number;
+    pagedPageIndex: number;
+  } => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingCommitRef.current?.commit) {
+      const { targetPageIndex, targetKind } = pendingCommitRef.current;
+      pendingCommitRef.current = null;
+      setActiveTurn(null);
+      const delta: -1 | 0 | 1 =
+        targetKind === 'next-chapter' ? 1 : targetKind === 'prev-chapter' ? -1 : 0;
+      const nextLive = {
+        chapterIndex: livePageRef.current.chapterIndex + delta,
+        pagedPageIndex: targetPageIndex,
+      };
+      livePageRef.current = nextLive;
+      onCommitPageChange(targetPageIndex, delta);
+      return nextLive;
+    }
+    pendingCommitRef.current = null;
+    return livePageRef.current;
+  }, [onCommitPageChange]);
+
   // Smooth rAF animation from current progress -> 1 (commit) or 0 (spring back)
   const animateTurnTo = useCallback(
     (turn: ActiveTurnState, commit: boolean) => {
@@ -349,6 +390,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         if (commit) {
           const delta: -1 | 0 | 1 =
             turn.targetKind === 'next-chapter' ? 1 : turn.targetKind === 'prev-chapter' ? -1 : 0;
+          livePageRef.current = {
+            chapterIndex: livePageRef.current.chapterIndex + delta,
+            pagedPageIndex: turn.targetPageIndex,
+          };
           onCommitPageChange(turn.targetPageIndex, delta);
         }
         return;
@@ -387,6 +432,10 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
           if (commit) {
             const delta: -1 | 0 | 1 =
               turn.targetKind === 'next-chapter' ? 1 : turn.targetKind === 'prev-chapter' ? -1 : 0;
+            livePageRef.current = {
+              chapterIndex: livePageRef.current.chapterIndex + delta,
+              pagedPageIndex: turn.targetPageIndex,
+            };
             onCommitPageChange(turn.targetPageIndex, delta);
           }
         }
@@ -400,7 +449,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
   // Trigger an animated page turn from a tap or keyboard shortcut
   const triggerAnimatedTurn = useCallback(
     (dir: 'next' | 'prev', fingerYRatio = 0.56) => {
-      const target = canTurnDirection(dir);
+      const latestPos = flushPendingTurnCommit();
+      const target = canTurnDirection(dir, latestPos.pagedPageIndex, latestPos.chapterIndex);
       if (!target.allowed) return;
       const initialTurn: ActiveTurnState = {
         direction: dir,
@@ -413,7 +463,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       setActiveTurn(initialTurn);
       animateTurnTo(initialTurn, true);
     },
-    [canTurnDirection, animateTurnTo]
+    [flushPendingTurnCommit, canTurnDirection, animateTurnTo]
   );
   triggerAnimatedTurnRef.current = triggerAnimatedTurn;
 
@@ -449,18 +499,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     }
 
     if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      if (pendingCommitRef.current?.commit) {
-        const { targetPageIndex, targetKind } = pendingCommitRef.current;
-        pendingCommitRef.current = null;
-        setActiveTurn(null);
-        const delta: -1 | 0 | 1 =
-          targetKind === 'next-chapter' ? 1 : targetKind === 'prev-chapter' ? -1 : 0;
-        onCommitPageChange(targetPageIndex, delta);
-      } else {
-        pendingCommitRef.current = null;
-      }
+      flushPendingTurnCommit();
     }
 
     const now = performance.now();
@@ -524,8 +563,13 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     if (g.mode === 'edge-left') {
       const deltaY = g.startY - e.clientY;
       const nextDim = Math.max(0, Math.min(70, Math.round(g.edgeStartValue - deltaY * 0.25)));
-      onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
-      onEdgeSwipeUpdate(`Brightness: ${100 - nextDim}%`);
+      if (edgeSwipeRafRef.current === null) {
+        edgeSwipeRafRef.current = requestAnimationFrame(() => {
+          edgeSwipeRafRef.current = null;
+          onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
+          onEdgeSwipeUpdate(`Brightness: ${100 - nextDim}%`);
+        });
+      }
       return;
     }
 
@@ -535,8 +579,13 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
         10,
         Math.min(36, Math.round(g.edgeStartValue + deltaY * 0.04))
       );
-      onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
-      onEdgeSwipeUpdate(`Font Size: ${nextSize}`);
+      if (edgeSwipeRafRef.current === null) {
+        edgeSwipeRafRef.current = requestAnimationFrame(() => {
+          edgeSwipeRafRef.current = null;
+          onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
+          onEdgeSwipeUpdate(`Font Size: ${nextSize}`);
+        });
+      }
       return;
     }
 
@@ -571,7 +620,13 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
     g.active = false;
 
     if (g.mode === 'edge-left' || g.mode === 'edge-right') {
-      window.setTimeout(() => onEdgeSwipeUpdate(null), 900);
+      if (edgeHudTimerRef.current !== null) {
+        window.clearTimeout(edgeHudTimerRef.current);
+      }
+      edgeHudTimerRef.current = window.setTimeout(() => {
+        edgeHudTimerRef.current = null;
+        onEdgeSwipeUpdate(null);
+      }, 900);
       return;
     }
 
@@ -1069,4 +1124,4 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = ({
       )}
     </div>
   );
-};
+});

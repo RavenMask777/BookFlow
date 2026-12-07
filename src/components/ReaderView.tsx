@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -52,6 +52,7 @@ import {
   isSafeImageUrl,
   isTiledTexturePreset,
   resolveTapZoneAction,
+  sanitizeHexColor,
 } from '../utils/readerFeatures';
 import { resolveEpubInternalLink, ResolvedFootnotePopup } from '../utils/footnoteEngine';
 import { processChapterHtmlImages } from '../utils/imageProcessor';
@@ -82,16 +83,30 @@ import { SelectionContextMenu, SelectionState } from './SelectionContextMenu';
 import { NoteDialog } from './NoteDialog';
 import { TermPopoverCard } from './TermPopoverCard';
 import { FootnotePopupCard } from './FootnotePopupCard';
-import { ReaderSettingsSheet, SettingsTabId } from './ReaderSettingsSheet';
-import { TocAndNotesDrawer } from './TocAndNotesDrawer';
-import { GlossaryDrawer } from './GlossaryDrawer';
-import { ImageGalleryModal } from './ImageGalleryModal';
-import { QuoteShareModal } from './QuoteShareModal';
-import { BookInfoModal } from './BookInfoModal';
+import type { SettingsTabId } from './ReaderSettingsSheet';
 import { InteractivePagedReader } from './InteractivePagedReader';
 import { RemoveBookModal } from './RemoveBookModal';
 import { TtsPlaybackPanel } from './TtsPlaybackPanel';
 import { useTtsSession } from '../hooks/useTtsSession';
+
+const ReaderSettingsSheet = lazy(() =>
+  import('./ReaderSettingsSheet').then((m) => ({ default: m.ReaderSettingsSheet }))
+);
+const TocAndNotesDrawer = lazy(() =>
+  import('./TocAndNotesDrawer').then((m) => ({ default: m.TocAndNotesDrawer }))
+);
+const GlossaryDrawer = lazy(() =>
+  import('./GlossaryDrawer').then((m) => ({ default: m.GlossaryDrawer }))
+);
+const ImageGalleryModal = lazy(() =>
+  import('./ImageGalleryModal').then((m) => ({ default: m.ImageGalleryModal }))
+);
+const QuoteShareModal = lazy(() =>
+  import('./QuoteShareModal').then((m) => ({ default: m.QuoteShareModal }))
+);
+const BookInfoModal = lazy(() =>
+  import('./BookInfoModal').then((m) => ({ default: m.BookInfoModal }))
+);
 
 interface ReaderViewProps {
   book: BookRecord;
@@ -218,7 +233,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [quoteToShare, setQuoteToShare] = useState<string | null>(null);
   const [showSearchBar, setShowSearchBar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const edgeHudTimerRef = useRef<number | null>(null);
+  const chapterLoadTimerRef = useRef<number | null>(null);
+  const verticalScrollRafRef = useRef<number | null>(null);
+  const progressSaveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!showSearchBar || !searchQuery.trim()) {
+      setDebouncedSearchQuery('');
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, [searchQuery, showSearchBar]);
 
   // User manual scroll timestamp so TTS follow-along auto-scroll pauses briefly after manual scrolling
   const lastManualScrollAtRef = useRef<number>(0);
@@ -287,8 +319,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   );
   const pendingPagedTimerRef = useRef<number | null>(null);
   const prevReadingModeRef = useRef(settings.readingMode);
+  const latestChapterIndexRef = useRef(chapterIndex);
+  latestChapterIndexRef.current = chapterIndex;
   const latestScrollRatioRef = useRef(scrollRatio);
-  latestScrollRatioRef.current = scrollRatio;
   const latestPagedPageIndexRef = useRef(pagedPageIndex);
   latestPagedPageIndexRef.current = pagedPageIndex;
   const latestPagedTotalPagesRef = useRef(pagedTotalPages);
@@ -318,6 +351,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     } else {
       pendingPagedRatioRef.current = null;
       const ratio = curPagedTotal <= 1 ? 0 : curPagedIdx / Math.max(1, curPagedTotal - 1);
+      latestScrollRatioRef.current = ratio;
       setScrollRatio(ratio);
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -450,7 +484,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    window.setTimeout(() => setToastMessage((cur) => (cur === msg ? null : cur)), 2000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMessage((cur) => (cur === msg ? null : cur));
+    }, 2000);
   }, []);
 
   // Clock update for Mini Status Bar
@@ -550,11 +590,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     autoScrollPlaying,
   ]);
 
-  // Exit fullscreen & clear wheel timers cleanly when leaving the reader
+  // Exit fullscreen & clear timers/rAFs cleanly when leaving the reader
   useEffect(() => {
     return () => {
-      if (wheelTimeoutRef.current) {
+      if (wheelTimeoutRef.current !== null) {
         window.clearTimeout(wheelTimeoutRef.current);
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (edgeHudTimerRef.current !== null) {
+        window.clearTimeout(edgeHudTimerRef.current);
+      }
+      if (chapterLoadTimerRef.current !== null) {
+        window.clearTimeout(chapterLoadTimerRef.current);
+      }
+      if (pendingPagedTimerRef.current !== null) {
+        window.clearTimeout(pendingPagedTimerRef.current);
+      }
+      if (verticalScrollRafRef.current !== null) {
+        cancelAnimationFrame(verticalScrollRafRef.current);
       }
       if (document.fullscreenElement) {
         exitFullscreen();
@@ -743,9 +798,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       didRestoreInitialScrollRef.current = true;
       return;
     }
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (didRestoreInitialScrollRef.current || userScrolledInitialRef.current) return;
+    let cancelled = false;
+    let raf2 = 0;
+    let raf3 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled || didRestoreInitialScrollRef.current || userScrolledInitialRef.current) return;
         const container = scrollContainerRef.current;
         if (!container) return;
         const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
@@ -753,13 +811,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           programmaticScrollRef.current = true;
           container.scrollTop = targetRatio * maxScroll;
           didRestoreInitialScrollRef.current = true;
-          requestAnimationFrame(() => {
+          raf3 = requestAnimationFrame(() => {
             programmaticScrollRef.current = false;
           });
         }
       });
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      if (raf3) cancelAnimationFrame(raf3);
+    };
   }, [
     book.id,
     settings.readingMode,
@@ -859,9 +922,49 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     [chapterIndex, chapters.length, effectiveRatio, chapterWordCounts]
   );
 
-  // Persist reading progress
+  const buildLiveProgressPayload = useCallback((): ReadingProgress => {
+    const mode = latestSettingsRef.current.readingMode;
+    const chIdx = latestChapterIndexRef.current;
+    const pIdx = latestPagedPageIndexRef.current;
+    const pTotal = latestPagedTotalPagesRef.current;
+    const ratio =
+      mode === 'paged'
+        ? pTotal <= 1
+          ? 0
+          : pIdx / Math.max(1, pTotal - 1)
+        : latestScrollRatioRef.current;
+    const metrics = calculateChapterAndOverallProgress(
+      chIdx,
+      chapters.length,
+      ratio,
+      chapterWordCounts
+    );
+    return {
+      bookId: book.id,
+      chapterIndex: chIdx,
+      scrollRatio: ratio,
+      pageIndex: mode === 'paged' ? pIdx + 1 : metrics.chapterPage,
+      totalPagesInChapter: mode === 'paged' ? pTotal : metrics.totalChapterPages,
+      overallPercent: metrics.overallPercent,
+      updatedAt: Date.now(),
+    };
+  }, [book.id, chapters.length, chapterWordCounts]);
+
+  const flushProgressNow = useCallback(() => {
+    if (progressSaveTimerRef.current !== null) {
+      window.clearTimeout(progressSaveTimerRef.current);
+      progressSaveTimerRef.current = null;
+    }
+    onSaveProgress(buildLiveProgressPayload());
+  }, [buildLiveProgressPayload, onSaveProgress]);
+
+  // Persist reading progress (debounced during active scroll/page turns + immediate flush on exit/background)
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    if (progressSaveTimerRef.current !== null) {
+      window.clearTimeout(progressSaveTimerRef.current);
+    }
+    progressSaveTimerRef.current = window.setTimeout(() => {
+      progressSaveTimerRef.current = null;
       onSaveProgress({
         bookId: book.id,
         chapterIndex,
@@ -878,7 +981,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         updatedAt: Date.now(),
       });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (progressSaveTimerRef.current !== null) {
+        window.clearTimeout(progressSaveTimerRef.current);
+        progressSaveTimerRef.current = null;
+      }
+    };
   }, [
     book.id,
     chapterIndex,
@@ -889,6 +997,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     settings.readingMode,
     onSaveProgress,
   ]);
+
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') {
+        flushProgressNow();
+      }
+    };
+    window.addEventListener('pagehide', flushProgressNow);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('pagehide', flushProgressNow);
+      document.removeEventListener('visibilitychange', onHidden);
+      flushProgressNow();
+    };
+  }, [flushProgressNow]);
+
+  const handleBackClick = useCallback(() => {
+    flushProgressNow();
+    onBackToLibrary();
+  }, [flushProgressNow, onBackToLibrary]);
 
   const jumpToChapter = useCallback(
     (
@@ -902,6 +1030,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       setPopoverState(null);
       setFootnotePopup(null);
       setChapterIndex(clamped);
+      latestScrollRatioRef.current = targetScrollRatio;
       setScrollRatio(targetScrollRatio);
       if (fragmentId || annotationId) {
         pendingPagedRatioRef.current = null;
@@ -933,7 +1062,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             if (scrollContainerRef.current) {
               const el = scrollContainerRef.current;
               const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+              programmaticScrollRef.current = true;
               el.scrollTop = targetScrollRatio * maxScroll;
+              requestAnimationFrame(() => {
+                programmaticScrollRef.current = false;
+              });
             }
           });
         });
@@ -1021,7 +1154,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         return;
       }
       setIsLoadingChapter(true);
-      window.setTimeout(() => {
+      if (chapterLoadTimerRef.current !== null) {
+        window.clearTimeout(chapterLoadTimerRef.current);
+      }
+      chapterLoadTimerRef.current = window.setTimeout(() => {
+        chapterLoadTimerRef.current = null;
         jumpToChapter(targetIdx, dir === 'prev' ? 0.92 : 0);
         setIsLoadingChapter(false);
         setPullDirection(null);
@@ -1104,7 +1241,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const handleTouchEnd = () => {
     if (edgeSwipeRef.current) {
       edgeSwipeRef.current = null;
-      window.setTimeout(() => setEdgeGestureHud(null), 900);
+      if (edgeHudTimerRef.current !== null) {
+        window.clearTimeout(edgeHudTimerRef.current);
+      }
+      edgeHudTimerRef.current = window.setTimeout(() => {
+        edgeHudTimerRef.current = null;
+        setEdgeGestureHud(null);
+      }, 900);
       return;
     }
     if (settings.readingMode !== 'vertical') return;
@@ -1618,7 +1761,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   useEffect(() => {
     const containers = [
       proseRef.current,
-      document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null,
+      settings.readingMode === 'paged'
+        ? (document.querySelector('[data-testid="active-paged-prose"]') as HTMLElement | null)
+        : null,
     ].filter(Boolean) as HTMLElement[];
 
     for (const c of containers) {
@@ -1750,10 +1895,52 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     );
   }, [selectionState, annotations, chapterIndex]);
 
-  const searchMatches = useMemo(
-    () => searchChapters(chapters, searchQuery, glossaryRules),
-    [chapters, searchQuery, glossaryRules]
+  const handleCommitPagedChange = useCallback(
+    (nextPageIndex: number, chapterDelta: -1 | 0 | 1) => {
+      pendingPagedRatioRef.current = null;
+      setSelectionState(null);
+      setPopoverState(null);
+      setFootnotePopup(null);
+      if (chapterDelta === 0) {
+        setPagedPageIndex(nextPageIndex);
+      } else {
+        const curIdx = latestChapterIndexRef.current;
+        const targetChapter = Math.min(Math.max(0, curIdx + chapterDelta), chapters.length - 1);
+        setChapterIndex(targetChapter);
+        setPagedPageIndex(nextPageIndex);
+        latestScrollRatioRef.current = 0;
+        setScrollRatio(0);
+      }
+    },
+    [chapters.length]
   );
+
+  const handleToggleChromeFromPaged = useCallback(() => {
+    setShowOverflowMenu(false);
+    setShowChrome((prev) => !prev);
+  }, []);
+
+  const handleDismissChromeFromPaged = useCallback(() => {
+    setShowOverflowMenu(false);
+    setShowChrome(false);
+  }, []);
+
+  const isAnyModalOpen = Boolean(
+    noteDialogState ||
+      footnotePopup ||
+      showSettingsSheet ||
+      showTocDrawer ||
+      showGlossaryDrawer ||
+      showGalleryModal ||
+      showBookInfoModal ||
+      quoteToShare ||
+      showSearchBar
+  );
+
+  const searchMatches = useMemo(() => {
+    if (!showSearchBar || debouncedSearchQuery.trim().length < 2) return [];
+    return searchChapters(chapters, debouncedSearchQuery, glossaryRules);
+  }, [showSearchBar, chapters, debouncedSearchQuery, glossaryRules]);
 
   const bookHasEmbeddedFonts = useMemo(() => bookHasRealEmbeddedFonts(book), [book]);
   const fontResolution = useMemo(
@@ -1942,7 +2129,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       {customFontCss && <style>{customFontCss}</style>}
       {runtimeEmbeddedCss && <style>{runtimeEmbeddedCss}</style>}
       {settings.overrideBookColor && (
-        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${activeTheme.textColor} !important; } .bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color *:not(.bf-anno-span):not(.bf-tts-seg) { background-color: transparent !important; }`}</style>
+        <style>{`.bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color * { color: ${sanitizeHexColor(activeTheme.textColor, '#e2e8f0')} !important; } .bookflow-reader-prose.bf-override-color, .bookflow-reader-prose.bf-override-color *:not(.bf-anno-span):not(.bf-tts-seg) { background-color: transparent !important; }`}</style>
       )}
 
       {/* Independent Background Texture / Custom Image Layer with Configurable Opacity & Blur */}
@@ -1990,7 +2177,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             <button
               type="button"
               aria-label="Back to library"
-              onClick={onBackToLibrary}
+              onClick={handleBackClick}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/10 dark:hover:bg-white/10"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -2190,7 +2377,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               }
               const el = e.currentTarget;
               const max = Math.max(1, el.scrollHeight - el.clientHeight);
-              setScrollRatio(Math.min(1, Math.max(0, el.scrollTop / max)));
+              const nextRatio = Math.min(1, Math.max(0, el.scrollTop / max));
+              latestScrollRatioRef.current = nextRatio;
+              if (verticalScrollRafRef.current === null) {
+                verticalScrollRafRef.current = requestAnimationFrame(() => {
+                  verticalScrollRafRef.current = null;
+                  const latest = latestScrollRatioRef.current;
+                  setScrollRatio((cur) =>
+                    latest === 0 || latest === 1 || Math.abs(cur - latest) >= 0.0005 ? latest : cur
+                  );
+                });
+              }
             }}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
@@ -2313,48 +2510,16 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           fontReadyTick={fontReadyTick}
           textureClass={textureClass}
           showChrome={showChrome}
-          isModalOpen={Boolean(
-            noteDialogState ||
-              footnotePopup ||
-              showSettingsSheet ||
-              showTocDrawer ||
-              showGlossaryDrawer ||
-              showGalleryModal ||
-              showBookInfoModal ||
-              quoteToShare ||
-              showSearchBar
-          )}
+          isModalOpen={isAnyModalOpen}
           onPagedTotalPagesChange={handlePagedTotalPagesChange}
-          onCommitPageChange={(nextPageIndex, chapterDelta) => {
-            pendingPagedRatioRef.current = null;
-            setSelectionState(null);
-            setPopoverState(null);
-            setFootnotePopup(null);
-            if (chapterDelta === 0) {
-              setPagedPageIndex(nextPageIndex);
-            } else {
-              const targetChapter = Math.min(
-                Math.max(0, chapterIndex + chapterDelta),
-                chapters.length - 1
-              );
-              setChapterIndex(targetChapter);
-              setPagedPageIndex(nextPageIndex);
-              setScrollRatio(0);
-            }
-          }}
-          onToggleChrome={() => {
-            setShowOverflowMenu(false);
-            setShowChrome((prev) => !prev);
-          }}
-          onDismissChrome={() => {
-            setShowOverflowMenu(false);
-            setShowChrome(false);
-          }}
+          onCommitPageChange={handleCommitPagedChange}
+          onToggleChrome={handleToggleChromeFromPaged}
+          onDismissChrome={handleDismissChromeFromPaged}
           onTapAnnotation={handleTapAnnotationById}
           onTapLink={handleChapterLinkClick}
-          onUpdateRulerY={(y) => setRulerYPercent(y)}
+          onUpdateRulerY={setRulerYPercent}
           onInspectSelection={inspectSelectionImmediate}
-          onEdgeSwipeUpdate={(hud) => setEdgeGestureHud(hud)}
+          onEdgeSwipeUpdate={setEdgeGestureHud}
           onUpdateSettings={onUpdateSettings}
           onExecuteTapAction={executeTapZoneAction}
         />
@@ -2749,100 +2914,102 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         />
       )}
 
-      {/* Split Live-Preview Visual Options & Theme Studio */}
-      {showSettingsSheet && (
-        <ReaderSettingsSheet
-          settings={settings}
-          bookEpubFonts={book.epubFontFamilies || []}
-          bookHasEmbeddedFonts={bookHasEmbeddedFonts}
-          bookLanguage={book.language}
-          ttsSession={ttsSession}
-          initialTab={settingsInitialTab}
-          onUpdate={onUpdateSettings}
-          onClose={() => setShowSettingsSheet(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* Split Live-Preview Visual Options & Theme Studio */}
+        {showSettingsSheet && (
+          <ReaderSettingsSheet
+            settings={settings}
+            bookEpubFonts={book.epubFontFamilies || []}
+            bookHasEmbeddedFonts={bookHasEmbeddedFonts}
+            bookLanguage={book.language}
+            ttsSession={ttsSession}
+            initialTab={settingsInitialTab}
+            onUpdate={onUpdateSettings}
+            onClose={() => setShowSettingsSheet(false)}
+          />
+        )}
 
-      {/* 4-Tab Contents, Bookmarks, Notes & Images Drawer */}
-      {showTocDrawer && (
-        <TocAndNotesDrawer
-          bookTitle={book.title}
-          chapters={chapters}
-          currentChapterIndex={chapterIndex}
-          bookmarks={bookmarks}
-          annotations={annotations}
-          images={images}
-          onSelectChapter={(idx) => jumpToChapter(idx, 0)}
-          onJumpToBookmark={(bm) => jumpToChapter(bm.chapterIndex, bm.scrollRatio)}
-          onDeleteBookmark={onDeleteBookmark}
-          onJumpToAnnotation={(anno) => jumpToChapter(anno.chapterIndex, 0, undefined, anno.id)}
-          onEditAnnotation={(anno) =>
-            setNoteDialogState({
-              quote: anno.quote,
-              existing: anno,
-              style: anno.style,
-              color: anno.color,
-            })
-          }
-          onDeleteAnnotation={onDeleteAnnotation}
-          onOpenFullGallery={() => setShowGalleryModal(true)}
-          onClose={() => setShowTocDrawer(false)}
-        />
-      )}
+        {/* 4-Tab Contents, Bookmarks, Notes & Images Drawer */}
+        {showTocDrawer && (
+          <TocAndNotesDrawer
+            bookTitle={book.title}
+            chapters={chapters}
+            currentChapterIndex={chapterIndex}
+            bookmarks={bookmarks}
+            annotations={annotations}
+            images={images}
+            onSelectChapter={(idx) => jumpToChapter(idx, 0)}
+            onJumpToBookmark={(bm) => jumpToChapter(bm.chapterIndex, bm.scrollRatio)}
+            onDeleteBookmark={onDeleteBookmark}
+            onJumpToAnnotation={(anno) => jumpToChapter(anno.chapterIndex, 0, undefined, anno.id)}
+            onEditAnnotation={(anno) =>
+              setNoteDialogState({
+                quote: anno.quote,
+                existing: anno,
+                style: anno.style,
+                color: anno.color,
+              })
+            }
+            onDeleteAnnotation={onDeleteAnnotation}
+            onOpenFullGallery={() => setShowGalleryModal(true)}
+            onClose={() => setShowTocDrawer(false)}
+          />
+        )}
 
-      {/* Term / Name Replacement Glossary Drawer */}
-      {showGlossaryDrawer && (
-        <GlossaryDrawer
-          bookId={book.id}
-          initialFindText={glossaryInitialFind}
-          rules={glossaryRules}
-          onSaveRule={onSaveGlossaryRule}
-          onDeleteRule={onDeleteGlossaryRule}
-          onClose={() => setShowGlossaryDrawer(false)}
-        />
-      )}
+        {/* Term / Name Replacement Glossary Drawer */}
+        {showGlossaryDrawer && (
+          <GlossaryDrawer
+            bookId={book.id}
+            initialFindText={glossaryInitialFind}
+            rules={glossaryRules}
+            onSaveRule={onSaveGlossaryRule}
+            onDeleteRule={onDeleteGlossaryRule}
+            onClose={() => setShowGlossaryDrawer(false)}
+          />
+        )}
 
-      {/* EPUB Image Gallery Modal */}
-      {showGalleryModal && (
-        <ImageGalleryModal
-          bookTitle={book.title}
-          images={images}
-          onClose={() => setShowGalleryModal(false)}
-        />
-      )}
+        {/* EPUB Image Gallery Modal */}
+        {showGalleryModal && (
+          <ImageGalleryModal
+            bookTitle={book.title}
+            images={images}
+            onClose={() => setShowGalleryModal(false)}
+          />
+        )}
 
-      {/* Share Quote Card Modal */}
-      {quoteToShare && (
-        <QuoteShareModal
-          quote={quoteToShare}
-          bookTitle={book.title}
-          bookAuthor={book.author}
-          chapterTitle={currentChapter?.title}
-          onClose={() => setQuoteToShare(null)}
-        />
-      )}
+        {/* Share Quote Card Modal */}
+        {quoteToShare && (
+          <QuoteShareModal
+            quote={quoteToShare}
+            bookTitle={book.title}
+            bookAuthor={book.author}
+            chapterTitle={currentChapter?.title}
+            onClose={() => setQuoteToShare(null)}
+          />
+        )}
 
-      {/* Book Info & Reading Statistics Modal */}
-      {showBookInfoModal && (
-        <BookInfoModal
-          book={book}
-          progress={{
-            bookId: book.id,
-            chapterIndex,
-            scrollRatio: effectiveRatio,
-            pageIndex: progressMetrics.chapterPage,
-            totalPagesInChapter: progressMetrics.totalChapterPages,
-            overallPercent: progressMetrics.overallPercent,
-            updatedAt: Date.now(),
-          }}
-          stats={stats}
-          chapterWordCounts={chapterWordCounts}
-          onUpdateBook={onUpdateBook}
-          onUpdateStats={onUpdateStats}
-          onRequestRemove={onRemoveBook ? () => setConfirmRemoveOpen(true) : undefined}
-          onClose={() => setShowBookInfoModal(false)}
-        />
-      )}
+        {/* Book Info & Reading Statistics Modal */}
+        {showBookInfoModal && (
+          <BookInfoModal
+            book={book}
+            progress={{
+              bookId: book.id,
+              chapterIndex,
+              scrollRatio: effectiveRatio,
+              pageIndex: progressMetrics.chapterPage,
+              totalPagesInChapter: progressMetrics.totalChapterPages,
+              overallPercent: progressMetrics.overallPercent,
+              updatedAt: Date.now(),
+            }}
+            stats={stats}
+            chapterWordCounts={chapterWordCounts}
+            onUpdateBook={onUpdateBook}
+            onUpdateStats={onUpdateStats}
+            onRequestRemove={onRemoveBook ? () => setConfirmRemoveOpen(true) : undefined}
+            onClose={() => setShowBookInfoModal(false)}
+          />
+        )}
+      </Suspense>
 
       {/* Confirm Removing Currently Open Book */}
       {confirmRemoveOpen && onRemoveBook && (
