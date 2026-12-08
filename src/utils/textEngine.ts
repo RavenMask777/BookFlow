@@ -22,17 +22,42 @@ function escapeHtmlText(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function applyGlossaryToText(text: string, rules: GlossaryRule[]): string {
-  let result = text;
+interface CompiledGlossaryRule {
+  regex: RegExp;
+  replaceText: string;
+}
+
+export function compileGlossaryRules(
+  rules: GlossaryRule[],
+  escapeForHtml = false
+): CompiledGlossaryRule[] {
+  const compiled: CompiledGlossaryRule[] = [];
   for (const rule of rules) {
     if (!rule.enabled || !rule.findText.trim()) continue;
     const escaped = escapeRegExp(rule.findText);
     const pattern = rule.wholeWord ? `\\b${escaped}\\b` : escaped;
     const flags = rule.matchCase ? 'g' : 'gi';
-    const regex = new RegExp(pattern, flags);
-    result = result.replace(regex, () => rule.replaceText);
+    compiled.push({
+      regex: new RegExp(pattern, flags),
+      replaceText: escapeForHtml ? escapeHtmlText(rule.replaceText) : rule.replaceText,
+    });
+  }
+  return compiled;
+}
+
+function applyCompiledGlossaryToText(text: string, compiled: CompiledGlossaryRule[]): string {
+  if (compiled.length === 0 || !text) return text;
+  let result = text;
+  for (let i = 0; i < compiled.length; i++) {
+    const rule = compiled[i];
+    rule.regex.lastIndex = 0;
+    result = result.replace(rule.regex, () => rule.replaceText);
   }
   return result;
+}
+
+export function applyGlossaryToText(text: string, rules: GlossaryRule[]): string {
+  return applyCompiledGlossaryToText(text, compileGlossaryRules(rules, false));
 }
 
 /**
@@ -40,13 +65,8 @@ export function applyGlossaryToText(text: string, rules: GlossaryRule[]): string
  * without altering HTML tags, attributes, entities, or image URLs.
  */
 export function applyGlossaryToHtml(html: string, rules: GlossaryRule[]): string {
-  const activeRules = rules.filter((r) => r.enabled && r.findText.trim().length > 0);
-  if (activeRules.length === 0) return html;
-
-  const escapedRules = activeRules.map((r) => ({
-    ...r,
-    replaceText: escapeHtmlText(r.replaceText),
-  }));
+  const compiled = compileGlossaryRules(rules, true);
+  if (compiled.length === 0) return html;
 
   const segments = html.split(/(<[^>]+>)/g);
   return segments
@@ -59,7 +79,7 @@ export function applyGlossaryToHtml(html: string, rules: GlossaryRule[]): string
         .map((token) =>
           token.startsWith('&') && token.endsWith(';')
             ? token
-            : applyGlossaryToText(token, escapedRules)
+            : applyCompiledGlossaryToText(token, compiled)
         )
         .join('');
     })
@@ -600,11 +620,14 @@ export function searchChapters(
   if (q.length < 2) return [];
   const escaped = escapeRegExp(q);
   const matcher = new RegExp(escaped, 'gi');
+  const compiledGlossary = compileGlossaryRules(glossaryRules, false);
   const results: ChapterSearchHit[] = [];
 
   for (const ch of chapters) {
     const searchable =
-      glossaryRules.length > 0 ? applyGlossaryToText(ch.plainText, glossaryRules) : ch.plainText;
+      compiledGlossary.length > 0
+        ? applyCompiledGlossaryToText(ch.plainText, compiledGlossary)
+        : ch.plainText;
     if (!searchable) continue;
 
     matcher.lastIndex = 0;

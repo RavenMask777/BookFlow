@@ -3,6 +3,7 @@ import { ReaderSettings, ReaderTheme, TapZoneAction } from '../types/bookflow';
 import { computePageCurlGeometry, shouldCommitPageTurn } from '../utils/pageCurlMath';
 import { computePagedLayoutGeometry, computePagedTotalPages } from '../utils/pagedLayout';
 import {
+  computeEdgeSwipeAdjustment,
   decideChromeTapAction,
   isSafeImageUrl,
   isTiledTexturePreset,
@@ -86,7 +87,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
   onExecuteTapAction,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const measureProseRef = useRef<HTMLDivElement>(null);
+  const activeProseRef = useRef<HTMLDivElement>(null);
   const prevChapterMeasureRef = useRef<HTMLDivElement>(null);
   const latestSettingsRef = useRef(settings);
   latestSettingsRef.current = settings;
@@ -185,14 +186,16 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
     ]
   );
 
-  // Measure total pages in current chapter (including after image/font/style updates)
+  // Measure total pages directly from active-paged-prose when idle (eliminating duplicate DOM copy)
+  const isTurnActive = activeTurn !== null;
   useEffect(() => {
-    const el = measureProseRef.current;
-    if (!el || layoutGeo.width <= 0) return;
+    if (isTurnActive || layoutGeo.width <= 0) return;
+    const el = activeProseRef.current;
+    if (!el) return;
     let cancelled = false;
     const calc = () => {
-      if (cancelled || !measureProseRef.current) return;
-      const pages = computePagedTotalPages(measureProseRef.current.scrollWidth, layoutGeo.width);
+      if (cancelled || !activeProseRef.current) return;
+      const pages = computePagedTotalPages(activeProseRef.current.scrollWidth, layoutGeo.width);
       onPagedTotalPagesChange(pages);
     };
     calc();
@@ -208,6 +211,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
       el.removeEventListener('load', onImgLoad, true);
     };
   }, [
+    isTurnActive,
     currentChapterHtml,
     layoutGeo.width,
     layoutGeo.height,
@@ -241,10 +245,11 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
     onPagedTotalPagesChange,
   ]);
 
-  // Measure prev chapter page count so peeling backward lands on its true last page
+  // Measure prev chapter page count only when on page 0 where backward curl/turn can enter prev chapter
+  const isAtChapterStart = pagedPageIndex === 0;
   useEffect(() => {
     const el = prevChapterMeasureRef.current;
-    if (!el || !prevChapterHtml || layoutGeo.width <= 0) {
+    if (!isAtChapterStart || !el || !prevChapterHtml || layoutGeo.width <= 0) {
       setPrevChapterTotalPages(1);
       return;
     }
@@ -264,6 +269,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
       el.removeEventListener('load', calcPrev, true);
     };
   }, [
+    isAtChapterStart,
     prevChapterHtml,
     layoutGeo.width,
     layoutGeo.height,
@@ -560,30 +566,19 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
       }
     }
 
-    if (g.mode === 'edge-left') {
+    if (g.mode === 'edge-left' || g.mode === 'edge-right') {
+      const side = g.mode === 'edge-left' ? 'left' : 'right';
       const deltaY = g.startY - e.clientY;
-      const nextDim = Math.max(0, Math.min(70, Math.round(g.edgeStartValue - deltaY * 0.25)));
+      const { value, hudLabel } = computeEdgeSwipeAdjustment(side, g.edgeStartValue, deltaY);
       if (edgeSwipeRafRef.current === null) {
         edgeSwipeRafRef.current = requestAnimationFrame(() => {
           edgeSwipeRafRef.current = null;
-          onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
-          onEdgeSwipeUpdate(`Brightness: ${100 - nextDim}%`);
-        });
-      }
-      return;
-    }
-
-    if (g.mode === 'edge-right') {
-      const deltaY = g.startY - e.clientY;
-      const nextSize = Math.max(
-        10,
-        Math.min(36, Math.round(g.edgeStartValue + deltaY * 0.04))
-      );
-      if (edgeSwipeRafRef.current === null) {
-        edgeSwipeRafRef.current = requestAnimationFrame(() => {
-          edgeSwipeRafRef.current = null;
-          onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
-          onEdgeSwipeUpdate(`Font Size: ${nextSize}`);
+          onUpdateSettings(
+            side === 'left'
+              ? { ...latestSettingsRef.current, screenDimmer: value }
+              : { ...latestSettingsRef.current, fontSize: value }
+          );
+          onEdgeSwipeUpdate(hudLabel);
         });
       }
       return;
@@ -932,26 +927,8 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
       className="relative z-10 flex-1 overflow-hidden touch-pan-y select-none"
       style={{ touchAction: 'none' }}
     >
-      {/* Hidden off-screen measurement nodes for exact current & prev chapter page counts */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed opacity-0 -z-50 overflow-hidden"
-        style={{
-          width: `${layoutGeo.width}px`,
-          height: `${layoutGeo.height}px`,
-          paddingTop: `${layoutGeo.marginTop}px`,
-          paddingBottom: `${layoutGeo.marginBottom}px`,
-        }}
-      >
-        <div
-          ref={measureProseRef}
-          lang={bookLanguage}
-          className={`${proseClassNames} h-full`}
-          style={sharedProseStyle}
-          dangerouslySetInnerHTML={{ __html: currentChapterHtml }}
-        />
-      </div>
-      {prevChapterHtml && (
+      {/* Prev chapter off-screen measurement node mounted only on page 0 */}
+      {prevChapterHtml && pagedPageIndex === 0 && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed opacity-0 -z-50 overflow-hidden"
@@ -972,7 +949,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
         </div>
       )}
 
-      {/* IDLE STATE: Render Current Page Cleanly */}
+      {/* IDLE STATE: Render Current Page Cleanly (also serves as layout measurement source) */}
       {!activeTurn && (
         <div
           className="w-full h-full overflow-hidden"
@@ -982,6 +959,7 @@ export const InteractivePagedReader: React.FC<InteractivePagedReaderProps> = Rea
           }}
         >
           <div
+            ref={activeProseRef}
             data-testid="active-paged-prose"
             data-active-font-family={activeFontLabel || 'EPUB Original'}
             data-font-source={fontSourceTag || 'epub-embedded'}

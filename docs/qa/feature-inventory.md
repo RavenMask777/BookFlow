@@ -115,8 +115,8 @@
 
 ## 6. External Dependencies & Native Android Environment Boundaries
 
-- **Libraries (`package.json`)**: `react`, `react-dom`, `jszip`, `lucide-react`, `motion` (declared), `vite-plugin-pwa`, `@tailwindcss/vite`.
-- **Web APIs**: IndexedDB + `localStorage` fallback, DOMParser, Selection/Range API, Canvas 2D (`imageProcessor`, `QuoteShareModal`, `ColorPickerModal`, `deviceFonts`), Fullscreen API, Web Speech API (`speechSynthesis`), `navigator.clipboard`, `navigator.share` / `navigator.getBattery()`, `window.queryLocalFonts()` (Local Font Access API).
+- **Libraries (`package.json`)**: `react`, `react-dom`, `jszip`, `lucide-react`, `vite-plugin-pwa`, `@tailwindcss/vite`.
+- **Web APIs**: IndexedDB + `localStorage` fallback, DOMParser, Selection/Range API, Canvas 2D (`imageProcessor`, `QuoteShareModal`, `ColorPickerModal`, `deviceFonts`), Fullscreen API, `navigator.clipboard`, `navigator.share` / `navigator.getBattery()`, `window.queryLocalFonts()` (Local Font Access API). (All TTS / `speechSynthesis` features were removed in `v1.5.0+` — BookFlow is strictly reader-only.)
 - **Environment Boundary (Blocked in Container)**:
   - Android SDK, ADB, and Android Emulator are **not installed** in this container (`release-apk.yml` compiles APK on GitHub Actions `ubuntu-latest`).
   - Therefore: Android SAF native intents, APK installation/upgrade, hardware Back/Volume key bindings, and OS-level native BatteryManager intents are explicitly marked **Blocked (Android environment unavailable)**. All web/PWA/Capacitor-WebView features, JS logic, EPUB parser, persistence, and responsive viewports (`390x844`, `844x390`, `1440x900`) are verified directly.

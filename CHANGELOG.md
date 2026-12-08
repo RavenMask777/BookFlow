@@ -2,6 +2,26 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [1.6.0]
+
+### Fixed
+- **Open-Book Deletion & Unmount Write Guard** (`src/App.tsx`, `src/components/ReaderView.tsx`):
+  - Tracked deleted book IDs (`deletedBookIdsRef`) and `skipSaveOnUnmountRef` when removing an active book from `BookInfoModal` -> `RemoveBookModal` so unmount flushes and trailing timers cannot recreate orphaned IndexedDB records (`0` remaining rows verified across all stores).
+- **Concurrent Book Open Ordering & Import Rollback** (`src/App.tsx`):
+  - Added monotonic `openRequestSeqRef` request tracking so rapid consecutive book clicks always settle on the latest user selection, and cleaned up partial book/image writes via `deleteBookAndAssets` when a brand-new import fails mid-persist.
+- **Un-Manifested Font Path Normalization & Image Cache CORS Guard** (`src/utils/epubParser.ts`, `src/utils/imageProcessor.ts`):
+  - Normalized Windows backslash (`\`) archive paths during un-manifested font scans and scoped `crossOrigin = 'anonymous'` strictly to `http:` / `https:` URLs so inline data URLs are never tainted.
+- **Unhandled Rejection Guard on Async Image Processing** (`src/components/ReaderView.tsx`):
+  - Attached `.catch(() => {})` fallbacks on `processChapterHtmlImages` promises and cleared stale adjacent chapter image buffers when inactive.
+
+### Changed & Optimized
+- **Pre-Compiled Glossary Rules & Bounded LRU Image Cache** (`src/utils/textEngine.ts`, `src/utils/imageProcessor.ts`):
+  - Pre-compiled active glossary `RegExp` patterns once per search/HTML pass (`compileGlossaryRules`), cutting 220-chapter Node search latency by **32%–63%**, and bounded processed image cache capacity (`24` entries / `12 MB` character cap) with true LRU recency refresh-on-hit.
+- **Eliminated Duplicate Idle DOM Copies & Coalesced Edge Gestures** (`src/components/InteractivePagedReader.tsx`, `src/components/ReaderView.tsx`, `src/utils/readerFeatures.ts`):
+  - Removed the duplicate idle `measureProseRef` hidden chapter copy in favor of direct `activeProseRef` pagination measurement and gated `prevChapterMeasureRef` strictly to chapter page `0`, cutting large-EPUB JS heap usage by **46.2%** (`18.88 MB -> 10.16 MB` in headless Chromium); extracted shared `computeEdgeSwipeAdjustment` helper and coalesced vertical-mode edge swipes with `requestAnimationFrame`.
+- **Dependency, Documentation & CI Workflow Cleanup** (`package.json`, `bun.lock`, `.github/workflows/release-apk.yml`, `README.md`, `docs/qa/*`):
+  - Removed 5 unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`), updated `.github/workflows/release-apk.yml` to trigger APK releases strictly on `v*` tags (matching `package.json`) and manual `workflow_dispatch` to avoid duplicate workflow runs, and archived historical `v1.4.x` TTS references in `docs/qa/`.
+
 ## [1.5.0]
 
 ### Changed & Optimized

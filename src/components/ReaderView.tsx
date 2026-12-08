@@ -46,6 +46,7 @@ import {
 } from '../utils/textEngine';
 import {
   clearPendingBookOpen,
+  computeEdgeSwipeAdjustment,
   decideChromeTapAction,
   formatLocalDateKey,
   isSafeImageUrl,
@@ -232,7 +233,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const edgeHudTimerRef = useRef<number | null>(null);
   const chapterLoadTimerRef = useRef<number | null>(null);
   const verticalScrollRafRef = useRef<number | null>(null);
+  const edgeSwipeRafRef = useRef<number | null>(null);
   const progressSaveTimerRef = useRef<number | null>(null);
+  const skipSaveOnUnmountRef = useRef(false);
 
   useEffect(() => {
     if (!showSearchBar || !searchQuery.trim()) {
@@ -532,7 +535,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   latestStatsRef.current = stats;
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (document.hidden) return;
+      if (skipSaveOnUnmountRef.current || document.hidden) return;
       const todayKey = formatLocalDateKey(Date.now());
       const cur: BookStats = latestStatsRef.current || {
         bookId: book.id,
@@ -600,6 +603,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
       if (verticalScrollRafRef.current !== null) {
         cancelAnimationFrame(verticalScrollRafRef.current);
+      }
+      if (edgeSwipeRafRef.current !== null) {
+        cancelAnimationFrame(edgeSwipeRafRef.current);
       }
       if (document.fullscreenElement) {
         exitFullscreen();
@@ -836,7 +842,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [asyncImgNext, setAsyncImgNext] = useState<{ src: string; out: string } | null>(null);
 
   useEffect(() => {
-    if (!needsImgProcessing) return;
+    if (!needsImgProcessing) {
+      setAsyncImgCurrent(null);
+      setAsyncImgPrev(null);
+      setAsyncImgNext(null);
+      return;
+    }
     let cancelled = false;
     const imgOpts = {
       transparentImageBackground: settings.transparentImageBackground,
@@ -844,18 +855,32 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       isDarkTheme: activeTheme.isDark,
     };
 
-    processChapterHtmlImages(renderedChapterHtml, imgOpts).then((out) => {
-      if (!cancelled) setAsyncImgCurrent({ src: renderedChapterHtml, out });
-    });
+    processChapterHtmlImages(renderedChapterHtml, imgOpts)
+      .then((out) => {
+        if (!cancelled) setAsyncImgCurrent({ src: renderedChapterHtml, out });
+      })
+      .catch(() => {
+        // Fallback safely to unprocessed HTML if offscreen canvas processing fails
+      });
+
     if (prevChapterHtml) {
-      processChapterHtmlImages(prevChapterHtml, imgOpts).then((out) => {
-        if (!cancelled) setAsyncImgPrev({ src: prevChapterHtml, out });
-      });
+      processChapterHtmlImages(prevChapterHtml, imgOpts)
+        .then((out) => {
+          if (!cancelled) setAsyncImgPrev({ src: prevChapterHtml, out });
+        })
+        .catch(() => {});
+    } else {
+      setAsyncImgPrev(null);
     }
+
     if (nextChapterHtml) {
-      processChapterHtmlImages(nextChapterHtml, imgOpts).then((out) => {
-        if (!cancelled) setAsyncImgNext({ src: nextChapterHtml, out });
-      });
+      processChapterHtmlImages(nextChapterHtml, imgOpts)
+        .then((out) => {
+          if (!cancelled) setAsyncImgNext({ src: nextChapterHtml, out });
+        })
+        .catch(() => {});
+    } else {
+      setAsyncImgNext(null);
     }
 
     return () => {
@@ -936,16 +961,19 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       window.clearTimeout(progressSaveTimerRef.current);
       progressSaveTimerRef.current = null;
     }
+    if (skipSaveOnUnmountRef.current) return;
     onSaveProgress(buildLiveProgressPayload());
   }, [buildLiveProgressPayload, onSaveProgress]);
 
   // Persist reading progress (debounced during active scroll/page turns + immediate flush on exit/background)
   useEffect(() => {
+    if (skipSaveOnUnmountRef.current) return;
     if (progressSaveTimerRef.current !== null) {
       window.clearTimeout(progressSaveTimerRef.current);
     }
     progressSaveTimerRef.current = window.setTimeout(() => {
       progressSaveTimerRef.current = null;
+      if (skipSaveOnUnmountRef.current) return;
       onSaveProgress({
         bookId: book.id,
         chapterIndex,
@@ -1184,16 +1212,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     const touch = e.touches[0];
     if (!touch) return;
 
-    if (edgeSwipeRef.current) {
-      const dy = edgeSwipeRef.current.startY - touch.clientY;
-      if (edgeSwipeRef.current.side === 'left') {
-        const nextDim = Math.max(0, Math.min(70, Math.round(edgeSwipeRef.current.startValue - dy * 0.25)));
-        onUpdateSettings({ ...latestSettingsRef.current, screenDimmer: nextDim });
-        setEdgeGestureHud(`Brightness: ${100 - nextDim}%`);
-      } else {
-        const nextSize = Math.max(10, Math.min(36, Math.round(edgeSwipeRef.current.startValue + dy * 0.04)));
-        onUpdateSettings({ ...latestSettingsRef.current, fontSize: nextSize });
-        setEdgeGestureHud(`Font Size: ${nextSize}`);
+    const swipe = edgeSwipeRef.current;
+    if (swipe) {
+      const dy = swipe.startY - touch.clientY;
+      const { value, hudLabel } = computeEdgeSwipeAdjustment(swipe.side, swipe.startValue, dy);
+      if (edgeSwipeRafRef.current === null) {
+        edgeSwipeRafRef.current = requestAnimationFrame(() => {
+          edgeSwipeRafRef.current = null;
+          onUpdateSettings(
+            swipe.side === 'left'
+              ? { ...latestSettingsRef.current, screenDimmer: value }
+              : { ...latestSettingsRef.current, fontSize: value }
+          );
+          setEdgeGestureHud(hudLabel);
+        });
       }
       return;
     }
@@ -1221,6 +1253,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const handleTouchEnd = () => {
     if (edgeSwipeRef.current) {
       edgeSwipeRef.current = null;
+      if (edgeSwipeRafRef.current !== null) {
+        cancelAnimationFrame(edgeSwipeRafRef.current);
+        edgeSwipeRafRef.current = null;
+      }
       if (edgeHudTimerRef.current !== null) {
         window.clearTimeout(edgeHudTimerRef.current);
       }
@@ -2794,11 +2830,21 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           book={book}
           isCurrentlyOpen
           onConfirm={async () => {
-            if (document.fullscreenElement) {
-              exitFullscreen();
+            skipSaveOnUnmountRef.current = true;
+            if (progressSaveTimerRef.current !== null) {
+              window.clearTimeout(progressSaveTimerRef.current);
+              progressSaveTimerRef.current = null;
             }
-            await onRemoveBook(book.id);
-            setConfirmRemoveOpen(false);
+            try {
+              if (document.fullscreenElement) {
+                exitFullscreen();
+              }
+              await onRemoveBook(book.id);
+              setConfirmRemoveOpen(false);
+            } catch (err) {
+              skipSaveOnUnmountRef.current = false;
+              throw err;
+            }
           }}
           onClose={() => setConfirmRemoveOpen(false)}
         />

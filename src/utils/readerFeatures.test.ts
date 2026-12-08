@@ -338,7 +338,35 @@ test('crash-loop guard marks, clears, and consumes pending open book ID safely',
   assert.equal(consumePendingBookCrashId(mockStorage), null);
 });
 
+test('computeEdgeSwipeAdjustment clamps left brightness dimmer [0..70] and right fontSize [10..36]', async () => {
+  const { computeEdgeSwipeAdjustment } = await import('./readerFeatures');
 
+  // Left swipe down (negative deltaY) increases dimmer up to 70% cap; swipe up reduces dimmer to 0%
+  assert.deepEqual(computeEdgeSwipeAdjustment('left', 10, -300), {
+    value: 70,
+    hudLabel: 'Brightness: 30%',
+  });
+  assert.deepEqual(computeEdgeSwipeAdjustment('left', 10, 200), {
+    value: 0,
+    hudLabel: 'Brightness: 100%',
+  });
+  assert.deepEqual(computeEdgeSwipeAdjustment('left', 20, -40), {
+    value: 30,
+    hudLabel: 'Brightness: 70%',
+  });
 
-
+  // Right swipe fontSize unified [10..36]
+  assert.deepEqual(computeEdgeSwipeAdjustment('right', 18, -500), {
+    value: 10,
+    hudLabel: 'Font Size: 10',
+  });
+  assert.deepEqual(computeEdgeSwipeAdjustment('right', 18, 800), {
+    value: 36,
+    hudLabel: 'Font Size: 36',
+  });
+  assert.deepEqual(computeEdgeSwipeAdjustment('right', 18, 100), {
+    value: 22,
+    hudLabel: 'Font Size: 22',
+  });
+});
 

@@ -9,7 +9,7 @@ export interface AndroidProjectPatchOptions {
 
 /**
  * Computes a deterministic monotonically increasing Android versionCode from semver.
- * Example: 1.3.2 -> 10302, 1.4.0 -> 10400, 1.4.1 -> 10401, 1.5.0 -> 10500.
+ * Example: 1.3.2 -> 10302, 1.4.0 -> 10400, 1.4.1 -> 10401, 1.5.0 -> 10500, 1.6.0 -> 10600.
  */
 export function computeAndroidVersionCode(rawVersion: string): number {
   const cleaned = (rawVersion || '1.0.0').replace(/^v/i, '').replace(/[^0-9.]/g, '') || '1.0.0';
@@ -63,8 +63,8 @@ export function patchAndroidBuildGradle(
 }
 
 /**
- * Normalizes AndroidManifest.xml cleanly as a pure offline EPUB reader without
- * foreground playback services, notification permissions, or home/lock-screen widgets.
+ * Normalizes AndroidManifest.xml cleanly for BookFlow's offline EPUB reader runtime
+ * without altering package identity.
  */
 export function patchAndroidManifest(manifestContent: string): string {
   return manifestContent;

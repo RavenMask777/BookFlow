@@ -1,5 +1,7 @@
 # BookFlow — Exhaustive QA Test Plan
 
+> **Historical Notice (`v1.4.x`):** Archival QA batch plan preserved from `v1.4.x`. The TTS reference in Round C reflects historical testing before TTS was removed in `v1.5.0+` (BookFlow is now reader-only).
+
 ## 1. Architecture Summary & Test Strategy
 BookFlow is an offline-first EPUB reader organized around:
 - **Persistence Layer (`src/utils/storageDb.ts`)**: IndexedDB (`bookflow_offline_db`, 9 object stores: `books`, `chapters`, `images`, `progress`, `annotations`, `bookmarks`, `glossary`, `stats`, `settings`) with automatic `localStorage` fallback and debounced settings flush on `pagehide`/`visibilitychange`.

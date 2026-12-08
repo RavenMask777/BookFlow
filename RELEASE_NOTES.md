@@ -1,22 +1,24 @@
-# BookFlow v1.5.0 — Performance Optimization, Reader-Only Focus & Stability Release
+# BookFlow v1.6.0 — Reader-Only Stabilization, Memory Optimization & Release Polish
 
-**BookFlow v1.5.0** (`versionCode 10500`, package `app.bookflow.reader`) is a performance, memory efficiency, and stability release delivering faster startup, smoother chapter navigation, tighter reading-position persistence, zero-drop rapid page turns, and a streamlined reader-only Android build.
+**BookFlow v1.6.0** (`versionCode 10600`, package `app.bookflow.reader`) is the reader-only stabilization, memory optimization, and maintenance release following complete TTS removal in `v1.5.0`.
 
-> **Updating from v1.4.0 / v1.4.1:** Install `BookFlow-v1.5.0.apk` directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID and permanent release signing certificate, so your offline library, reading progress, bookmarks, annotations, glossaries, and themes remain intact.
+> **Updating from v1.4.0 / v1.4.1 / v1.5.0:** Install `BookFlow-v1.6.0.apk` directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`10600`), and permanent release signing certificate so your offline library, reading progress, bookmarks, annotations, glossaries, and themes remain intact.
 
 ---
 
-## What's Improved & Changed in v1.5.0
+## What's Improved & Fixed in v1.6.0
 
-### Reader-Only Focus & Android Stability
-- **Pure Offline EPUB Reader**: Removed all Text-to-Speech UI, playback notifications, foreground background services, lock-screen media controls, and home-screen widgets so BookFlow stays lightweight, fast, and free of extra Android permissions or Capacitor plugin overhead.
+### Memory, Pagination & Processing Efficiency
+- **Leaner Paged DOM Measurement**: Removed the duplicate hidden chapter DOM copy (`measureProseRef`) in horizontal paged mode and gated adjacent previous-chapter measurement strictly to page `0`, cutting large-EPUB headless Chromium JS heap usage from **18.88 MB** down to **10.16 MB (-46.2%)** while keeping chapter page counts and backward chapter turns consistent.
+- **Pre-Compiled Glossary Rules & Faster Chapter Search**: Compiled active glossary `RegExp` matchers once per search/HTML pass (`compileGlossaryRules`), improving 220-chapter Node search latency by **63.0%** without glossary and **32.0%** with 10 active glossary rules.
+- **Bounded LRU Processed Image Cache & Gesture Coalescing**: Added an entry count (`24`) and character budget (`12 MB`) cap with LRU recency refresh in `imageProcessor.ts`, gated `crossOrigin = 'anonymous'` strictly to HTTP/HTTPS sources, and unified vertical/paged edge-swipe brightness/font adjustments (`requestAnimationFrame`-coalesced).
 
-### Performance, Startup & Memory Optimization
-- **Code-Split Startup & On-Demand Reader Modules**: Lazy-loaded the reader canvas, EPUB archive parser, and secondary drawers/modals (`Options`, `Contents`, `Glossary`, `Gallery`, `Book Info`, `Quote Share`) with vendor chunking, reducing initial entry JS by over **80%** (`1,076 kB` → `<180 kB`).
-- **Faster EPUB Import & CSS Sanitization**: Indexed archive lookups (`O(1)` ZIP map), bounded CSS inline-image caching across chapters, and LRU-cached runtime CSS sanitization.
-- **Typed-Array Annotation Highlighting & Debounced Search**: Eliminated per-character heap object allocations when applying highlights/notes to long chapters, debounced chapter search (`120 ms`), and coalesced scroll and edge-gesture updates with `requestAnimationFrame`.
-- **Keyed Local Storage Lookups**: Switched single-book reads (reader settings and last-read timestamps) to direct IndexedDB primary-key lookups with hardened JSON fallback recovery.
+### Reliability, Concurrency & Data Integrity
+- **Clean Open-Book Deletion**: Prevented unmount progress/stats flushes from recreating IndexedDB entries after deleting an active book (`0` orphaned records verified across all object stores).
+- **Concurrent Book Open Ordering & Import Rollback**: Added monotonic request sequence tracking for rapid book selection and rolled back partial failed brand-new EPUB imports cleanly.
+- **EPUB Font Archive & Promise Guards**: Normalized Windows backslash archive paths during un-manifested font discovery and guarded async chapter image processing promises against unhandled rejections.
 
-### Reading Position & Navigation Reliability
-- **Reliable Progress Flush & Mode Sync**: Flushes live reading position immediately on exit (`Back to library`, `pagehide`, and backgrounding) and keeps vertical scroll ratio synchronized when switching between Paged and Vertical Scroll modes.
-- **Zero-Drop Rapid Page Turns**: Rapid consecutive `ArrowRight`/`ArrowLeft` presses and quick taps now commit in-flight turn animations cleanly without dropping intermediate pages.
+### Repository & Release Hygiene
+- **Unused Dependencies Removed**: Removed unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`) from `package.json` and `bun.lock`.
+- **Single Release Workflow Trigger**: Configured `.github/workflows/release-apk.yml` to build APK releases on `v*` tags (matching `package.json`) and manual `workflow_dispatch`, preventing duplicate workflow runs.
+- **Updated Reader-Only Documentation**: Refreshed `README.md`, `CHANGELOG.md`, and `docs/qa/` so all active documentation accurately reflects the reader-only architecture (`React 19`, `TypeScript`, and `Capacitor Android` with Java `MainActivity` + Gradle).

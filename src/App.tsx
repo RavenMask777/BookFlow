@@ -31,7 +31,6 @@ import {
   deleteBookAndAssets,
   deleteBookmark,
   deleteGlossaryRule,
-  deleteImageAsset,
   exportPortableBackup,
   flushPendingReaderSettings,
   getAllBookStats,
@@ -147,7 +146,12 @@ export default function App() {
     }
   }, [settings.uiTheme, activeBook]);
 
+  const openRequestSeqRef = useRef(0);
+  const deletedBookIdsRef = useRef<Set<string>>(new Set());
+
   const openBook = useCallback(async (book: BookRecord): Promise<boolean> => {
+    const reqSeq = ++openRequestSeqRef.current;
+    deletedBookIdsRef.current.delete(book.id);
     markPendingBookOpen(book.id);
     try {
       const [chapters, images, annotations, bookmarks, glossary] = await Promise.all([
@@ -157,6 +161,11 @@ export default function App() {
         getBookBookmarks(book.id),
         getBookGlossary(book.id),
       ]);
+
+      if (reqSeq !== openRequestSeqRef.current || deletedBookIdsRef.current.has(book.id)) {
+        clearPendingBookOpen(book.id);
+        return false;
+      }
 
       if (chapters.length === 0) {
         clearPendingBookOpen(book.id);
@@ -184,6 +193,7 @@ export default function App() {
       return true;
     } catch (err) {
       clearPendingBookOpen(book.id);
+      if (reqSeq !== openRequestSeqRef.current) return false;
       const raw = err instanceof Error ? err.message : '';
       setImportError(raw || `Unable to open "${book.title}".`);
       return false;
@@ -295,6 +305,7 @@ export default function App() {
             },
           });
         })();
+        streamedBookId = parsed.book.id;
         const existing = books.find((b) => b.id === parsed.book.id);
         const record: BookRecord = existing
           ? {
@@ -306,6 +317,7 @@ export default function App() {
               lastReadAt: Date.now(),
             }
           : parsed.book;
+        deletedBookIdsRef.current.delete(record.id);
         await saveImportedBook(record, parsed.chapters, parsed.images, {
           imagesAlreadyStored: true,
         });
@@ -315,12 +327,11 @@ export default function App() {
       setBooks(updatedBooks);
       await openBook(bookToSave);
     } catch (err) {
-      // A failed import of a brand-new book would otherwise leave its images in storage
-      // with no book pointing at them. Never touch the images of a book already on the
-      // shelf — those belong to the copy the reader can still open.
+      // Clean up partially written chapters & streamed images for a failed brand-new import,
+      // while never touching an existing shelf book's stored assets.
       const isNewBook = streamedBookId !== null && !books.some((b) => b.id === streamedBookId);
-      if (isNewBook) {
-        await Promise.all(streamedImageIds.map((id) => deleteImageAsset(id)));
+      if (isNewBook && streamedBookId) {
+        await deleteBookAndAssets(streamedBookId).catch(() => {});
       }
       const raw = err instanceof Error ? err.message : '';
       const outOfMemory = err instanceof RangeError || /alloc|memory|array buffer/i.test(raw);
@@ -335,9 +346,11 @@ export default function App() {
   };
 
   const handleDeleteBook = async (bookId: string) => {
+    deletedBookIdsRef.current.add(bookId);
     const targetBook = books.find((b) => b.id === bookId) || (activeBook?.id === bookId ? activeBook : null);
-    await deleteBookAndAssets(bookId);
     if (activeBook?.id === bookId) {
+      openRequestSeqRef.current += 1;
+      clearPendingBookOpen(bookId);
       await flushPendingReaderSettings();
       setActiveBook(null);
       setActiveChapters([]);
@@ -347,6 +360,7 @@ export default function App() {
       setActiveGlossary([]);
       void setNativeBarsVisibility({ hideStatusBar: false, hideNavigationBar: false });
     }
+    await deleteBookAndAssets(bookId);
     const [updatedBooks, updatedProgress, updatedStats] = await Promise.all([
       listBooks(),
       getAllProgress(),
@@ -361,18 +375,23 @@ export default function App() {
   };
 
   const handleUpdateBook = useCallback(async (updated: BookRecord) => {
+    if (deletedBookIdsRef.current.has(updated.id)) return;
     await updateBookRecord(updated);
     setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
     setActiveBook((prev) => (prev?.id === updated.id ? updated : prev));
   }, []);
 
   const handleUpdateStats = useCallback(async (nextStats: BookStats) => {
+    if (deletedBookIdsRef.current.has(nextStats.bookId)) return;
     await saveBookStats(nextStats);
+    if (deletedBookIdsRef.current.has(nextStats.bookId)) return;
     setStatsMap((prev) => ({ ...prev, [nextStats.bookId]: nextStats }));
   }, []);
 
   const handleSaveProgress = useCallback(async (progress: ReadingProgress) => {
+    if (deletedBookIdsRef.current.has(progress.bookId)) return;
     await saveBookProgress(progress);
+    if (deletedBookIdsRef.current.has(progress.bookId)) return;
     setProgressMap((prev) => ({ ...prev, [progress.bookId]: progress }));
   }, []);
 
@@ -465,6 +484,7 @@ export default function App() {
   };
 
   const handleReturnToLibrary = useCallback(async () => {
+    openRequestSeqRef.current += 1;
     clearPendingBookOpen();
     await flushPendingReaderSettings();
     setActiveBook(null);

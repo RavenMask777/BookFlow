@@ -675,7 +675,7 @@ export async function parseEpubFile(
   // Also discover un-manifested font binaries inside the archive
   for (const [entryPath, entryObj] of Object.entries(zip.files)) {
     if (entryObj.dir) continue;
-    const cleanPath = entryPath.replace(/^\/+/, '').replace(/^\.\//, '');
+    const cleanPath = entryPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\//, '');
     if (!/\.(ttf|otf|woff2?|eot)$/i.test(cleanPath) || fontUrlByPath[cleanPath]) continue;
     const fontBuf = await entryObj.async('arraybuffer');
     if (isValidFontBinary(new Uint8Array(fontBuf))) {

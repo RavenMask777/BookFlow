@@ -194,7 +194,46 @@ export function transformTextImagePixels(
   return out;
 }
 
+const MAX_PROCESSED_CACHE_ENTRIES = 24;
+const MAX_PROCESSED_CACHE_CHARS = 12 * 1024 * 1024;
 const processedImageCache = new Map<string, string>();
+let processedImageCacheChars = 0;
+
+export function setProcessedImageCacheEntry(key: string, value: string): void {
+  const existing = processedImageCache.get(key);
+  if (existing !== undefined) {
+    processedImageCacheChars = Math.max(0, processedImageCacheChars - existing.length);
+    processedImageCache.delete(key);
+  }
+
+  // Do not pin an abnormally huge single data URL above the total budget
+  if (value.length > MAX_PROCESSED_CACHE_CHARS) {
+    return;
+  }
+
+  while (
+    processedImageCache.size >= MAX_PROCESSED_CACHE_ENTRIES ||
+    (processedImageCacheChars + value.length > MAX_PROCESSED_CACHE_CHARS && processedImageCache.size > 0)
+  ) {
+    const oldestKey = processedImageCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestVal = processedImageCache.get(oldestKey) || '';
+    processedImageCache.delete(oldestKey);
+    processedImageCacheChars = Math.max(0, processedImageCacheChars - oldestVal.length);
+  }
+
+  processedImageCache.set(key, value);
+  processedImageCacheChars += value.length;
+}
+
+export function getProcessedImageCacheStats(): { entries: number; totalChars: number } {
+  return { entries: processedImageCache.size, totalChars: processedImageCacheChars };
+}
+
+export function clearProcessedImageCache(): void {
+  processedImageCache.clear();
+  processedImageCacheChars = 0;
+}
 
 function fnv1aHash(str: string): string {
   let hash = 0x811c9dc5;
@@ -239,7 +278,10 @@ export async function processImageSrcForReader(
 
   const cacheKey = computeImageCacheKey(src, options);
   const cached = processedImageCache.get(cacheKey);
-  if (cached) {
+  if (cached !== undefined) {
+    // Refresh recency for true LRU behavior
+    processedImageCache.delete(cacheKey);
+    processedImageCache.set(cacheKey, cached);
     return { src: cached, mode: 'transparent-text' };
   }
 
@@ -250,7 +292,9 @@ export async function processImageSrcForReader(
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
-      el.crossOrigin = 'anonymous';
+      if (/^https?:/i.test(src)) {
+        el.crossOrigin = 'anonymous';
+      }
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Image load error'));
       el.src = src;
@@ -284,11 +328,7 @@ export async function processImageSrcForReader(
       imgData.data.set(transformed);
       ctx.putImageData(imgData, 0, 0);
       const outUrl = canvas.toDataURL('image/png');
-      if (processedImageCache.size > 24) {
-        const firstKey = processedImageCache.keys().next().value;
-        if (firstKey) processedImageCache.delete(firstKey);
-      }
-      processedImageCache.set(cacheKey, outUrl);
+      setProcessedImageCacheEntry(cacheKey, outUrl);
       return { src: outUrl, mode: 'transparent-text' };
     }
 

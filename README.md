@@ -6,9 +6,9 @@
 
 **Offline-first EPUB reader for Android & the Web — built for crisp typography, fluid page turns, and total visual control.**
 
-[![Version](https://img.shields.io/badge/version-v1.5.0-0ea5e9?style=flat-square)](#download--install-android-apk)
+[![Version](https://img.shields.io/badge/version-v1.6.0-0ea5e9?style=flat-square)](#download--install-android-apk)
 [![Platform](https://img.shields.io/badge/platform-Android%20APK%20%7C%20PWA-14b8a6?style=flat-square)](#download--install-android-apk)
-[![Stack](https://img.shields.io/badge/built%20with-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Capacitor-6366f1?style=flat-square)](#local-development)
+[![Stack](https://img.shields.io/badge/built%20with-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Capacitor%20Android%20(Java%20%2B%20Gradle)-6366f1?style=flat-square)](#local-development)
 [![Storage](https://img.shields.io/badge/privacy-100%25%20Local%20IndexedDB-334155?style=flat-square)](#standout-features)
 
 [Screenshots](#screenshots) · [Standout Features](#standout-features) · [Download & Update APK](#download--install-android-apk) · [Typography & Controls](#typography--control-highlights) · [Local Development](#local-development) · [Troubleshooting](#troubleshooting)
@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (currently at **v1.5.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
+> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (currently at **v1.6.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
 
 <table>
   <tr>
@@ -67,10 +67,10 @@
 ### Adaptive Themes & Eye Care
 - **Material You UI Theming**: Pick from **3 UI geometries** (`Material You`, `Tonal M3`, `Crisp Compact`), **8 curated Dark & Light presets**, or customize **8 individual UI color tokens** with an HSV/RGB color wheel.
 - **Theme-Adaptive Identity**: The origami paper boat line-art emblem (`AppLogoMark` and `icon.svg`) inherits active theme colors across dark, light, and custom color schemes.
-- **Reader Canvas & Image Magic**: Custom reading paper textures, background opacity/blur controls, automatic dark-mode illustration inversion, transparent text-image background processing, **Bluelight Filter**, and **Screen Dimmer**.
+- **Reader Canvas & Image Magic**: Choose from **7 reader themes**, custom reading paper textures, background opacity/blur controls, automatic dark-mode illustration inversion, transparent text-image background processing, **Bluelight Filter**, and **Screen Dimmer**.
 
-### Study, Focus & Media Tools
-- **Redesigned Selection Context Menu**: Instant-opening floating toolbar with 1-tap highlight swatches & 4 styles (`Solid Fill`, `Underline`, `Strikethrough`, `Squiggly`), draggable teardrop handles with a magnifying loupe, a frequency-ordered 5-action primary bar, and a customizable **More** drawer for *Reading & Tools*, *Reference & Language*, and *Ask AI*.
+### Study & Focus Tools
+- **Redesigned Selection Context Menu**: Instant-opening floating toolbar with 1-tap highlight swatches & 4 styles (`Solid Fill`, `Underline`, `Strikethrough`, `Squiggly`), draggable teardrop handles with a magnifying loupe, a frequency-ordered 5-action primary bar, and a customizable **More** drawer for *Reading & Tools*, *Reference & Language*, and external lookup links.
 - **Smart Footnotes & Replacement Glossaries**: Instant **Footnote Popups** for inline/endnote links, plus live find-and-replace rules (case-sensitive or whole-word) across chapters—ideal for character aliases and translated terms.
 - **Focus Aids & Gestures**: **Bionic Reading**, 4-style customizable **Reading Ruler**, first-line indentation, blank-line trimming, **9-zone tap grid**, edge-swipe brightness & font resizing, and auto-scroll.
 - **EPUB Image Gallery & Quote Cards**: Browse every extracted illustration in a zoomable lightbox with working web & Android APK downloads, or export styled **Quote Cards** as PNG images.
@@ -94,7 +94,7 @@
 ### Download
 - **Latest Stable Releases**: **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)**
 - **Package ID**: `app.bookflow.reader`
-- **Current Release**: `v1.5.0` (`versionCode 10500`)
+- **Current Release**: `v1.6.0` (`versionCode 10600`)
 
 ### Fresh Installation
 1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on your Android device and download the latest `BookFlow-v*.apk`.
@@ -156,10 +156,10 @@ bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 
 ### Release & Signing Infrastructure (GitHub Actions)
 
-BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes **`BookFlow-v<version>.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** on pushes to `main` (when `package.json` version has not been released yet), pushes of `v*` tags, or manual `workflow_dispatch`:
+BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes **`BookFlow-v<version>.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** exclusively on pushes of `v*` release tags (validated to match `package.json`) or manual `workflow_dispatch`, avoiding duplicate workflow runs:
 
 - Reads release credentials exclusively from GitHub Actions secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and cleans up the temporary runner keystore immediately after Gradle finishes.
-- Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`, `1.5.0 -> 10500`) and `applicationId = app.bookflow.reader`.
+- Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`, `1.5.0 -> 10500`, `1.6.0 -> 10600`) and `applicationId = app.bookflow.reader`.
 
 ---
 

@@ -11,17 +11,20 @@ test('computeAndroidVersionCode increments monotonically across semver releases'
   const v140 = computeAndroidVersionCode('1.4.0');
   const v141 = computeAndroidVersionCode('1.4.1');
   const v150 = computeAndroidVersionCode('1.5.0');
+  const v160 = computeAndroidVersionCode('1.6.0');
   const v200 = computeAndroidVersionCode('v2.0.0');
 
   assert.equal(v132, 10302);
   assert.equal(v140, 10400);
   assert.equal(v141, 10401);
   assert.equal(v150, 10500);
+  assert.equal(v160, 10600);
   assert.equal(v200, 20000);
   assert.ok(v140 > v132);
   assert.ok(v141 > v140);
   assert.ok(v150 > v141);
-  assert.ok(v200 > v150);
+  assert.ok(v160 > v150);
+  assert.ok(v200 > v160);
 });
 
 test('patchAndroidBuildGradle preserves applicationId, updates version, wires signing.gradle, and stays idempotent', () => {

@@ -2,14 +2,12 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g., v1.3.0). Defaults to v<package.json version>.'
+        description: 'Release tag (e.g., v1.6.0). Defaults to v<package.json version>.'
         required: false
         default: ''
 
@@ -49,16 +47,15 @@ jobs:
             SHOULD_RELEASE="true"
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
+            if [[ "$TAG" != "v${PKG_VERSION}" ]]; then
+              echo "::error title=Version Mismatch::Git tag ${TAG} does not match package.json version v${PKG_VERSION}."
+              exit 1
+            fi
             SHOULD_RELEASE="true"
           else
+            echo "Non-tag trigger skipped."
             TAG="v${PKG_VERSION}"
-            if gh release view "$TAG" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-              echo "Release or tag ${TAG} already exists; skipping APK build."
-              SHOULD_RELEASE="false"
-            else
-              echo "Version ${TAG} has no release yet; starting APK build."
-              SHOULD_RELEASE="true"
-            fi
+            SHOULD_RELEASE="false"
           fi
 
           VERSION_NAME="${TAG#v}"

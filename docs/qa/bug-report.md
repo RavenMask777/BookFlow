@@ -1,6 +1,8 @@
 # BookFlow — QA Defect Report
 
 > Exhaustive defect registry covering automated suite failures, headless Chromium runtime checks, and visual/CSS verification.
+> **Historical Notice (`v1.4.x`):** Records below reflect archival `v1.4.x` QA verification. References to TTS in `DEF-09` are preserved strictly as history; all TTS features were removed in `v1.5.0+`.
+> **Historical Notice (`v1.4.x`):** Records below reflect archival `v1.4.x` QA verification. References to TTS in `DEF-09` are preserved strictly as history; all TTS features were removed in `v1.5.0+`.
 
 ---
 
