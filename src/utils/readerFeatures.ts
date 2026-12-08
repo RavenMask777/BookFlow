@@ -525,19 +525,6 @@ export function computeEdgeSwipeAdjustment(
   return { value: fontSize, hudLabel: `Font Size: ${fontSize}` };
 }
 
-export function computeEdgeSwipeAdjustment(
-  side: 'left' | 'right',
-  startValue: number,
-  deltaY: number
-): { value: number; hudLabel: string } {
-  if (side === 'left') {
-    const screenDimmer = Math.max(0, Math.min(70, Math.round(startValue - deltaY * 0.25)));
-    return { value: screenDimmer, hudLabel: `Brightness: ${100 - screenDimmer}%` };
-  }
-  const fontSize = clampFontSizeInt(startValue + deltaY * 0.04, 10, 36);
-  return { value: fontSize, hudLabel: `Font Size: ${fontSize}` };
-}
-
 export function fontSizeFromScrollTop(
   scrollTop: number,
   itemHeight: number,
