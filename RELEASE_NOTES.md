@@ -1,12 +1,16 @@
-# BookFlow v1.6.0 — Reader-Only Stabilization, Memory Optimization & Release Polish
+# BookFlow v1.6.0 — Reader-Only Stabilization, Memory Optimization & Universal APK Release
 
-**BookFlow v1.6.0** (`versionCode 10600`, package `app.bookflow.reader`) is the reader-only stabilization, memory optimization, and maintenance release following complete TTS removal in `v1.5.0`.
+**BookFlow v1.6.0** (`versionCode 10600`, package `app.bookflow.reader`) is a reader-only stabilization, memory optimization, and maintenance release shipping as a single universal Android APK (**`BookFlow-v1.6.0-universal.apk`**) for Android 8.0+ (`minSdk 26`, `targetSdk 37`).
 
-> **Updating from v1.4.0 / v1.4.1 / v1.5.0:** Install `BookFlow-v1.6.0.apk` directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`10600`), and permanent release signing certificate so your offline library, reading progress, bookmarks, annotations, glossaries, and themes remain intact.
+> **Updating from v1.4.0 / v1.4.1 / v1.5.0:** Install **`BookFlow-v1.6.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`10600`), and permanent release signing certificate so your offline library, reading progress, bookmarks, annotations, glossaries, and themes remain intact.
 
 ---
 
 ## What's Improved & Fixed in v1.6.0
+
+### Reader-Only Architecture & Universal Packaging
+- **Complete TTS Removal in Official Build**: Removes all Text-to-Speech UI, playback services (`BookFlowTtsService`), home-screen widget (`BookFlowTtsWidgetProvider`), and media/notification permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, `WAKE_LOCK`) that were still packaged in the published `v1.5.0` APK.
+- **Single Universal APK (`BookFlow-v1.6.0-universal.apk`)**: Packaged without ABI splits and containing pure DEX/WebView assets (no ABI-specific `.so` native libraries), supporting Android `8.0+` (`minSdk 26`, `targetSdk 37`).
 
 ### Memory, Pagination & Processing Efficiency
 - **Leaner Paged DOM Measurement**: Removed the duplicate hidden chapter DOM copy (`measureProseRef`) in horizontal paged mode and gated adjacent previous-chapter measurement strictly to page `0`, cutting large-EPUB headless Chromium JS heap usage from **18.88 MB** down to **10.16 MB (-46.2%)** while keeping chapter page counts and backward chapter turns consistent.
@@ -20,5 +24,5 @@
 
 ### Repository & Release Hygiene
 - **Unused Dependencies Removed**: Removed unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`) from `package.json` and `bun.lock`.
-- **Single Release Workflow Trigger**: Configured `.github/workflows/release-apk.yml` to build APK releases on `v*` tags (matching `package.json`) and manual `workflow_dispatch`, preventing duplicate workflow runs.
+- **Single Release Workflow Trigger**: Configured `.github/workflows/release-apk.yml` to build **`BookFlow-v1.6.0-universal.apk`** exclusively on `v*` tags (matching `package.json`) and manual `workflow_dispatch`, preventing duplicate workflow runs.
 - **Updated Reader-Only Documentation**: Refreshed `README.md`, `CHANGELOG.md`, and `docs/qa/` so all active documentation accurately reflects the reader-only architecture (`React 19`, `TypeScript`, and `Capacitor Android` with Java `MainActivity` + Gradle).

@@ -19,8 +19,8 @@ All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in th
   - Pre-compiled active glossary `RegExp` patterns once per search/HTML pass (`compileGlossaryRules`), cutting 220-chapter Node search latency by **32%–63%**, and bounded processed image cache capacity (`24` entries / `12 MB` character cap) with true LRU recency refresh-on-hit.
 - **Eliminated Duplicate Idle DOM Copies & Coalesced Edge Gestures** (`src/components/InteractivePagedReader.tsx`, `src/components/ReaderView.tsx`, `src/utils/readerFeatures.ts`):
   - Removed the duplicate idle `measureProseRef` hidden chapter copy in favor of direct `activeProseRef` pagination measurement and gated `prevChapterMeasureRef` strictly to chapter page `0`, cutting large-EPUB JS heap usage by **46.2%** (`18.88 MB -> 10.16 MB` in headless Chromium); extracted shared `computeEdgeSwipeAdjustment` helper and coalesced vertical-mode edge swipes with `requestAnimationFrame`.
-- **Dependency, Documentation & CI Workflow Cleanup** (`package.json`, `bun.lock`, `.github/workflows/release-apk.yml`, `README.md`, `docs/qa/*`):
-  - Removed 5 unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`), updated `.github/workflows/release-apk.yml` to trigger APK releases strictly on `v*` tags (matching `package.json`) and manual `workflow_dispatch` to avoid duplicate workflow runs, and archived historical `v1.4.x` TTS references in `docs/qa/`.
+- **Dependency, Documentation & Universal APK Workflow Cleanup** (`package.json`, `bun.lock`, `.github/workflows/release-apk.yml`, `README.md`, `RELEASE_NOTES.md`, `docs/qa/*`):
+  - Removed 5 unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`), updated `.github/workflows/release-apk.yml` to trigger APK releases strictly on `v*` tags (matching `package.json`) and manual `workflow_dispatch`, emit and publish a single universal APK (`BookFlow-v1.6.0-universal.apk`) with manifest permission/component and ABI checks, and archived historical `v1.4.x` TTS references in `docs/qa/`.
 
 ## [1.5.0]
 

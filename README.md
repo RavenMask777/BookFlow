@@ -97,7 +97,7 @@
 - **Current Release**: `v1.6.0` (`versionCode 10600`)
 
 ### Fresh Installation
-1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on your Android device and download the latest `BookFlow-v*.apk`.
+1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on your Android device and download the latest `BookFlow-v*-universal.apk`.
 2. Open the downloaded `.apk` file and approve **Install unknown apps** for your browser or file manager if prompted by Android.
 3. Launch **BookFlow** and import any `.epub` file from your device storage.
 
@@ -156,7 +156,7 @@ bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
 
 ### Release & Signing Infrastructure (GitHub Actions)
 
-BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes **`BookFlow-v<version>.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** exclusively on pushes of `v*` release tags (validated to match `package.json`) or manual `workflow_dispatch`, avoiding duplicate workflow runs:
+BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes one universal **`BookFlow-v<version>-universal.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** exclusively on pushes of `v*` release tags (validated to match `package.json`) or manual `workflow_dispatch`, avoiding duplicate workflow runs:
 
 - Reads release credentials exclusively from GitHub Actions secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and cleans up the temporary runner keystore immediately after Gradle finishes.
 - Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`, `1.5.0 -> 10500`, `1.6.0 -> 10600`) and `applicationId = app.bookflow.reader`.

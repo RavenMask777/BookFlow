@@ -190,9 +190,15 @@ jobs:
             echo "::error title=Missing Release APK::Expected app/build/outputs/apk/release/app-release.apk was not created."
             exit 1
           fi
-          cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}.apk"
+          shopt -s nullglob
+          RELEASE_APKS=(app/build/outputs/apk/release/*.apk)
+          if [[ "${#RELEASE_APKS[@]}" -ne 1 ]]; then
+            echo "::error title=Unexpected APK Count::Expected exactly 1 universal release APK in app/build/outputs/apk/release, found ${#RELEASE_APKS[@]}: ${RELEASE_APKS[*]}"
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}-universal.apk"
 
-      - name: Verify signed release APK certificate & package identity
+      - name: Verify signed universal APK certificate, identity, ABI packaging & reader-only manifest
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           EXPECTED_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
@@ -200,6 +206,7 @@ jobs:
           EXPECTED_CERT_SHA256: ${{ steps.signing-prep.outputs.cert_sha256 }}
         run: |
           set -euo pipefail
+          APK_FILE="BookFlow-${TAG}-universal.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
           if [[ -z "$APKSIGNER" || ! -x "$APKSIGNER" ]]; then
@@ -211,7 +218,7 @@ jobs:
             exit 1
           fi
 
-          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "BookFlow-${TAG}.apk" 2>&1)
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$APK_FILE" 2>&1)
           printf '%s\n' "$VERIFY_OUTPUT"
 
           if printf '%s\n' "$VERIFY_OUTPUT" | grep -qi 'CN=Android Debug'; then
@@ -221,7 +228,7 @@ jobs:
 
           APK_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" | grep -i 'certificate SHA-256 digest:' | grep -vi 'Source Stamp' | head -n 1 | sed 's/.*[Dd][Ii][Gg][Ee][Ss][Tt]:[[:space:]]*//' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]' || true)
           if [[ -z "$APK_SHA256" ]]; then
-            APK_SHA256=$(keytool -printcert -jarfile "BookFlow-${TAG}.apk" 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]' || true)
+            APK_SHA256=$(keytool -printcert -jarfile "$APK_FILE" 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]' || true)
           fi
           if [[ -z "$APK_SHA256" || "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
             echo "::error title=Signing Certificate Mismatch::APK SHA-256 (${APK_SHA256}) does not match permanent keystore SHA-256 (${EXPECTED_CERT_SHA256})."
@@ -229,7 +236,7 @@ jobs:
           fi
           echo "Verified apksigner SHA-256 matches permanent release keystore (${APK_SHA256})."
 
-          BADGING_ALL=$("$AAPT2" dump badging "BookFlow-${TAG}.apk")
+          BADGING_ALL=$("$AAPT2" dump badging "$APK_FILE")
           BADGING_PACKAGE=$(printf '%s\n' "$BADGING_ALL" | sed -n '/^package:/p' | head -n 1 || true)
           printf '%s\n' "$BADGING_PACKAGE"
 
@@ -245,6 +252,26 @@ jobs:
             echo "::error title=versionName Mismatch::Expected versionName='${EXPECTED_VERSION_NAME}' in APK manifest."
             exit 1
           fi
+
+          if printf '%s\n' "$BADGING_ALL" | grep -qE 'FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK'; then
+            echo "::error title=Obsolete Permission Detected::Found removed TTS/media permissions in APK manifest."
+            exit 1
+          fi
+          if "$AAPT2" dump xmltree "$APK_FILE" --file AndroidManifest.xml | grep -qiE 'BookFlowTts|android\.appwidget\.provider'; then
+            echo "::error title=Obsolete Component Detected::Found removed TTS service or widget component in APK manifest."
+            exit 1
+          fi
+
+          NATIVE_LIBS=$(unzip -l "$APK_FILE" | awk '$4 ~ /^lib\/.*\.so$/ { print $4 }' || true)
+          if [[ -z "$NATIVE_LIBS" ]]; then
+            echo "Verified universal APK contains zero ABI-specific .so native libraries (pure DEX/WebView)."
+          else
+            printf 'Packaged native libraries:\n%s\n' "$NATIVE_LIBS"
+          fi
+
+          APK_BYTES=$(stat -c '%s' "$APK_FILE")
+          APK_FILE_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          echo "Verified artifact ${APK_FILE}: ${APK_BYTES} bytes, SHA-256 ${APK_FILE_SHA256}"
 
       - name: Clean up temporary keystore from runner
         if: always()
@@ -262,8 +289,8 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: BookFlow-${{ needs.prepare.outputs.tag }}-apk
-          path: BookFlow-${{ needs.prepare.outputs.tag }}.apk
+          name: BookFlow-${{ needs.prepare.outputs.tag }}-universal-apk
+          path: BookFlow-${{ needs.prepare.outputs.tag }}-universal.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v3
@@ -273,4 +300,4 @@ jobs:
           name: BookFlow ${{ needs.prepare.outputs.tag }}
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
-          files: BookFlow-${{ needs.prepare.outputs.tag }}.apk
+          files: BookFlow-${{ needs.prepare.outputs.tag }}-universal.apk
