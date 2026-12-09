@@ -36,7 +36,7 @@ object XhtmlPreparedDocument {
 
         // Expose sessionId only via documentElement attribute (readable by our nonce-verified runtime)
         doc = if (HTML_TAG_REGEX.containsMatchIn(doc)) {
-            HTML_TAG_REGEX.replaceFirst(doc) { match ->
+            replaceFirstMatch(doc, HTML_TAG_REGEX) { match ->
                 "<html${match.groupValues[1]} data-bf-session=\"$sessionId\">"
             }
         } else {
@@ -49,7 +49,7 @@ object XhtmlPreparedDocument {
         val injectionHead = "$cspMeta\n$baseTag\n$fontsTag"
 
         doc = if (HEAD_OPEN_REGEX.containsMatchIn(doc)) {
-            HEAD_OPEN_REGEX.replaceFirst(doc) { match -> "${match.value}\n$injectionHead" }
+            replaceFirstMatch(doc, HEAD_OPEN_REGEX) { match -> "${match.value}\n$injectionHead" }
         } else {
             "<head>$injectionHead</head>$doc"
         }
@@ -58,11 +58,20 @@ object XhtmlPreparedDocument {
             "<script nonce=\"$nonce\" src=\"/_app/runtime/reader_runtime.js\" defer=\"defer\"></script>"
 
         doc = if (BODY_CLOSE_REGEX.containsMatchIn(doc)) {
-            BODY_CLOSE_REGEX.replaceFirst(doc) { "$runtimeScript\n</body>" }
+            replaceFirstMatch(doc, BODY_CLOSE_REGEX) { "$runtimeScript\n</body>" }
         } else {
             "$doc\n$runtimeScript"
         }
 
         return doc
+    }
+
+    private inline fun replaceFirstMatch(
+        input: String,
+        regex: Regex,
+        transform: (MatchResult) -> String
+    ): String {
+        val match = regex.find(input) ?: return input
+        return input.replaceRange(match.range, transform(match))
     }
 }
