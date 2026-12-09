@@ -164,7 +164,8 @@ jobs:
             echo "::error title=Keystore Verification Failed::Could not extract certificate SHA-256 fingerprint for configured alias."
             exit 1
           fi
-          echo "Validated permanent release keystore (SHA-256: ${KEYSTORE_SHA256})."
+          CERT_ALIAS=$(printf '%s\n' "$KEYTOOL_OUT" | sed -n 's/^[[:space:]]*Alias name:[[:space:]]*//p' | head -n 1 || true)
+          echo "Validated permanent release keystore (Alias: ${CERT_ALIAS:-configured}, SHA-256: ${KEYSTORE_SHA256})."
           echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${KEYSTORE_SHA256}" >> "$GITHUB_OUTPUT"
 

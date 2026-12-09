@@ -1,0 +1,459 @@
+package app.bookflow.reader.webview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import app.bookflow.core.common.PerfRecorder
+import app.bookflow.core.epub.ArchivePathGuard
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.XhtmlPreparedDocument
+import app.bookflow.core.model.DurableAnchor
+import app.bookflow.core.model.PageHint
+import app.bookflow.core.model.PaginationMode
+import app.bookflow.core.model.ReaderSettings
+import app.bookflow.reader.style.ReaderStyleEngine
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.UUID
+
+interface ReaderWebViewCallbacks {
+    fun onDocumentReady(sessionId: String)
+    fun onLayoutMeasured(
+        sessionId: String,
+        mode: PaginationMode,
+        layoutVersion: Int,
+        pageCount: Int,
+        currentPage: Int,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        pageBreaksY: List<Int>,
+        measureMs: Double
+    )
+    fun onLocationUpdated(sessionId: String, anchor: DurableAnchor, pageHint: PageHint?)
+    fun onSelectionChanged(sessionId: String, active: Boolean, selectedText: String)
+    fun onInternalLinkTapped(href: String)
+    fun onExternalLinkBlocked(url: String)
+    fun onRendererCrashed(didCrash: Boolean)
+    fun onBridgeError(code: String)
+}
+
+/**
+ * Owns the single WebView rendering surface for BookFlow 2.0.
+ * Enforces virtual origin isolation, CSP, session-scoped stale-callback protection,
+ * remote request blocking, WebMessageCompat bridge, and renderer-crash recovery.
+ */
+class ReaderWebViewOwner(
+    private val context: Context,
+    private val perfRecorder: PerfRecorder,
+    private val callbacks: ReaderWebViewCallbacks
+) {
+    private val random = SecureRandom()
+    private val bundledFontsCss: String by lazy { ReaderStyleEngine.buildFontFaceCss() }
+
+    var webView: WebView? = null
+        private set
+
+    var activeSessionId: String = newSessionId()
+        private set
+
+    private var activeNonce: String = newNonce()
+    private var activeArchive: EpubArchiveSession? = null
+    private var replyProxy: JavaScriptReplyProxy? = null
+    private var selectionActiveFlag: Boolean = false
+
+    val isSelectionActive: Boolean
+        get() = selectionActiveFlag
+
+    fun getWebViewPackageVersion(): String {
+        val pkg = WebViewCompat.getCurrentWebViewPackage(context)
+        return pkg?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun createWebView(containerContext: Context): WebView {
+        destroy()
+        val wv = WebView(containerContext).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.TRANSPARENT)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        with(wv.settings) {
+            // Required strictly for the bundled, CSP-nonce-verified reader_runtime.js.
+            // Publisher scripts are stripped and blocked by Content-Security-Policy.
+            javaScriptEnabled = true
+            javaScriptCanOpenWindowsAutomatically = false
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            domStorageEnabled = false
+            databaseEnabled = false
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = true
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            textZoom = 100
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+        }
+
+        configureBridge(wv)
+        wv.webViewClient = createWebViewClient()
+        webView = wv
+        return wv
+    }
+
+    fun bindArchiveSession(session: EpubArchiveSession?): String {
+        activeArchive = session
+        activeSessionId = newSessionId()
+        activeNonce = newNonce()
+        replyProxy = null
+        selectionActiveFlag = false
+        return activeSessionId
+    }
+
+    fun loadChapter(spineIndex: Int) {
+        val archive = activeArchive ?: return
+        val item = archive.manifest.spine.getOrNull(spineIndex) ?: return
+        val wv = webView ?: return
+        activeSessionId = newSessionId()
+        activeNonce = newNonce()
+        replyProxy = null
+        selectionActiveFlag = false
+        wv.loadUrl(VirtualOriginConfig.chapterUrl(activeSessionId, item.href))
+    }
+
+    fun applyStyle(settings: ReaderSettings, styleVersion: Int, targetPage: Int? = null) {
+        val payload = ReaderStyleEngine.buildApplyStylePayload(settings, styleVersion, targetPage)
+        sendCommand("applyStyle", payload)
+    }
+
+    fun requestMeasure(targetPage: Int? = null) {
+        val payload = JSONObject()
+        if (targetPage != null) payload.put("targetPage", targetPage)
+        sendCommand("measure", payload)
+    }
+
+    fun goToPageJs(index: Int) {
+        sendCommand("goToPage", JSONObject().put("index", index))
+    }
+
+    fun goToAnchor(anchor: DurableAnchor, fragment: String? = null) {
+        val payload = JSONObject().apply {
+            put("elementPath", anchor.elementPath)
+            if (anchor.elementId != null) put("elementId", anchor.elementId)
+            put("chapterProgress", anchor.chapterProgress)
+            if (!fragment.isNullOrBlank()) put("fragment", fragment)
+        }
+        sendCommand("goToAnchor", payload)
+    }
+
+    /**
+     * Native scroll without JS round-trip for Prototype A (Native Scroll).
+     */
+    fun scrollToPageNative(pageIndex: Int, viewportWidthPx: Int) {
+        val wv = webView ?: return
+        val targetX = (pageIndex.coerceAtLeast(0)) * viewportWidthPx.coerceAtLeast(1)
+        wv.scrollTo(targetX, 0)
+    }
+
+    fun sendCommand(type: String, payload: JSONObject) {
+        val wv = webView ?: return
+        val msg = JSONObject().apply {
+            put("sessionId", activeSessionId)
+            put("type", type)
+            put("payload", payload)
+        }.toString()
+
+        val proxy = replyProxy
+        if (proxy != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            proxy.postMessage(msg)
+            return
+        }
+        val escaped = JSONObject.quote(msg)
+        wv.post {
+            wv.evaluateJavascript("window.postMessage($escaped, '${VirtualOriginConfig.ORIGIN}');", null)
+        }
+    }
+
+    fun onTrimMemory() {
+        webView?.clearCache(false)
+    }
+
+    fun destroy() {
+        replyProxy = null
+        webView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+            wv.clearHistory()
+            wv.removeAllViews()
+            wv.destroy()
+        }
+        webView = null
+    }
+
+    private fun configureBridge(wv: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(
+                wv,
+                "BookFlowBridge",
+                setOf(VirtualOriginConfig.ORIGIN)
+            ) { _, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean, proxy ->
+                if (!isMainFrame || sourceOrigin.toString() != VirtualOriginConfig.ORIGIN) {
+                    return@addWebMessageListener
+                }
+                replyProxy = proxy
+                val raw = message.data ?: return@addWebMessageListener
+                handleIncomingMessage(raw)
+            }
+        }
+    }
+
+    private fun handleIncomingMessage(rawJson: String) {
+        if (rawJson.length > 262_144) return
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
+        val msgSession = root.optString("sessionId", "")
+        if (msgSession != activeSessionId) return
+
+        val type = root.optString("type", "")
+        val payload = root.optJSONObject("payload") ?: JSONObject()
+
+        when (type) {
+            "ready" -> callbacks.onDocumentReady(msgSession)
+            "layout" -> {
+                val modeStr = payload.optString("mode", PaginationMode.PROTO_A_NATIVE_SCROLL.wireName)
+                val mode = PaginationMode.entries.firstOrNull { it.wireName == modeStr }
+                    ?: PaginationMode.PROTO_A_NATIVE_SCROLL
+                val breaksArr: JSONArray? = payload.optJSONArray("pageBreaksY")
+                val breaks = mutableListOf<Int>()
+                if (breaksArr != null) {
+                    for (i in 0 until breaksArr.length()) {
+                        breaks.add(breaksArr.optInt(i, 0))
+                    }
+                }
+                val measureMs = payload.optDouble("measureMs", 0.0)
+                perfRecorder.recordLayoutMeasureMs(measureMs)
+                callbacks.onLayoutMeasured(
+                    sessionId = msgSession,
+                    mode = mode,
+                    layoutVersion = payload.optInt("layoutVersion", 1),
+                    pageCount = payload.optInt("pageCount", 1).coerceAtLeast(1),
+                    currentPage = payload.optInt("currentPage", 0).coerceAtLeast(0),
+                    viewportWidth = payload.optInt("viewportWidth", 360),
+                    viewportHeight = payload.optInt("viewportHeight", 640),
+                    pageBreaksY = breaks,
+                    measureMs = measureMs
+                )
+            }
+            "location" -> {
+                val anchorObj = payload.optJSONObject("anchor") ?: return
+                val anchor = DurableAnchor(
+                    elementPath = anchorObj.optString("elementPath", "root").take(256),
+                    elementId = anchorObj.optString("elementId", "").ifBlank { null },
+                    textOffset = anchorObj.optInt("textOffset", 0).coerceAtLeast(0),
+                    quotePrefix = anchorObj.optString("quotePrefix", "").take(96),
+                    quoteExact = anchorObj.optString("quoteExact", "").take(128),
+                    quoteSuffix = anchorObj.optString("quoteSuffix", "").take(96),
+                    chapterProgress = anchorObj.optDouble("chapterProgress", 0.0).coerceIn(0.0, 1.0)
+                )
+                val hintObj = payload.optJSONObject("pageHint")
+                val hint = hintObj?.let {
+                    PageHint(
+                        index = it.optInt("index", 0).coerceAtLeast(0),
+                        pageCount = it.optInt("pageCount", 1).coerceAtLeast(1),
+                        layoutVersion = it.optInt("layoutVersion", 1),
+                        viewportWidth = it.optInt("viewportWidth", 360),
+                        viewportHeight = it.optInt("viewportHeight", 640)
+                    )
+                }
+                callbacks.onLocationUpdated(msgSession, anchor, hint)
+            }
+            "selection" -> {
+                val active = payload.optBoolean("active", false)
+                selectionActiveFlag = active
+                callbacks.onSelectionChanged(msgSession, active, payload.optString("text", ""))
+            }
+            "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
+        }
+    }
+
+    private fun createWebViewClient(): WebViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView?,
+            request: WebResourceRequest
+        ): WebResourceResponse? {
+            val uri = request.url ?: return blockedResponse()
+            if (uri.scheme != VirtualOriginConfig.SCHEME || uri.host != VirtualOriginConfig.HOST) {
+                perfRecorder.incrementBlockedRemote()
+                return blockedResponse()
+            }
+            val encodedPath = uri.encodedPath ?: return notFoundResponse()
+            return when {
+                encodedPath == "/_app/runtime/reader_runtime.js" -> serveAppAsset(
+                    "runtime/reader_runtime.js",
+                    "application/javascript"
+                )
+                encodedPath.startsWith("/_app/fonts/") -> {
+                    val fontFile = encodedPath.removePrefix("/_app/fonts/")
+                    if (fontFile.contains("..") || fontFile.contains('/')) {
+                        blockedResponse()
+                    } else {
+                        serveAppAsset("fonts/$fontFile", "font/woff2")
+                    }
+                }
+                encodedPath.startsWith("/book/") -> serveBookResource(encodedPath.removePrefix("/book/"))
+                else -> notFoundResponse()
+            }
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+            val uri = request.url ?: return true
+            if (uri.scheme == VirtualOriginConfig.SCHEME && uri.host == VirtualOriginConfig.HOST) {
+                val path = uri.encodedPath.orEmpty()
+                val prefix = "/book/$activeSessionId/"
+                if (path.startsWith(prefix)) {
+                    val relative = path.removePrefix(prefix) +
+                        (uri.fragment?.let { "#$it" } ?: "")
+                    callbacks.onInternalLinkTapped(relative)
+                }
+                return true
+            }
+            callbacks.onExternalLinkBlocked(uri.toString())
+            return true
+        }
+
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                detail?.didCrash() ?: true
+            } else {
+                true
+            }
+            callbacks.onRendererCrashed(didCrash)
+            return true
+        }
+    }
+
+    private fun serveAppAsset(assetPath: String, mimeType: String): WebResourceResponse {
+        return try {
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            WebResourceResponse(
+                mimeType,
+                "UTF-8",
+                200,
+                "OK",
+                mapOf("Cache-Control" to "no-store"),
+                ByteArrayInputStream(bytes)
+            )
+        } catch (_: Throwable) {
+            notFoundResponse()
+        }
+    }
+
+    private fun serveBookResource(sessionAndPath: String): WebResourceResponse {
+        val slash = sessionAndPath.indexOf('/')
+        if (slash <= 0) return notFoundResponse()
+        val reqSession = sessionAndPath.substring(0, slash)
+        if (reqSession != activeSessionId) return blockedResponse()
+        val rawResourcePath = sessionAndPath.substring(slash + 1)
+
+        val archive = activeArchive ?: return notFoundResponse()
+        val safePath = runCatching { ArchivePathGuard.normalize(rawResourcePath) }.getOrNull()
+            ?: return blockedResponse()
+        val bytes = runCatching { archive.readEntryBytes(safePath) }.getOrNull()
+            ?: return notFoundResponse()
+
+        val mime = VirtualOriginConfig.mimeTypeForPath(safePath)
+        if (mime == "application/xhtml+xml" || mime == "text/html") {
+            val dir = if (safePath.contains('/')) safePath.substringBeforeLast('/') + "/" else ""
+            val prepared = XhtmlPreparedDocument.sanitizeAndPrepare(
+                rawXhtml = bytes.decodeToString(),
+                sessionId = activeSessionId,
+                nonce = activeNonce,
+                chapterBaseUrl = "${VirtualOriginConfig.ORIGIN}/book/$activeSessionId/$dir",
+                bundledFontsCss = bundledFontsCss
+            )
+            return WebResourceResponse(
+                "text/html",
+                "UTF-8",
+                200,
+                "OK",
+                mapOf(
+                    "Content-Security-Policy" to XhtmlPreparedDocument.buildCspHeader(activeNonce),
+                    "Cache-Control" to "no-store"
+                ),
+                ByteArrayInputStream(prepared.toByteArray(Charsets.UTF_8))
+            )
+        }
+
+        return WebResourceResponse(
+            mime,
+            null,
+            200,
+            "OK",
+            mapOf("Cache-Control" to "private, max-age=3600"),
+            ByteArrayInputStream(bytes)
+        )
+    }
+
+    private fun blockedResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        403,
+        "Forbidden",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
+
+    private fun notFoundResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        404,
+        "Not Found",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
+
+    private fun newSessionId(): String = UUID.randomUUID().toString()
+
+    private fun newNonce(): String {
+        val bytes = ByteArray(16)
+        random.nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+}

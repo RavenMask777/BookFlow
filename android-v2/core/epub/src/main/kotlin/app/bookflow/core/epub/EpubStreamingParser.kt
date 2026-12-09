@@ -1,0 +1,336 @@
+package app.bookflow.core.epub
+
+import app.bookflow.core.model.BookManifest
+import app.bookflow.core.model.FontObfuscationAlgorithm
+import app.bookflow.core.model.SpineItem
+import app.bookflow.core.model.TocEntry
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.w3c.dom.NodeList
+import java.io.ByteArrayInputStream
+import java.io.Closeable
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
+
+class EpubArchiveSession(
+    val manifest: BookManifest,
+    private val zipFile: ZipFile,
+    private val entryLookup: Map<String, String>
+) : Closeable {
+
+    fun resolveZipEntryName(rawPath: String): String? {
+        val normalized = ArchivePathGuard.normalize(rawPath)
+        entryLookup[normalized]?.let { return it }
+        entryLookup[normalized.lowercase()]?.let { return it }
+        return null
+    }
+
+    fun readEntryBytes(rawPath: String): ByteArray? {
+        val entryName = resolveZipEntryName(rawPath) ?: return null
+        val entry: ZipEntry = zipFile.getEntry(entryName) ?: return null
+        val raw = zipFile.getInputStream(entry).use { input ->
+            ArchivePathGuard.readBoundedStream(input, entry.compressedSize)
+        }
+        val alg = manifest.obfuscatedFonts[ArchivePathGuard.normalize(rawPath)]
+            ?: manifest.obfuscatedFonts[entryName]
+        return FontDeobfuscator.deobfuscate(raw, alg, manifest.uniqueIdentifier)
+    }
+
+    override fun close() {
+        zipFile.close()
+    }
+}
+
+object EpubStreamingParser {
+
+    fun openSession(epubFile: File, bookId: String, sourceUri: String? = null): EpubArchiveSession {
+        val sha256 = computeFileSha256(epubFile)
+        val zipFile = ZipFile(epubFile)
+        try {
+            val lookup = HashMap<String, String>()
+            val entries = zipFile.entries()
+            while (entries.hasMoreElements()) {
+                val e = entries.nextElement()
+                if (e.isDirectory) continue
+                val norm = try {
+                    ArchivePathGuard.normalize(e.name)
+                } catch (_: UnsafeArchivePathException) {
+                    continue
+                }
+                lookup[norm] = e.name
+                lookup.putIfAbsent(norm.lowercase(), e.name)
+            }
+
+            val containerBytes = readRawZipEntry(zipFile, lookup, "META-INF/container.xml")
+                ?: throw IllegalArgumentException("Missing META-INF/container.xml")
+            val opfPath = parseOpfPath(containerBytes)
+            val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') else ""
+
+            val encryptionBytes = readRawZipEntry(zipFile, lookup, "META-INF/encryption.xml")
+            val obfuscatedFonts = if (encryptionBytes != null) {
+                parseEncryptionXml(encryptionBytes)
+            } else {
+                emptyMap()
+            }
+
+            val opfBytes = readRawZipEntry(zipFile, lookup, opfPath)
+                ?: throw IllegalArgumentException("Missing OPF package at $opfPath")
+
+            val parsedOpf = parseOpf(opfBytes, opfDir)
+            val toc = loadToc(zipFile, lookup, parsedOpf.navHref, parsedOpf.ncxHref, parsedOpf.spine)
+
+            val manifest = BookManifest(
+                bookId = bookId,
+                title = parsedOpf.title.ifBlank { epubFile.nameWithoutExtension },
+                author = parsedOpf.author.ifBlank { "Unknown Author" },
+                sourceUri = sourceUri,
+                fileSha256 = sha256,
+                opfDir = opfDir,
+                spine = parsedOpf.spine,
+                toc = toc,
+                obfuscatedFonts = obfuscatedFonts,
+                uniqueIdentifier = parsedOpf.uniqueIdentifier
+            )
+            return EpubArchiveSession(manifest, zipFile, lookup)
+        } catch (t: Throwable) {
+            zipFile.close()
+            throw t
+        }
+    }
+
+    private fun readRawZipEntry(zipFile: ZipFile, lookup: Map<String, String>, path: String): ByteArray? {
+        val norm = ArchivePathGuard.normalize(path)
+        val realName = lookup[norm] ?: lookup[norm.lowercase()] ?: return null
+        val entry = zipFile.getEntry(realName) ?: return null
+        return zipFile.getInputStream(entry).use {
+            ArchivePathGuard.readBoundedStream(it, entry.compressedSize)
+        }
+    }
+
+    private fun newSafeDocument(xmlBytes: ByteArray): Document {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            isXIncludeAware = false
+            isExpandEntityReferences = false
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+        }
+        return factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes))
+    }
+
+    private fun parseOpfPath(containerBytes: ByteArray): String {
+        val doc = newSafeDocument(containerBytes)
+        val roots = doc.getElementsByTagNameNS("*", "rootfile")
+        val target = if (roots.length > 0) roots else doc.getElementsByTagName("rootfile")
+        for (i in 0 until target.length) {
+            val el = target.item(i) as? Element ?: continue
+            val fullPath = el.getAttribute("full-path")
+            if (fullPath.isNotBlank()) return ArchivePathGuard.normalize(fullPath)
+        }
+        throw IllegalArgumentException("No rootfile in container.xml")
+    }
+
+    private fun parseEncryptionXml(bytes: ByteArray): Map<String, FontObfuscationAlgorithm> {
+        val map = mutableMapOf<String, FontObfuscationAlgorithm>()
+        val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return map
+        val encryptedData = doc.getElementsByTagNameNS("*", "EncryptedData")
+        for (i in 0 until encryptedData.length) {
+            val node = encryptedData.item(i) as? Element ?: continue
+            val methodEl = firstByLocalName(node, "EncryptionMethod") ?: continue
+            val algUri = methodEl.getAttribute("Algorithm")
+            val alg = when {
+                algUri.contains("idpf.org/2008/embedding", ignoreCase = true) -> FontObfuscationAlgorithm.IDPF
+                algUri.contains("ns.adobe.com/pdf/enc#RC", ignoreCase = true) -> FontObfuscationAlgorithm.ADOBE
+                else -> null
+            } ?: continue
+            val cipherRef = firstByLocalName(node, "CipherReference") ?: continue
+            val uri = cipherRef.getAttribute("URI")
+            if (uri.isNotBlank()) {
+                runCatching { ArchivePathGuard.normalize(uri) }.getOrNull()?.let { norm ->
+                    map[norm] = alg
+                }
+            }
+        }
+        return map
+    }
+
+    private data class ParsedOpf(
+        val title: String,
+        val author: String,
+        val uniqueIdentifier: String?,
+        val spine: List<SpineItem>,
+        val navHref: String?,
+        val ncxHref: String?
+    )
+
+    private data class ManifestItem(
+        val id: String,
+        val href: String,
+        val mediaType: String,
+        val properties: String
+    )
+
+    private fun parseOpf(opfBytes: ByteArray, opfDir: String): ParsedOpf {
+        val doc = newSafeDocument(opfBytes)
+        val pkg = doc.documentElement
+        val uniqueIdAttr = pkg.getAttribute("unique-identifier")
+
+        val title = firstTextByLocalName(doc, "title").orEmpty().trim()
+        val author = firstTextByLocalName(doc, "creator").orEmpty().trim()
+
+        var uniqueIdentifierValue: String? = null
+        val identifiers = doc.getElementsByTagNameNS("*", "identifier")
+        for (i in 0 until identifiers.length) {
+            val el = identifiers.item(i) as? Element ?: continue
+            val id = el.getAttribute("id")
+            val txt = el.textContent?.trim().orEmpty()
+            if (txt.isNotEmpty() && (uniqueIdentifierValue == null || id == uniqueIdAttr)) {
+                uniqueIdentifierValue = txt
+            }
+        }
+
+        val manifestById = linkedMapOf<String, ManifestItem>()
+        var navHref: String? = null
+        var ncxHref: String? = null
+
+        val items = doc.getElementsByTagNameNS("*", "item")
+        val fallbackItems = if (items.length > 0) items else doc.getElementsByTagName("item")
+        for (i in 0 until fallbackItems.length) {
+            val el = fallbackItems.item(i) as? Element ?: continue
+            val id = el.getAttribute("id")
+            val hrefRaw = el.getAttribute("href")
+            if (id.isBlank() || hrefRaw.isBlank()) continue
+            val resolvedHref = ArchivePathGuard.normalize(hrefRaw, opfDir)
+            val mediaType = el.getAttribute("media-type").ifBlank { "application/xhtml+xml" }
+            val properties = el.getAttribute("properties")
+            val m = ManifestItem(id, resolvedHref, mediaType, properties)
+            manifestById[id] = m
+            if (properties.split(' ').contains("nav")) navHref = resolvedHref
+            if (mediaType == "application/x-dtbncx+xml" || id.equals("ncx", ignoreCase = true)) {
+                ncxHref = resolvedHref
+            }
+        }
+
+        val spineList = mutableListOf<SpineItem>()
+        val itemrefs = doc.getElementsByTagNameNS("*", "itemref")
+        val fallbackRefs = if (itemrefs.length > 0) itemrefs else doc.getElementsByTagName("itemref")
+        var idx = 0
+        for (i in 0 until fallbackRefs.length) {
+            val ref = fallbackRefs.item(i) as? Element ?: continue
+            val idref = ref.getAttribute("idref")
+            val m = manifestById[idref] ?: continue
+            spineList.add(
+                SpineItem(
+                    index = idx,
+                    id = m.id,
+                    href = m.href,
+                    title = "Section ${idx + 1}",
+                    mediaType = m.mediaType
+                )
+            )
+            idx += 1
+        }
+
+        return ParsedOpf(title, author, uniqueIdentifierValue, spineList, navHref, ncxHref)
+    }
+
+    private fun loadToc(
+        zipFile: ZipFile,
+        lookup: Map<String, String>,
+        navHref: String?,
+        ncxHref: String?,
+        spine: List<SpineItem>
+    ): List<TocEntry> {
+        if (navHref != null) {
+            val navBytes = readRawZipEntry(zipFile, lookup, navHref)
+            if (navBytes != null) {
+                val navDir = if (navHref.contains('/')) navHref.substringBeforeLast('/') else ""
+                val parsed = parseNavToc(navBytes, navDir)
+                if (parsed.isNotEmpty()) return parsed
+            }
+        }
+        if (ncxHref != null) {
+            val ncxBytes = readRawZipEntry(zipFile, lookup, ncxHref)
+            if (ncxBytes != null) {
+                val ncxDir = if (ncxHref.contains('/')) ncxHref.substringBeforeLast('/') else ""
+                val parsed = parseNcxToc(ncxBytes, ncxDir)
+                if (parsed.isNotEmpty()) return parsed
+            }
+        }
+        return spine.map { TocEntry(title = it.title, href = it.href, level = 0) }
+    }
+
+    private fun parseNavToc(bytes: ByteArray, baseDir: String): List<TocEntry> {
+        val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return emptyList()
+        val links = doc.getElementsByTagNameNS("*", "a")
+        val fallbackLinks = if (links.length > 0) links else doc.getElementsByTagName("a")
+        val out = mutableListOf<TocEntry>()
+        for (i in 0 until fallbackLinks.length) {
+            val a = fallbackLinks.item(i) as? Element ?: continue
+            val href = a.getAttribute("href")
+            val label = a.textContent?.trim().orEmpty()
+            if (href.isBlank() || label.isBlank()) continue
+            val norm = runCatching {
+                val frag = href.substringAfter('#', "")
+                val path = ArchivePathGuard.normalize(href, baseDir)
+                if (frag.isNotEmpty()) "$path#$frag" else path
+            }.getOrNull() ?: continue
+            out.add(TocEntry(title = label, href = norm, level = 0))
+        }
+        return out
+    }
+
+    private fun parseNcxToc(bytes: ByteArray, baseDir: String): List<TocEntry> {
+        val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return emptyList()
+        val points = doc.getElementsByTagNameNS("*", "navPoint")
+        val fallbackPoints = if (points.length > 0) points else doc.getElementsByTagName("navPoint")
+        val out = mutableListOf<TocEntry>()
+        for (i in 0 until fallbackPoints.length) {
+            val np = fallbackPoints.item(i) as? Element ?: continue
+            val textEl = firstByLocalName(np, "text")
+            val contentEl = firstByLocalName(np, "content")
+            val label = textEl?.textContent?.trim().orEmpty()
+            val src = contentEl?.getAttribute("src").orEmpty()
+            if (label.isBlank() || src.isBlank()) continue
+            val norm = runCatching {
+                val frag = src.substringAfter('#', "")
+                val path = ArchivePathGuard.normalize(src, baseDir)
+                if (frag.isNotEmpty()) "$path#$frag" else path
+            }.getOrNull() ?: continue
+            out.add(TocEntry(title = label, href = norm, level = 0))
+        }
+        return out
+    }
+
+    private fun firstByLocalName(parent: Element, localName: String): Element? {
+        val ns = parent.getElementsByTagNameNS("*", localName)
+        if (ns.length > 0) return ns.item(0) as? Element
+        val raw = parent.getElementsByTagName(localName)
+        return if (raw.length > 0) raw.item(0) as? Element else null
+    }
+
+    private fun firstTextByLocalName(doc: Document, localName: String): String? {
+        val ns: NodeList = doc.getElementsByTagNameNS("*", localName)
+        if (ns.length > 0) return ns.item(0)?.textContent
+        val raw: NodeList = doc.getElementsByTagName(localName)
+        return if (raw.length > 0) raw.item(0)?.textContent else null
+    }
+
+    private fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}

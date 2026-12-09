@@ -1,0 +1,98 @@
+name: Build BookFlow 2.0 Beta Prototype APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android-v2/**'
+      - '.github/workflows/build-beta-prototype.yml'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-beta-prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install JS build tooling & verify TS reader runtime
+        run: |
+          bun install --frozen-lockfile
+          bun x tsx --test android-v2/reader/runtime-js/src/paginationMath.test.ts
+          node android-v2/reader/runtime-js/build.mjs
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Setup Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Run Kotlin unit tests and build debug .beta APK (debug signing only)
+        working-directory: android-v2
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+
+      - name: Verify beta APK size, WOFF2 font footprint, ABI & offline permissions
+        run: |
+          set -euo pipefail
+          APK_IN="android-v2/app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="BookFlow-2.0-prototype-beta.apk"
+          cp "$APK_IN" "$APK_OUT"
+
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          BADGING=$("$AAPT2" dump badging "$APK_OUT")
+          printf '%s\n' "$BADGING" | head -n 5
+
+          if [[ "$BADGING" != *"name='app.bookflow.reader.beta'"* ]]; then
+            echo "::error::Expected beta applicationIdSuffix app.bookflow.reader.beta."
+            exit 1
+          fi
+          if printf '%s\n' "$BADGING" | grep -qE "name='android\.permission\.(INTERNET|FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK)'"; then
+            echo "::error::Unexpected network or TTS permission detected in prototype APK."
+            exit 1
+          fi
+
+          NATIVE_LIBS=$(unzip -l "$APK_OUT" | awk '$4 ~ /^lib\/.*\.so$/ { print $4 }' || true)
+          if [[ -z "$NATIVE_LIBS" ]]; then
+            echo "ABI verification: 0 .so native libraries packaged (pure universal APK)."
+          else
+            printf 'Packaged native libraries:\n%s\n' "$NATIVE_LIBS"
+          fi
+
+          WOFF2_BYTES=$(unzip -l "$APK_OUT" | awk '$4 ~ /\.woff2$/ { sum += $1 } END { print sum + 0 }')
+          APK_BYTES=$(stat -c '%s' "$APK_OUT")
+          APK_SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          echo "Measured Beta Prototype APK: ${APK_BYTES} bytes (SHA-256: ${APK_SHA256})"
+          echo "Measured Bundled WOFF2 Font Payload in APK: ${WOFF2_BYTES} bytes"
+
+      - name: Upload Beta Prototype APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: BookFlow-2.0-prototype-beta-apk
+          path: BookFlow-2.0-prototype-beta.apk

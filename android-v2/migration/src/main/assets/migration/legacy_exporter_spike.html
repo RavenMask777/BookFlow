@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none';" />
+  <title>BookFlow Legacy Origin Exporter Spike</title>
+</head>
+<body>
+<script>
+(function () {
+  const DB_NAME = 'bookflow_offline_db';
+  const STORES = [
+    'books', 'chapters', 'images', 'progress',
+    'annotations', 'bookmarks', 'glossary', 'stats', 'settings'
+  ];
+
+  function send(payload) {
+    if (window.BookFlowMigrationSpike && typeof window.BookFlowMigrationSpike.postMessage === 'function') {
+      window.BookFlowMigrationSpike.postMessage(JSON.stringify(payload));
+    }
+  }
+
+  function runSpike() {
+    if (!window.indexedDB) {
+      send({ status: 'ERROR', error: 'IndexedDB unavailable in WebView profile', origin: location.origin });
+      return;
+    }
+
+    let existed = true;
+    const req = window.indexedDB.open(DB_NAME);
+    req.onupgradeneeded = function () {
+      // Do not create an empty DB if none existed on this origin
+      existed = false;
+      try { req.transaction.abort(); } catch (_) {}
+    };
+    req.onerror = function () {
+      if (!existed) {
+        send({
+          status: 'NO_LEGACY_DATA',
+          origin: location.origin,
+          dbName: DB_NAME,
+          stores: {}
+        });
+      } else {
+        send({
+          status: 'ERROR',
+          origin: location.origin,
+          error: (req.error && req.error.message) || 'Unknown IndexedDB error'
+        });
+      }
+    };
+    req.onsuccess = function () {
+      const db = req.result;
+      const presentStores = Array.from(db.objectStoreNames || []);
+      const counts = {};
+      if (presentStores.length === 0) {
+        db.close();
+        send({ status: 'NO_LEGACY_DATA', origin: location.origin, dbName: DB_NAME, stores: {} });
+        return;
+      }
+
+      const tx = db.transaction(presentStores, 'readonly');
+      let remaining = presentStores.length;
+      let legacyFont = null;
+
+      presentStores.forEach(function (name) {
+        const store = tx.objectStore(name);
+        const cReq = store.count();
+        cReq.onsuccess = function () {
+          counts[name] = cReq.result || 0;
+          if (name === 'settings') {
+            try {
+              const sReq = store.get('reader_settings');
+              sReq.onsuccess = function () {
+                if (sReq.result && sReq.result.fontFamily) {
+                  legacyFont = String(sReq.result.fontFamily);
+                }
+              };
+            } catch (_) {}
+          }
+        };
+        cReq.onerror = function () { counts[name] = -1; };
+      });
+
+      tx.oncomplete = function () {
+        const version = db.version;
+        db.close();
+        send({
+          status: 'OK',
+          origin: location.origin,
+          dbName: DB_NAME,
+          dbVersion: version,
+          expectedStores: STORES,
+          stores: counts,
+          legacyFontFamily: legacyFont
+        });
+      };
+      tx.onerror = function () {
+        db.close();
+        send({ status: 'ERROR', origin: location.origin, error: 'Readonly transaction failed' });
+      };
+    };
+  }
+
+  runSpike();
+})();
+</script>
+</body>
+</html>
