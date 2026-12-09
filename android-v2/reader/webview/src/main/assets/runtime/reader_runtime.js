@@ -9,7 +9,7 @@
       #bf-reader-content a {
         color: var(--bf-link) !important;
       }`:"",K=B?`
-      html, body {
+      html {
         margin: 0 !important;
         padding: 0 !important;
         width: ${o}px !important;
@@ -17,6 +17,13 @@
         overflow-y: hidden !important;
         overflow-x: auto !important;
         scrollbar-width: none;
+      }
+      body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: auto !important;
+        height: ${l}px !important;
+        overflow: visible !important;
       }
       html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
       #bf-reader-content {

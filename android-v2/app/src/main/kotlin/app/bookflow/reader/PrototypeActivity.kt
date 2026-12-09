@@ -221,6 +221,7 @@ class PrototypeActivity : ComponentActivity() {
             val archive = activeArchive ?: return
             val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
             currentChapterIdx = clamped
+            lastAnchor = null
             pendingTargetPage = if (startAtLastPage) Int.MAX_VALUE else 0
             webViewOwnerRef.value?.loadChapter(clamped)
         }
@@ -389,6 +390,7 @@ class PrototypeActivity : ComponentActivity() {
                             measureMs: Double
                         ) {
                             totalPages = pageCount
+                            val hadPendingTarget = pendingTargetPage != null
                             val targetIdx = if (pendingTargetPage == Int.MAX_VALUE) {
                                 (pageCount - 1).coerceAtLeast(0)
                             } else {
@@ -401,7 +403,7 @@ class PrototypeActivity : ComponentActivity() {
                             val container = readerContainerRef.value
                             if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
                                 owner.scrollToPageNative(targetIdx, container.width)
-                            } else if (lastAnchor != null && pendingTargetPage == null) {
+                            } else if (lastAnchor != null && !hadPendingTarget) {
                                 owner?.goToAnchor(lastAnchor!!)
                             }
                             metricsSnap = perfRecorder.snapshot()
@@ -780,6 +782,7 @@ class PrototypeActivity : ComponentActivity() {
                                             }
                                             if (target != null) {
                                                 currentChapterIdx = target.index
+                                                lastAnchor = null
                                                 pendingTargetPage = 0
                                                 webViewOwnerRef.value?.loadChapter(target.index)
                                             }

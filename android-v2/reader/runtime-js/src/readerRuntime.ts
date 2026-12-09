@@ -154,7 +154,7 @@ declare global {
 
     const layoutModeCss = isColumnPaged
       ? `
-      html, body {
+      html {
         margin: 0 !important;
         padding: 0 !important;
         width: ${vw}px !important;
@@ -162,6 +162,13 @@ declare global {
         overflow-y: hidden !important;
         overflow-x: auto !important;
         scrollbar-width: none;
+      }
+      body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: auto !important;
+        height: ${vh}px !important;
+        overflow: visible !important;
       }
       html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
       #bf-reader-content {

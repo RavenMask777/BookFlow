@@ -70,10 +70,13 @@ class ReaderWebViewOwner(
     var webView: WebView? = null
         private set
 
+    @Volatile
     var activeSessionId: String = newSessionId()
         private set
 
+    @Volatile
     private var activeNonce: String = newNonce()
+    @Volatile
     private var activeArchive: EpubArchiveSession? = null
     private var replyProxy: JavaScriptReplyProxy? = null
     private var selectionActiveFlag: Boolean = false
