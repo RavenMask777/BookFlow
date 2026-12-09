@@ -10,7 +10,7 @@ on:
       - '.github/workflows/build-beta-prototype.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: beta-prototype-${{ github.ref }}
@@ -95,11 +95,35 @@ jobs:
           WOFF2_BYTES=$(unzip -l "$APK_OUT" | awk '$4 ~ /\.woff2$/ { sum += $1 } END { print sum + 0 }')
           APK_BYTES=$(stat -c '%s' "$APK_OUT")
           APK_SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
-          echo "Measured Beta Prototype APK: ${APK_BYTES} bytes (SHA-256: ${APK_SHA256})"
-          echo "Measured Bundled WOFF2 Font Payload in APK: ${WOFF2_BYTES} bytes"
+          APK_MIB=$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          WOFF2_MIB=$(awk -v b="$WOFF2_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          echo "Measured Beta Prototype APK: ${APK_BYTES} bytes (${APK_MIB} MiB, SHA-256: ${APK_SHA256})"
+          echo "Measured Bundled WOFF2 Font Payload in APK: ${WOFF2_BYTES} bytes (${WOFF2_MIB} MiB)"
+
+          {
+            printf 'Debug-signed Phase 1 prototype APK (`app.bookflow.reader.beta`, installs side-by-side with BookFlow v1.6.0).\n\n'
+            printf -- '- **Commit**: `%s`\n' "$GITHUB_SHA"
+            printf -- '- **Measured APK Size**: %s MiB (%s bytes)\n' "$APK_MIB" "$APK_BYTES"
+            printf -- '- **Bundled OFL-1.1 WOFF2 Payload**: %s MiB (%s bytes)\n' "$WOFF2_MIB" "$WOFF2_BYTES"
+            printf -- '- **APK SHA-256**: `%s`\n' "$APK_SHA256"
+            printf -- '- **Signing**: Android debug keystore only (release keystore secrets unused)\n'
+          } > PROTO_NOTES.md
 
       - name: Upload Beta Prototype APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: BookFlow-2.0-prototype-beta-apk
           path: BookFlow-2.0-prototype-beta.apk
+
+      - name: Publish Beta Prototype Pre-Release (debug-signed APK only)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: prototype-beta
+          name: BookFlow 2.0 Beta Prototype (Debug APK)
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          body_path: PROTO_NOTES.md
+          files: BookFlow-2.0-prototype-beta.apk
