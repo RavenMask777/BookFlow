@@ -16,7 +16,7 @@ class EpubSecurityAndParserTest {
 
     @Test(expected = UnsafeArchivePathException::class)
     fun rejectsTraversalOutsideArchiveRoot() {
-        ArchivePathGuard.normalize("../../etc/passwd", "OEBPS/Text")
+        ArchivePathGuard.normalize("../../../etc/passwd", "OEBPS/Text")
     }
 
     @Test(expected = UnsafeArchivePathException::class)
@@ -28,6 +28,8 @@ class EpubSecurityAndParserTest {
     fun normalizesBackslashesAndRelativeSegmentsSafely() {
         val normalized = ArchivePathGuard.normalize("..\\Images\\cover%2001.jpg#top", "OEBPS/Text")
         assertEquals("OEBPS/Images/cover 01.jpg", normalized)
+        val withinRoot = ArchivePathGuard.normalize("../../META-INF/container.xml", "OEBPS/Text")
+        assertEquals("META-INF/container.xml", withinRoot)
     }
 
     @Test(expected = ZipBombException::class)
