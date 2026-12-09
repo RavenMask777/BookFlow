@@ -9,9 +9,6 @@ on:
       - 'android-v2/**'
       - '.github/workflows/build-beta-prototype.yml'
 
-env:
-  GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
-
 permissions:
   contents: read
 
