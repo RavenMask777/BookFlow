@@ -49,7 +49,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -468,6 +467,7 @@ class PrototypeActivity : ComponentActivity() {
                     }
 
                     val owner = ReaderWebViewOwner(ctx, perfRecorder, callbacks)
+                    activeWebViewOwner = owner
                     webViewInfo = owner.getWebViewPackageVersion()
                     val wv = owner.createWebView(ctx)
                     webViewOwnerRef.value = owner
@@ -498,7 +498,7 @@ class PrototypeActivity : ComponentActivity() {
                             }
 
                             override fun isSelectionActive(): Boolean = owner.isSelectionActive
-                            override fun isOverlayOpen(): Boolean = showMenu || showToc || showLicenses
+                            override fun isOverlayOpen(): Boolean = showMenu || showToc || showLicenses || spikeResult != null
                             override fun currentPaginationMode(): PaginationMode = settings.paginationMode
                             override fun currentBrightness(): Float = settings.brightnessFraction
                             override fun currentFontSizePx(): Int = settings.fontSizePx

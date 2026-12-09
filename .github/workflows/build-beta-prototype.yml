@@ -10,7 +10,7 @@ on:
       - '.github/workflows/build-beta-prototype.yml'
 
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
 
 permissions:
   contents: read
@@ -48,15 +48,19 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-
-      - name: Setup Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;35.0.0
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
 
       - name: Run Kotlin unit tests and build debug .beta APK (debug signing only)
-        working-directory: android-v2
-        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        run: gradle -p android-v2 testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Verify beta APK size, WOFF2 font footprint, ABI & offline permissions
         run: |

@@ -89,25 +89,39 @@ object InputPriorityEngine {
         return (startFontPx + pxDelta).coerceIn(12, 34)
     }
 
+    object AndroidKeyCodes {
+        const val DPAD_UP = 19
+        const val DPAD_DOWN = 20
+        const val DPAD_LEFT = 21
+        const val DPAD_RIGHT = 22
+        const val DPAD_CENTER = 23
+        const val VOLUME_UP = 24
+        const val VOLUME_DOWN = 25
+        const val SPACE = 62
+        const val ENTER = 66
+        const val PAGE_UP = 92
+        const val PAGE_DOWN = 93
+    }
+
     fun mapHardwareKeyToAction(keyCode: Int, mode: PaginationMode): NineZoneAction? {
         return when (keyCode) {
-            android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
-            android.view.KeyEvent.KEYCODE_PAGE_DOWN,
-            android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
-            android.view.KeyEvent.KEYCODE_SPACE -> NineZoneAction.NEXT_PAGE
+            AndroidKeyCodes.DPAD_RIGHT,
+            AndroidKeyCodes.PAGE_DOWN,
+            AndroidKeyCodes.VOLUME_DOWN,
+            AndroidKeyCodes.SPACE -> NineZoneAction.NEXT_PAGE
 
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT,
-            android.view.KeyEvent.KEYCODE_PAGE_UP,
-            android.view.KeyEvent.KEYCODE_VOLUME_UP -> NineZoneAction.PREV_PAGE
+            AndroidKeyCodes.DPAD_LEFT,
+            AndroidKeyCodes.PAGE_UP,
+            AndroidKeyCodes.VOLUME_UP -> NineZoneAction.PREV_PAGE
 
-            android.view.KeyEvent.KEYCODE_DPAD_DOWN ->
+            AndroidKeyCodes.DPAD_DOWN ->
                 if (mode == PaginationMode.VERTICAL_SCROLL) null else NineZoneAction.NEXT_PAGE
 
-            android.view.KeyEvent.KEYCODE_DPAD_UP ->
+            AndroidKeyCodes.DPAD_UP ->
                 if (mode == PaginationMode.VERTICAL_SCROLL) null else NineZoneAction.PREV_PAGE
 
-            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-            android.view.KeyEvent.KEYCODE_ENTER -> NineZoneAction.TOGGLE_MENU
+            AndroidKeyCodes.DPAD_CENTER,
+            AndroidKeyCodes.ENTER -> NineZoneAction.TOGGLE_MENU
 
             else -> null
         }

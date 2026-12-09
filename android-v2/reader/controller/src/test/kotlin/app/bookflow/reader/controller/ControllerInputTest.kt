@@ -1,6 +1,5 @@
 package app.bookflow.reader.controller
 
-import android.view.KeyEvent
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PaginationMode
 import org.junit.Assert.assertEquals
@@ -91,15 +90,24 @@ class ControllerInputTest {
     fun hardwareDpadAndVolumeKeysMapCorrectlyPerMode() {
         assertEquals(
             NineZoneAction.NEXT_PAGE,
-            InputPriorityEngine.mapHardwareKeyToAction(KeyEvent.KEYCODE_DPAD_RIGHT, PaginationMode.PROTO_A_NATIVE_SCROLL)
+            InputPriorityEngine.mapHardwareKeyToAction(
+                InputPriorityEngine.AndroidKeyCodes.DPAD_RIGHT,
+                PaginationMode.PROTO_A_NATIVE_SCROLL
+            )
         )
         assertEquals(
             NineZoneAction.PREV_PAGE,
-            InputPriorityEngine.mapHardwareKeyToAction(KeyEvent.KEYCODE_VOLUME_UP, PaginationMode.PROTO_B_CONTROLLED_LAYOUT)
+            InputPriorityEngine.mapHardwareKeyToAction(
+                InputPriorityEngine.AndroidKeyCodes.VOLUME_UP,
+                PaginationMode.PROTO_B_CONTROLLED_LAYOUT
+            )
         )
         // Up/Down D-pad scrolls naturally in vertical reading mode instead of overriding page turns
         assertNull(
-            InputPriorityEngine.mapHardwareKeyToAction(KeyEvent.KEYCODE_DPAD_DOWN, PaginationMode.VERTICAL_SCROLL)
+            InputPriorityEngine.mapHardwareKeyToAction(
+                InputPriorityEngine.AndroidKeyCodes.DPAD_DOWN,
+                PaginationMode.VERTICAL_SCROLL
+            )
         )
     }
 }

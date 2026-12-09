@@ -75,9 +75,11 @@ android {
     }
 }
 
+val appProjectPath = project.path
+
 gradle.taskGraph.whenReady {
     val needsReleaseSigning = allTasks.any {
-        it.project == project &&
+        it.project.path == appProjectPath &&
             it.name.lowercase().contains("release") &&
             (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
     }
