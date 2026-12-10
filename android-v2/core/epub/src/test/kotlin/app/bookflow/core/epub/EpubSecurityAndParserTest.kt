@@ -96,4 +96,33 @@ class EpubSecurityAndParserTest {
             assertTrue(prepared.contains("base-uri 'self'"))
         }
     }
+
+    @Test
+    fun recoversFromUnescapedAmpersandsAndHtmlEntitiesInOpf() {
+        val tmp = File.createTempFile("bookflow-dirty-xml", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Tales & Legends&nbsp;&mdash;&nbsp;Vol 1</dc:title><dc:creator>Smith & Co</dc:creator></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Ok</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-dirty").use { session ->
+            assertEquals("Tales & Legends\u00A0\u2014\u00A0Vol 1", session.manifest.title)
+            assertEquals("Smith & Co", session.manifest.author)
+            assertEquals(1, session.manifest.spine.size)
+        }
+    }
 }

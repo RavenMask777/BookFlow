@@ -111,6 +111,21 @@ object EpubStreamingParser {
         }
     }
 
+    private val BARE_AMPERSAND_REGEX = Regex("&(?!([a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#x[0-9a-fA-F]+);)")
+    private val HTML_NAMED_ENTITIES = mapOf(
+        "&nbsp;" to "&#160;",
+        "&mdash;" to "&#8212;",
+        "&ndash;" to "&#8211;",
+        "&rsquo;" to "&#8217;",
+        "&lsquo;" to "&#8216;",
+        "&rdquo;" to "&#8221;",
+        "&ldquo;" to "&#8220;",
+        "&hellip;" to "&#8230;",
+        "&copy;" to "&#169;",
+        "&reg;" to "&#174;",
+        "&trade;" to "&#8482;"
+    )
+
     private fun newSafeDocument(xmlBytes: ByteArray): Document {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -121,10 +136,26 @@ object EpubStreamingParser {
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
             runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         }
-        val builder = factory.newDocumentBuilder().apply {
-            setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) }
+        fun parseOnce(bytes: ByteArray): Document {
+            val builder = factory.newDocumentBuilder().apply {
+                setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) }
+            }
+            return builder.parse(ByteArrayInputStream(bytes))
         }
-        return builder.parse(ByteArrayInputStream(xmlBytes))
+        return try {
+            parseOnce(xmlBytes)
+        } catch (firstErr: org.xml.sax.SAXParseException) {
+            var sanitized = xmlBytes.decodeToString()
+            for ((entity, numeric) in HTML_NAMED_ENTITIES) {
+                sanitized = sanitized.replace(entity, numeric)
+            }
+            sanitized = BARE_AMPERSAND_REGEX.replace(sanitized, "&amp;")
+            try {
+                parseOnce(sanitized.toByteArray(Charsets.UTF_8))
+            } catch (_: Throwable) {
+                throw firstErr
+            }
+        }
     }
 
     private fun parseOpfPath(containerBytes: ByteArray): String {
