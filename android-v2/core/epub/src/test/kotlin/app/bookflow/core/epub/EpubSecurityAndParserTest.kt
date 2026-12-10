@@ -93,6 +93,7 @@ class EpubSecurityAndParserTest {
             assertFalse(prepared.contains("onclick="))
             assertTrue(prepared.contains("nonce=\"nonce123\""))
             assertTrue(prepared.contains("data-bf-session=\"s-1\""))
+            assertTrue(prepared.contains("base-uri 'self'"))
         }
     }
 }

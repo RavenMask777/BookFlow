@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +109,14 @@ class PrototypeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                File(filesDir, "last_crash.txt").writeText(throwable.stackTraceToString().take(4000))
+            }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+
         startFrameMetricsCollector()
 
         setContent {
@@ -117,29 +126,32 @@ class PrototypeActivity : ComponentActivity() {
         }
     }
 
-    private fun currentDisplayRefreshHz(): Float {
-        val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay
-        }
-        return d?.refreshRate ?: 60f
-    }
+    private fun currentDisplayRefreshHz(): Float =
+        runCatching {
+            val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            d?.refreshRate ?: 60f
+        }.getOrDefault(60f)
 
     private fun startFrameMetricsCollector() {
-        perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
-        val thread = HandlerThread("bf-framemetrics").apply { start() }
-        frameThread = thread
-        val handler = Handler(thread.looper)
-        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
-            val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-            if (totalNs > 0) {
-                perfRecorder.recordFrameDurationMs(totalNs / 1_000_000.0)
+        runCatching {
+            perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
+            val thread = HandlerThread("bf-framemetrics").apply { start() }
+            frameThread = thread
+            val handler = Handler(thread.looper)
+            val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+                val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+                if (totalNs > 0) {
+                    perfRecorder.recordFrameDurationMs(totalNs / 1_000_000.0)
+                }
             }
+            frameListener = listener
+            window.addOnFrameMetricsAvailableListener(listener, handler)
         }
-        frameListener = listener
-        window.addOnFrameMetricsAvailableListener(listener, handler)
     }
 
     override fun onResume() {
@@ -196,10 +208,15 @@ class PrototypeActivity : ComponentActivity() {
         var metricsSnap by remember { mutableStateOf(perfRecorder.snapshot()) }
         var webViewInfo by remember { mutableStateOf("WebView") }
         var statusMessage by remember { mutableStateOf<String?>(null) }
+        var fatalErrorText by remember { mutableStateOf<String?>(null) }
         var isBenchmarkRunning by remember { mutableStateOf(false) }
 
-        val readerContainerRef = remember { mutableStateOf<ReaderContainer?>(null) }
-        val webViewOwnerRef = remember { mutableStateOf<ReaderWebViewOwner?>(null) }
+        val uiRefs = remember {
+            object {
+                var container: ReaderContainer? = null
+                var owner: ReaderWebViewOwner? = null
+            }
+        }
 
         fun applyWindowBrightness(fraction: Float) {
             val lp = window.attributes
@@ -211,9 +228,9 @@ class PrototypeActivity : ComponentActivity() {
             settings = next
             styleVersion += 1
             if (!preserveAnchor) {
-                webViewOwnerRef.value?.applyStyle(next, styleVersion, currentPage)
+                uiRefs.owner?.applyStyle(next, styleVersion, currentPage)
             } else {
-                webViewOwnerRef.value?.applyStyle(next, styleVersion, null)
+                uiRefs.owner?.applyStyle(next, styleVersion, null)
             }
         }
 
@@ -223,12 +240,12 @@ class PrototypeActivity : ComponentActivity() {
             currentChapterIdx = clamped
             lastAnchor = null
             pendingTargetPage = if (startAtLastPage) Int.MAX_VALUE else 0
-            webViewOwnerRef.value?.loadChapter(clamped)
+            uiRefs.owner?.loadChapter(clamped)
         }
 
         fun turnPage(forward: Boolean) {
-            val owner = webViewOwnerRef.value ?: return
-            val container = readerContainerRef.value ?: return
+            val owner = uiRefs.owner ?: return
+            val container = uiRefs.container ?: return
             val mode = settings.paginationMode
 
             if (mode == PaginationMode.VERTICAL_SCROLL) {
@@ -278,39 +295,52 @@ class PrototypeActivity : ComponentActivity() {
 
         fun openEpubFile(file: File, sourceUri: String?) {
             scope.launch {
-                val loaded = withContext(dispatchers.io) {
-                    EpubStreamingParser.openSession(
-                        epubFile = file,
-                        bookId = file.nameWithoutExtension,
-                        sourceUri = sourceUri
-                    )
-                }
-                activeArchive?.close()
-                activeArchive = loaded
-                bookTitle = loaded.manifest.title
-                chapterCount = loaded.manifest.spine.size.coerceAtLeast(1)
-                currentChapterIdx = 0
-                currentPage = 0
-                lastAnchor = null
-                perfRecorder.reset()
+                runCatching {
+                    val loaded = withContext(dispatchers.io) {
+                        EpubStreamingParser.openSession(
+                            epubFile = file,
+                            bookId = file.nameWithoutExtension,
+                            sourceUri = sourceUri
+                        )
+                    }
+                    activeArchive?.close()
+                    activeArchive = loaded
+                    bookTitle = loaded.manifest.title
+                    chapterCount = loaded.manifest.spine.size.coerceAtLeast(1)
+                    currentChapterIdx = 0
+                    currentPage = 0
+                    lastAnchor = null
+                    pendingTargetPage = 0
+                    perfRecorder.reset()
 
-                val owner = webViewOwnerRef.value ?: return@launch
-                owner.bindArchiveSession(loaded)
-                owner.loadChapter(0)
+                    val owner = uiRefs.owner ?: return@runCatching
+                    owner.bindArchiveSession(loaded)
+                    owner.loadChapter(0)
+                }.onFailure { err ->
+                    bookTitle = "Load error"
+                    fatalErrorText = err.stackTraceToString().take(1800)
+                    statusMessage = "Failed to open EPUB: ${err.message ?: err.javaClass.simpleName}"
+                }
             }
         }
 
         fun openBuiltInCorpus(desc: CorpusDescriptor) {
             scope.launch {
-                val outFile = withContext(dispatchers.io) {
-                    val dir = File(filesDir, "prototype_corpus").apply { mkdirs() }
-                    val target = File(dir, desc.assetName)
-                    assets.open("corpus/${desc.assetName}").use { input ->
-                        FileOutputStream(target).use { output -> input.copyTo(output) }
+                runCatching {
+                    val outFile = withContext(dispatchers.io) {
+                        val dir = File(filesDir, "prototype_corpus").apply { mkdirs() }
+                        val target = File(dir, desc.assetName)
+                        assets.open("corpus/${desc.assetName}").use { input ->
+                            FileOutputStream(target).use { output -> input.copyTo(output) }
+                        }
+                        target
                     }
-                    target
+                    openEpubFile(outFile, sourceUri = "asset://corpus/${desc.assetName}")
+                }.onFailure { err ->
+                    bookTitle = "Corpus error"
+                    fatalErrorText = err.stackTraceToString().take(1800)
+                    statusMessage = "Failed to open corpus: ${err.message ?: err.javaClass.simpleName}"
                 }
-                openEpubFile(outFile, sourceUri = "asset://corpus/${desc.assetName}")
             }
         }
 
@@ -320,22 +350,38 @@ class PrototypeActivity : ComponentActivity() {
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
                 runCatching {
-                    contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    val copied = withContext(dispatchers.io) {
+                        // Decision D4: copy into app-private storage so reading never fails on revoked SAF grants
+                        val dir = File(filesDir, "imported_books").apply { mkdirs() }
+                        val out = File(dir, "imported-${System.currentTimeMillis()}.epub")
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(out).use { output -> input.copyTo(output) }
+                        } ?: error("Cannot open SAF URI stream")
+                        out
+                    }
+                    openEpubFile(copied, sourceUri = uri.toString())
+                }.onFailure { err ->
+                    statusMessage = "SAF import failed: ${err.message ?: err.javaClass.simpleName}"
                 }
-                val copied = withContext(dispatchers.io) {
-                    // Decision D4: copy into app-private storage so reading never fails on revoked SAF grants
-                    val dir = File(filesDir, "imported_books").apply { mkdirs() }
-                    val out = File(dir, "imported-${System.currentTimeMillis()}.epub")
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(out).use { output -> input.copyTo(output) }
-                    } ?: error("Cannot open SAF URI stream")
-                    out
-                }
-                openEpubFile(copied, sourceUri = uri.toString())
             }
+        }
+
+        LaunchedEffect(Unit) {
+            val crashFile = File(filesDir, "last_crash.txt")
+            if (crashFile.exists()) {
+                fatalErrorText = runCatching { crashFile.readText() }.getOrNull()
+                runCatching { crashFile.delete() }
+            }
+            uiRefs.owner?.let { owner ->
+                webViewInfo = owner.getWebViewPackageVersion()
+            }
+            openBuiltInCorpus(builtInCorpus[0])
         }
 
         // Poll HUD metrics cleanly at 4 Hz (never inside hot input path)
@@ -350,8 +396,9 @@ class PrototypeActivity : ComponentActivity() {
             onDispose { job.cancel() }
         }
 
-        BackHandler(enabled = showMenu || showToc || showLicenses || spikeResult != null) {
+        BackHandler(enabled = showMenu || showToc || showLicenses || spikeResult != null || fatalErrorText != null) {
             when {
+                fatalErrorText != null -> fatalErrorText = null
                 selectedLicenseFamily != null -> selectedLicenseFamily = null
                 showLicenses -> showLicenses = false
                 showToc -> showToc = false
@@ -375,7 +422,7 @@ class PrototypeActivity : ComponentActivity() {
                     val callbacks = object : ReaderWebViewCallbacks {
                         override fun onDocumentReady(sessionId: String) {
                             styleVersion += 1
-                            webViewOwnerRef.value?.applyStyle(settings, styleVersion, pendingTargetPage)
+                            uiRefs.owner?.applyStyle(settings, styleVersion, pendingTargetPage)
                         }
 
                         override fun onLayoutMeasured(
@@ -399,8 +446,8 @@ class PrototypeActivity : ComponentActivity() {
                             pendingTargetPage = null
                             currentPage = targetIdx
 
-                            val owner = webViewOwnerRef.value
-                            val container = readerContainerRef.value
+                            val owner = uiRefs.owner
+                            val container = uiRefs.container
                             if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
                                 owner.scrollToPageNative(targetIdx, container.width)
                             } else if (lastAnchor != null && !hadPendingTarget) {
@@ -438,14 +485,15 @@ class PrototypeActivity : ComponentActivity() {
                             }
                             if (spineMatch != null) {
                                 if (spineMatch.index == currentChapterIdx && frag != null) {
-                                    webViewOwnerRef.value?.goToAnchor(
+                                    uiRefs.owner?.goToAnchor(
                                         DurableAnchor(elementPath = "root", elementId = frag),
                                         fragment = frag
                                     )
                                 } else {
                                     currentChapterIdx = spineMatch.index
+                                    lastAnchor = null
                                     pendingTargetPage = 0
-                                    webViewOwnerRef.value?.loadChapter(spineMatch.index)
+                                    uiRefs.owner?.loadChapter(spineMatch.index)
                                 }
                             }
                         }
@@ -456,8 +504,8 @@ class PrototypeActivity : ComponentActivity() {
 
                         override fun onRendererCrashed(didCrash: Boolean) {
                             statusMessage = "WebView renderer gone (didCrash=$didCrash) — recovering..."
-                            val container = readerContainerRef.value ?: return
-                            val owner = webViewOwnerRef.value ?: return
+                            val container = uiRefs.container ?: return
+                            val owner = uiRefs.owner ?: return
                             val recreated = owner.createWebView(container.context)
                             container.attachWebView(recreated)
                             owner.loadChapter(currentChapterIdx)
@@ -470,9 +518,7 @@ class PrototypeActivity : ComponentActivity() {
 
                     val owner = ReaderWebViewOwner(ctx, perfRecorder, callbacks)
                     activeWebViewOwner = owner
-                    webViewInfo = owner.getWebViewPackageVersion()
-                    val wv = owner.createWebView(ctx)
-                    webViewOwnerRef.value = owner
+                    uiRefs.owner = owner
 
                     val container = ReaderContainer(
                         context = ctx,
@@ -506,10 +552,14 @@ class PrototypeActivity : ComponentActivity() {
                             override fun currentFontSizePx(): Int = settings.fontSizePx
                         }
                     )
-                    container.attachWebView(wv)
-                    readerContainerRef.value = container
-
-                    openBuiltInCorpus(builtInCorpus[0])
+                    runCatching {
+                        val wv = owner.createWebView(ctx)
+                        container.attachWebView(wv)
+                    }.onFailure { err ->
+                        fatalErrorText = err.stackTraceToString().take(1800)
+                        statusMessage = "WebView init failed: ${err.message}"
+                    }
+                    uiRefs.container = container
                     container
                 }
             )
@@ -784,7 +834,7 @@ class PrototypeActivity : ComponentActivity() {
                                                 currentChapterIdx = target.index
                                                 lastAnchor = null
                                                 pendingTargetPage = 0
-                                                webViewOwnerRef.value?.loadChapter(target.index)
+                                                uiRefs.owner?.loadChapter(target.index)
                                             }
                                             showToc = false
                                             showMenu = false
@@ -880,6 +930,28 @@ class PrototypeActivity : ComponentActivity() {
                     },
                     confirmButton = {
                         TextButton(onClick = { spikeResult = null }) { Text("OK") }
+                    }
+                )
+            }
+
+            fatalErrorText?.let { errText ->
+                AlertDialog(
+                    onDismissRequest = { fatalErrorText = null },
+                    title = { Text("BookFlow Prototype Error") },
+                    text = {
+                        Column(modifier = Modifier.height(280.dp).verticalScroll(rememberScrollState())) {
+                            Text(errText, fontSize = 11.sp)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("BookFlow Error", errText))
+                            Toast.makeText(this@PrototypeActivity, "Error copied", Toast.LENGTH_SHORT).show()
+                        }) { Text("Copy") }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { fatalErrorText = null }) { Text("Dismiss") }
                     }
                 )
             }

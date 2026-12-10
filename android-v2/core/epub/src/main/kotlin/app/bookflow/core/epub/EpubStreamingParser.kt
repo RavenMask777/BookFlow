@@ -114,13 +114,17 @@ object EpubStreamingParser {
     private fun newSafeDocument(xmlBytes: ByteArray): Document {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
-            isXIncludeAware = false
-            isExpandEntityReferences = false
+            runCatching { isXIncludeAware = false }
+            runCatching { isExpandEntityReferences = false }
+            runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
             runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
             runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
             runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         }
-        return factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes))
+        val builder = factory.newDocumentBuilder().apply {
+            setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) }
+        }
+        return builder.parse(ByteArrayInputStream(xmlBytes))
     }
 
     private fun parseOpfPath(containerBytes: ByteArray): String {

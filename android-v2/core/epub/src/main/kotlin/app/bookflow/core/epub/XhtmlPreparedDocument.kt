@@ -17,7 +17,7 @@ object XhtmlPreparedDocument {
             "font-src 'self' data:; " +
             "img-src 'self' data: blob:; " +
             "object-src 'none'; " +
-            "base-uri 'none'; " +
+            "base-uri 'self'; " +
             "form-action 'none';"
 
     fun sanitizeAndPrepare(
