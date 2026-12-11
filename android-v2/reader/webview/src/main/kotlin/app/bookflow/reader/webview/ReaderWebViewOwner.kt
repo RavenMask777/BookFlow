@@ -118,6 +118,7 @@ class ReaderWebViewOwner(
             @Suppress("DEPRECATION")
             allowUniversalAccessFromFileURLs = false
             domStorageEnabled = false
+            @Suppress("DEPRECATION")
             databaseEnabled = false
             // Chapter HTML strictly returns Cache-Control: no-store while immutable app fonts & runtime JS are cached.
             cacheMode = WebSettings.LOAD_DEFAULT

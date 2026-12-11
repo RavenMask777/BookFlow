@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.bookflow.core.common.PerfSnapshot
+import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.reader.data.AppReaderPrefs
@@ -90,7 +90,7 @@ fun ReaderScreen(
     tocDrawerTab: Int,
     searchMatches: List<InBookSearchMatch>,
     isSearching: Boolean,
-    metricsSnap: PerfSnapshot,
+    metricsSnap: FrameLatencySnapshot,
     isBenchmarkRunning: Boolean,
     statusMessage: String?,
     webViewContent: @Composable () -> Unit,
