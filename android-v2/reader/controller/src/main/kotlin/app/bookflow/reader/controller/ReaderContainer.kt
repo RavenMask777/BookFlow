@@ -268,8 +268,9 @@ class ReaderContainer(
     }
 
     override fun onDetachedFromWindow() {
+        choreographerScheduled = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
-        transitionCoordinator.cancel()
+        transitionCoordinator.releaseMemory()
         super.onDetachedFromWindow()
     }
 }

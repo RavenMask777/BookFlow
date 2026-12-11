@@ -27,16 +27,25 @@ class PerfRecorder(private val capacity: Int = 600) {
     private var frameCount = 0
     private var frameCursor = 0
 
+    private val pageTurnTimesMs = DoubleArray(capacity)
+    private var turnCount = 0
+    private var turnCursor = 0
+
     private var refreshRateHz: Float = 60f
     private var lastTouchDownNs: Long = 0L
     private var lastPageTurnMs: Double? = null
     private var lastMeasureMs: Double? = null
     private var blockedRemoteCount: Int = 0
-    private val pageTurnLatenciesMs = mutableListOf<Double>()
+    @Volatile
+    var revision: Long = 0L
+        private set
 
     fun updateRefreshRate(hz: Float) {
         synchronized(lock) {
-            if (hz > 1f) refreshRateHz = hz
+            if (hz > 1f && refreshRateHz != hz) {
+                refreshRateHz = hz
+                revision += 1
+            }
         }
     }
 
@@ -51,11 +60,11 @@ class PerfRecorder(private val capacity: Int = 600) {
             if (lastTouchDownNs > 0L && nowNs >= lastTouchDownNs) {
                 val ms = (nowNs - lastTouchDownNs) / 1_000_000.0
                 lastPageTurnMs = ms
-                if (pageTurnLatenciesMs.size >= capacity) {
-                    pageTurnLatenciesMs.removeAt(0)
-                }
-                pageTurnLatenciesMs.add(ms)
+                pageTurnTimesMs[turnCursor] = ms
+                turnCursor = (turnCursor + 1) % capacity
+                if (turnCount < capacity) turnCount += 1
                 lastTouchDownNs = 0L
+                revision += 1
             }
         }
     }
@@ -66,18 +75,22 @@ class PerfRecorder(private val capacity: Int = 600) {
             frameTimesMs[frameCursor] = durationMs
             frameCursor = (frameCursor + 1) % capacity
             if (frameCount < capacity) frameCount += 1
+            revision += 1
         }
     }
 
     fun recordLayoutMeasureMs(ms: Double) {
+        if (!ms.isFinite() || ms < 0.0) return
         synchronized(lock) {
             lastMeasureMs = ms
+            revision += 1
         }
     }
 
     fun incrementBlockedRemote() {
         synchronized(lock) {
             blockedRemoteCount += 1
+            revision += 1
         }
     }
 
@@ -85,10 +98,12 @@ class PerfRecorder(private val capacity: Int = 600) {
         synchronized(lock) {
             frameCount = 0
             frameCursor = 0
+            turnCount = 0
+            turnCursor = 0
             lastTouchDownNs = 0L
             lastPageTurnMs = null
             lastMeasureMs = null
-            pageTurnLatenciesMs.clear()
+            revision += 1
         }
     }
 
@@ -108,10 +123,16 @@ class PerfRecorder(private val capacity: Int = 600) {
                 blockedRemoteCount = blockedRemoteCount
             )
         }
-        val slice = DoubleArray(frameCount) { idx -> frameTimesMs[idx] }.sortedArray()
+        val slice = frameTimesMs.copyOf(frameCount)
+        slice.sort()
         val budgetMs = 1000.0 / refreshRateHz.coerceAtLeast(30f)
-        val over16 = slice.count { it > 16.67 }
-        val overBudget = slice.count { it > budgetMs + 0.5 }
+        var over16 = 0
+        var overBudget = 0
+        val budgetThreshold = budgetMs + 0.5
+        for (v in slice) {
+            if (v > 16.67) over16 += 1
+            if (v > budgetThreshold) overBudget += 1
+        }
         return FrameLatencySnapshot(
             sampleCount = frameCount,
             jankFramesOver16Ms = over16,
@@ -128,8 +149,9 @@ class PerfRecorder(private val capacity: Int = 600) {
     }
 
     fun pageTurnPercentiles(): Triple<Double, Double, Double> = synchronized(lock) {
-        if (pageTurnLatenciesMs.isEmpty()) return Triple(0.0, 0.0, 0.0)
-        val sorted = pageTurnLatenciesMs.sorted().toDoubleArray()
+        if (turnCount == 0) return Triple(0.0, 0.0, 0.0)
+        val sorted = pageTurnTimesMs.copyOf(turnCount)
+        sorted.sort()
         Triple(percentile(sorted, 0.50), percentile(sorted, 0.90), percentile(sorted, 0.99))
     }
 

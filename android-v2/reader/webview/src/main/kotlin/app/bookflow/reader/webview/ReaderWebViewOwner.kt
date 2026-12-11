@@ -118,7 +118,8 @@ class ReaderWebViewOwner(
             allowUniversalAccessFromFileURLs = false
             domStorageEnabled = false
             databaseEnabled = false
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            // Chapter HTML strictly returns Cache-Control: no-store while immutable app fonts & runtime JS are cached.
+            cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportZoom(false)
             builtInZoomControls = false
@@ -200,14 +201,19 @@ class ReaderWebViewOwner(
             put("payload", payload)
         }.toString()
 
-        val proxy = replyProxy
-        if (proxy != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            proxy.postMessage(msg)
-            return
+        val dispatch: () -> Unit = {
+            val proxy = replyProxy
+            if (proxy != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                proxy.postMessage(msg)
+            } else {
+                val escaped = JSONObject.quote(msg)
+                wv.evaluateJavascript("window.postMessage($escaped, '${VirtualOriginConfig.ORIGIN}');", null)
+            }
         }
-        val escaped = JSONObject.quote(msg)
-        wv.post {
-            wv.evaluateJavascript("window.postMessage($escaped, '${VirtualOriginConfig.ORIGIN}');", null)
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            dispatch()
+        } else {
+            wv.post(dispatch)
         }
     }
 
@@ -374,14 +380,14 @@ class ReaderWebViewOwner(
 
     private fun serveAppAsset(assetPath: String, mimeType: String): WebResourceResponse {
         return try {
-            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            val stream = context.assets.open(assetPath)
             WebResourceResponse(
                 mimeType,
-                "UTF-8",
+                null,
                 200,
                 "OK",
-                mapOf("Cache-Control" to "no-store"),
-                ByteArrayInputStream(bytes)
+                mapOf("Cache-Control" to "public, max-age=86400, immutable"),
+                stream
             )
         } catch (_: Throwable) {
             notFoundResponse()

@@ -22,26 +22,48 @@ class EpubArchiveSession(
     private val entryLookup: Map<String, String>
 ) : Closeable {
 
+    private val zipLock = Any()
+
+    @Volatile
+    private var closed = false
+
     fun resolveZipEntryName(rawPath: String): String? {
         val normalized = ArchivePathGuard.normalize(rawPath)
+        return resolveNormalizedEntryName(normalized)
+    }
+
+    private fun resolveNormalizedEntryName(normalized: String): String? {
         entryLookup[normalized]?.let { return it }
         entryLookup[normalized.lowercase()]?.let { return it }
         return null
     }
 
     fun readEntryBytes(rawPath: String): ByteArray? {
-        val entryName = resolveZipEntryName(rawPath) ?: return null
-        val entry: ZipEntry = zipFile.getEntry(entryName) ?: return null
-        val raw = zipFile.getInputStream(entry).use { input ->
-            ArchivePathGuard.readBoundedStream(input, entry.compressedSize)
-        }
-        val alg = manifest.obfuscatedFonts[ArchivePathGuard.normalize(rawPath)]
+        if (closed) return null
+        val normalized = ArchivePathGuard.normalize(rawPath)
+        val entryName = resolveNormalizedEntryName(normalized) ?: return null
+        val alg = manifest.obfuscatedFonts[normalized]
             ?: manifest.obfuscatedFonts[entryName]
-        return FontDeobfuscator.deobfuscate(raw, alg, manifest.uniqueIdentifier)
+        val raw = synchronized(zipLock) {
+            if (closed) return null
+            val entry: ZipEntry = zipFile.getEntry(entryName) ?: return null
+            zipFile.getInputStream(entry).use { input ->
+                ArchivePathGuard.readBoundedStream(
+                    input = input,
+                    declaredCompressedSize = entry.compressedSize,
+                    expectedSizeHint = entry.size
+                )
+            }
+        }
+        return FontDeobfuscator.deobfuscateInPlace(raw, alg, manifest.uniqueIdentifier)
     }
 
     override fun close() {
-        zipFile.close()
+        synchronized(zipLock) {
+            if (closed) return
+            closed = true
+            runCatching { zipFile.close() }
+        }
     }
 }
 
@@ -107,11 +129,16 @@ object EpubStreamingParser {
         val realName = lookup[norm] ?: lookup[norm.lowercase()] ?: return null
         val entry = zipFile.getEntry(realName) ?: return null
         return zipFile.getInputStream(entry).use {
-            ArchivePathGuard.readBoundedStream(it, entry.compressedSize)
+            ArchivePathGuard.readBoundedStream(
+                input = it,
+                declaredCompressedSize = entry.compressedSize,
+                expectedSizeHint = entry.size
+            )
         }
     }
 
-    private val BARE_AMPERSAND_REGEX = Regex("&(?!([a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#x[0-9a-fA-F]+);)")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val BARE_AMPERSAND_REGEX = Regex("&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)")
     private val HTML_NAMED_ENTITIES = mapOf(
         "&nbsp;" to "&#160;",
         "&mdash;" to "&#8212;",
@@ -123,7 +150,36 @@ object EpubStreamingParser {
         "&hellip;" to "&#8230;",
         "&copy;" to "&#169;",
         "&reg;" to "&#174;",
-        "&trade;" to "&#8482;"
+        "&trade;" to "&#8482;",
+        "&eacute;" to "&#233;",
+        "&Eacute;" to "&#201;",
+        "&egrave;" to "&#232;",
+        "&ecirc;" to "&#234;",
+        "&aacute;" to "&#225;",
+        "&agrave;" to "&#224;",
+        "&acirc;" to "&#226;",
+        "&auml;" to "&#228;",
+        "&uuml;" to "&#252;",
+        "&Uuml;" to "&#220;",
+        "&ouml;" to "&#246;",
+        "&Ouml;" to "&#214;",
+        "&szlig;" to "&#223;",
+        "&ccedil;" to "&#231;",
+        "&ntilde;" to "&#241;",
+        "&laquo;" to "&#171;",
+        "&raquo;" to "&#187;",
+        "&sect;" to "&#167;",
+        "&deg;" to "&#176;",
+        "&times;" to "&#215;",
+        "&divide;" to "&#247;",
+        "&frac12;" to "&#189;",
+        "&bull;" to "&#8226;",
+        "&ensp;" to "&#8194;",
+        "&emsp;" to "&#8195;",
+        "&thinsp;" to "&#8201;",
+        "&shy;" to "&#173;",
+        "&prime;" to "&#8242;",
+        "&Prime;" to "&#8243;"
     )
 
     private fun newSafeDocument(xmlBytes: ByteArray): Document {
@@ -145,9 +201,11 @@ object EpubStreamingParser {
         return try {
             parseOnce(xmlBytes)
         } catch (firstErr: org.xml.sax.SAXParseException) {
-            var sanitized = xmlBytes.decodeToString()
+            var sanitized = xmlBytes.decodeToString().removePrefix("\uFEFF")
             for ((entity, numeric) in HTML_NAMED_ENTITIES) {
-                sanitized = sanitized.replace(entity, numeric)
+                if (sanitized.contains(entity)) {
+                    sanitized = sanitized.replace(entity, numeric)
+                }
             }
             sanitized = BARE_AMPERSAND_REGEX.replace(sanitized, "&amp;")
             try {
@@ -245,7 +303,9 @@ object EpubStreamingParser {
             val properties = el.getAttribute("properties")
             val m = ManifestItem(id, resolvedHref, mediaType, properties)
             manifestById[id] = m
-            if (properties.split(' ').contains("nav")) navHref = resolvedHref
+            if (properties.isNotBlank() && properties.trim().split(WHITESPACE_REGEX).contains("nav")) {
+                navHref = resolvedHref
+            }
             if (mediaType == "application/x-dtbncx+xml" || id.equals("ncx", ignoreCase = true)) {
                 ncxHref = resolvedHref
             }

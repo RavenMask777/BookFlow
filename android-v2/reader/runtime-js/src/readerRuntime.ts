@@ -25,11 +25,15 @@ interface StylePayload {
   hyphenation: boolean;
 }
 
+interface BridgeTarget {
+  postMessage: (msg: string) => void;
+  addEventListener?: (type: string, listener: (ev: MessageEvent) => void) => void;
+  onmessage?: ((ev: MessageEvent) => void) | null;
+}
+
 declare global {
   interface Window {
-    BookFlowBridge?: {
-      postMessage: (msg: string) => void;
-    };
+    BookFlowBridge?: BridgeTarget;
     __bookflowRuntimeReady?: boolean;
   }
 }
@@ -46,12 +50,25 @@ declare global {
 
   let currentMode: PaginationMode = 'PROTO_A_NATIVE_SCROLL';
   let layoutVersion = 0;
+  let appliedStyleEpoch = 0;
   let currentPage = 0;
   let pageCount = 1;
   let pageBreaksY: number[] = [0];
   let styleEl: HTMLStyleElement | null = null;
+  let pageFrame: HTMLElement | null = null;
   let contentWrapper: HTMLElement | null = null;
   let currentAnchorTarget: DurableAnchor | null = null;
+  let sharedMeasureRange: Range | null = null;
+  let lastReportedSignature = '';
+  let lastMarginV = 20;
+
+  function getExactViewport(): { vw: number; vh: number } {
+    const vv = window.visualViewport;
+    const unzoomed = Boolean(vv && Math.abs((vv.scale || 1) - 1) < 0.01 && vv.width > 1 && vv.height > 1);
+    const vw = (unzoomed ? vv!.width : 0) || window.innerWidth || document.documentElement.clientWidth || 360;
+    const vh = (unzoomed ? vv!.height : 0) || window.innerHeight || document.documentElement.clientHeight || 640;
+    return { vw: Math.max(1, vw), vh: Math.max(1, vh) };
+  }
 
   function sendToKotlin(type: string, payload: Record<string, unknown>) {
     try {
@@ -70,18 +87,26 @@ declare global {
   }
 
   function ensureContentWrapper(): HTMLElement {
-    if (contentWrapper && document.body.contains(contentWrapper)) return contentWrapper;
+    if (contentWrapper && document.body.contains(contentWrapper)) {
+      pageFrame = document.getElementById('bf-page-frame');
+      return contentWrapper;
+    }
     const existing = document.getElementById('bf-reader-content');
     if (existing) {
       contentWrapper = existing;
+      pageFrame = document.getElementById('bf-page-frame');
       return existing;
     }
+    const frame = document.createElement('div');
+    frame.id = 'bf-page-frame';
     const wrapper = document.createElement('div');
     wrapper.id = 'bf-reader-content';
     while (document.body.firstChild) {
       wrapper.appendChild(document.body.firstChild);
     }
-    document.body.appendChild(wrapper);
+    frame.appendChild(wrapper);
+    document.body.appendChild(frame);
+    pageFrame = frame;
     contentWrapper = wrapper;
     return wrapper;
   }
@@ -96,6 +121,7 @@ declare global {
   }
 
   function applyStyleVariables(style: Partial<StylePayload>) {
+    appliedStyleEpoch += 1;
     if (style.mode) {
       currentMode = style.mode;
     }
@@ -103,10 +129,10 @@ declare global {
     const wrapper = ensureContentWrapper();
     const s = ensureStyleElement();
 
-    const vw = Math.max(240, window.innerWidth || root.clientWidth || 360);
-    const vh = Math.max(240, window.innerHeight || root.clientHeight || 640);
+    const { vh } = getExactViewport();
     const marginH = Math.max(8, Number(style.marginHorizontalPx ?? 20));
     const marginV = Math.max(8, Number(style.marginVerticalPx ?? 20));
+    lastMarginV = marginV;
     const fontSizePx = Math.max(11, Number(style.fontSizePx ?? 18));
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const lineHeight = Math.max(1.1, Math.min(2.6, Number(style.lineHeight ?? 1.55)));
@@ -135,8 +161,12 @@ declare global {
       currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
     const isControlled = currentMode === 'PROTO_B_CONTROLLED_LAYOUT';
 
-    // Reset transforms/scroll cleanly before setting mode CSS
+    // Reset transforms & frame height cleanly before applying mode CSS
     wrapper.style.transform = '';
+    if (pageFrame) {
+      pageFrame.style.height = '';
+    }
+    lastReportedSignature = '';
 
     const colorRule = overrideColors
       ? `
@@ -157,8 +187,8 @@ declare global {
       html {
         margin: 0 !important;
         padding: 0 !important;
-        width: ${vw}px !important;
-        height: ${vh}px !important;
+        width: 100vw !important;
+        height: 100vh !important;
         overflow-y: hidden !important;
         overflow-x: auto !important;
         scrollbar-width: none;
@@ -167,15 +197,16 @@ declare global {
         margin: 0 !important;
         padding: 0 !important;
         width: auto !important;
-        height: ${vh}px !important;
+        height: 100vh !important;
         overflow: visible !important;
       }
       html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
+      #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
-        height: ${vh}px !important;
+        height: 100vh !important;
         padding: ${marginV}px ${marginH}px !important;
-        column-width: ${Math.max(100, vw - marginH * 2)}px !important;
+        column-width: calc(100vw - ${marginH * 2}px) !important;
         column-gap: ${marginH * 2}px !important;
         column-fill: auto !important;
         width: auto !important;
@@ -186,14 +217,23 @@ declare global {
       html, body {
         margin: 0 !important;
         padding: 0 !important;
-        width: ${vw}px !important;
-        height: ${vh}px !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        overflow: hidden !important;
+      }
+      #bf-page-frame {
+        position: fixed !important;
+        top: ${marginV}px !important;
+        left: 0 !important;
+        right: 0 !important;
+        height: ${Math.max(120, Math.floor(vh) - marginV * 2)}px;
         overflow: hidden !important;
       }
       #bf-reader-content {
+        display: flow-root !important;
         box-sizing: border-box !important;
         width: 100% !important;
-        padding: ${marginV}px ${marginH}px !important;
+        padding: 0 ${marginH}px !important;
         will-change: transform;
       }`
         : `
@@ -205,6 +245,7 @@ declare global {
         overflow-y: auto !important;
         overflow-x: hidden !important;
       }
+      #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
         width: 100% !important;
@@ -233,7 +274,7 @@ declare global {
       }
       #bf-reader-content img, #bf-reader-content svg {
         max-width: 100% !important;
-        max-height: ${Math.max(160, vh - marginV * 2 - 24)}px !important;
+        max-height: ${Math.max(160, Math.floor(vh) - marginV * 2 - 24)}px !important;
         height: auto !important;
         object-fit: contain;
         break-inside: avoid;
@@ -255,16 +296,32 @@ declare global {
     if (!isColumnPaged) {
       window.scrollTo(0, 0);
     }
+
+    scheduleFontReadyRemeasure(appliedStyleEpoch);
   }
+
+  function scheduleFontReadyRemeasure(epoch: number) {
+    const fonts = (document as unknown as { fonts?: { status?: string; ready?: Promise<unknown> } }).fonts;
+    if (!fonts || !fonts.ready || fonts.status === 'loaded') return;
+    fonts.ready.then(() => {
+      if (epoch !== appliedStyleEpoch) return;
+      measureAndReportLayout(currentPage, true);
+    }).catch(() => {});
+  }
+
+  const ATOMIC_BLOCK_TAGS = new Set(['img', 'svg', 'table', 'figure', 'pre']);
+  const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, img, svg, figure';
 
   function collectControlledLineBoxes(wrapper: HTMLElement): Array<{ top: number; bottom: number }> {
     const boxes: Array<{ top: number; bottom: number }> = [];
-    const blocks = wrapper.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, img, svg, figure');
+    const blocks = wrapper.querySelectorAll(BLOCK_SELECTOR);
     const wrapperRect = wrapper.getBoundingClientRect();
+    const range = sharedMeasureRange ?? (sharedMeasureRange = document.createRange());
 
-    blocks.forEach((el) => {
+    for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+      const el = blocks[bIdx];
       const tag = el.tagName.toLowerCase();
-      if (tag === 'img' || tag === 'svg' || tag === 'table' || tag === 'figure' || tag === 'pre') {
+      if (ATOMIC_BLOCK_TAGS.has(tag)) {
         const r = el.getBoundingClientRect();
         if (r.height > 0) {
           boxes.push({
@@ -272,11 +329,13 @@ declare global {
             bottom: r.bottom - wrapperRect.top,
           });
         }
-        return;
+        continue;
       }
-      // For text blocks, inspect individual line rects via Range to avoid mid-line slicing
+      // Avoid double-measuring outer containers (e.g. blockquote/li) that wrap child blocks
+      if ((tag === 'blockquote' || tag === 'li') && el.querySelector(BLOCK_SELECTOR)) {
+        continue;
+      }
       try {
-        const range = document.createRange();
         range.selectNodeContents(el);
         const rects = range.getClientRects();
         if (rects.length > 0) {
@@ -289,7 +348,7 @@ declare global {
               });
             }
           }
-          return;
+          continue;
         }
       } catch {
         // Fallback to element box
@@ -301,41 +360,69 @@ declare global {
           bottom: fallback.bottom - wrapperRect.top,
         });
       }
-    });
+    }
+    try {
+      range.collapse(true);
+    } catch {
+      // Ignore detached range errors
+    }
     return boxes;
   }
 
-  function measureAndReportLayout(requestedPage?: number): void {
-    const start = performance.now();
-    const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 360);
-    const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 640);
+  function applyControlledPageSlice(pageIdx: number, breaks: number[], vh: number) {
     const wrapper = ensureContentWrapper();
-    layoutVersion += 1;
+    const usableH = Math.max(120, Math.floor(vh) - lastMarginV * 2);
+    const offsetY = breaks[pageIdx] ?? 0;
+    const nextBreak = pageIdx + 1 < breaks.length ? breaks[pageIdx + 1] : offsetY + usableH;
+    const sliceH = Math.max(1, Math.min(usableH, nextBreak - offsetY));
+    if (pageFrame) {
+      pageFrame.style.setProperty('height', `${sliceH}px`, 'important');
+    }
+    wrapper.style.transform = `translate3d(0, -${offsetY}px, 0)`;
+  }
+
+  function measureAndReportLayout(requestedPage?: number, skipIfUnchanged = false): void {
+    const start = performance.now();
+    const { vw, vh } = getExactViewport();
+    const wrapper = ensureContentWrapper();
+
+    let nextPageCount = 1;
+    let nextPage = 0;
+    let nextBreaks: number[] = [];
 
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
       const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
-      pageCount = computeColumnPageCount(scrollW, vw);
-      pageBreaksY = [];
-      currentPage = clampPageIndex(requestedPage ?? currentPage, pageCount);
+      nextPageCount = computeColumnPageCount(scrollW, vw);
+      nextBreaks = [];
+      nextPage = clampPageIndex(requestedPage ?? currentPage, nextPageCount);
       if (currentMode === 'PROTO_A_JS_SCROLL') {
-        window.scrollTo({ left: currentPage * vw, top: 0, behavior: 'auto' });
+        window.scrollTo({ left: nextPage * vw, top: 0, behavior: 'auto' });
       }
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
+      const usableH = Math.max(120, Math.floor(vh) - lastMarginV * 2);
       wrapper.style.transform = '';
-      const totalH = Math.max(vh, wrapper.scrollHeight);
+      const totalH = Math.max(usableH, wrapper.scrollHeight);
       const lineBoxes = collectControlledLineBoxes(wrapper);
-      pageBreaksY = computeControlledPageBreaks(lineBoxes, vh, totalH);
-      pageCount = Math.max(1, pageBreaksY.length);
-      currentPage = clampPageIndex(requestedPage ?? currentPage, pageCount);
-      const offsetY = pageBreaksY[currentPage] ?? 0;
-      wrapper.style.transform = `translate3d(0, -${offsetY}px, 0)`;
+      nextBreaks = computeControlledPageBreaks(lineBoxes, usableH, totalH);
+      nextPageCount = Math.max(1, nextBreaks.length);
+      nextPage = clampPageIndex(requestedPage ?? currentPage, nextPageCount);
+      applyControlledPageSlice(nextPage, nextBreaks, vh);
     } else {
-      // VERTICAL_SCROLL
       const totalH = Math.max(vh, document.documentElement.scrollHeight, wrapper.scrollHeight);
-      pageBreaksY = [];
-      pageCount = Math.max(1, Math.ceil(totalH / vh));
-      currentPage = clampPageIndex(Math.floor((window.scrollY || 0) / vh), pageCount);
+      nextBreaks = [];
+      nextPageCount = Math.max(1, Math.ceil(totalH / vh));
+      nextPage = clampPageIndex(Math.floor((window.scrollY || 0) / vh), nextPageCount);
     }
+
+    const sig = `${currentMode}:${nextPageCount}:${Math.round(vw)}x${Math.round(vh)}:${nextBreaks.length}:${nextBreaks[nextBreaks.length - 1] ?? 0}`;
+    if (skipIfUnchanged && sig === lastReportedSignature) {
+      return;
+    }
+    lastReportedSignature = sig;
+    layoutVersion += 1;
+    pageCount = nextPageCount;
+    currentPage = nextPage;
+    pageBreaksY = nextBreaks;
 
     const measureMs = Math.round((performance.now() - start) * 100) / 100;
     sendToKotlin('layout', {
@@ -343,8 +430,8 @@ declare global {
       layoutVersion,
       pageCount,
       currentPage,
-      viewportWidth: vw,
-      viewportHeight: vh,
+      viewportWidth: Math.round(vw),
+      viewportHeight: Math.round(vh),
       scrollWidth: document.documentElement.scrollWidth,
       scrollHeight: document.documentElement.scrollHeight,
       pageBreaksY,
@@ -360,9 +447,15 @@ declare global {
     while (cur && cur !== wrapper && cur !== document.body && cur !== document.documentElement) {
       if (cur.nodeType === Node.ELEMENT_NODE && cur.parentNode) {
         const el = cur as Element;
-        const siblings = Array.from(el.parentNode!.children);
-        const idx = siblings.indexOf(el);
-        parts.unshift(`${el.tagName.toLowerCase()}[${Math.max(0, idx)}]`);
+        const children = el.parentNode!.children;
+        let idx = 0;
+        for (let i = 0; i < children.length; i++) {
+          if (children[i] === el) {
+            idx = i;
+            break;
+          }
+        }
+        parts.unshift(`${el.tagName.toLowerCase()}[${idx}]`);
       }
       cur = cur.parentNode;
     }
@@ -371,10 +464,9 @@ declare global {
 
   function findVisibleAnchor(): DurableAnchor {
     const wrapper = ensureContentWrapper();
-    const vh = window.innerHeight || 640;
-    const vw = window.innerWidth || 360;
+    const { vw, vh } = getExactViewport();
     const targetX = Math.min(vw - 24, 48);
-    const targetY = Math.min(vh - 24, 48);
+    const targetY = Math.min(vh - 24, lastMarginV + 28);
 
     let text = '';
     let elementPath = 'root';
@@ -412,6 +504,7 @@ declare global {
 
   function reportCurrentLocation() {
     currentAnchorTarget = findVisibleAnchor();
+    const { vw, vh } = getExactViewport();
     sendToKotlin('location', {
       anchor: currentAnchorTarget,
       progressInChapter: currentAnchorTarget.chapterProgress,
@@ -419,21 +512,19 @@ declare global {
         index: currentPage,
         pageCount,
         layoutVersion,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
+        viewportWidth: Math.round(vw),
+        viewportHeight: Math.round(vh),
       },
     });
   }
 
   function goToPage(index: number) {
-    const vw = Math.max(1, window.innerWidth || 360);
+    const { vw, vh } = getExactViewport();
     currentPage = clampPageIndex(index, pageCount);
     if (currentMode === 'PROTO_A_JS_SCROLL' || currentMode === 'PROTO_A_NATIVE_SCROLL') {
       window.scrollTo({ left: currentPage * vw, top: 0, behavior: 'auto' });
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
-      const wrapper = ensureContentWrapper();
-      const offsetY = pageBreaksY[currentPage] ?? 0;
-      wrapper.style.transform = `translate3d(0, -${offsetY}px, 0)`;
+      applyControlledPageSlice(currentPage, pageBreaksY, vh);
     }
     reportCurrentLocation();
   }
@@ -466,7 +557,7 @@ declare global {
       return;
     }
 
-    const vw = Math.max(1, window.innerWidth || 360);
+    const { vw } = getExactViewport();
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
       const rect = targetEl.getBoundingClientRect();
       const absLeft = rect.left + (window.scrollX || 0);
@@ -488,8 +579,7 @@ declare global {
     }
   }
 
-  // Handle commands from Kotlin WebMessageListener
-  window.addEventListener('message', (event: MessageEvent) => {
+  function handleIncomingCommand(event: MessageEvent) {
     try {
       const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
       if (!data || typeof data !== 'object') return;
@@ -515,7 +605,58 @@ declare global {
     } catch {
       sendToKotlin('error', { code: 'BRIDGE_PARSE_ERROR' });
     }
-  });
+  }
+
+  // Listen on BOTH window (evaluateJavascript fallback) and BookFlowBridge (WebMessageListener JavaScriptReplyProxy)
+  window.addEventListener('message', handleIncomingCommand);
+  if (window.BookFlowBridge) {
+    if (typeof window.BookFlowBridge.addEventListener === 'function') {
+      window.BookFlowBridge.addEventListener('message', handleIncomingCommand);
+    } else {
+      window.BookFlowBridge.onmessage = handleIncomingCommand;
+    }
+  }
+
+  // Debounced scroll location sync (keeps native scroll / vertical scroll page counters & anchor fresh)
+  let scrollSyncTimer: number | null = null;
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (scrollSyncTimer !== null) window.clearTimeout(scrollSyncTimer);
+      scrollSyncTimer = window.setTimeout(() => {
+        scrollSyncTimer = null;
+        const { vw, vh } = getExactViewport();
+        if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
+          const next = clampPageIndex(Math.round((window.scrollX || 0) / vw), pageCount);
+          if (next !== currentPage) {
+            currentPage = next;
+            reportCurrentLocation();
+          }
+        } else if (currentMode === 'VERTICAL_SCROLL') {
+          const next = clampPageIndex(Math.floor((window.scrollY || 0) / vh), pageCount);
+          if (next !== currentPage) {
+            currentPage = next;
+            reportCurrentLocation();
+          }
+        }
+      }, 150);
+    },
+    { passive: true }
+  );
+
+  // Debounced viewport resize handler (rotation / split-screen)
+  let resizeTimer: number | null = null;
+  window.addEventListener(
+    'resize',
+    () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = null;
+        measureAndReportLayout(currentPage, true);
+      }, 80);
+    },
+    { passive: true }
+  );
 
   // Selection reporting (debounced, never per-touch-move)
   let selectionTimer: number | null = null;
@@ -537,7 +678,6 @@ declare global {
     }, 90);
   });
 
-  // Ensure layout settles after fonts load or DOM finishes
   function notifyReady() {
     ensureContentWrapper();
     sendToKotlin('ready', { schema: SCHEMA_VERSION });

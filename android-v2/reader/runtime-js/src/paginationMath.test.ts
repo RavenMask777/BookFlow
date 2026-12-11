@@ -48,3 +48,69 @@ test('clampPageIndex and escapeCssString stay within bounds', () => {
   assert.equal(clampPageIndex(Number.NaN, 5), 0);
   assert.equal(escapeCssString("O'Reilly\\Mono"), "O\\'Reilly\\\\Mono");
 });
+
+test('computeControlledPageBreaks slices tall blocks mid-chapter without skipping pages', () => {
+  const lines = [
+    { top: 10, bottom: 30 },
+    { top: 90, bottom: 350 }, // 260px image/table starting mid-page inside 100px viewport
+    { top: 360, bottom: 380 },
+  ];
+  assert.deepEqual(computeControlledPageBreaks(lines, 100, 390), [0, 90, 190, 290]);
+  assert.deepEqual(computeControlledPageBreaks(lines, 100, 450), [0, 90, 190, 290, 390]);
+});
+
+test('computeControlledPageBreaks fuzzer preserves monotonic invariants across 500 random layouts', () => {
+  let seed = 0x9e3779b9;
+  function nextRand(): number {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  }
+
+  for (let trial = 0; trial < 500; trial++) {
+    const vh = Math.floor(240 + nextRand() * 900);
+    const blockCount = 1 + Math.floor(nextRand() * 180);
+    const lines: Array<{ top: number; bottom: number }> = [];
+    let y = 0;
+    for (let i = 0; i < blockCount; i++) {
+      y += Math.floor(nextRand() * 12);
+      const h = nextRand() < 0.05 ? Math.floor(vh * (1.2 + nextRand() * 2.5)) : Math.floor(14 + nextRand() * 60);
+      lines.push({ top: y, bottom: y + h });
+      y += h;
+    }
+    const totalH = Math.max(vh, y + Math.floor(nextRand() * 40));
+    // Mix in unsorted/edge noise occasionally
+    if (trial % 7 === 0 && lines.length > 3) {
+      const tmp = lines[1];
+      lines[1] = lines[2];
+      lines[2] = tmp;
+    }
+    const breaks = computeControlledPageBreaks(lines, vh, totalH);
+    assert.equal(breaks[0], 0);
+    for (let i = 1; i < breaks.length; i++) {
+      assert.ok(breaks[i] > breaks[i - 1], `Non-monotonic break at trial ${trial}: ${breaks}`);
+      assert.ok(breaks[i] < totalH, `Break past totalHeight at trial ${trial}`);
+    }
+    // Every normal line shorter than vh - 8 must fit completely inside some page [b_k, b_k + vh]
+    for (const box of lines) {
+      const boxH = box.bottom - box.top;
+      if (boxH <= vh - 8 && box.bottom <= totalH) {
+        const covered = breaks.some((b) => box.top >= b - 1 && box.bottom <= b + vh + 1);
+        assert.ok(covered, `Line [${box.top}, ${box.bottom}] clipped in vh=${vh} at trial ${trial}`);
+      }
+    }
+  }
+});
+
+test('computeControlledPageBreaks processes 100,000 lines under strict CPU budget', () => {
+  const lines: Array<{ top: number; bottom: number }> = [];
+  let y = 0;
+  for (let i = 0; i < 100_000; i++) {
+    lines.push({ top: y, bottom: y + 22 });
+    y += 26;
+  }
+  const t0 = performance.now();
+  const breaks = computeControlledPageBreaks(lines, 780, y + 100);
+  const elapsedMs = performance.now() - t0;
+  assert.ok(breaks.length > 3000, `Expected >3000 breaks, got ${breaks.length}`);
+  assert.ok(elapsedMs < 250, `Expected <250ms for 100k lines, took ${elapsedMs.toFixed(2)}ms`);
+});

@@ -13,6 +13,15 @@ object FontDeobfuscator {
         uniqueIdentifier: String?
     ): ByteArray {
         if (algorithm == null || uniqueIdentifier.isNullOrBlank()) return bytes
+        return deobfuscateInPlace(bytes.copyOf(), algorithm, uniqueIdentifier)
+    }
+
+    fun deobfuscateInPlace(
+        bytes: ByteArray,
+        algorithm: FontObfuscationAlgorithm?,
+        uniqueIdentifier: String?
+    ): ByteArray {
+        if (algorithm == null || uniqueIdentifier.isNullOrBlank()) return bytes
         val key = when (algorithm) {
             FontObfuscationAlgorithm.IDPF -> deriveIdpfKey(uniqueIdentifier)
             FontObfuscationAlgorithm.ADOBE -> deriveAdobeKey(uniqueIdentifier)
@@ -22,11 +31,10 @@ object FontDeobfuscator {
             FontObfuscationAlgorithm.IDPF -> minOf(bytes.size, IDPF_PREFIX_BYTES)
             FontObfuscationAlgorithm.ADOBE -> minOf(bytes.size, ADOBE_PREFIX_BYTES)
         }
-        val copy = bytes.copyOf()
         for (i in 0 until limit) {
-            copy[i] = (copy[i].toInt() xor key[i % key.size].toInt()).toByte()
+            bytes[i] = (bytes[i].toInt() xor key[i % key.size].toInt()).toByte()
         }
-        return copy
+        return bytes
     }
 
     fun deriveIdpfKey(uniqueIdentifier: String): ByteArray? {

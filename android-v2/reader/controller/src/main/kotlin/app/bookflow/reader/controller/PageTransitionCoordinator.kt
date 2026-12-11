@@ -14,7 +14,7 @@ import app.bookflow.core.model.PageTransitionMode
  * bitmap snapshot overlay over the WebView — zero DOM cloning.
  */
 class PageTransitionCoordinator(private val overlayView: ImageView) {
-    private var snapshotBitmap: Bitmap? = null
+    private var reusableBitmap: Bitmap? = null
     private val interpolator = DecelerateInterpolator(1.6f)
 
     fun captureAndAnimateTransition(
@@ -34,10 +34,11 @@ class PageTransitionCoordinator(private val overlayView: ImageView) {
         }
 
         val captured = runCatching {
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
-                val canvas = Canvas(bmp)
-                contentView.draw(canvas)
-            }
+            val bmp = acquireBitmap(w, h)
+            bmp.eraseColor(android.graphics.Color.TRANSPARENT)
+            val canvas = Canvas(bmp)
+            contentView.draw(canvas)
+            bmp
         }.getOrNull()
 
         commitNewPage()
@@ -47,7 +48,6 @@ class PageTransitionCoordinator(private val overlayView: ImageView) {
             return
         }
 
-        snapshotBitmap = captured
         overlayView.setImageBitmap(captured)
         overlayView.visibility = View.VISIBLE
         overlayView.alpha = 1f
@@ -79,21 +79,40 @@ class PageTransitionCoordinator(private val overlayView: ImageView) {
         }
     }
 
+    private fun acquireBitmap(w: Int, h: Int): Bitmap {
+        val existing = reusableBitmap
+        if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
+            return existing
+        }
+        existing?.recycle()
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+            reusableBitmap = it
+        }
+    }
+
     private fun endListener(onComplete: () -> Unit): Animator.AnimatorListener =
         object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) {
+                overlayView.animate().setListener(null)
                 clearOverlay()
                 onComplete()
             }
 
             override fun onAnimationCancel(animation: Animator) {
+                overlayView.animate().setListener(null)
                 clearOverlay()
             }
         }
 
     fun cancel() {
-        overlayView.animate().cancel()
+        overlayView.animate().setListener(null).cancel()
         clearOverlay()
+    }
+
+    fun releaseMemory() {
+        cancel()
+        reusableBitmap?.recycle()
+        reusableBitmap = null
     }
 
     private fun clearOverlay() {
@@ -101,7 +120,5 @@ class PageTransitionCoordinator(private val overlayView: ImageView) {
         overlayView.visibility = View.GONE
         overlayView.alpha = 1f
         overlayView.translationX = 0f
-        snapshotBitmap?.recycle()
-        snapshotBitmap = null
     }
 }

@@ -82,6 +82,7 @@ import app.bookflow.reader.controller.ReaderControllerListener
 import app.bookflow.reader.style.BundledFontCatalog
 import app.bookflow.reader.webview.ReaderWebViewCallbacks
 import app.bookflow.reader.webview.ReaderWebViewOwner
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +105,7 @@ class PrototypeActivity : ComponentActivity() {
     private var frameListener: Window.OnFrameMetricsAvailableListener? = null
 
     private var activeWebViewOwner: ReaderWebViewOwner? = null
+    private var activeContainer: ReaderContainer? = null
     private var activeArchive: EpubArchiveSession? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -163,6 +165,7 @@ class PrototypeActivity : ComponentActivity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
             activeWebViewOwner?.onTrimMemory()
+            activeContainer?.transitionCoordinator?.releaseMemory()
         }
     }
 
@@ -173,8 +176,12 @@ class PrototypeActivity : ComponentActivity() {
         frameListener = null
         frameThread?.quitSafely()
         frameThread = null
+        activeContainer?.transitionCoordinator?.releaseMemory()
+        activeContainer = null
         activeWebViewOwner?.destroy()
+        activeWebViewOwner = null
         activeArchive?.close()
+        activeArchive = null
         super.onDestroy()
     }
 
@@ -205,6 +212,7 @@ class PrototypeActivity : ComponentActivity() {
         var totalPages by remember { mutableIntStateOf(1) }
         var lastAnchor by remember { mutableStateOf<DurableAnchor?>(null) }
         var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
+        var pendingFragment by remember { mutableStateOf<String?>(null) }
         var metricsSnap by remember { mutableStateOf(perfRecorder.snapshot()) }
         var webViewInfo by remember { mutableStateOf("WebView") }
         var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -215,6 +223,10 @@ class PrototypeActivity : ComponentActivity() {
             object {
                 var container: ReaderContainer? = null
                 var owner: ReaderWebViewOwner? = null
+                var openBookJob: Job? = null
+                var benchJob: Job? = null
+                var styleDebounceJob: Job? = null
+                var lastSeenPerfRevision: Long = -1L
             }
         }
 
@@ -224,21 +236,36 @@ class PrototypeActivity : ComponentActivity() {
             window.attributes = lp
         }
 
-        fun updateAndApplySettings(next: ReaderSettings, preserveAnchor: Boolean = true) {
+        fun updateAndApplySettings(
+            next: ReaderSettings,
+            preserveAnchor: Boolean = true,
+            debounceMs: Long = 0L
+        ) {
             settings = next
             styleVersion += 1
-            if (!preserveAnchor) {
-                uiRefs.owner?.applyStyle(next, styleVersion, currentPage)
+            val ver = styleVersion
+            val targetPage = if (!preserveAnchor) currentPage else null
+            uiRefs.styleDebounceJob?.cancel()
+            if (debounceMs <= 0L) {
+                uiRefs.owner?.applyStyle(next, ver, targetPage)
             } else {
-                uiRefs.owner?.applyStyle(next, styleVersion, null)
+                uiRefs.styleDebounceJob = scope.launch {
+                    delay(debounceMs)
+                    uiRefs.owner?.applyStyle(next, ver, targetPage)
+                }
             }
         }
 
-        fun navigateChapter(idx: Int, startAtLastPage: Boolean = false) {
+        fun navigateChapter(
+            idx: Int,
+            startAtLastPage: Boolean = false,
+            fragment: String? = null
+        ) {
             val archive = activeArchive ?: return
             val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
             currentChapterIdx = clamped
             lastAnchor = null
+            pendingFragment = fragment?.ifBlank { null }
             pendingTargetPage = if (startAtLastPage) Int.MAX_VALUE else 0
             uiRefs.owner?.loadChapter(clamped)
         }
@@ -294,7 +321,10 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         fun openEpubFile(file: File, sourceUri: String?) {
-            scope.launch {
+            uiRefs.benchJob?.cancel()
+            isBenchmarkRunning = false
+            uiRefs.openBookJob?.cancel()
+            uiRefs.openBookJob = scope.launch {
                 runCatching {
                     val loaded = withContext(dispatchers.io) {
                         EpubStreamingParser.openSession(
@@ -303,20 +333,24 @@ class PrototypeActivity : ComponentActivity() {
                             sourceUri = sourceUri
                         )
                     }
-                    activeArchive?.close()
+                    val previousArchive = activeArchive
+                    val owner = uiRefs.owner
+                    owner?.bindArchiveSession(loaded)
                     activeArchive = loaded
+                    previousArchive?.close()
+
                     bookTitle = loaded.manifest.title
                     chapterCount = loaded.manifest.spine.size.coerceAtLeast(1)
                     currentChapterIdx = 0
                     currentPage = 0
                     lastAnchor = null
+                    pendingFragment = null
                     pendingTargetPage = 0
                     perfRecorder.reset()
 
-                    val owner = uiRefs.owner ?: return@runCatching
-                    owner.bindArchiveSession(loaded)
-                    owner.loadChapter(0)
+                    owner?.loadChapter(0)
                 }.onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
                     bookTitle = "Load error"
                     fatalErrorText = err.stackTraceToString().take(1800)
                     statusMessage = "Failed to open EPUB: ${err.message ?: err.javaClass.simpleName}"
@@ -325,18 +359,25 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         fun openBuiltInCorpus(desc: CorpusDescriptor) {
-            scope.launch {
+            uiRefs.openBookJob?.cancel()
+            uiRefs.openBookJob = scope.launch {
                 runCatching {
                     val outFile = withContext(dispatchers.io) {
                         val dir = File(filesDir, "prototype_corpus").apply { mkdirs() }
                         val target = File(dir, desc.assetName)
-                        assets.open("corpus/${desc.assetName}").use { input ->
-                            FileOutputStream(target).use { output -> input.copyTo(output) }
+                        if (!target.isFile || target.length() == 0L) {
+                            val tmp = File(dir, "${desc.assetName}.tmp")
+                            assets.open("corpus/${desc.assetName}").use { input ->
+                                FileOutputStream(tmp).use { output -> input.copyTo(output) }
+                            }
+                            if (target.exists()) target.delete()
+                            tmp.renameTo(target)
                         }
                         target
                     }
                     openEpubFile(outFile, sourceUri = "asset://corpus/${desc.assetName}")
                 }.onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
                     bookTitle = "Corpus error"
                     fatalErrorText = err.stackTraceToString().take(1800)
                     statusMessage = "Failed to open corpus: ${err.message ?: err.javaClass.simpleName}"
@@ -359,10 +400,21 @@ class PrototypeActivity : ComponentActivity() {
                     val copied = withContext(dispatchers.io) {
                         // Decision D4: copy into app-private storage so reading never fails on revoked SAF grants
                         val dir = File(filesDir, "imported_books").apply { mkdirs() }
-                        val out = File(dir, "imported-${System.currentTimeMillis()}.epub")
+                        val tmp = File(dir, "import-${System.currentTimeMillis()}.epub.tmp")
                         contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(out).use { output -> input.copyTo(output) }
+                            FileOutputStream(tmp).use { output -> input.copyTo(output) }
                         } ?: error("Cannot open SAF URI stream")
+                        val stableName = "imported-${uri.toString().hashCode().toUInt().toString(16)}.epub"
+                        val out = File(dir, stableName)
+                        if (out.exists()) out.delete()
+                        if (!tmp.renameTo(out)) {
+                            tmp.copyTo(out, overwrite = true)
+                            tmp.delete()
+                        }
+                        // Prune stale prototype temp files older than last 3 imports
+                        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { old ->
+                            runCatching { old.delete() }
+                        }
                         out
                     }
                     openEpubFile(copied, sourceUri = uri.toString())
@@ -384,16 +436,27 @@ class PrototypeActivity : ComponentActivity() {
             openBuiltInCorpus(builtInCorpus[0])
         }
 
-        // Poll HUD metrics cleanly at 4 Hz (never inside hot input path)
+        // Poll HUD metrics cleanly at 4 Hz only when samples changed (never inside hot input path)
         DisposableEffect(Unit) {
             val job = scope.launch {
                 while (true) {
-                    perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
-                    metricsSnap = perfRecorder.snapshot()
+                    if (showHud) {
+                        perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
+                        val rev = perfRecorder.revision
+                        if (rev != uiRefs.lastSeenPerfRevision) {
+                            uiRefs.lastSeenPerfRevision = rev
+                            metricsSnap = perfRecorder.snapshot()
+                        }
+                    }
                     delay(250L)
                 }
             }
-            onDispose { job.cancel() }
+            onDispose {
+                uiRefs.benchJob?.cancel()
+                uiRefs.openBookJob?.cancel()
+                uiRefs.styleDebounceJob?.cancel()
+                job.cancel()
+            }
         }
 
         BackHandler(enabled = showMenu || showToc || showLicenses || spikeResult != null || fatalErrorText != null) {
@@ -438,6 +501,8 @@ class PrototypeActivity : ComponentActivity() {
                         ) {
                             totalPages = pageCount
                             val hadPendingTarget = pendingTargetPage != null
+                            val fragToApply = pendingFragment
+                            pendingFragment = null
                             val targetIdx = if (pendingTargetPage == Int.MAX_VALUE) {
                                 (pageCount - 1).coerceAtLeast(0)
                             } else {
@@ -448,11 +513,17 @@ class PrototypeActivity : ComponentActivity() {
 
                             val owner = uiRefs.owner
                             val container = uiRefs.container
-                            if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
+                            if (fragToApply != null && owner != null) {
+                                owner.goToAnchor(
+                                    DurableAnchor(elementPath = "root", elementId = fragToApply),
+                                    fragment = fragToApply
+                                )
+                            } else if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
                                 owner.scrollToPageNative(targetIdx, container.width)
                             } else if (lastAnchor != null && !hadPendingTarget) {
                                 owner?.goToAnchor(lastAnchor!!)
                             }
+                            uiRefs.lastSeenPerfRevision = perfRecorder.revision
                             metricsSnap = perfRecorder.snapshot()
                         }
 
@@ -490,10 +561,7 @@ class PrototypeActivity : ComponentActivity() {
                                         fragment = frag
                                     )
                                 } else {
-                                    currentChapterIdx = spineMatch.index
-                                    lastAnchor = null
-                                    pendingTargetPage = 0
-                                    uiRefs.owner?.loadChapter(spineMatch.index)
+                                    navigateChapter(spineMatch.index, startAtLastPage = false, fragment = frag)
                                 }
                             }
                         }
@@ -506,9 +574,13 @@ class PrototypeActivity : ComponentActivity() {
                             statusMessage = "WebView renderer gone (didCrash=$didCrash) — recovering..."
                             val container = uiRefs.container ?: return
                             val owner = uiRefs.owner ?: return
-                            val recreated = owner.createWebView(container.context)
-                            container.attachWebView(recreated)
-                            owner.loadChapter(currentChapterIdx)
+                            runCatching {
+                                val recreated = owner.createWebView(container.context)
+                                container.attachWebView(recreated)
+                                owner.loadChapter(currentChapterIdx)
+                            }.onFailure { err ->
+                                fatalErrorText = err.stackTraceToString().take(1800)
+                            }
                         }
 
                         override fun onBridgeError(code: String) {
@@ -559,6 +631,7 @@ class PrototypeActivity : ComponentActivity() {
                         fatalErrorText = err.stackTraceToString().take(1800)
                         statusMessage = "WebView init failed: ${err.message}"
                     }
+                    activeContainer = container
                     uiRefs.container = container
                     container
                 }
@@ -716,7 +789,9 @@ class PrototypeActivity : ComponentActivity() {
                             Text("Font ${settings.fontSizePx}px", fontSize = 12.sp, color = Color.White)
                             Slider(
                                 value = settings.fontSizePx.toFloat(),
-                                onValueChange = { updateAndApplySettings(settings.copy(fontSizePx = it.toInt())) },
+                                onValueChange = {
+                                    updateAndApplySettings(settings.copy(fontSizePx = it.toInt()), debounceMs = 80L)
+                                },
                                 valueRange = 12f..32f,
                                 modifier = Modifier.weight(1f)
                             )
@@ -726,7 +801,9 @@ class PrototypeActivity : ComponentActivity() {
                             Text("Line ${String.format(Locale.US, "%.2f", settings.lineHeight)}", fontSize = 12.sp, color = Color.White)
                             Slider(
                                 value = settings.lineHeight,
-                                onValueChange = { updateAndApplySettings(settings.copy(lineHeight = it)) },
+                                onValueChange = {
+                                    updateAndApplySettings(settings.copy(lineHeight = it), debounceMs = 80L)
+                                },
                                 valueRange = 1.2f..2.2f,
                                 modifier = Modifier.weight(1f)
                             )
@@ -773,17 +850,22 @@ class PrototypeActivity : ComponentActivity() {
                                 onClick = {
                                     isBenchmarkRunning = true
                                     showMenu = false
-                                    scope.launch {
-                                        perfRecorder.reset()
-                                        val steps = minOf(25, (totalPages - 1).coerceAtLeast(10))
-                                        for (step in 0 until steps) {
-                                            perfRecorder.markTouchDown()
-                                            turnPage(forward = step % 2 == 0 || currentPage + 1 < totalPages)
-                                            delay(220L)
+                                    uiRefs.benchJob?.cancel()
+                                    uiRefs.benchJob = scope.launch {
+                                        try {
+                                            perfRecorder.reset()
+                                            val steps = minOf(25, (totalPages - 1).coerceAtLeast(10))
+                                            for (step in 0 until steps) {
+                                                perfRecorder.markTouchDown()
+                                                turnPage(forward = currentPage + 1 < totalPages && (step % 2 == 0 || currentPage == 0))
+                                                delay(220L)
+                                            }
+                                            uiRefs.lastSeenPerfRevision = perfRecorder.revision
+                                            metricsSnap = perfRecorder.snapshot()
+                                            statusMessage = "25-turn bench complete — see HUD / Copy Report"
+                                        } finally {
+                                            isBenchmarkRunning = false
                                         }
-                                        metricsSnap = perfRecorder.snapshot()
-                                        isBenchmarkRunning = false
-                                        statusMessage = "25-turn bench complete — see HUD / Copy Report"
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -827,14 +909,19 @@ class PrototypeActivity : ComponentActivity() {
                                         .fillMaxWidth()
                                         .clickable {
                                             val pathOnly = entry.href.substringBefore('#')
+                                            val frag = entry.href.substringAfter('#', "").ifBlank { null }
                                             val target = activeArchive?.manifest?.spine?.firstOrNull {
                                                 it.href.equals(pathOnly, ignoreCase = true)
                                             }
                                             if (target != null) {
-                                                currentChapterIdx = target.index
-                                                lastAnchor = null
-                                                pendingTargetPage = 0
-                                                uiRefs.owner?.loadChapter(target.index)
+                                                if (target.index == currentChapterIdx && frag != null) {
+                                                    uiRefs.owner?.goToAnchor(
+                                                        DurableAnchor(elementPath = "root", elementId = frag),
+                                                        fragment = frag
+                                                    )
+                                                } else {
+                                                    navigateChapter(target.index, startAtLastPage = false, fragment = frag)
+                                                }
                                             }
                                             showToc = false
                                             showMenu = false

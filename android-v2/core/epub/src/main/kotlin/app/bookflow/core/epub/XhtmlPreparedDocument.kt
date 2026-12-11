@@ -4,8 +4,10 @@ object XhtmlPreparedDocument {
     private val SCRIPT_TAG_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
     private val SELF_CLOSING_SCRIPT_REGEX = Regex("<script\\b[^>]*/?>", RegexOption.IGNORE_CASE)
     private val EMBED_FRAME_REGEX = Regex("<(iframe|object|embed|applet|base)\\b[^>]*>([\\s\\S]*?</\\1>)?", RegexOption.IGNORE_CASE)
-    private val INLINE_EVENT_REGEX = Regex("\\s+on[a-zA-Z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
+    private val META_HTTP_EQUIV_REGEX = Regex("<meta\\b[^>]*\\bhttp-equiv\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)[^>]*/?>", RegexOption.IGNORE_CASE)
+    private val INLINE_EVENT_REGEX = Regex("(?:(?<=\\s)|(?<=/))on[a-zA-Z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
     private val JS_URI_REGEX = Regex("(href|src)\\s*=\\s*([\"'])\\s*(?:javascript|vbscript):[^\"']*\\2", RegexOption.IGNORE_CASE)
+    private val HEAD_SELF_CLOSING_REGEX = Regex("<head\\s*/>", RegexOption.IGNORE_CASE)
     private val HEAD_OPEN_REGEX = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val BODY_CLOSE_REGEX = Regex("</body>", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("<html\\b([^>]*)>", RegexOption.IGNORE_CASE)
@@ -28,17 +30,18 @@ object XhtmlPreparedDocument {
         bundledFontsCss: String
     ): String {
         var doc = rawXhtml
+            .removePrefix("\uFEFF")
             .replace(SCRIPT_TAG_REGEX, "")
             .replace(SELF_CLOSING_SCRIPT_REGEX, "")
             .replace(EMBED_FRAME_REGEX, "")
+            .replace(META_HTTP_EQUIV_REGEX, "")
             .replace(INLINE_EVENT_REGEX, "")
             .replace(JS_URI_REGEX, "$1=$2#$2")
 
         // Expose sessionId only via documentElement attribute (readable by our nonce-verified runtime)
-        doc = if (HTML_TAG_REGEX.containsMatchIn(doc)) {
-            replaceFirstMatch(doc, HTML_TAG_REGEX) { match ->
-                "<html${match.groupValues[1]} data-bf-session=\"$sessionId\">"
-            }
+        val htmlMatch = HTML_TAG_REGEX.find(doc)
+        doc = if (htmlMatch != null) {
+            doc.replaceRange(htmlMatch.range, "<html${htmlMatch.groupValues[1]} data-bf-session=\"$sessionId\">")
         } else {
             "<html data-bf-session=\"$sessionId\"><head></head><body>$doc</body></html>"
         }
@@ -48,30 +51,29 @@ object XhtmlPreparedDocument {
         val fontsTag = "<style id=\"bf-bundled-fonts\">$bundledFontsCss</style>"
         val injectionHead = "$cspMeta\n$baseTag\n$fontsTag"
 
-        doc = if (HEAD_OPEN_REGEX.containsMatchIn(doc)) {
-            replaceFirstMatch(doc, HEAD_OPEN_REGEX) { match -> "${match.value}\n$injectionHead" }
+        doc = doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
+        val headMatch = HEAD_OPEN_REGEX.find(doc)
+        doc = if (headMatch != null) {
+            doc.replaceRange(headMatch.range, "${headMatch.value}\n$injectionHead")
         } else {
-            "<head>$injectionHead</head>$doc"
+            val freshHtmlMatch = HTML_TAG_REGEX.find(doc)
+            if (freshHtmlMatch != null) {
+                doc.replaceRange(freshHtmlMatch.range, "${freshHtmlMatch.value}\n<head>\n$injectionHead\n</head>")
+            } else {
+                "<head>\n$injectionHead\n</head>\n$doc"
+            }
         }
 
         val runtimeScript =
             "<script nonce=\"$nonce\" src=\"/_app/runtime/reader_runtime.js\" defer=\"defer\"></script>"
 
-        doc = if (BODY_CLOSE_REGEX.containsMatchIn(doc)) {
-            replaceFirstMatch(doc, BODY_CLOSE_REGEX) { "$runtimeScript\n</body>" }
+        val bodyCloseMatch = BODY_CLOSE_REGEX.find(doc)
+        doc = if (bodyCloseMatch != null) {
+            doc.replaceRange(bodyCloseMatch.range, "$runtimeScript\n</body>")
         } else {
             "$doc\n$runtimeScript"
         }
 
         return doc
-    }
-
-    private inline fun replaceFirstMatch(
-        input: String,
-        regex: Regex,
-        transform: (MatchResult) -> String
-    ): String {
-        val match = regex.find(input) ?: return input
-        return input.replaceRange(match.range, transform(match))
     }
 }

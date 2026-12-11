@@ -31,7 +31,7 @@ object ArchivePathGuard {
         }
         val withoutFragment = decoded.substringBefore('#').substringBefore('?')
         val slashUnified = withoutFragment.replace('\\', '/').trim()
-        if (slashUnified.startsWith("/") || Regex("^[a-zA-Z]:/").containsMatchIn(slashUnified)) {
+        if (slashUnified.startsWith("/") || isWindowsDrivePath(slashUnified)) {
             throw UnsafeArchivePathException("Absolute path rejected: $rawPath")
         }
 
@@ -60,7 +60,14 @@ object ArchivePathGuard {
         return stack.joinToString("/")
     }
 
+    private fun isWindowsDrivePath(path: String): Boolean {
+        if (path.length < 3) return false
+        val c = path[0]
+        return ((c in 'a'..'z') || (c in 'A'..'Z')) && path[1] == ':' && path[2] == '/'
+    }
+
     private fun decodePercentSafe(input: String): String {
+        if (input.indexOf('%') < 0) return input
         return try {
             // Preserve '+' literally inside EPUB filenames (spaces are %20, not '+')
             URLDecoder.decode(input.replace("+", "%2B"), StandardCharsets.UTF_8.name())
@@ -72,9 +79,15 @@ object ArchivePathGuard {
     fun readBoundedStream(
         input: InputStream,
         declaredCompressedSize: Long = -1L,
-        maxBytes: Int = MAX_ENTRY_BYTES
+        maxBytes: Int = MAX_ENTRY_BYTES,
+        expectedSizeHint: Long = -1L
     ): ByteArray {
-        val out = ByteArrayOutputStream()
+        val initialCapacity = when {
+            expectedSizeHint in 1L..maxBytes.toLong() -> expectedSizeHint.toInt().coerceAtMost(2 * 1024 * 1024)
+            declaredCompressedSize in 1L..maxBytes.toLong() -> (declaredCompressedSize.toInt() * 2).coerceIn(4096, 1024 * 1024)
+            else -> 4096
+        }
+        val out = ByteArrayOutputStream(initialCapacity)
         val buf = ByteArray(16 * 1024)
         var totalRead = 0L
         while (true) {

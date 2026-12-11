@@ -125,4 +125,125 @@ class EpubSecurityAndParserTest {
             assertEquals(1, session.manifest.spine.size)
         }
     }
+
+    @Test
+    fun recoversFromEuropeanEntitiesAndUnknownAmpersandExpressionsInOpf() {
+        val tmp = File.createTempFile("bookflow-intl-xml", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Caf&eacute; R&D; &uuml;ber &szlig;</dc:title><dc:creator>A &amp; B</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="cover-image&#9;nav"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><nav><ol><li><a href="ch1.xhtml#s1">Intro &amp; End</a></li></ol></nav></body></html>""")
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="s1">Ok</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-intl").use { session ->
+            assertEquals("Caf\u00E9 R&D; \u00FCber \u00DF", session.manifest.title)
+            assertEquals("ch1.xhtml#s1", session.manifest.toc.first().href)
+        }
+    }
+
+    @Test
+    fun sanitizerHandlesBomMissingHeadSlashEventsMetaRefreshAndLargeChapterUnderStress() {
+        val maliciousNoHead = "\uFEFF<!DOCTYPE html><html><body>" +
+            "<meta http-equiv=\"refresh\" content=\"0;url=https://evil.example\">" +
+            "<img/onload=alert(1) src=\"cover.jpg\"/>" +
+            "<p onclick='evil()'>Safe text</p>" +
+            "</body></html>"
+        val prepared = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = maliciousNoHead,
+            sessionId = "s-sec",
+            nonce = "n-1",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-sec/",
+            bundledFontsCss = ""
+        )
+        assertFalse(prepared.startsWith("\uFEFF"))
+        assertFalse(prepared.contains("http-equiv=\"refresh\"", ignoreCase = true))
+        assertFalse(prepared.contains("onload=", ignoreCase = true))
+        assertFalse(prepared.contains("onclick=", ignoreCase = true))
+        val htmlIdx = prepared.indexOf("<html", ignoreCase = true)
+        val headIdx = prepared.indexOf("<head>", ignoreCase = true)
+        assertTrue("Injected <head> must sit inside <html>", headIdx > htmlIdx)
+
+        // ~1 MiB chapter stress test (8,000 paragraphs)
+        val bigSb = StringBuilder(1024 * 1024)
+        bigSb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head/><body>")
+        for (i in 0 until 8000) {
+            bigSb.append("<p>Paragraph ").append(i).append(" — Latin-Ext ąćęłńóśźż testing stress throughput cleanly.</p>")
+        }
+        bigSb.append("</body></html>")
+        val t0 = System.nanoTime()
+        val bigOut = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = bigSb.toString(),
+            sessionId = "s-big",
+            nonce = "n-big",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-big/",
+            bundledFontsCss = "@font-face{font-family:'Literata';}"
+        )
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertTrue(bigOut.contains("Content-Security-Policy"))
+        assertFalse(bigOut.contains("<head/>"))
+        assertTrue("1 MiB sanitize should complete rapidly, took ${elapsedMs}ms", elapsedMs < 3000.0)
+    }
+
+    @Test
+    fun archiveSessionSupportsConcurrentReadsAndSafeCloseWithoutThrowing() {
+        val tmp = File.createTempFile("bookflow-concurrent", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Concurrent</dc:title><dc:creator>Stress</dc:creator></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/style.css", "body { line-height: 1.5; }".repeat(500))
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>${"<p>Line</p>".repeat(500)}</body></html>""")
+        }
+
+        val session = EpubStreamingParser.openSession(tmp, "b-conc")
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val threads = (0 until 8).map { tid ->
+            Thread {
+                try {
+                    for (i in 0 until 150) {
+                        val target = if ((i + tid) % 2 == 0) "OEBPS/ch1.xhtml" else "OEBPS/style.css"
+                        val data = session.readEntryBytes(target)
+                        if (data != null && data.isEmpty()) {
+                            errors.add(IllegalStateException("Unexpected empty byte array"))
+                        }
+                    }
+                } catch (t: Throwable) {
+                    errors.add(t)
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        Thread.sleep(5)
+        // Close concurrently while Chromium IO worker threads are reading
+        session.close()
+        threads.forEach { it.join(5000) }
+        assertTrue("Expected zero exceptions under concurrent read+close, got: $errors", errors.isEmpty())
+        assertEquals(null, session.readEntryBytes("OEBPS/ch1.xhtml"))
+    }
 }

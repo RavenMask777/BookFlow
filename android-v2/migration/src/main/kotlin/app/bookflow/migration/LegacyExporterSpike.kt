@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.view.ViewGroup
+import android.os.Handler
+import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -34,20 +37,39 @@ class LegacyExporterSpikeRunner(private val context: Context) {
 
     @SuppressLint("SetJavaScriptEnabled")
     fun runReadOnlySpike(onComplete: (LegacySpikeResult) -> Unit) {
+        val mainHandler = Handler(Looper.getMainLooper())
         val wv = WebView(context)
         var finished = false
+        var timeoutRunnable: Runnable? = null
 
         fun finish(res: LegacySpikeResult) {
-            if (finished) return
-            finished = true
-            wv.post {
+            mainHandler.post {
+                if (finished) return@post
+                finished = true
+                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 wv.stopLoading()
                 wv.loadUrl("about:blank")
+                wv.removeAllViews()
                 wv.destroy()
+                onComplete(res)
             }
-            onComplete(res)
         }
+
+        timeoutRunnable = Runnable {
+            finish(
+                LegacySpikeResult(
+                    status = "TIMEOUT",
+                    origin = "https://localhost",
+                    dbVersion = 0,
+                    storeCounts = emptyMap(),
+                    legacyFontFamily = null,
+                    mappedFontId = null,
+                    detail = "Timed out inspecting legacy IndexedDB"
+                )
+            )
+        }
+        mainHandler.postDelayed(timeoutRunnable, 4000L)
 
         with(wv.settings) {
             javaScriptEnabled = true
@@ -122,6 +144,24 @@ class LegacyExporterSpikeRunner(private val context: Context) {
                     return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
                 return assetLoader.shouldInterceptRequest(uri)
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                finish(
+                    LegacySpikeResult(
+                        status = "RENDERER_GONE",
+                        origin = "https://localhost",
+                        dbVersion = 0,
+                        storeCounts = emptyMap(),
+                        legacyFontFamily = null,
+                        mappedFontId = null,
+                        detail = "Migration WebView renderer exited"
+                    )
+                )
+                return true
             }
         }
 

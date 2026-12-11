@@ -57,29 +57,43 @@ export function computeControlledPageBreaks(
     return breaks;
   }
 
-  const sorted = [...lines]
-    .filter((b) => Number.isFinite(b.top) && Number.isFinite(b.bottom) && b.bottom > b.top)
-    .sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  let isSorted = true;
+  const filtered: LineBox[] = [];
+  let prevTop = -Infinity;
+  let prevBottom = -Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    const b = lines[i];
+    if (!Number.isFinite(b.top) || !Number.isFinite(b.bottom)) continue;
+    const top = b.top < 0 ? 0 : b.top;
+    const bottom = b.bottom;
+    if (bottom <= top) continue;
+    if (top < prevTop || (top === prevTop && bottom < prevBottom)) {
+      isSorted = false;
+    }
+    prevTop = top;
+    prevBottom = bottom;
+    filtered.push(top === b.top ? b : { top, bottom });
+  }
+  if (!isSorted) {
+    filtered.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+  }
 
   const breaks: number[] = [0];
   let pageStart = 0;
 
-  for (const box of sorted) {
+  for (let i = 0; i < filtered.length; i++) {
+    const box = filtered[i];
     // Ignore boxes completely above current page
     if (box.bottom <= pageStart) continue;
-    const pageLimit = pageStart + safeHeight;
-    if (box.bottom <= pageLimit) continue;
 
-    // Box crosses the bottom of the current page.
-    // If starting the box cleanly on a new page makes sense (box began below pageStart + 4px),
-    // break cleanly at box.top; otherwise if a single oversized image/table exceeds viewportHeight,
-    // advance by at least safeHeight so progress never stalls.
-    const nextBreak = box.top > pageStart + 4 ? Math.floor(box.top) : pageStart + safeHeight;
-    if (nextBreak > pageStart && nextBreak < safeTotal) {
+    // Advance across one or more pages until the entire box fits or reaches safeTotal.
+    while (box.bottom > pageStart + safeHeight) {
+      const nextBreak = box.top > pageStart + 4 ? Math.floor(box.top) : pageStart + safeHeight;
+      if (nextBreak <= pageStart || nextBreak >= safeTotal) {
+        break;
+      }
       breaks.push(nextBreak);
       pageStart = nextBreak;
-    } else if (nextBreak >= safeTotal) {
-      break;
     }
   }
 
