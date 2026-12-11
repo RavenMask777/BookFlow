@@ -5,6 +5,7 @@ object XhtmlPreparedDocument {
     private val SELF_CLOSING_SCRIPT_REGEX = Regex("<script\\b[^>]*/?>", RegexOption.IGNORE_CASE)
     private val EMBED_FRAME_REGEX = Regex("<(iframe|object|embed|applet|base)\\b[^>]*>([\\s\\S]*?</\\1>)?", RegexOption.IGNORE_CASE)
     private val META_HTTP_EQUIV_REGEX = Regex("<meta\\b[^>]*\\bhttp-equiv\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)[^>]*/?>", RegexOption.IGNORE_CASE)
+    private val META_VIEWPORT_REGEX = Regex("<meta\\b[^>]*\\bname\\s*=\\s*(?:\"viewport\"|'viewport'|viewport)[^>]*/?>", RegexOption.IGNORE_CASE)
     private val INLINE_EVENT_REGEX = Regex("(?:(?<=\\s)|(?<=/))on[a-zA-Z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
     private val JS_URI_REGEX = Regex("(href|src)\\s*=\\s*([\"'])\\s*(?:javascript|vbscript):[^\"']*\\2", RegexOption.IGNORE_CASE)
     private val HEAD_SELF_CLOSING_REGEX = Regex("<head\\s*/>", RegexOption.IGNORE_CASE)
@@ -35,6 +36,7 @@ object XhtmlPreparedDocument {
             .replace(SELF_CLOSING_SCRIPT_REGEX, "")
             .replace(EMBED_FRAME_REGEX, "")
             .replace(META_HTTP_EQUIV_REGEX, "")
+            .replace(META_VIEWPORT_REGEX, "")
             .replace(INLINE_EVENT_REGEX, "")
             .replace(JS_URI_REGEX, "$1=$2#$2")
 
@@ -47,9 +49,10 @@ object XhtmlPreparedDocument {
         }
 
         val cspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"${buildCspHeader(nonce)}\" />"
+        val viewportMeta = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no\" />"
         val baseTag = "<base href=\"$chapterBaseUrl\" />"
         val fontsTag = "<style id=\"bf-bundled-fonts\">$bundledFontsCss</style>"
-        val injectionHead = "$cspMeta\n$baseTag\n$fontsTag"
+        val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$fontsTag"
 
         doc = doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
         val headMatch = HEAD_OPEN_REGEX.find(doc)

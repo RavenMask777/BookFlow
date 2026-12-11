@@ -1,5 +1,6 @@
 import {
   clampPageIndex,
+  computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
   DurableAnchor,
@@ -10,19 +11,33 @@ import {
 interface StylePayload {
   styleVersion: number;
   mode: PaginationMode;
+  isEpubDefault: boolean;
+  usePublisherStyles: boolean;
   fontFamilyCss: string;
   fontSizePx: number;
+  fontScale: number;
   fontWeight: number;
+  fontItalic: boolean;
+  fontUnderline: boolean;
+  textShadow: boolean;
   lineHeight: number;
   paragraphSpacingEm: number;
+  letterSpacingEm: number;
   marginHorizontalPx: number;
   marginVerticalPx: number;
+  marginLeftPx: number;
+  marginRightPx: number;
+  marginTopPx: number;
+  marginBottomPx: number;
   textAlign: string;
   backgroundColor: string;
   textColor: string;
   linkColor: string;
   overridePublisherColors: boolean;
   hyphenation: boolean;
+  indentFirstLine: boolean;
+  trimBlankLines: boolean;
+  twoColumnOnWide: boolean;
 }
 
 interface BridgeTarget {
@@ -61,6 +76,7 @@ declare global {
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
   let lastMarginV = 20;
+  let lastStylePayload: Partial<StylePayload> | null = null;
 
   function getExactViewport(): { vw: number; vh: number } {
     const vv = window.visualViewport;
@@ -120,7 +136,11 @@ declare global {
     return el;
   }
 
+  let lastMarginT = 20;
+  let lastMarginB = 20;
+
   function applyStyleVariables(style: Partial<StylePayload>) {
+    lastStylePayload = { ...style };
     appliedStyleEpoch += 1;
     if (style.mode) {
       currentMode = style.mode;
@@ -129,33 +149,59 @@ declare global {
     const wrapper = ensureContentWrapper();
     const s = ensureStyleElement();
 
-    const { vh } = getExactViewport();
+    const { vw, vh } = getExactViewport();
     const marginH = Math.max(8, Number(style.marginHorizontalPx ?? 20));
     const marginV = Math.max(8, Number(style.marginVerticalPx ?? 20));
-    lastMarginV = marginV;
-    const fontSizePx = Math.max(11, Number(style.fontSizePx ?? 18));
+    const marginL = Math.max(4, Number(style.marginLeftPx ?? marginH));
+    const marginR = Math.max(4, Number(style.marginRightPx ?? marginH));
+    const marginT = Math.max(4, Number(style.marginTopPx ?? marginV));
+    const marginB = Math.max(4, Number(style.marginBottomPx ?? marginV));
+    lastMarginV = Math.round((marginT + marginB) / 2);
+    lastMarginT = marginT;
+    lastMarginB = marginB;
+
+    const baseFontPx = Math.max(10, Number(style.fontSizePx ?? 18));
+    const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
+    const effectiveFontPx = Math.round(baseFontPx * fontScale * 10) / 10;
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
-    const lineHeight = Math.max(1.1, Math.min(2.6, Number(style.lineHeight ?? 1.55)));
-    const paraSpace = Math.max(0, Math.min(2.5, Number(style.paragraphSpacingEm ?? 0.65)));
-    const textAlign = style.textAlign || 'left';
+    const fontItalic = Boolean(style.fontItalic ?? false);
+    const fontUnderline = Boolean(style.fontUnderline ?? false);
+    const textShadow = Boolean(style.textShadow ?? false);
+    const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.55)));
+    const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 0.65)));
+    const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
+    const rawAlign = style.textAlign || 'left';
+    const hasAlignOverride = rawAlign !== 'epub-default';
+    const isEpubDefaultFont = Boolean(style.isEpubDefault) && Boolean(style.usePublisherStyles ?? true);
     const fontFamilyCss = style.fontFamilyCss || 'Literata, Georgia, serif';
     const bg = style.backgroundColor || '#F7F3EA';
     const fg = style.textColor || '#231F1A';
     const linkColor = style.linkColor || '#1D4ED8';
     const overrideColors = Boolean(style.overridePublisherColors ?? true);
     const hyphenation = Boolean(style.hyphenation ?? true);
+    const indentFirstLine = Boolean(style.indentFirstLine ?? false);
+    const trimBlankLines = Boolean(style.trimBlankLines ?? false);
+    const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? false);
+
+    const colSpec = computeColumnLayoutSpec({
+      viewportWidthPx: vw,
+      marginLeftPx: marginL,
+      marginRightPx: marginR,
+      twoColumnOnWide,
+    });
 
     root.style.setProperty('--bf-bg', bg);
     root.style.setProperty('--bf-fg', fg);
     root.style.setProperty('--bf-link', linkColor);
     root.style.setProperty('--bf-font-family', fontFamilyCss);
-    root.style.setProperty('--bf-font-size', `${fontSizePx}px`);
+    root.style.setProperty('--bf-font-size', `${effectiveFontPx}px`);
     root.style.setProperty('--bf-font-weight', String(fontWeight));
     root.style.setProperty('--bf-line-height', String(lineHeight));
     root.style.setProperty('--bf-para-gap', `${paraSpace}em`);
+    root.style.setProperty('--bf-letter-spacing', `${letterSpacingEm}em`);
     root.style.setProperty('--bf-margin-h', `${marginH}px`);
     root.style.setProperty('--bf-margin-v', `${marginV}px`);
-    root.style.setProperty('--bf-text-align', textAlign);
+    root.style.setProperty('--bf-text-align', hasAlignOverride ? rawAlign : 'start');
 
     const isColumnPaged =
       currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
@@ -187,8 +233,8 @@ declare global {
       html {
         margin: 0 !important;
         padding: 0 !important;
-        width: 100vw !important;
-        height: 100vh !important;
+        width: ${Math.round(vw)}px !important;
+        height: ${Math.round(vh)}px !important;
         overflow-y: hidden !important;
         overflow-x: auto !important;
         scrollbar-width: none;
@@ -197,17 +243,17 @@ declare global {
         margin: 0 !important;
         padding: 0 !important;
         width: auto !important;
-        height: 100vh !important;
+        height: ${Math.round(vh)}px !important;
         overflow: visible !important;
       }
       html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
       #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
-        height: 100vh !important;
-        padding: ${marginV}px ${marginH}px !important;
-        column-width: calc(100vw - ${marginH * 2}px) !important;
-        column-gap: ${marginH * 2}px !important;
+        height: ${Math.round(vh)}px !important;
+        padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
+        column-width: ${colSpec.columnWidthPx}px !important;
+        column-gap: ${colSpec.columnGapPx}px !important;
         column-fill: auto !important;
         width: auto !important;
         margin: 0 !important;
@@ -217,23 +263,23 @@ declare global {
       html, body {
         margin: 0 !important;
         padding: 0 !important;
-        width: 100vw !important;
-        height: 100vh !important;
+        width: ${Math.round(vw)}px !important;
+        height: ${Math.round(vh)}px !important;
         overflow: hidden !important;
       }
       #bf-page-frame {
         position: fixed !important;
-        top: ${marginV}px !important;
+        top: ${marginT}px !important;
         left: 0 !important;
         right: 0 !important;
-        height: ${Math.max(120, Math.floor(vh) - marginV * 2)}px;
+        height: ${Math.max(120, Math.floor(vh) - marginT - marginB)}px;
         overflow: hidden !important;
       }
       #bf-reader-content {
         display: flow-root !important;
         box-sizing: border-box !important;
         width: 100% !important;
-        padding: 0 ${marginH}px !important;
+        padding: 0 ${marginR}px 0 ${marginL}px !important;
         will-change: transform;
       }`
         : `
@@ -249,43 +295,70 @@ declare global {
       #bf-reader-content {
         box-sizing: border-box !important;
         width: 100% !important;
-        padding: ${marginV}px ${marginH}px !important;
+        padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
       }`;
 
+    const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
+    const maxMediaW = isColumnPaged ? `${colSpec.contentMaxWidthPx}px` : '100%';
+    const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family);';
+    const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align);' : '';
+    const italicRule = fontItalic ? 'font-style: italic;' : '';
+    const underlineRule = fontUnderline ? 'text-decoration: underline;' : '';
+    const shadowRule = textShadow ? 'text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);' : '';
+    const indentRule = indentFirstLine ? '#bf-reader-content p { text-indent: 1.6em; }' : '';
+    const trimRule = trimBlankLines
+      ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none; }'
+      : '';
+
     s.textContent = `
+      *, *::before, *::after { box-sizing: border-box; }
       html, body {
         background-color: var(--bf-bg) !important;
         color: var(--bf-fg);
-        font-family: var(--bf-font-family);
+        ${fontFamilyRule}
         font-size: var(--bf-font-size);
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
+        letter-spacing: var(--bf-letter-spacing);
         -webkit-text-size-adjust: 100%;
         ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : 'hyphens: none; -webkit-hyphens: none;'}
       }
       ${layoutModeCss}
       #bf-reader-content p, #bf-reader-content li, #bf-reader-content blockquote {
-        font-family: var(--bf-font-family);
+        ${fontFamilyRule}
         font-size: var(--bf-font-size);
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
-        text-align: var(--bf-text-align);
+        letter-spacing: var(--bf-letter-spacing);
+        ${alignRule}
+        ${italicRule}
+        ${underlineRule}
+        ${shadowRule}
         margin-bottom: var(--bf-para-gap);
+      }
+      ${indentRule}
+      ${trimRule}
+      #bf-reader-content figure {
+        max-width: ${maxMediaW} !important;
+        margin: 12px 0 !important;
+        break-inside: avoid;
       }
       #bf-reader-content img, #bf-reader-content svg {
         max-width: 100% !important;
-        max-height: ${Math.max(160, Math.floor(vh) - marginV * 2 - 24)}px !important;
+        max-height: ${maxMediaH}px !important;
         height: auto !important;
         object-fit: contain;
         break-inside: avoid;
       }
       #bf-reader-content pre, #bf-reader-content code {
         font-family: 'JetBrains Mono', monospace;
-        white-space: pre-wrap;
-        word-break: break-word;
+        max-width: ${maxMediaW} !important;
+        white-space: pre-wrap !important;
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
       }
       #bf-reader-content table {
-        max-width: 100% !important;
+        max-width: ${maxMediaW} !important;
         border-collapse: collapse;
         overflow-x: auto;
       }
@@ -371,7 +444,7 @@ declare global {
 
   function applyControlledPageSlice(pageIdx: number, breaks: number[], vh: number) {
     const wrapper = ensureContentWrapper();
-    const usableH = Math.max(120, Math.floor(vh) - lastMarginV * 2);
+    const usableH = Math.max(120, Math.floor(vh) - lastMarginT - lastMarginB);
     const offsetY = breaks[pageIdx] ?? 0;
     const nextBreak = pageIdx + 1 < breaks.length ? breaks[pageIdx + 1] : offsetY + usableH;
     const sliceH = Math.max(1, Math.min(usableH, nextBreak - offsetY));
@@ -399,7 +472,7 @@ declare global {
         window.scrollTo({ left: nextPage * vw, top: 0, behavior: 'auto' });
       }
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
-      const usableH = Math.max(120, Math.floor(vh) - lastMarginV * 2);
+      const usableH = Math.max(120, Math.floor(vh) - lastMarginT - lastMarginB);
       wrapper.style.transform = '';
       const totalH = Math.max(usableH, wrapper.scrollHeight);
       const lineBoxes = collectControlledLineBoxes(wrapper);
@@ -644,7 +717,7 @@ declare global {
     { passive: true }
   );
 
-  // Debounced viewport resize handler (rotation / split-screen)
+  // Debounced viewport resize handler (rotation / split-screen / inset toggles)
   let resizeTimer: number | null = null;
   window.addEventListener(
     'resize',
@@ -652,6 +725,9 @@ declare global {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         resizeTimer = null;
+        if (lastStylePayload) {
+          applyStyleVariables(lastStylePayload);
+        }
         measureAndReportLayout(currentPage, true);
       }, 80);
     },

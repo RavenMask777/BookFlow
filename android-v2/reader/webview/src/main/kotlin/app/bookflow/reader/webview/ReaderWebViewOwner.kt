@@ -15,6 +15,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.bookflow.core.common.PerfRecorder
@@ -125,9 +126,16 @@ class ReaderWebViewOwner(
             builtInZoomControls = false
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            useWideViewPort = false
+            useWideViewPort = true
             loadWithOverviewMode = false
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
             textZoom = 100
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isForceDarkAllowed = false
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
@@ -156,6 +164,7 @@ class ReaderWebViewOwner(
         activeNonce = newNonce()
         replyProxy = null
         selectionActiveFlag = false
+        wv.scrollTo(0, 0)
         wv.loadUrl(VirtualOriginConfig.chapterUrl(activeSessionId, item.href))
     }
 

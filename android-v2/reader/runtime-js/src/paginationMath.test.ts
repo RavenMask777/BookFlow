@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampPageIndex,
+  computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
   escapeCssString,
@@ -113,4 +114,28 @@ test('computeControlledPageBreaks processes 100,000 lines under strict CPU budge
   const elapsedMs = performance.now() - t0;
   assert.ok(breaks.length > 3000, `Expected >3000 breaks, got ${breaks.length}`);
   assert.ok(elapsedMs < 250, `Expected <250ms for 100k lines, took ${elapsedMs.toFixed(2)}ms`);
+});
+
+test('computeColumnLayoutSpec forces single column on phones even when twoColumnOnWide is enabled', () => {
+  const phone = computeColumnLayoutSpec({
+    viewportWidthPx: 393,
+    marginLeftPx: 16,
+    marginRightPx: 32,
+    twoColumnOnWide: true,
+  });
+  assert.equal(phone.columnsPerViewport, 1);
+  assert.equal(phone.columnWidthPx, 345);
+  assert.equal(phone.columnGapPx, 48);
+  assert.equal(16 + phone.columnWidthPx + phone.columnGapPx, 393 + 16);
+
+  const tablet = computeColumnLayoutSpec({
+    viewportWidthPx: 800,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    twoColumnOnWide: true,
+  });
+  assert.equal(tablet.columnsPerViewport, 2);
+  assert.equal(tablet.columnWidthPx, 352);
+  assert.equal(tablet.columnGapPx, 48);
+  assert.equal(24 + tablet.columnWidthPx * 2 + tablet.columnGapPx + 24, 800);
 });

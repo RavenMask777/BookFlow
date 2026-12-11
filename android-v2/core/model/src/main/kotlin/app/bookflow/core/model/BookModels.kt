@@ -57,7 +57,10 @@ data class BookManifest(
     val spine: List<SpineItem>,
     val toc: List<TocEntry>,
     val obfuscatedFonts: Map<String, FontObfuscationAlgorithm> = emptyMap(),
-    val uniqueIdentifier: String? = null
+    val uniqueIdentifier: String? = null,
+    val coverHref: String? = null,
+    val description: String = "",
+    val language: String = "en"
 )
 
 enum class FontObfuscationAlgorithm {
@@ -106,7 +109,23 @@ data class ReaderSettings(
     val textAlign: String = "left",
     val overridePublisherColors: Boolean = true,
     val hyphenation: Boolean = true,
-    val brightnessFraction: Float = -1f // -1f uses system brightness
+    val brightnessFraction: Float = -1f, // -1f uses system brightness
+    val fontScale: Float = 1.0f,
+    val fontItalic: Boolean = false,
+    val fontUnderline: Boolean = false,
+    val textShadow: Boolean = false,
+    val letterSpacingEm: Float = 0f,
+    val indentFirstLine: Boolean = false,
+    val trimBlankLines: Boolean = false,
+    val twoColumnOnWide: Boolean = false,
+    val usePublisherStyles: Boolean = true,
+    val marginLeftPx: Int? = null,
+    val marginRightPx: Int? = null,
+    val marginTopPx: Int? = null,
+    val marginBottomPx: Int? = null,
+    val customBgHex: String? = null,
+    val customTextHex: String? = null,
+    val customLinkHex: String? = null
 )
 
 data class BundledFontFamily(

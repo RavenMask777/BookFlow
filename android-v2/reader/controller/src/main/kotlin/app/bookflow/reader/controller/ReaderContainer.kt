@@ -20,6 +20,9 @@ import kotlin.math.abs
 
 interface ReaderControllerListener {
     fun onZoneOrKeyAction(action: NineZoneAction)
+    fun onZoneTapped(col: Int, row: Int, action: NineZoneAction) {
+        onZoneOrKeyAction(action)
+    }
     fun onBrightnessGesture(newBrightness: Float)
     fun onFontSizeGesture(newFontSizePx: Int)
     fun isSelectionActive(): Boolean
@@ -27,6 +30,8 @@ interface ReaderControllerListener {
     fun currentPaginationMode(): PaginationMode
     fun currentBrightness(): Float
     fun currentFontSizePx(): Int
+    fun isLeftEdgeBrightnessEnabled(): Boolean = true
+    fun isRightEdgeFontSizeEnabled(): Boolean = true
 }
 
 /**
@@ -96,14 +101,17 @@ class ReaderContainer(
                     y = e.y,
                     viewportWidth = width,
                     viewportHeight = height,
-                    grid = tapGrid
+                    grid = currentTapGrid
                 )
                 return when (decision.outcome) {
                     TapOutcome.DEFER_TO_SELECTION,
                     TapOutcome.DEFER_TO_LINK -> false
-                    TapOutcome.DISMISS_OVERLAY,
-                    TapOutcome.EXECUTE_ZONE_ACTION -> {
+                    TapOutcome.DISMISS_OVERLAY -> {
                         decision.action?.let { listener.onZoneOrKeyAction(it) }
+                        true
+                    }
+                    TapOutcome.EXECUTE_ZONE_ACTION -> {
+                        decision.action?.let { listener.onZoneTapped(decision.zoneCol, decision.zoneRow, it) }
                         true
                     }
                 }
@@ -138,6 +146,13 @@ class ReaderContainer(
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_AFTER_DESCENDANTS
         addView(transitionOverlay)
+    }
+
+    @Volatile
+    private var currentTapGrid: TapZoneGrid = tapGrid
+
+    fun updateTapGrid(next: TapZoneGrid) {
+        currentTapGrid = next
     }
 
     fun attachWebView(webView: WebView) {
@@ -178,7 +193,13 @@ class ReaderContainer(
             trackingEdge = if (listener.isOverlayOpen() || listener.isSelectionActive()) {
                 EdgeSwipeKind.NONE
             } else {
-                InputPriorityEngine.classifyEdgeRegion(ev.x, width)
+                when (val candidate = InputPriorityEngine.classifyEdgeRegion(ev.x, width)) {
+                    EdgeSwipeKind.LEFT_BRIGHTNESS ->
+                        if (listener.isLeftEdgeBrightnessEnabled()) candidate else EdgeSwipeKind.NONE
+                    EdgeSwipeKind.RIGHT_FONT_SIZE ->
+                        if (listener.isRightEdgeFontSizeEnabled()) candidate else EdgeSwipeKind.NONE
+                    EdgeSwipeKind.NONE -> EdgeSwipeKind.NONE
+                }
             }
             edgeStartBrightness = listener.currentBrightness()
             edgeStartFontPx = listener.currentFontSizePx()

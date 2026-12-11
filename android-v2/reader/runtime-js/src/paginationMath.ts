@@ -105,6 +105,41 @@ export function computeControlledPageBreaks(
   return breaks;
 }
 
+export interface ColumnLayoutSpec {
+  columnsPerViewport: number;
+  columnWidthPx: number;
+  columnGapPx: number;
+  contentMaxWidthPx: number;
+}
+
+export function computeColumnLayoutSpec(params: {
+  viewportWidthPx: number;
+  marginLeftPx: number;
+  marginRightPx: number;
+  twoColumnOnWide: boolean;
+}): ColumnLayoutSpec {
+  const safeVw = Math.max(120, Math.floor(params.viewportWidthPx));
+  const marginL = Math.max(0, Math.floor(params.marginLeftPx));
+  const marginR = Math.max(0, Math.floor(params.marginRightPx));
+  if (params.twoColumnOnWide && safeVw >= 700) {
+    const gap = Math.max(16, marginL + marginR);
+    const colW = Math.max(120, Math.floor((safeVw - marginL - marginR - gap) / 2));
+    return {
+      columnsPerViewport: 2,
+      columnWidthPx: colW,
+      columnGapPx: gap,
+      contentMaxWidthPx: colW,
+    };
+  }
+  const colW = Math.max(120, safeVw - marginL - marginR);
+  return {
+    columnsPerViewport: 1,
+    columnWidthPx: colW,
+    columnGapPx: marginL + marginR,
+    contentMaxWidthPx: colW,
+  };
+}
+
 export function computeColumnPageCount(scrollWidth: number, viewportWidth: number): number {
   const safeViewport = Math.max(1, viewportWidth);
   const safeScroll = Math.max(safeViewport, scrollWidth);

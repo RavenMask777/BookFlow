@@ -104,6 +104,11 @@ object EpubStreamingParser {
 
             val parsedOpf = parseOpf(opfBytes, opfDir)
             val toc = loadToc(zipFile, lookup, parsedOpf.navHref, parsedOpf.ncxHref, parsedOpf.spine)
+            val tocTitleByHref = toc.associateBy({ it.href.substringBefore('#').lowercase() }, { it.title })
+            val namedSpine = parsedOpf.spine.map { item ->
+                val resolvedTitle = tocTitleByHref[item.href.lowercase()]?.takeIf { it.isNotBlank() }
+                if (resolvedTitle != null) item.copy(title = resolvedTitle) else item
+            }
 
             val manifest = BookManifest(
                 bookId = bookId,
@@ -112,10 +117,13 @@ object EpubStreamingParser {
                 sourceUri = sourceUri,
                 fileSha256 = sha256,
                 opfDir = opfDir,
-                spine = parsedOpf.spine,
+                spine = namedSpine,
                 toc = toc,
                 obfuscatedFonts = obfuscatedFonts,
-                uniqueIdentifier = parsedOpf.uniqueIdentifier
+                uniqueIdentifier = parsedOpf.uniqueIdentifier,
+                coverHref = parsedOpf.coverHref,
+                description = parsedOpf.description,
+                language = parsedOpf.language
             )
             return EpubArchiveSession(manifest, zipFile, lookup)
         } catch (t: Throwable) {
@@ -255,7 +263,10 @@ object EpubStreamingParser {
     private data class ParsedOpf(
         val title: String,
         val author: String,
+        val description: String,
+        val language: String,
         val uniqueIdentifier: String?,
+        val coverHref: String?,
         val spine: List<SpineItem>,
         val navHref: String?,
         val ncxHref: String?
@@ -268,6 +279,8 @@ object EpubStreamingParser {
         val properties: String
     )
 
+    private val HTML_TAG_STRIP_REGEX = Regex("<[^>]+>")
+
     private fun parseOpf(opfBytes: ByteArray, opfDir: String): ParsedOpf {
         val doc = newSafeDocument(opfBytes)
         val pkg = doc.documentElement
@@ -275,6 +288,9 @@ object EpubStreamingParser {
 
         val title = firstTextByLocalName(doc, "title").orEmpty().trim()
         val author = firstTextByLocalName(doc, "creator").orEmpty().trim()
+        val rawDesc = firstTextByLocalName(doc, "description").orEmpty().trim()
+        val description = HTML_TAG_STRIP_REGEX.replace(rawDesc, " ").replace(WHITESPACE_REGEX, " ").trim()
+        val language = firstTextByLocalName(doc, "language").orEmpty().trim().ifBlank { "en" }
 
         var uniqueIdentifierValue: String? = null
         val identifiers = doc.getElementsByTagNameNS("*", "identifier")
@@ -287,9 +303,24 @@ object EpubStreamingParser {
             }
         }
 
+        var coverMetaId: String? = null
+        val metas = doc.getElementsByTagNameNS("*", "meta")
+        val fallbackMetas = if (metas.length > 0) metas else doc.getElementsByTagName("meta")
+        for (i in 0 until fallbackMetas.length) {
+            val m = fallbackMetas.item(i) as? Element ?: continue
+            if (m.getAttribute("name").equals("cover", ignoreCase = true)) {
+                val c = m.getAttribute("content").trim()
+                if (c.isNotEmpty()) {
+                    coverMetaId = c
+                    break
+                }
+            }
+        }
+
         val manifestById = linkedMapOf<String, ManifestItem>()
         var navHref: String? = null
         var ncxHref: String? = null
+        var coverImagePropHref: String? = null
 
         val items = doc.getElementsByTagNameNS("*", "item")
         val fallbackItems = if (items.length > 0) items else doc.getElementsByTagName("item")
@@ -303,12 +334,20 @@ object EpubStreamingParser {
             val properties = el.getAttribute("properties")
             val m = ManifestItem(id, resolvedHref, mediaType, properties)
             manifestById[id] = m
-            if (properties.isNotBlank() && properties.trim().split(WHITESPACE_REGEX).contains("nav")) {
+            val propTokens = if (properties.isNotBlank()) properties.trim().split(WHITESPACE_REGEX) else emptyList()
+            if (propTokens.contains("nav")) {
                 navHref = resolvedHref
+            }
+            if (propTokens.contains("cover-image") && mediaType.startsWith("image/", ignoreCase = true)) {
+                coverImagePropHref = resolvedHref
             }
             if (mediaType == "application/x-dtbncx+xml" || id.equals("ncx", ignoreCase = true)) {
                 ncxHref = resolvedHref
             }
+        }
+
+        val resolvedCoverHref = coverImagePropHref ?: coverMetaId?.let { id ->
+            manifestById[id]?.takeIf { it.mediaType.startsWith("image/", ignoreCase = true) }?.href
         }
 
         val spineList = mutableListOf<SpineItem>()
@@ -331,7 +370,17 @@ object EpubStreamingParser {
             idx += 1
         }
 
-        return ParsedOpf(title, author, uniqueIdentifierValue, spineList, navHref, ncxHref)
+        return ParsedOpf(
+            title = title,
+            author = author,
+            description = description,
+            language = language,
+            uniqueIdentifier = uniqueIdentifierValue,
+            coverHref = resolvedCoverHref,
+            spine = spineList,
+            navHref = navHref,
+            ncxHref = ncxHref
+        )
     }
 
     private fun loadToc(
