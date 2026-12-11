@@ -101,7 +101,7 @@ jobs:
           echo "Measured Bundled WOFF2 Font Payload in APK: ${WOFF2_BYTES} bytes (${WOFF2_MIB} MiB)"
 
           {
-            printf 'Debug-signed Phase 1 prototype APK (`app.bookflow.reader.beta`, installs side-by-side with BookFlow v1.6.0).\n\n'
+            printf 'Debug-signed Phase 1 prototype APK (`app.bookflow.reader.beta`, `v2.0.0-alpha.1`, `versionCode 20001`, installs side-by-side with BookFlow v1.6.0).\n\n'
             printf -- '- **Commit**: `%s`\n' "$GITHUB_SHA"
             printf -- '- **Measured APK Size**: %s MiB (%s bytes)\n' "$APK_MIB" "$APK_BYTES"
             printf -- '- **Bundled OFL-1.1 WOFF2 Payload**: %s MiB (%s bytes)\n' "$WOFF2_MIB" "$WOFF2_BYTES"
@@ -120,7 +120,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: prototype-beta
-          name: BookFlow 2.0 Beta Prototype (Debug APK)
+          name: BookFlow 2.0.0-alpha.1 Beta Prototype (Debug APK)
           prerelease: true
           make_latest: false
           overwrite_files: true

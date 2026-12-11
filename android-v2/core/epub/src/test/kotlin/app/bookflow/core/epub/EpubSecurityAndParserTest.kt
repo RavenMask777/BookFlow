@@ -151,7 +151,9 @@ class EpubSecurityAndParserTest {
 
         EpubStreamingParser.openSession(tmp, "b-intl").use { session ->
             assertEquals("Caf\u00E9 R&D; \u00FCber \u00DF", session.manifest.title)
-            assertEquals("ch1.xhtml#s1", session.manifest.toc.first().href)
+            val tocHref = session.manifest.toc.first().href
+            assertEquals("OEBPS/ch1.xhtml#s1", tocHref)
+            assertEquals(session.manifest.spine.first().href, tocHref.substringBefore('#'))
         }
     }
 
