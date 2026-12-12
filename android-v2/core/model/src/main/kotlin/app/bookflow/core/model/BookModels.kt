@@ -7,10 +7,27 @@ enum class PaginationMode(val wireName: String, val label: String) {
     VERTICAL_SCROLL("VERTICAL_SCROLL", "Vertical Scroll")
 }
 
-enum class PageTransitionMode(val label: String) {
-    INSTANT("Instant"),
-    FADE("Fade"),
-    SLIDE("Slide")
+enum class PageTransitionMode(val label: String, val wireId: String) {
+    CURL("Curl", "curl"),
+    SLIDE("Slide", "slide"),
+    COVER("Cover", "cover"),
+    SHIFT("Shift", "shift"),
+    FADE("Fade", "fade"),
+    INSTANT("Instant", "none");
+
+    companion object {
+        fun fromRaw(value: String?): PageTransitionMode {
+            if (value.isNullOrBlank()) return CURL
+            val normalized = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(normalized, ignoreCase = true) ||
+                    it.wireId.equals(normalized, ignoreCase = true)
+            } ?: when (normalized.lowercase()) {
+                "none", "instant" -> INSTANT
+                else -> CURL
+            }
+        }
+    }
 }
 
 enum class ReaderThemeMode(
@@ -96,19 +113,20 @@ data class ReadingLocation(
 )
 
 data class ReaderSettings(
-    val paginationMode: PaginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL,
-    val transitionMode: PageTransitionMode = PageTransitionMode.SLIDE,
+    val paginationMode: PaginationMode = PaginationMode.VERTICAL_SCROLL,
+    val transitionMode: PageTransitionMode = PageTransitionMode.CURL,
+    val animationSpeedMs: Int = 320,
     val themeMode: ReaderThemeMode = ReaderThemeMode.SEPIA,
-    val fontId: String = "literata",
+    val fontId: String = "epub-default",
     val fontSizePx: Int = 18,
     val fontWeight: Int = 400,
-    val lineHeight: Float = 1.55f,
-    val paragraphSpacingEm: Float = 0.65f,
-    val marginHorizontalPx: Int = 22,
-    val marginVerticalPx: Int = 20,
-    val textAlign: String = "left",
+    val lineHeight: Float = 1.7f,
+    val paragraphSpacingEm: Float = 1.15f,
+    val marginHorizontalPx: Int = 24,
+    val marginVerticalPx: Int = 24,
+    val textAlign: String = "epub-default",
     val overridePublisherColors: Boolean = true,
-    val hyphenation: Boolean = true,
+    val hyphenation: Boolean = false,
     val brightnessFraction: Float = -1f, // -1f uses system brightness
     val fontScale: Float = 1.0f,
     val fontItalic: Boolean = false,
@@ -125,7 +143,16 @@ data class ReaderSettings(
     val marginBottomPx: Int? = null,
     val customBgHex: String? = null,
     val customTextHex: String? = null,
-    val customLinkHex: String? = null
+    val customLinkHex: String? = null,
+    val isDarkTheme: Boolean = false,
+    val bionicReading: Boolean = false,
+    val highlightFirstWord: Boolean = false,
+    val invertImageInDarkMode: Boolean = false,
+    val transparentImageBackground: Boolean = false,
+    val customFontsCss: String = "",
+    val customFontFamilyCss: String? = null,
+    val annotationsJson: String = "[]",
+    val glossaryJson: String = "[]"
 )
 
 data class BundledFontFamily(

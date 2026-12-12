@@ -1,25 +1,39 @@
 package app.bookflow.reader
 
 import app.bookflow.core.model.NineZoneAction
+import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
+import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
+import app.bookflow.reader.data.CustomThemePreset
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.MATERIAL_UI_PRESETS
+import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.ReadingRulerStyle
+import app.bookflow.reader.data.StatusBarConfig
 import app.bookflow.reader.data.TapZoneChoice
 import app.bookflow.reader.data.UiStyleMode
 import app.bookflow.reader.data.UiThemeConfig
 import app.bookflow.reader.data.buildAnnualReadingSummary
 import app.bookflow.reader.data.buildEngineTapZoneGrid
 import app.bookflow.reader.data.buildReadingCalendarMonth
+import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
 import app.bookflow.reader.data.formatDurationShort
+import app.bookflow.reader.data.hexToHsv
+import app.bookflow.reader.data.hsvToHex
+import app.bookflow.reader.data.inferFontMimeType
 import app.bookflow.reader.data.isLightHexColor
+import app.bookflow.reader.data.isValidFontBinary
 import app.bookflow.reader.data.mixHex
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
+import app.bookflow.reader.data.snapScale5Pct
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -250,5 +264,135 @@ class UiAndLibraryModelTest {
         assertEquals(50, computeOverallPercent(1, 4, 0, 1))
         assertEquals("1h 5m", formatDurationShort(3900L))
         assertEquals("<1m", formatDurationShort(15L))
+    }
+
+    @Test
+    fun v16DefaultsTransitionsAndHelpersMatchParity() {
+        val defaults = AppReaderPrefs()
+        assertEquals(PaginationMode.VERTICAL_SCROLL, defaults.paginationMode)
+        assertEquals(PageTransitionMode.CURL, defaults.transitionMode)
+        assertEquals(320, defaults.animationSpeedMs)
+        assertEquals("epub-default", defaults.fontId)
+        assertEquals(18, defaults.fontSizePx)
+
+        // Legacy and wire transition parsing
+        assertEquals(PageTransitionMode.CURL, PageTransitionMode.fromRaw("curl"))
+        assertEquals(PageTransitionMode.COVER, PageTransitionMode.fromRaw("COVER"))
+        assertEquals(PageTransitionMode.SHIFT, PageTransitionMode.fromRaw("shift"))
+        assertEquals(PageTransitionMode.FADE, PageTransitionMode.fromRaw("fade"))
+        assertEquals(PageTransitionMode.SLIDE, PageTransitionMode.fromRaw("slide"))
+        assertEquals(PageTransitionMode.INSTANT, PageTransitionMode.fromRaw("none"))
+        assertEquals(PageTransitionMode.INSTANT, PageTransitionMode.fromRaw("instant"))
+
+        // Font scale 5% snapping
+        assertEquals(1.0f, snapScale5Pct(1.01f), 0.001f)
+        assertEquals(1.25f, snapScale5Pct(1.24f), 0.001f)
+
+        // Book-level [X/Total] page calculation
+        val (curBookPage, totalBookPages) = computeBookLevelPages(
+            chapterIndex = 2,
+            chapterCount = 5,
+            currentPage = 3,
+            totalPagesInChapter = 10
+        )
+        assertEquals(24, curBookPage)
+        assertEquals(50, totalBookPages)
+
+        // HSV <-> Hex roundtrip
+        val hex = hsvToHex(205f, 0.78f, 0.92f)
+        val (h, s, v) = hexToHsv(hex)
+        assertEquals(205f, h, 3f)
+        assertEquals(0.78f, s, 0.03f)
+        assertEquals(0.92f, v, 0.03f)
+
+        // Font binary signature validation & MIME detection
+        assertTrue(isValidFontBinary(byteArrayOf(0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0)))
+        assertTrue(isValidFontBinary("wOF2\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)))
+        assertFalse(isValidFontBinary("<html>not-font".toByteArray(Charsets.US_ASCII)))
+        assertEquals(
+            "font/woff2",
+            inferFontMimeType("MyFont.bin", "wOF2\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII))
+        )
+        assertEquals("font/otf", inferFontMimeType("MyFont.otf", ByteArray(4)))
+    }
+
+    @Test
+    fun libraryRepositoryPersistsAnnotationsGlossaryCustomThemesAndFullBackup() {
+        val tempDir = Files.createTempDirectory("bf-full-backup-test").toFile()
+        try {
+            val epubFile = File(tempDir, "story.epub").apply { writeText("dummy") }
+            val repo = LibraryRepository(tempDir)
+            val book = LocalBookRecord(
+                id = "b1",
+                title = "Full Feature Novel",
+                author = "Author",
+                filePath = epubFile.absolutePath,
+                chapterCount = 4
+            )
+            val ann = AnnotationRecord(
+                id = "ann-1",
+                bookId = "b1",
+                chapterIndex = 1,
+                chapterTitle = "Ch 2",
+                pageIndex = 2,
+                quoteExact = "Memorable quote",
+                colorHex = "#38BDF8",
+                style = HighlightStyle.WAVY,
+                note = "My margin note",
+                createdAtMs = 999L
+            )
+            val rule = GlossaryRuleRecord(
+                id = "gl-1",
+                bookId = null,
+                originalTerm = "OldName",
+                replacementTerm = "NewName",
+                caseSensitive = true,
+                enabled = true
+            )
+            val prefs = AppReaderPrefs(
+                paginationMode = PaginationMode.VERTICAL_SCROLL,
+                transitionMode = PageTransitionMode.COVER,
+                animationSpeedMs = 280,
+                backgroundTexture = BackgroundTexturePreset.LINEN,
+                preferredLookupApp = PreferredLookupApp.GOLDEN_DICT,
+                customThemes = listOf(
+                    CustomThemePreset("ct-1", "Midnight Mint", "#0B1210", "#D6F5E8", "#34D399", "#6EE7B7")
+                ),
+                statusBar = StatusBarConfig(showTotalPages = true, positionTop = true)
+            )
+
+            repo.saveBooks(listOf(book))
+            repo.saveAnnotations(listOf(ann))
+            repo.saveGlossary(listOf(rule))
+            repo.savePrefs(prefs)
+
+            val fullJson = repo.exportBackupJson(
+                books = listOf(book),
+                bookmarks = emptyList(),
+                prefs = prefs,
+                annotations = listOf(ann),
+                glossary = listOf(rule)
+            )
+
+            val imported = repo.importFullBackupJson(
+                jsonText = fullJson,
+                existingBooks = listOf(book),
+                existingBookmarks = emptyList(),
+                existingAnnotations = emptyList(),
+                existingGlossary = emptyList()
+            )
+            assertEquals(1, imported.annotations.size)
+            assertEquals(HighlightStyle.WAVY, imported.annotations[0].style)
+            assertEquals("My margin note", imported.annotations[0].note)
+            assertEquals(1, imported.glossary.size)
+            assertEquals("NewName", imported.glossary[0].replacementTerm)
+            assertEquals(PageTransitionMode.COVER, imported.prefs?.transitionMode)
+            assertEquals(BackgroundTexturePreset.LINEN, imported.prefs?.backgroundTexture)
+            assertEquals(PreferredLookupApp.GOLDEN_DICT, imported.prefs?.preferredLookupApp)
+            assertEquals(1, imported.prefs?.customThemes?.size)
+            assertTrue(imported.prefs?.statusBar?.showTotalPages == true)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

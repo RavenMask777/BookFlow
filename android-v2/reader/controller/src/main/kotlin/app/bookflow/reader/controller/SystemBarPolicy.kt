@@ -1,0 +1,39 @@
+package app.bookflow.reader.controller
+
+/**
+ * Pure policy deciding independent visibility of Android status bar (notification panel)
+ * and Android system navigation bar, matching BookFlow v1.6.0 edge-to-edge behavior.
+ */
+data class SystemBarsVisibility(
+    val hideStatusBar: Boolean,
+    val hideNavigationBar: Boolean
+) {
+    val anyHidden: Boolean
+        get() = hideStatusBar || hideNavigationBar
+}
+
+object SystemBarPolicy {
+    /**
+     * - Outside the reader (bookshelf/library), BOTH status & navigation bars are always visible.
+     * - Inside the reader when any overlay/chrome/sheet/drawer/dialog is open, BOTH bars are shown
+     *   immediately so user can see notifications, clock, and Android back/home navigation.
+     * - During distraction-free reading (inReader && !overlayOpen), navigation bar is hidden with
+     *   transient swipe reveal, and status bar is hidden iff `hideNotificationPanel == true`.
+     */
+    fun computeVisibility(
+        inReader: Boolean,
+        overlayOpen: Boolean,
+        hideNotificationPanel: Boolean
+    ): SystemBarsVisibility {
+        if (!inReader || overlayOpen) {
+            return SystemBarsVisibility(
+                hideStatusBar = false,
+                hideNavigationBar = false
+            )
+        }
+        return SystemBarsVisibility(
+            hideStatusBar = hideNotificationPanel,
+            hideNavigationBar = true
+        )
+    }
+}

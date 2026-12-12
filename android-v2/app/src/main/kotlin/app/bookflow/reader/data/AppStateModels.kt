@@ -402,6 +402,189 @@ fun buildEngineTapZoneGrid(tapZones: List<TapZoneChoice>): TapZoneGrid {
     return TapZoneGrid(mapped)
 }
 
+enum class HighlightStyle(val wireId: String, val label: String) {
+    FILL("fill", "Fill"),
+    UNDERLINE("underline", "Underline"),
+    STRIKE("strike", "Strike"),
+    WAVY("wavy", "Wavy");
+
+    companion object {
+        fun fromWire(value: String?): HighlightStyle =
+            entries.firstOrNull { it.wireId.equals(value, ignoreCase = true) } ?: FILL
+    }
+}
+
+enum class PreferredLookupApp(val wireId: String, val label: String, val packageName: String?) {
+    BUILTIN("builtin", "In-App Lookup", null),
+    GOLDEN_DICT("goldendict", "GoldenDict", "mobi.goldendict.android"),
+    COLORDICT("colordict", "ColorDict", "com.socialnmobile.colordict"),
+    MDICT("mdict", "MDict", "cn.mdict"),
+    CUSTOM_SHARE("share", "Android Share / Other", null);
+
+    companion object {
+        fun fromWire(value: String?): PreferredLookupApp =
+            entries.firstOrNull { it.wireId.equals(value, ignoreCase = true) } ?: BUILTIN
+    }
+}
+
+enum class BackgroundTexturePreset(val wireId: String, val label: String) {
+    NONE("none", "None"),
+    STARRY("starry", "Starry Night"),
+    PAPER("paper", "Warm Paper"),
+    LINEN("linen", "Linen"),
+    PARCHMENT_GRAIN("parchment-grain", "Parchment"),
+    SLATE_MIST("slate-mist", "Slate Mist"),
+    CUSTOM("custom", "Custom Image");
+
+    companion object {
+        fun fromWire(value: String?): BackgroundTexturePreset =
+            entries.firstOrNull { it.wireId.equals(value, ignoreCase = true) } ?: NONE
+    }
+}
+
+data class CustomThemePreset(
+    val id: String,
+    val name: String,
+    val bgColor: String,
+    val textColor: String,
+    val accentColor: String,
+    val footerColor: String
+) {
+    val isDark: Boolean get() = !isLightHexColor(bgColor)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("bgColor", bgColor)
+        .put("textColor", textColor)
+        .put("accentColor", accentColor)
+        .put("footerColor", footerColor)
+
+    companion object {
+        fun fromJson(obj: JSONObject): CustomThemePreset {
+            val bg = normalizeHex(obj.optString("bgColor", ""), "#1A1B26")
+            return CustomThemePreset(
+                id = obj.optString("id", "custom-${System.currentTimeMillis()}"),
+                name = obj.optString("name", "Custom Theme").ifBlank { "Custom Theme" },
+                bgColor = bg,
+                textColor = normalizeHex(obj.optString("textColor", ""), "#D8DEE9"),
+                accentColor = normalizeHex(obj.optString("accentColor", ""), "#38BDF8"),
+                footerColor = normalizeHex(obj.optString("footerColor", ""), "#8892A6")
+            )
+        }
+    }
+}
+
+data class CustomFontRecord(
+    val id: String,
+    val name: String,
+    val fileName: String,
+    val localPath: String,
+    val mimeType: String,
+    val addedAtMs: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("fileName", fileName)
+        .put("localPath", localPath)
+        .put("mimeType", mimeType)
+        .put("addedAtMs", addedAtMs)
+
+    companion object {
+        fun fromJson(obj: JSONObject): CustomFontRecord = CustomFontRecord(
+            id = obj.optString("id", ""),
+            name = obj.optString("name", "Custom Font"),
+            fileName = obj.optString("fileName", "font.ttf"),
+            localPath = obj.optString("localPath", ""),
+            mimeType = obj.optString("mimeType", "font/ttf"),
+            addedAtMs = obj.optLong("addedAtMs", 0L)
+        )
+    }
+}
+
+data class AnnotationRecord(
+    val id: String,
+    val bookId: String,
+    val chapterIndex: Int,
+    val chapterTitle: String,
+    val pageIndex: Int = 0,
+    val quoteExact: String,
+    val elementPath: String = "root",
+    val colorHex: String = "#FACC15",
+    val style: HighlightStyle = HighlightStyle.FILL,
+    val note: String = "",
+    val createdAtMs: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("bookId", bookId)
+        .put("chapterIndex", chapterIndex)
+        .put("chapterTitle", chapterTitle)
+        .put("pageIndex", pageIndex)
+        .put("quoteExact", quoteExact)
+        .put("elementPath", elementPath)
+        .put("colorHex", colorHex)
+        .put("style", style.wireId)
+        .put("note", note)
+        .put("createdAtMs", createdAtMs)
+
+    fun toRuntimeJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("chapterIndex", chapterIndex)
+        .put("quoteExact", quoteExact)
+        .put("colorHex", colorHex)
+        .put("style", style.wireId)
+        .put("note", note)
+
+    companion object {
+        fun fromJson(obj: JSONObject): AnnotationRecord = AnnotationRecord(
+            id = obj.getString("id"),
+            bookId = obj.getString("bookId"),
+            chapterIndex = obj.optInt("chapterIndex", 0).coerceAtLeast(0),
+            chapterTitle = obj.optString("chapterTitle", "Chapter"),
+            pageIndex = obj.optInt("pageIndex", 0).coerceAtLeast(0),
+            quoteExact = obj.optString("quoteExact", ""),
+            elementPath = obj.optString("elementPath", "root"),
+            colorHex = normalizeHex(obj.optString("colorHex", ""), "#FACC15"),
+            style = HighlightStyle.fromWire(obj.optString("style", "fill")),
+            note = obj.optString("note", ""),
+            createdAtMs = obj.optLong("createdAtMs", 0L)
+        )
+    }
+}
+
+data class GlossaryRuleRecord(
+    val id: String,
+    val bookId: String?, // null = global rule
+    val originalTerm: String,
+    val replacementTerm: String,
+    val caseSensitive: Boolean = false,
+    val enabled: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("bookId", bookId ?: JSONObject.NULL)
+        .put("originalTerm", originalTerm)
+        .put("replacementTerm", replacementTerm)
+        .put("caseSensitive", caseSensitive)
+        .put("enabled", enabled)
+
+    companion object {
+        fun fromJson(obj: JSONObject): GlossaryRuleRecord {
+            val rawBook = obj.opt("bookId")?.toString()?.takeIf { it != "null" && it.isNotBlank() }
+            return GlossaryRuleRecord(
+                id = obj.getString("id"),
+                bookId = rawBook,
+                originalTerm = obj.optString("originalTerm", ""),
+                replacementTerm = obj.optString("replacementTerm", ""),
+                caseSensitive = obj.optBoolean("caseSensitive", false),
+                enabled = obj.optBoolean("enabled", true)
+            )
+        }
+    }
+}
+
 data class StatusBarConfig(
     val visible: Boolean = true,
     val positionTop: Boolean = false,
@@ -458,13 +641,23 @@ data class StatusBarConfig(
 
 data class AppReaderPrefs(
     val paginationMode: PaginationMode = PaginationMode.VERTICAL_SCROLL,
-    val transitionMode: PageTransitionMode = PageTransitionMode.SLIDE,
+    val transitionMode: PageTransitionMode = PageTransitionMode.CURL,
+    val animationSpeedMs: Int = 320,
     val themePresetId: String = "starry-night",
     val customBgHex: String? = null,
     val customTextHex: String? = null,
     val customLinkHex: String? = null,
     val customFooterHex: String? = null,
+    val customThemes: List<CustomThemePreset> = emptyList(),
+    val backgroundTexture: BackgroundTexturePreset = BackgroundTexturePreset.NONE,
+    val customTextureImagePath: String? = null,
+    val backgroundTextureOpacity: Float = 0.25f,
+    val backgroundTextureBlurDp: Int = 0,
+    val applyBgToLibrary: Boolean = false,
+    val invertImageInDarkMode: Boolean = false,
+    val transparentImageBackground: Boolean = false,
     val fontId: String = "epub-default",
+    val customFonts: List<CustomFontRecord> = emptyList(),
     val fontSizePx: Int = 18,
     val fontScale: Float = 1.0f,
     val fontWeight: Int = 400,
@@ -485,6 +678,12 @@ data class AppReaderPrefs(
     val indentFirstLine: Boolean = false,
     val trimBlankLines: Boolean = false,
     val twoColumnOnWide: Boolean = false,
+    val bionicReading: Boolean = false,
+    val highlightFirstWord: Boolean = false,
+    val autoScrollSpeed: Int = 3,
+    val defaultHighlightStyle: HighlightStyle = HighlightStyle.FILL,
+    val defaultHighlightColorHex: String = "#FACC15",
+    val preferredLookupApp: PreferredLookupApp = PreferredLookupApp.BUILTIN,
     val brightnessFraction: Float = -1f,
     val hideNotificationPanel: Boolean = true,
     val bluelightFilter: Int = 0,
@@ -500,20 +699,30 @@ data class AppReaderPrefs(
     val uiTheme: UiThemeConfig = UiThemeConfig(),
     val developerBenchmarkMode: Boolean = false
 ) {
+    fun activeCustomTheme(): CustomThemePreset? =
+        customThemes.firstOrNull { it.id == themePresetId }
+
     fun activeThemePreset(): ReaderThemePreset =
         READER_THEME_PRESETS.firstOrNull { it.id == themePresetId } ?: READER_THEME_PRESETS[0]
 
-    fun effectiveBgHex(): String = customBgHex ?: activeThemePreset().bgColor
-    fun effectiveTextHex(): String = customTextHex ?: activeThemePreset().textColor
-    fun effectiveLinkHex(): String = customLinkHex ?: activeThemePreset().accentColor
-    fun effectiveFooterHex(): String = customFooterHex ?: activeThemePreset().footerColor
+    fun effectiveBgHex(): String = customBgHex ?: activeCustomTheme()?.bgColor ?: activeThemePreset().bgColor
+    fun effectiveTextHex(): String = customTextHex ?: activeCustomTheme()?.textColor ?: activeThemePreset().textColor
+    fun effectiveLinkHex(): String = customLinkHex ?: activeCustomTheme()?.accentColor ?: activeThemePreset().accentColor
+    fun effectiveFooterHex(): String = customFooterHex ?: activeCustomTheme()?.footerColor ?: activeThemePreset().footerColor
     fun isDarkReaderTheme(): Boolean = !isLightHexColor(effectiveBgHex())
 
-    fun toEngineSettings(): ReaderSettings {
+    fun toEngineSettings(
+        customFontsCss: String = "",
+        annotationsJson: String = "[]",
+        glossaryJson: String = "[]"
+    ): ReaderSettings {
         val preset = activeThemePreset()
+        val matchedCustomFont = customFonts.firstOrNull { it.id == fontId }
+        val customFamilyCss = matchedCustomFont?.let { "'${it.name.replace("'", "")}', serif" }
         return ReaderSettings(
             paginationMode = paginationMode,
             transitionMode = transitionMode,
+            animationSpeedMs = animationSpeedMs.coerceIn(120, 650),
             themeMode = preset.engineFallback,
             fontId = fontId,
             fontSizePx = fontSizePx.coerceIn(10, 36),
@@ -526,7 +735,7 @@ data class AppReaderPrefs(
             overridePublisherColors = overridePublisherColors,
             hyphenation = hyphenation,
             brightnessFraction = brightnessFraction,
-            fontScale = fontScale.coerceIn(0.7f, 2.0f),
+            fontScale = snapScale5Pct(fontScale),
             fontItalic = fontItalic,
             fontUnderline = fontUnderline,
             textShadow = textShadow,
@@ -541,7 +750,16 @@ data class AppReaderPrefs(
             marginBottomPx = marginBottomPx.coerceIn(0, 96),
             customBgHex = effectiveBgHex(),
             customTextHex = effectiveTextHex(),
-            customLinkHex = effectiveLinkHex()
+            customLinkHex = effectiveLinkHex(),
+            isDarkTheme = isDarkReaderTheme(),
+            bionicReading = bionicReading,
+            highlightFirstWord = highlightFirstWord,
+            invertImageInDarkMode = invertImageInDarkMode,
+            transparentImageBackground = transparentImageBackground,
+            customFontsCss = customFontsCss,
+            customFontFamilyCss = customFamilyCss,
+            annotationsJson = annotationsJson,
+            glossaryJson = glossaryJson
         )
     }
 
@@ -560,6 +778,10 @@ data class AppReaderPrefs(
         lineHeight = 1.7f,
         paragraphSpacingEm = 1.15f,
         letterSpacingEm = 0f,
+        marginLeftPx = 24,
+        marginRightPx = 24,
+        marginTopPx = 24,
+        marginBottomPx = 24,
         indentFirstLine = false,
         trimBlankLines = false
     )
@@ -579,14 +801,24 @@ data class AppReaderPrefs(
     fun toJson(): JSONObject = JSONObject().apply {
         put("paginationMode", paginationMode.wireName)
         put("transitionMode", transitionMode.name)
+        put("animationSpeedMs", animationSpeedMs)
         put("themePresetId", themePresetId)
         if (customBgHex != null) put("customBgHex", customBgHex)
         if (customTextHex != null) put("customTextHex", customTextHex)
         if (customLinkHex != null) put("customLinkHex", customLinkHex)
         if (customFooterHex != null) put("customFooterHex", customFooterHex)
+        put("customThemes", JSONArray(customThemes.map { it.toJson() }))
+        put("backgroundTexture", backgroundTexture.wireId)
+        if (customTextureImagePath != null) put("customTextureImagePath", customTextureImagePath)
+        put("backgroundTextureOpacity", backgroundTextureOpacity.toDouble())
+        put("backgroundTextureBlurDp", backgroundTextureBlurDp)
+        put("applyBgToLibrary", applyBgToLibrary)
+        put("invertImageInDarkMode", invertImageInDarkMode)
+        put("transparentImageBackground", transparentImageBackground)
         put("fontId", fontId)
+        put("customFonts", JSONArray(customFonts.map { it.toJson() }))
         put("fontSizePx", fontSizePx)
-        put("fontScale", fontScale.toDouble())
+        put("fontScale", snapScale5Pct(fontScale).toDouble())
         put("fontWeight", fontWeight)
         put("fontItalic", fontItalic)
         put("fontUnderline", fontUnderline)
@@ -605,6 +837,12 @@ data class AppReaderPrefs(
         put("indentFirstLine", indentFirstLine)
         put("trimBlankLines", trimBlankLines)
         put("twoColumnOnWide", twoColumnOnWide)
+        put("bionicReading", bionicReading)
+        put("highlightFirstWord", highlightFirstWord)
+        put("autoScrollSpeed", autoScrollSpeed)
+        put("defaultHighlightStyle", defaultHighlightStyle.wireId)
+        put("defaultHighlightColorHex", defaultHighlightColorHex)
+        put("preferredLookupApp", preferredLookupApp.wireId)
         put("brightnessFraction", brightnessFraction.toDouble())
         put("hideNotificationPanel", hideNotificationPanel)
         put("bluelightFilter", bluelightFilter)
@@ -627,30 +865,60 @@ data class AppReaderPrefs(
             val mode = PaginationMode.entries.firstOrNull {
                 it.wireName == obj.optString("paginationMode")
             } ?: PaginationMode.VERTICAL_SCROLL
-            val transition = runCatching {
-                PageTransitionMode.valueOf(obj.optString("transitionMode", PageTransitionMode.SLIDE.name))
-            }.getOrDefault(PageTransitionMode.SLIDE)
+            val transition = PageTransitionMode.fromRaw(
+                obj.optString("transitionMode", PageTransitionMode.CURL.name)
+            )
             val zonesArr = obj.optJSONArray("tapZones")
             val tapZones = if (zonesArr != null && zonesArr.length() == 9) {
                 List(9) { i -> TapZoneChoice.fromWire(zonesArr.optString(i, "default")) }
             } else {
                 DEFAULT_TAP_ZONES
             }
+            val customThemesArr = obj.optJSONArray("customThemes")
+            val customThemes = buildList {
+                if (customThemesArr != null) {
+                    for (i in 0 until customThemesArr.length()) {
+                        customThemesArr.optJSONObject(i)?.let { add(CustomThemePreset.fromJson(it)) }
+                    }
+                }
+            }
+            val customFontsArr = obj.optJSONArray("customFonts")
+            val customFonts = buildList {
+                if (customFontsArr != null) {
+                    for (i in 0 until customFontsArr.length()) {
+                        customFontsArr.optJSONObject(i)?.let {
+                            val rec = CustomFontRecord.fromJson(it)
+                            if (rec.id.isNotBlank()) add(rec)
+                        }
+                    }
+                }
+            }
             val rawBg = obj.optString("customBgHex", "").takeIf { it.isNotBlank() }
             val rawText = obj.optString("customTextHex", "").takeIf { it.isNotBlank() }
             val rawLink = obj.optString("customLinkHex", "").takeIf { it.isNotBlank() }
             val rawFooter = obj.optString("customFooterHex", "").takeIf { it.isNotBlank() }
+            val rawTexImg = obj.optString("customTextureImagePath", "").takeIf { it.isNotBlank() }
             return AppReaderPrefs(
                 paginationMode = mode,
                 transitionMode = transition,
+                animationSpeedMs = obj.optInt("animationSpeedMs", 320).coerceIn(120, 650),
                 themePresetId = obj.optString("themePresetId", "starry-night"),
                 customBgHex = rawBg?.let { normalizeHex(it, "#07080B") },
                 customTextHex = rawText?.let { normalizeHex(it, "#D6DAE2") },
                 customLinkHex = rawLink?.let { normalizeHex(it, "#38BDF8") },
                 customFooterHex = rawFooter?.let { normalizeHex(it, "#7B8291") },
+                customThemes = customThemes,
+                backgroundTexture = BackgroundTexturePreset.fromWire(obj.optString("backgroundTexture", "none")),
+                customTextureImagePath = rawTexImg,
+                backgroundTextureOpacity = obj.optDouble("backgroundTextureOpacity", 0.25).toFloat().coerceIn(0.05f, 0.85f),
+                backgroundTextureBlurDp = obj.optInt("backgroundTextureBlurDp", 0).coerceIn(0, 20),
+                applyBgToLibrary = obj.optBoolean("applyBgToLibrary", false),
+                invertImageInDarkMode = obj.optBoolean("invertImageInDarkMode", false),
+                transparentImageBackground = obj.optBoolean("transparentImageBackground", false),
                 fontId = obj.optString("fontId", "epub-default").ifBlank { "epub-default" },
+                customFonts = customFonts,
                 fontSizePx = obj.optInt("fontSizePx", 18).coerceIn(10, 36),
-                fontScale = obj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.7f, 2.0f),
+                fontScale = snapScale5Pct(obj.optDouble("fontScale", 1.0).toFloat()),
                 fontWeight = ((obj.optInt("fontWeight", 400).coerceIn(300, 800) + 50) / 100) * 100,
                 fontItalic = obj.optBoolean("fontItalic", false),
                 fontUnderline = obj.optBoolean("fontUnderline", false),
@@ -669,6 +937,12 @@ data class AppReaderPrefs(
                 indentFirstLine = obj.optBoolean("indentFirstLine", false),
                 trimBlankLines = obj.optBoolean("trimBlankLines", false),
                 twoColumnOnWide = obj.optBoolean("twoColumnOnWide", false),
+                bionicReading = obj.optBoolean("bionicReading", false),
+                highlightFirstWord = obj.optBoolean("highlightFirstWord", false),
+                autoScrollSpeed = obj.optInt("autoScrollSpeed", 3).coerceIn(1, 10),
+                defaultHighlightStyle = HighlightStyle.fromWire(obj.optString("defaultHighlightStyle", "fill")),
+                defaultHighlightColorHex = normalizeHex(obj.optString("defaultHighlightColorHex", ""), "#FACC15"),
+                preferredLookupApp = PreferredLookupApp.fromWire(obj.optString("preferredLookupApp", "builtin")),
                 brightnessFraction = obj.optDouble("brightnessFraction", -1.0).toFloat(),
                 hideNotificationPanel = obj.optBoolean("hideNotificationPanel", true),
                 bluelightFilter = obj.optInt("bluelightFilter", 0).coerceIn(0, 60),
@@ -1049,3 +1323,129 @@ fun formatDurationShort(seconds: Long): String {
         else -> "0m"
     }
 }
+
+fun snapScale5Pct(value: Float): Float =
+    ((value * 20f).roundToInt() / 20f).coerceIn(0.7f, 1.8f)
+
+fun snapStep(value: Float, step: Float, min: Float, max: Float): Float {
+    if (step <= 0f) return value.coerceIn(min, max)
+    val snapped = ((value / step).roundToInt()) * step
+    return snapped.coerceIn(min, max)
+}
+
+fun isValidFontBinary(bytes: ByteArray): Boolean {
+    if (bytes.size < 12) return false
+    val b0 = bytes[0].toInt() and 0xFF
+    val b1 = bytes[1].toInt() and 0xFF
+    val b2 = bytes[2].toInt() and 0xFF
+    val b3 = bytes[3].toInt() and 0xFF
+    // TTF: 00 01 00 00
+    if (b0 == 0x00 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return true
+    val tag = String(bytes, 0, 4, Charsets.US_ASCII)
+    return tag == "OTTO" || tag == "wOFF" || tag == "wOF2" || tag == "ttcf" || tag == "true"
+}
+
+fun inferFontMimeType(fileName: String, bytes: ByteArray): String {
+    if (bytes.size >= 4) {
+        val tag = String(bytes, 0, 4, Charsets.US_ASCII)
+        when (tag) {
+            "wOF2" -> return "font/woff2"
+            "wOFF" -> return "font/woff"
+            "OTTO" -> return "font/otf"
+        }
+    }
+    return when (fileName.substringAfterLast('.', "").lowercase(Locale.US)) {
+        "woff2" -> "font/woff2"
+        "woff" -> "font/woff"
+        "otf" -> "font/otf"
+        else -> "font/ttf"
+    }
+}
+
+fun buildCustomFontsCss(fonts: List<CustomFontRecord>): String {
+    if (fonts.isEmpty()) return ""
+    val sb = StringBuilder()
+    for (font in fonts) {
+        val file = java.io.File(font.localPath)
+        if (!file.isFile) continue
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+        if (!isValidFontBinary(bytes)) continue
+        val mime = font.mimeType.ifBlank { inferFontMimeType(font.fileName, bytes) }
+        val fmt = when (mime) {
+            "font/woff2" -> "woff2"
+            "font/woff" -> "woff"
+            "font/otf" -> "opentype"
+            else -> "truetype"
+        }
+        val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
+        val safeName = font.name.replace("'", "").replace("\"", "").ifBlank { "CustomFont" }
+        sb.append("@font-face{font-family:'")
+            .append(safeName)
+            .append("';src:url('data:")
+            .append(mime)
+            .append(";base64,")
+            .append(b64)
+            .append("') format('")
+            .append(fmt)
+            .append("');font-weight:100 900;font-style:normal;font-display:swap;}\n")
+    }
+    return sb.toString()
+}
+
+fun computeBookLevelPages(
+    chapterIndex: Int,
+    chapterCount: Int,
+    currentPage: Int,
+    totalPagesInChapter: Int
+): Pair<Int, Int> {
+    val safeChCount = chapterCount.coerceAtLeast(1)
+    val safeChIdx = chapterIndex.coerceIn(0, safeChCount - 1)
+    val safePagesInCh = totalPagesInChapter.coerceAtLeast(1)
+    val safeCurPage = currentPage.coerceIn(0, safePagesInCh - 1)
+    // Scale chapter page density smoothly across the book for consistent reader footer feedback
+    val estPagesPerChapter = safePagesInCh.coerceAtLeast(1)
+    val totalBookPages = (safeChCount * estPagesPerChapter).coerceAtLeast(safePagesInCh)
+    val currentBookPage = (safeChIdx * estPagesPerChapter + safeCurPage + 1).coerceIn(1, totalBookPages)
+    return currentBookPage to totalBookPages
+}
+
+fun hsvToHex(hue: Float, sat: Float, value: Float): String {
+    val h = ((hue % 360f) + 360f) % 360f
+    val s = sat.coerceIn(0f, 1f)
+    val v = value.coerceIn(0f, 1f)
+    val c = v * s
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = v - c
+    val (r1, g1, b1) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
+    return String.format(Locale.US, "#%02X%02X%02X", r, g, b)
+}
+
+fun hexToHsv(hex: String): Triple<Float, Float, Float> {
+    val argb = parseHexColorInt(hex)
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+    val hue = when {
+        delta == 0f -> 0f
+        maxC == r -> 60f * (((g - b) / delta) % 6f)
+        maxC == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }
+    val normHue = if (hue < 0f) hue + 360f else hue
+    val sat = if (maxC == 0f) 0f else delta / maxC
+    return Triple(normHue, sat, maxC)
+}
+

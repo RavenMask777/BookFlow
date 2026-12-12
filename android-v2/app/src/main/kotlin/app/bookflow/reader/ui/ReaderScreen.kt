@@ -5,31 +5,39 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +54,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
@@ -58,12 +68,16 @@ import androidx.compose.ui.unit.sp
 import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PaginationMode
+import app.bookflow.reader.controller.PullDirection
+import app.bookflow.reader.controller.PullStateUpdate
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
+import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.parseHexColorInt
+import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,12 +96,18 @@ fun ReaderScreen(
     currentPage: Int,
     totalPages: Int,
     overallPercent: Int,
+    batteryPercent: Int,
     isCurrentPageBookmarked: Boolean,
     chromeVisible: Boolean,
     settingsSheetOpen: Boolean,
     settingsTab: SettingsTabId,
     tocDrawerOpen: Boolean,
-    tocDrawerTab: Int,
+    autoScrollEnabled: Boolean,
+    autoScrollPaused: Boolean,
+    pullState: PullStateUpdate,
+    edgeHudText: String?,
+    selectedText: String,
+    selectionBounds: SelectionBounds?,
     searchMatches: List<InBookSearchMatch>,
     isSearching: Boolean,
     metricsSnap: FrameLatencySnapshot,
@@ -95,10 +115,11 @@ fun ReaderScreen(
     statusMessage: String?,
     webViewContent: @Composable () -> Unit,
     onBackToLibrary: () -> Unit,
-    onToggleChrome: () -> Unit,
     onOpenSettings: (SettingsTabId) -> Unit,
     onCloseSettings: () -> Unit,
     onOpenTocDrawer: (Int) -> Unit,
+    onOpenGlossary: () -> Unit,
+    onOpenImageGallery: () -> Unit,
     onToggleBookmark: () -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
@@ -108,6 +129,19 @@ fun ReaderScreen(
     onOpenBookInfo: () -> Unit,
     onOpenFontLicenses: () -> Unit,
     onUpdatePrefs: (next: AppReaderPrefs, preserveAnchor: Boolean, debounceMs: Long) -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit,
+    onToggleAutoScrollPaused: () -> Unit,
+    onImportCustomFontClick: () -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
+    onPickCustomTextureClick: () -> Unit,
+    onOpenColorPicker: (ColorSlotTarget) -> Unit,
+    onQuickHighlightSelection: (String) -> Unit,
+    onAddNoteSelection: () -> Unit,
+    onCopySelection: () -> Unit,
+    onLookupSelection: () -> Unit,
+    onAddGlossarySelection: () -> Unit,
+    onShareQuoteSelection: () -> Unit,
+    onClearSelection: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
     onDismissStatusMessage: () -> Unit
@@ -131,28 +165,35 @@ fun ReaderScreen(
     val readerBg = Color(parseHexColorInt(prefs.effectiveBgHex()))
     val footerColor = Color(parseHexColorInt(prefs.effectiveFooterHex()))
 
-    val rootPaddingModifier = if (prefs.hideNotificationPanel) {
-        Modifier.fillMaxSize()
-    } else {
-        Modifier.fillMaxSize().safeDrawingPadding()
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(readerBg)
     ) {
-        // Dedicated non-overlapping Column: Status bar sits OUTSIDE WebView Box(weight(1f))
-        Column(modifier = rootPaddingModifier) {
+        // Textured reading paper / starry / linen / custom background spanning behind cutouts seamlessly
+        ReaderBackgroundTextureLayer(
+            prefs = prefs,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Content column respects displayCutout always + systemBars dynamically when visible
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.systemBars))
+        ) {
             if (prefs.statusBar.visible && prefs.statusBar.positionTop) {
                 MiniStatusBar(
                     prefs = prefs,
+                    chapterIndex = currentChapterIndex,
+                    chapterCount = chapterCount,
                     chapterTitle = currentChapterTitle,
                     currentPage = currentPage,
                     totalPages = totalPages,
                     overallPercent = overallPercent,
+                    batteryPercent = batteryPercent,
                     clockText = clockText,
-                    readerBg = readerBg,
+                    readerBg = if (prefs.backgroundTexture.wireId == "none") readerBg else Color.Transparent,
                     footerColor = footerColor,
                     onTapLeft = {
                         when (prefs.statusBar.tapLeftAction) {
@@ -183,6 +224,22 @@ fun ReaderScreen(
                     }
             ) {
                 webViewContent()
+
+                // Pull-to-Load Previous / Next Chapter Pill in Vertical Mode
+                if (pullState.direction != null && pullState.progress > 0.04f) {
+                    val isPrev = pullState.direction == PullDirection.PREV
+                    val hasTarget = if (isPrev) currentChapterIndex > 0 else currentChapterIndex + 1 < chapterCount
+                    PullToLoadIndicator(
+                        direction = pullState.direction!!,
+                        progress = pullState.progress,
+                        isReady = pullState.isReady && hasTarget,
+                        hasTarget = hasTarget,
+                        palette = palette,
+                        modifier = Modifier
+                            .align(if (isPrev) Alignment.TopCenter else Alignment.BottomCenter)
+                            .padding(vertical = 14.dp)
+                    )
+                }
 
                 // Reading Ruler Overlay
                 if (prefs.readingRuler) {
@@ -217,6 +274,63 @@ fun ReaderScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = dimAlpha))
+                    )
+                }
+
+                // Edge Swipe HUD Toast (Brightness / Font Size)
+                if (!edgeHudText.isNullOrBlank()) {
+                    Surface(
+                        color = palette.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(palette.pillRadius),
+                        border = BorderStroke(1.dp, palette.primaryBorder),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 18.dp)
+                    ) {
+                        Text(
+                            text = edgeHudText,
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                // Text Selection Context Menu Card (Highlight, Note, Copy, Lookup, Glossary, Quote)
+                if (selectedText.isNotBlank() && !settingsSheetOpen && !tocDrawerOpen) {
+                    val showAbove = selectionBounds == null || selectionBounds.top > 0.45f
+                    SelectionContextMenuCard(
+                        palette = palette,
+                        onQuickHighlight = onQuickHighlightSelection,
+                        onNote = onAddNoteSelection,
+                        onCopy = onCopySelection,
+                        onLookup = onLookupSelection,
+                        onGlossary = onAddGlossarySelection,
+                        onQuote = onShareQuoteSelection,
+                        onClear = onClearSelection,
+                        modifier = Modifier
+                            .align(if (showAbove) Alignment.TopCenter else Alignment.BottomCenter)
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                    )
+                }
+
+                // Auto-Scroll Floating Pill
+                if (autoScrollEnabled && !settingsSheetOpen && !tocDrawerOpen) {
+                    AutoScrollFloatingPill(
+                        speed = prefs.autoScrollSpeed,
+                        paused = autoScrollPaused,
+                        palette = palette,
+                        onTogglePause = onToggleAutoScrollPaused,
+                        onAdjustSpeed = { delta ->
+                            val nextSpeed = (prefs.autoScrollSpeed + delta).coerceIn(1, 10)
+                            onUpdatePrefs(prefs.copy(autoScrollSpeed = nextSpeed), true, 0L)
+                        },
+                        onStop = { onToggleAutoScroll(false) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = if (chromeVisible) 128.dp else 14.dp)
                     )
                 }
 
@@ -256,12 +370,15 @@ fun ReaderScreen(
             if (prefs.statusBar.visible && !prefs.statusBar.positionTop) {
                 MiniStatusBar(
                     prefs = prefs,
+                    chapterIndex = currentChapterIndex,
+                    chapterCount = chapterCount,
                     chapterTitle = currentChapterTitle,
                     currentPage = currentPage,
                     totalPages = totalPages,
                     overallPercent = overallPercent,
+                    batteryPercent = batteryPercent,
                     clockText = clockText,
-                    readerBg = readerBg,
+                    readerBg = if (prefs.backgroundTexture.wireId == "none") readerBg else Color.Transparent,
                     footerColor = footerColor,
                     onTapLeft = {
                         when (prefs.statusBar.tapLeftAction) {
@@ -292,6 +409,7 @@ fun ReaderScreen(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                     .padding(bottom = if (chromeVisible) 136.dp else 44.dp)
                     .clickable(onClick = onDismissStatusMessage)
             ) {
@@ -306,7 +424,7 @@ fun ReaderScreen(
 
         // v1.6.0 Floating Top & Bottom Chrome
         if (chromeVisible && !settingsSheetOpen && !tocDrawerOpen) {
-            // Floating Top Bar
+            // Floating Top Bar (surface extends under status bar / cutout)
             Surface(
                 color = palette.surface,
                 border = BorderStroke(1.dp, palette.border),
@@ -315,11 +433,19 @@ fun ReaderScreen(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
             ) {
-                Column(modifier = Modifier.safeDrawingPadding().padding(bottom = 2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
+                        .padding(bottom = 2.dp)
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(52.dp)
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -335,7 +461,7 @@ fun ReaderScreen(
                                 shape = RoundedCornerShape(palette.buttonRadius),
                                 border = BorderStroke(1.dp, palette.border)
                             ) {
-                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfBackIcon(tint = palette.text, size = 18.dp)
                                 }
                             }
@@ -360,7 +486,7 @@ fun ReaderScreen(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Surface(
                                 onClick = { showSearchBar = !showSearchBar },
@@ -368,8 +494,18 @@ fun ReaderScreen(
                                 shape = RoundedCornerShape(palette.buttonRadius),
                                 border = BorderStroke(1.dp, if (showSearchBar) palette.primaryBorder else palette.border)
                             ) {
-                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfSearchIcon(tint = if (showSearchBar) palette.primary else palette.textMuted, size = 17.dp)
+                                }
+                            }
+                            Surface(
+                                onClick = onOpenImageGallery,
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(palette.buttonRadius),
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                    BfImageIcon(tint = palette.textMuted, size = 17.dp)
                                 }
                             }
                             Surface(
@@ -378,7 +514,7 @@ fun ReaderScreen(
                                 shape = RoundedCornerShape(palette.buttonRadius),
                                 border = BorderStroke(1.dp, if (isCurrentPageBookmarked) palette.primaryBorder else palette.border)
                             ) {
-                                Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfBookmarkIcon(
                                         tint = if (isCurrentPageBookmarked) palette.primary else palette.textMuted,
                                         filled = isCurrentPageBookmarked,
@@ -393,7 +529,7 @@ fun ReaderScreen(
                                     shape = RoundedCornerShape(palette.buttonRadius),
                                     border = BorderStroke(1.dp, palette.border)
                                 ) {
-                                    Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                    Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                         BfMoreIcon(tint = palette.textMuted, size = 17.dp)
                                     }
                                 }
@@ -403,17 +539,44 @@ fun ReaderScreen(
                                     modifier = Modifier.background(palette.surface)
                                 ) {
                                     DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (autoScrollEnabled) "Stop Auto-Scroll" else "Start Auto-Scroll",
+                                                color = palette.text,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onToggleAutoScroll(!autoScrollEnabled)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Glossary & Name Replacement", color = palette.text, fontSize = 13.sp) },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onOpenGlossary()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Highlights & Notes", color = palette.text, fontSize = 13.sp) },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onOpenTocDrawer(2)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Bookmarks", color = palette.text, fontSize = 13.sp) },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onOpenTocDrawer(1)
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Book Info & Stats", color = palette.text, fontSize = 13.sp) },
                                         onClick = {
                                             overflowExpanded = false
                                             onOpenBookInfo()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Bookmarks (${book.title.take(12)}...)", color = palette.text, fontSize = 13.sp) },
-                                        onClick = {
-                                            overflowExpanded = false
-                                            onOpenTocDrawer(1)
                                         }
                                     )
                                     DropdownMenuItem(
@@ -548,7 +711,7 @@ fun ReaderScreen(
                 }
             }
 
-            // Floating Bottom Control Bar
+            // Floating Bottom Control Bar (surface extends cleanly under navigation bar)
             Surface(
                 color = palette.surface,
                 border = BorderStroke(1.dp, palette.border),
@@ -560,15 +723,19 @@ fun ReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .safeDrawingPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .windowInsetsPadding(
+                            WindowInsets.navigationBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    // Chapter scrubber row
+                    // Chapter scrubber row with compact slim slider
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             onClick = onPrevChapter,
@@ -577,25 +744,25 @@ fun ReaderScreen(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, palette.border)
                         ) {
-                            Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                                 BfChevronLeftIcon(
                                     tint = if (currentChapterIndex > 0) palette.text else palette.textMuted.copy(alpha = 0.4f),
-                                    size = 16.dp
+                                    size = 15.dp
                                 )
                             }
                         }
                         if (chapterCount > 1) {
-                            Slider(
+                            BfCompactSlider(
                                 value = currentChapterIndex.toFloat(),
-                                onValueChange = { onJumpToChapter(it.roundToInt().coerceIn(0, chapterCount - 1), null) },
                                 valueRange = 0f..(chapterCount - 1).toFloat(),
-                                steps = (chapterCount - 2).coerceAtLeast(0),
-                                modifier = Modifier.weight(1f).height(28.dp),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = palette.primary,
-                                    activeTrackColor = palette.primary,
-                                    inactiveTrackColor = palette.border
-                                )
+                                onValueChange = { raw ->
+                                    val target = raw.roundToInt().coerceIn(0, chapterCount - 1)
+                                    if (target != currentChapterIndex) {
+                                        onJumpToChapter(target, null)
+                                    }
+                                },
+                                palette = palette,
+                                modifier = Modifier.weight(1f)
                             )
                         } else {
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -609,10 +776,10 @@ fun ReaderScreen(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, palette.border)
                         ) {
-                            Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                                 BfChevronRightIcon(
                                     tint = if (currentChapterIndex + 1 < chapterCount) palette.text else palette.textMuted.copy(alpha = 0.4f),
-                                    size = 16.dp
+                                    size = 15.dp
                                 )
                             }
                         }
@@ -633,7 +800,7 @@ fun ReaderScreen(
                         ) { BfContentsIcon(tint = palette.text, size = 18.dp) }
 
                         BottomChromeAction(
-                            label = if (isPaged) "Paged" else "Scroll",
+                            label = if (isPaged) "Paged" else "Vertical",
                             palette = palette,
                             onClick = {
                                 val nextMode = if (isPaged) PaginationMode.VERTICAL_SCROLL else PaginationMode.PROTO_A_NATIVE_SCROLL
@@ -677,8 +844,15 @@ fun ReaderScreen(
                 fontManifest = fontManifest,
                 palette = palette,
                 isBenchmarkRunning = isBenchmarkRunning,
+                autoScrollEnabled = autoScrollEnabled,
+                batteryPercent = batteryPercent,
                 initialTab = settingsTab,
                 onUpdatePrefs = onUpdatePrefs,
+                onToggleAutoScroll = onToggleAutoScroll,
+                onImportCustomFontClick = onImportCustomFontClick,
+                onDeleteCustomFont = onDeleteCustomFont,
+                onPickCustomTextureClick = onPickCustomTextureClick,
+                onOpenColorPicker = onOpenColorPicker,
                 onOpenFontLicenses = onOpenFontLicenses,
                 onRunBenchmark = onRunBenchmark,
                 onCopyBenchmarkJson = onCopyBenchmarkJson,
@@ -689,12 +863,201 @@ fun ReaderScreen(
 }
 
 @Composable
+private fun PullToLoadIndicator(
+    direction: PullDirection,
+    progress: Float,
+    isReady: Boolean,
+    hasTarget: Boolean,
+    palette: ResolvedUiPalette,
+    modifier: Modifier = Modifier
+) {
+    val label = when {
+        !hasTarget -> if (direction == PullDirection.PREV) "Start of Book" else "End of Book"
+        isReady -> if (direction == PullDirection.PREV) "Release for Prev Chapter" else "Release for Next Chapter"
+        else -> if (direction == PullDirection.PREV) "Pull for Prev Chapter" else "Pull for Next Chapter"
+    }
+    Surface(
+        color = if (isReady) palette.primary else palette.surface.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, if (isReady) palette.primary else palette.border),
+        shadowElevation = 6.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Canvas(modifier = Modifier.size(16.dp)) {
+                drawCircle(
+                    color = (if (isReady) palette.onPrimary else palette.border).copy(alpha = 0.35f),
+                    style = Stroke(width = 2.2.dp.toPx())
+                )
+                drawArc(
+                    color = if (isReady) palette.onPrimary else palette.primary,
+                    startAngle = -90f,
+                    sweepAngle = (progress.coerceIn(0f, 1f) * 360f),
+                    useCenter = false,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            Text(
+                text = label,
+                color = if (isReady) palette.onPrimary else palette.text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutoScrollFloatingPill(
+    speed: Int,
+    paused: Boolean,
+    palette: ResolvedUiPalette,
+    onTogglePause: () -> Unit,
+    onAdjustSpeed: (Int) -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, palette.primaryBorder),
+        shadowElevation = 8.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = onTogglePause,
+                color = palette.primarySoft,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    BfPlayPauseIcon(tint = palette.primary, isPlaying = !paused, size = 15.dp)
+                }
+            }
+            SmallStepButton("-", palette = palette) { onAdjustSpeed(-1) }
+            Text(
+                text = "${speed}x",
+                color = palette.text,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            SmallStepButton("+", palette = palette) { onAdjustSpeed(1) }
+            Surface(
+                onClick = onStop,
+                color = palette.surfaceCard,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                    BfCloseIcon(tint = palette.textMuted, size = 13.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionContextMenuCard(
+    palette: ResolvedUiPalette,
+    onQuickHighlight: (String) -> Unit,
+    onNote: () -> Unit,
+    onCopy: () -> Unit,
+    onLookup: () -> Unit,
+    onGlossary: () -> Unit,
+    onQuote: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.surface.copy(alpha = 0.98f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, palette.primaryBorder),
+        shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            // Instant highlight color swatches
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Highlight:", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    listOf("#FACC15", "#38BDF8", "#34D399", "#FB7185", "#C084FC").forEach { hex ->
+                        Surface(
+                            onClick = { onQuickHighlight(hex) },
+                            color = Color(parseHexColorInt(hex)),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.size(22.dp)
+                        ) {}
+                    }
+                }
+                Surface(onClick = onClear, color = palette.surfaceCard, shape = CircleShape) {
+                    Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        BfCloseIcon(tint = palette.textMuted, size = 12.dp)
+                    }
+                }
+            }
+
+            // Action chips row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SelectionActionChip("Note", palette, onNote)
+                SelectionActionChip("Copy", palette, onCopy)
+                SelectionActionChip("Lookup", palette, onLookup)
+                SelectionActionChip("Glossary", palette, onGlossary)
+                SelectionActionChip("Quote", palette, onQuote)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionChip(
+    label: String,
+    palette: ResolvedUiPalette,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = palette.surfaceCard,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Text(
+            text = label,
+            color = palette.text,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
 private fun MiniStatusBar(
     prefs: AppReaderPrefs,
+    chapterIndex: Int,
+    chapterCount: Int,
     chapterTitle: String,
     currentPage: Int,
     totalPages: Int,
     overallPercent: Int,
+    batteryPercent: Int,
     clockText: String,
     readerBg: Color,
     footerColor: Color,
@@ -702,23 +1065,30 @@ private fun MiniStatusBar(
     onTapRight: () -> Unit
 ) {
     val sb = prefs.statusBar
+    val (bookPage, bookTotal) = remember(chapterIndex, chapterCount, currentPage, totalPages) {
+        computeBookLevelPages(chapterIndex, chapterCount, currentPage, totalPages)
+    }
     val parts = buildList {
         if (sb.showChapterName && chapterTitle.isNotBlank()) add(chapterTitle)
         if (sb.showChapterPages) add("Page ${currentPage + 1}/$totalPages")
+        if (sb.showTotalPages) add("[$bookPage/$bookTotal]")
         if (sb.showProgress) add("$overallPercent%")
-        if (sb.showBatteryTime && clockText.isNotBlank()) add(clockText)
+        if (sb.showBatteryTime && clockText.isNotBlank()) {
+            val bat = if (batteryPercent in 0..100) "${batteryPercent}% · " else ""
+            add("$bat$clockText")
+        }
     }
     val text = parts.joinToString(" · ")
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(readerBg)
-            .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
+            .padding(horizontal = sb.marginDp.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .weight(0.22f)
+                .weight(0.18f)
                 .height(18.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -737,11 +1107,11 @@ private fun MiniStatusBar(
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.56f)
+            modifier = Modifier.weight(0.64f)
         )
         Box(
             modifier = Modifier
-                .weight(0.22f)
+                .weight(0.18f)
                 .height(18.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -765,9 +1135,9 @@ private fun BottomChromeAction(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         icon()
         Text(

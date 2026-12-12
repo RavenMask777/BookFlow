@@ -52,7 +52,8 @@ object XhtmlPreparedDocument {
         val viewportMeta = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no\" />"
         val baseTag = "<base href=\"$chapterBaseUrl\" />"
         val fontsTag = "<style id=\"bf-bundled-fonts\">$bundledFontsCss</style>"
-        val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$fontsTag"
+        val preResetTag = "<style id=\"bf-pre-reset\">html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;margin:0;padding:0;}</style>"
+        val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$preResetTag\n$fontsTag"
 
         doc = doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
         val headMatch = HEAD_OPEN_REGEX.find(doc)

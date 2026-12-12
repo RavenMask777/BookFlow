@@ -34,6 +34,13 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 
+data class SelectionBounds(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float
+)
+
 interface ReaderWebViewCallbacks {
     fun onDocumentReady(sessionId: String)
     fun onLayoutMeasured(
@@ -48,7 +55,14 @@ interface ReaderWebViewCallbacks {
         measureMs: Double
     )
     fun onLocationUpdated(sessionId: String, anchor: DurableAnchor, pageHint: PageHint?)
-    fun onSelectionChanged(sessionId: String, active: Boolean, selectedText: String)
+    fun onSelectionChanged(
+        sessionId: String,
+        active: Boolean,
+        selectedText: String,
+        bounds: SelectionBounds? = null
+    )
+    fun onAnnotationTapped(annotationId: String) {}
+    fun onFootnoteLinkTapped(href: String, label: String, inlineFootnoteHtml: String?) {}
     fun onInternalLinkTapped(href: String)
     fun onExternalLinkBlocked(url: String)
     fun onRendererCrashed(didCrash: Boolean)
@@ -58,13 +72,20 @@ interface ReaderWebViewCallbacks {
 /**
  * Owns the single WebView rendering surface for BookFlow 2.0.
  * Enforces virtual origin isolation, CSP, session-scoped stale-callback protection,
- * remote request blocking, WebMessageCompat bridge, and renderer-crash recovery.
+ * remote request blocking, WebMessageCompat bridge, deterministic style replay, and crash recovery.
  */
 class ReaderWebViewOwner(
     private val context: Context,
     private val perfRecorder: PerfRecorder,
     private val callbacks: ReaderWebViewCallbacks
 ) {
+    private data class PendingStyleCommand(
+        val settings: ReaderSettings,
+        val styleVersion: Int,
+        val targetPage: Int?,
+        val scrollToEnd: Boolean
+    )
+
     private val random = SecureRandom()
     private val bundledFontsCss: String by lazy { ReaderStyleEngine.buildFontFaceCss() }
 
@@ -81,6 +102,8 @@ class ReaderWebViewOwner(
     private var activeArchive: EpubArchiveSession? = null
     private var replyProxy: JavaScriptReplyProxy? = null
     private var selectionActiveFlag: Boolean = false
+    private var documentReadyForSession: Boolean = false
+    private var pendingStyleCommand: PendingStyleCommand? = null
 
     val isSelectionActive: Boolean
         get() = selectionActiveFlag
@@ -127,7 +150,8 @@ class ReaderWebViewOwner(
             builtInZoomControls = false
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            useWideViewPort = true
+            // Exact CSS-pixel 1:1 viewport fidelity (never wide desktop viewport inflation)
+            useWideViewPort = false
             loadWithOverviewMode = false
             layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
             textZoom = 100
@@ -158,6 +182,8 @@ class ReaderWebViewOwner(
         activeNonce = newNonce()
         replyProxy = null
         selectionActiveFlag = false
+        documentReadyForSession = false
+        pendingStyleCommand = null
         return activeSessionId
     }
 
@@ -169,12 +195,25 @@ class ReaderWebViewOwner(
         activeNonce = newNonce()
         replyProxy = null
         selectionActiveFlag = false
+        documentReadyForSession = false
+        pendingStyleCommand = null
         wv.scrollTo(0, 0)
         wv.loadUrl(VirtualOriginConfig.chapterUrl(activeSessionId, item.href))
     }
 
-    fun applyStyle(settings: ReaderSettings, styleVersion: Int, targetPage: Int? = null) {
-        val payload = ReaderStyleEngine.buildApplyStylePayload(settings, styleVersion, targetPage)
+    fun applyStyle(
+        settings: ReaderSettings,
+        styleVersion: Int,
+        targetPage: Int? = null,
+        scrollToEnd: Boolean = false
+    ) {
+        val cmd = PendingStyleCommand(settings, styleVersion, targetPage, scrollToEnd)
+        if (!documentReadyForSession) {
+            pendingStyleCommand = cmd
+            return
+        }
+        pendingStyleCommand = null
+        val payload = ReaderStyleEngine.buildApplyStylePayload(settings, styleVersion, targetPage, scrollToEnd)
         sendCommand("applyStyle", payload)
     }
 
@@ -186,6 +225,24 @@ class ReaderWebViewOwner(
 
     fun goToPageJs(index: Int) {
         sendCommand("goToPage", JSONObject().put("index", index))
+    }
+
+    fun goToChapterEndVertical() {
+        sendCommand("goToEnd", JSONObject())
+    }
+
+    fun clearSelection() {
+        selectionActiveFlag = false
+        sendCommand("clearSelection", JSONObject())
+    }
+
+    fun triggerChapterReveal(forward: Boolean, durationMs: Int) {
+        sendCommand(
+            "chapterEnter",
+            JSONObject()
+                .put("forward", forward)
+                .put("durationMs", durationMs.coerceIn(120, 650))
+        )
     }
 
     fun goToAnchor(anchor: DurableAnchor, fragment: String? = null) {
@@ -237,6 +294,8 @@ class ReaderWebViewOwner(
 
     fun destroy() {
         replyProxy = null
+        documentReadyForSession = false
+        pendingStyleCommand = null
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
@@ -275,11 +334,19 @@ class ReaderWebViewOwner(
         val payload = root.optJSONObject("payload") ?: JSONObject()
 
         when (type) {
-            "ready" -> callbacks.onDocumentReady(msgSession)
+            "ready" -> {
+                documentReadyForSession = true
+                val buffered = pendingStyleCommand
+                pendingStyleCommand = null
+                callbacks.onDocumentReady(msgSession)
+                if (buffered != null) {
+                    applyStyle(buffered.settings, buffered.styleVersion, buffered.targetPage, buffered.scrollToEnd)
+                }
+            }
             "layout" -> {
-                val modeStr = payload.optString("mode", PaginationMode.PROTO_A_NATIVE_SCROLL.wireName)
+                val modeStr = payload.optString("mode", PaginationMode.VERTICAL_SCROLL.wireName)
                 val mode = PaginationMode.entries.firstOrNull { it.wireName == modeStr }
-                    ?: PaginationMode.PROTO_A_NATIVE_SCROLL
+                    ?: PaginationMode.VERTICAL_SCROLL
                 val breaksArr: JSONArray? = payload.optJSONArray("pageBreaksY")
                 val breaks = mutableListOf<Int>()
                 if (breaksArr != null) {
@@ -327,7 +394,26 @@ class ReaderWebViewOwner(
             "selection" -> {
                 val active = payload.optBoolean("active", false)
                 selectionActiveFlag = active
-                callbacks.onSelectionChanged(msgSession, active, payload.optString("text", ""))
+                val rectObj = payload.optJSONObject("rect")
+                val bounds = if (rectObj != null) {
+                    SelectionBounds(
+                        left = rectObj.optDouble("left", 0.0).toFloat(),
+                        top = rectObj.optDouble("top", 0.0).toFloat(),
+                        right = rectObj.optDouble("right", 0.0).toFloat(),
+                        bottom = rectObj.optDouble("bottom", 0.0).toFloat()
+                    )
+                } else null
+                callbacks.onSelectionChanged(msgSession, active, payload.optString("text", ""), bounds)
+            }
+            "annotationTapped" -> {
+                val annId = payload.optString("id", "").ifBlank { return }
+                callbacks.onAnnotationTapped(annId)
+            }
+            "footnoteTapped" -> {
+                val href = payload.optString("href", "")
+                val label = payload.optString("label", "Footnote")
+                val inlineHtml = payload.optString("inlineHtml", "").ifBlank { null }
+                callbacks.onFootnoteLinkTapped(href, label, inlineHtml)
             }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }

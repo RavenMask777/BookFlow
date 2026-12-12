@@ -413,3 +413,91 @@ fun BfShuffleIcon(tint: Color, size: Dp = 18.dp) = VectorGlyph(size, tint) { u, 
     drawLine(tint, Offset(16.5f * u, 6.2f * u), Offset(19.5f * u, 7f * u), s.width, StrokeCap.Round)
     drawLine(tint, Offset(16.5f * u, 17.8f * u), Offset(19.5f * u, 17f * u), s.width, StrokeCap.Round)
 }
+
+@Composable
+fun BfImageIcon(tint: Color, size: Dp = 18.dp) = VectorGlyph(size, tint) { u, s ->
+    drawRoundRect(tint, Offset(3.8f * u, 4.8f * u), Size(16.4f * u, 14.4f * u), CornerRadius(2.4f * u), style = s)
+    drawCircle(tint, radius = 1.6f * u, center = Offset(8.5f * u, 9.2f * u))
+    val p = Path().apply {
+        moveTo(5.2f * u, 17.5f * u)
+        lineTo(10.2f * u, 12.2f * u)
+        lineTo(13.5f * u, 15.2f * u)
+        lineTo(16.2f * u, 12.8f * u)
+        lineTo(18.8f * u, 17.5f * u)
+    }
+    drawPath(p, tint, style = s)
+}
+
+@Composable
+fun BfPlayPauseIcon(tint: Color, isPlaying: Boolean, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    if (isPlaying) {
+        drawLine(tint, Offset(8.5f * u, 5.5f * u), Offset(8.5f * u, 18.5f * u), s.width * 1.4f, StrokeCap.Round)
+        drawLine(tint, Offset(15.5f * u, 5.5f * u), Offset(15.5f * u, 18.5f * u), s.width * 1.4f, StrokeCap.Round)
+    } else {
+        val p = Path().apply {
+            moveTo(7.5f * u, 5.5f * u)
+            lineTo(18.5f * u, 12f * u)
+            lineTo(7.5f * u, 18.5f * u)
+            close()
+        }
+        drawPath(p, tint)
+    }
+}
+
+@Composable
+fun BfNoteIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    val p = Path().apply {
+        moveTo(4.5f * u, 19.5f * u)
+        lineTo(8.5f * u, 18.5f * u)
+        lineTo(18.5f * u, 8.5f * u)
+        lineTo(15.5f * u, 5.5f * u)
+        lineTo(5.5f * u, 15.5f * u)
+        close()
+    }
+    drawPath(p, tint, style = s)
+    drawLine(tint, Offset(13.5f * u, 7.5f * u), Offset(16.5f * u, 10.5f * u), s.width, StrokeCap.Round)
+}
+
+@Composable
+fun BfDictionaryIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    drawRoundRect(tint, Offset(5f * u, 4f * u), Size(14f * u, 16f * u), CornerRadius(2f * u), style = s)
+    drawLine(tint, Offset(8.5f * u, 4f * u), Offset(8.5f * u, 20f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(11.5f * u, 9f * u), Offset(16f * u, 9f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(11.5f * u, 13f * u), Offset(15f * u, 13f * u), s.width, StrokeCap.Round)
+}
+
+@Composable
+fun BfShareIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    drawCircle(tint, radius = 2.2f * u, center = Offset(17.2f * u, 5.8f * u), style = s)
+    drawCircle(tint, radius = 2.2f * u, center = Offset(6.8f * u, 12f * u), style = s)
+    drawCircle(tint, radius = 2.2f * u, center = Offset(17.2f * u, 18.2f * u), style = s)
+    drawLine(tint, Offset(8.8f * u, 10.8f * u), Offset(15.2f * u, 7f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(8.8f * u, 13.2f * u), Offset(15.2f * u, 17f * u), s.width, StrokeCap.Round)
+}
+
+@Composable
+fun BfUploadIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    val p = Path().apply {
+        moveTo(12f * u, 15f * u)
+        lineTo(12f * u, 4.5f * u)
+        moveTo(8f * u, 8.5f * u)
+        lineTo(12f * u, 4.5f * u)
+        lineTo(16f * u, 8.5f * u)
+        moveTo(4.5f * u, 17f * u)
+        lineTo(4.5f * u, 19.5f * u)
+        lineTo(19.5f * u, 19.5f * u)
+        lineTo(19.5f * u, 17f * u)
+    }
+    drawPath(p, tint, style = s)
+}
+
+@Composable
+fun BfSwapHorizIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u, s ->
+    drawLine(tint, Offset(5f * u, 8.5f * u), Offset(19f * u, 8.5f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(16f * u, 5.5f * u), Offset(19f * u, 8.5f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(16f * u, 11.5f * u), Offset(19f * u, 8.5f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(19f * u, 15.5f * u), Offset(5f * u, 15.5f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(8f * u, 12.5f * u), Offset(5f * u, 15.5f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(8f * u, 18.5f * u), Offset(5f * u, 15.5f * u), s.width, StrokeCap.Round)
+}
+

@@ -110,4 +110,104 @@ class ControllerInputTest {
             )
         )
     }
+
+    @Test
+    fun systemBarPolicyControlsNotificationAndNavBarsIndependently() {
+        // Outside reader: both bars always visible
+        val bookshelf = SystemBarPolicy.computeVisibility(
+            inReader = false,
+            overlayOpen = false,
+            hideNotificationPanel = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false), bookshelf)
+
+        // Inside reader with menu/sheet/drawer open: both bars forced visible
+        val menuOpen = SystemBarPolicy.computeVisibility(
+            inReader = true,
+            overlayOpen = true,
+            hideNotificationPanel = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false), menuOpen)
+
+        // Distraction-free reading with hideNotificationPanel = true: hide both
+        val fullImmersive = SystemBarPolicy.computeVisibility(
+            inReader = true,
+            overlayOpen = false,
+            hideNotificationPanel = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = true, hideNavigationBar = true), fullImmersive)
+
+        // Distraction-free reading with hideNotificationPanel = false: keep status bar, hide nav bar
+        val keepNotification = SystemBarPolicy.computeVisibility(
+            inReader = true,
+            overlayOpen = false,
+            hideNotificationPanel = false
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = true), keepNotification)
+    }
+
+    @Test
+    fun verticalPullPhysicsTracksBoundaryAnchorProgressAndEaseBack() {
+        val anchor = VerticalPullPhysics.computeVerticalPull(
+            atTop = false,
+            atBottom = true,
+            currentY = 1000f,
+            anchorY = null,
+            currentDirection = null,
+            threshold = 100f
+        )
+        assertEquals(1000f, anchor.anchorY)
+        assertNull(anchor.direction)
+
+        // Pull upward 200px at 0.65 resistance => 130px clamped to maxDistance 120px => progress 1.0 (ready)
+        val pulled = VerticalPullPhysics.computeVerticalPull(
+            atTop = false,
+            atBottom = true,
+            currentY = 800f,
+            anchorY = anchor.anchorY,
+            currentDirection = anchor.direction,
+            threshold = 100f,
+            maxDistance = 120f,
+            resistance = 0.65f
+        )
+        assertEquals(PullDirection.NEXT, pulled.direction)
+        assertEquals(120f, pulled.distance, 0.01f)
+        assertEquals(1f, pulled.progress, 0.01f)
+        assertEquals(true, pulled.isReady)
+
+        // Ease completely back past anchor resets state cleanly
+        val easedBack = VerticalPullPhysics.computeVerticalPull(
+            atTop = false,
+            atBottom = true,
+            currentY = 1020f,
+            anchorY = pulled.anchorY,
+            currentDirection = pulled.direction,
+            threshold = 100f
+        )
+        assertNull(easedBack.direction)
+        assertEquals(0f, easedBack.progress, 0.001f)
+        assertEquals(false, easedBack.isReady)
+    }
+
+    @Test
+    fun pageCurlMathComputesBoundedGeometryAndVelocityCommits() {
+        val start = PageCurlMath.computePageCurlGeometry(forward = true, rawProgress = 0f, fingerYRatio = 0.5f)
+        assertEquals(1f, start.topFoldFraction, 0.001f)
+        assertEquals(0f, start.flapWidthFraction, 0.001f)
+
+        val mid = PageCurlMath.computePageCurlGeometry(forward = true, rawProgress = 0.5f, fingerYRatio = 0.85f)
+        assertEquals(true, mid.flapWidthFraction in 0.1f..0.32f)
+        assertEquals(true, mid.shadowOpacity > 0.5f)
+        assertEquals(true, mid.topFoldFraction in 0f..1f)
+        assertEquals(true, mid.bottomFoldFraction in 0f..1f)
+
+        val end = PageCurlMath.computePageCurlGeometry(forward = true, rawProgress = 1f, fingerYRatio = 0.5f)
+        assertEquals(0f, end.topFoldFraction, 0.001f)
+        assertEquals(0f, end.shadowOpacity, 0.001f)
+
+        // Fling velocity overrides small drag distance
+        assertEquals(true, PageCurlMath.shouldCommitPageTurn(progress = 0.08f, velocityPxPerMs = -0.6f, forward = true))
+        assertEquals(false, PageCurlMath.shouldCommitPageTurn(progress = 0.45f, velocityPxPerMs = 0.6f, forward = true))
+        assertEquals(true, PageCurlMath.shouldCommitPageTurn(progress = 0.35f, velocityPxPerMs = 0f, forward = true))
+    }
 }

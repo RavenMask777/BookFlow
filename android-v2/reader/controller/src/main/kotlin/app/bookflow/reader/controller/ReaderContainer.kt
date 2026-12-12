@@ -1,16 +1,17 @@
 package app.bookflow.reader.controller
 
 import android.content.Context
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
-import android.widget.ImageView
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageTransitionMode
@@ -25,9 +26,17 @@ interface ReaderControllerListener {
     }
     fun onBrightnessGesture(newBrightness: Float)
     fun onFontSizeGesture(newFontSizePx: Int)
+    fun onVerticalPullChanged(pull: PullStateUpdate) {}
+    fun onVerticalPullTriggered(direction: PullDirection) {}
+    fun canInteractiveTurnWithinChapter(forward: Boolean): Boolean = false
+    fun commitPageForDrag(forward: Boolean) {}
+    fun revertPageForDrag(forward: Boolean) {}
     fun isSelectionActive(): Boolean
     fun isOverlayOpen(): Boolean
     fun currentPaginationMode(): PaginationMode
+    fun currentTransitionMode(): PageTransitionMode = PageTransitionMode.CURL
+    fun currentAnimationSpeedMs(): Int = 320
+    fun currentReaderBgColorInt(): Int = Color.WHITE
     fun currentBrightness(): Float
     fun currentFontSizePx(): Int
     fun isLeftEdgeBrightnessEnabled(): Boolean = true
@@ -35,8 +44,9 @@ interface ReaderControllerListener {
 }
 
 /**
- * Native FrameLayout wrapping the reader WebView and a snapshot transition ImageView.
- * Owns touch, tap-zone, swipe, edge-gesture (Choreographer-coalesced), and hardware keys.
+ * Native FrameLayout wrapping the reader WebView and GPU-accelerated TransitionOverlayView.
+ * Owns touch priority, 9-zone taps, live finger-following curl/slide drag, vertical overscroll
+ * pull-to-load chapter physics, Choreographer edge swipes, and throttled hardware keys.
  */
 class ReaderContainer(
     context: Context,
@@ -45,19 +55,20 @@ class ReaderContainer(
     private val tapGrid: TapZoneGrid = TapZoneGrid()
 ) : FrameLayout(context) {
 
-    private val transitionOverlay = ImageView(context).apply {
+    private val transitionOverlay = TransitionOverlayView(context).apply {
         layoutParams = LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        scaleType = ImageView.ScaleType.FIT_XY
-        visibility = GONE
     }
 
     val transitionCoordinator = PageTransitionCoordinator(transitionOverlay)
     private var attachedWebView: WebView? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val pullThresholdPx = resources.displayMetrics.density * 72f
+    private val pullMaxDistancePx = resources.displayMetrics.density * 124f
+
     private var downX = 0f
     private var downY = 0f
     private var trackingEdge = EdgeSwipeKind.NONE
@@ -67,6 +78,15 @@ class ReaderContainer(
     private var pendingBrightness: Float? = null
     private var pendingFontPx: Int? = null
     private var choreographerScheduled = false
+
+    // Horizontal interactive page drag state
+    private var horizontalDragAttempted = false
+    private var horizontalDragActive = false
+    private var horizontalDragForward = true
+    private var velocityTracker: VelocityTracker? = null
+
+    // Vertical overscroll pull-to-load state
+    private var pullState = PullStateUpdate()
 
     private var lastHardwareKeyActionMs = 0L
 
@@ -126,6 +146,9 @@ class ReaderContainer(
                 if (e1 == null || listener.isSelectionActive() || listener.isOverlayOpen()) {
                     return false
                 }
+                if (horizontalDragActive || transitionCoordinator.isDragging) {
+                    return false
+                }
                 if (listener.currentPaginationMode() == PaginationMode.VERTICAL_SCROLL) {
                     return false
                 }
@@ -177,6 +200,8 @@ class ReaderContainer(
             contentView = wv,
             mode = mode,
             forward = forward,
+            durationMs = listener.currentAnimationSpeedMs().toLong(),
+            paperBgColor = listener.currentReaderBgColorInt(),
             commitNewPage = commitNewPage,
             onTransitionComplete = {
                 perfRecorder.markPageTurnVisible()
@@ -184,12 +209,26 @@ class ReaderContainer(
         )
     }
 
+    private fun resetPullState() {
+        if (pullState.direction != null || pullState.anchorY != null || pullState.progress > 0f) {
+            pullState = PullStateUpdate()
+            listener.onVerticalPullChanged(pullState)
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
             perfRecorder.markTouchDown()
             downX = ev.x
             downY = ev.y
             edgeActivated = false
+            horizontalDragAttempted = false
+            horizontalDragActive = false
+            velocityTracker?.recycle()
+            velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
+            resetPullState()
+
             trackingEdge = if (listener.isOverlayOpen() || listener.isSelectionActive()) {
                 EdgeSwipeKind.NONE
             } else {
@@ -203,9 +242,12 @@ class ReaderContainer(
             }
             edgeStartBrightness = listener.currentBrightness()
             edgeStartFontPx = listener.currentFontSizePx()
+        } else {
+            velocityTracker?.addMovement(ev)
         }
 
-        if (trackingEdge != EdgeSwipeKind.NONE && ev.actionMasked == MotionEvent.ACTION_MOVE) {
+        // 1. Edge Swipes (Brightness / Font Size)
+        if (trackingEdge != EdgeSwipeKind.NONE && action == MotionEvent.ACTION_MOVE && !horizontalDragActive) {
             val dx = ev.x - downX
             val dy = ev.y - downY
             if (!edgeActivated && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.4f) {
@@ -234,7 +276,114 @@ class ReaderContainer(
             }
         }
 
-        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+        val mode = listener.currentPaginationMode()
+
+        // 2. Vertical Overscroll Pull-to-Load Chapter Navigation in VERTICAL_SCROLL mode
+        if (mode == PaginationMode.VERTICAL_SCROLL &&
+            !edgeActivated &&
+            !listener.isOverlayOpen() &&
+            !listener.isSelectionActive() &&
+            attachedWebView != null
+        ) {
+            val wv = attachedWebView!!
+            when (action) {
+                MotionEvent.ACTION_MOVE -> {
+                    val atTop = !wv.canScrollVertically(-1)
+                    val atBottom = !wv.canScrollVertically(1)
+                    val nextPull = VerticalPullPhysics.computeVerticalPull(
+                        atTop = atTop,
+                        atBottom = atBottom,
+                        currentY = ev.y,
+                        anchorY = pullState.anchorY,
+                        currentDirection = pullState.direction,
+                        threshold = pullThresholdPx,
+                        maxDistance = pullMaxDistancePx
+                    )
+                    if (nextPull != pullState) {
+                        pullState = nextPull
+                        listener.onVerticalPullChanged(nextPull)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dir = pullState.direction
+                    val ready = pullState.isReady
+                    resetPullState()
+                    if (ready && dir != null) {
+                        listener.onVerticalPullTriggered(dir)
+                        val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    resetPullState()
+                }
+            }
+        }
+
+        // 3. Interactive Finger-Following Page Curl / Slide Drag in Paged Modes
+        if (mode != PaginationMode.VERTICAL_SCROLL &&
+            !edgeActivated &&
+            !listener.isOverlayOpen() &&
+            !listener.isSelectionActive() &&
+            attachedWebView != null
+        ) {
+            val wv = attachedWebView!!
+            if (action == MotionEvent.ACTION_MOVE) {
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (!horizontalDragActive && !horizontalDragAttempted && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.25f) {
+                    horizontalDragAttempted = true
+                    val forward = dx < 0f
+                    val transitionMode = listener.currentTransitionMode()
+                    if (transitionMode != PageTransitionMode.INSTANT &&
+                        listener.canInteractiveTurnWithinChapter(forward)
+                    ) {
+                        val started = transitionCoordinator.beginInteractiveDrag(
+                            contentView = wv,
+                            mode = transitionMode,
+                            forward = forward,
+                            touchYRatio = (ev.y / height.coerceAtLeast(1).toFloat()),
+                            paperBgColor = listener.currentReaderBgColorInt(),
+                            commitNewPage = { listener.commitPageForDrag(forward) },
+                            revertOldPage = { listener.revertPageForDrag(forward) },
+                            onCommitComplete = { perfRecorder.markPageTurnVisible() }
+                        )
+                        if (started) {
+                            horizontalDragActive = true
+                            horizontalDragForward = forward
+                            val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                        }
+                    }
+                }
+                if (horizontalDragActive) {
+                    transitionCoordinator.updateInteractiveDrag(
+                        deltaX = dx,
+                        touchYRatio = ev.y / height.coerceAtLeast(1).toFloat(),
+                        viewportWidth = width
+                    )
+                    return true
+                }
+            } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && horizontalDragActive) {
+                horizontalDragActive = false
+                velocityTracker?.computeCurrentVelocity(1) // px per ms
+                val vx = if (action == MotionEvent.ACTION_CANCEL) 0f else (velocityTracker?.xVelocity ?: 0f)
+                velocityTracker?.recycle()
+                velocityTracker = null
+                transitionCoordinator.finishInteractiveDrag(
+                    velocityPxPerMs = vx,
+                    animationSpeedMs = listener.currentAnimationSpeedMs().toLong()
+                )
+                return true
+            }
+        }
+
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            velocityTracker?.recycle()
+            velocityTracker = null
             if (edgeActivated) {
                 edgeActivated = false
                 trackingEdge = EdgeSwipeKind.NONE
@@ -243,10 +392,10 @@ class ReaderContainer(
             trackingEdge = EdgeSwipeKind.NONE
         }
 
-        // Handle immediate single-tap zones & horizontal swipes unless selection or link is active
+        // 4. Tap Zones & Fling (when interactive drag did not already claim gesture)
         val handledByDetector = gestureDetector.onTouchEvent(ev)
         if (handledByDetector) {
-            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
             super.dispatchTouchEvent(cancel)
             cancel.recycle()
             return true
@@ -291,6 +440,8 @@ class ReaderContainer(
     override fun onDetachedFromWindow() {
         choreographerScheduled = false
         Choreographer.getInstance().removeFrameCallback(frameCallback)
+        velocityTracker?.recycle()
+        velocityTracker = null
         transitionCoordinator.releaseMemory()
         super.onDetachedFromWindow()
     }

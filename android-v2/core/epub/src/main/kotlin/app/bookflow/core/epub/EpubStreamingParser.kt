@@ -58,6 +58,18 @@ class EpubArchiveSession(
         return FontDeobfuscator.deobfuscateInPlace(raw, alg, manifest.uniqueIdentifier)
     }
 
+    fun listImagePaths(): List<String> {
+        if (closed) return emptyList()
+        val imgExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+        return entryLookup.values
+            .distinct()
+            .filter { name ->
+                val ext = name.substringAfterLast('.', "").lowercase()
+                ext in imgExts
+            }
+            .sorted()
+    }
+
     override fun close() {
         synchronized(zipLock) {
             if (closed) return

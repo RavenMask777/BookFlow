@@ -11,9 +11,11 @@ import {
 interface StylePayload {
   styleVersion: number;
   mode: PaginationMode;
+  animationSpeedMs: number;
   isEpubDefault: boolean;
   usePublisherStyles: boolean;
   fontFamilyCss: string;
+  customFontsCss?: string;
   fontSizePx: number;
   fontScale: number;
   fontWeight: number;
@@ -33,11 +35,38 @@ interface StylePayload {
   backgroundColor: string;
   textColor: string;
   linkColor: string;
+  isDarkTheme: boolean;
   overridePublisherColors: boolean;
   hyphenation: boolean;
   indentFirstLine: boolean;
   trimBlankLines: boolean;
   twoColumnOnWide: boolean;
+  bionicReading: boolean;
+  highlightFirstWord: boolean;
+  invertImageInDarkMode: boolean;
+  transparentImageBackground: boolean;
+  annotationsJson?: string;
+  glossaryJson?: string;
+  targetPage?: number;
+  scrollToEnd?: boolean;
+}
+
+interface AnnotationEntry {
+  id: string;
+  chapterIndex?: number;
+  quoteExact: string;
+  quotePrefix?: string;
+  colorHex: string;
+  style: string; // 'fill' | 'underline' | 'strike' | 'wavy'
+  note?: string;
+}
+
+interface GlossaryEntry {
+  id: string;
+  originalTerm: string;
+  replacementTerm: string;
+  caseSensitive?: boolean;
+  enabled?: boolean;
 }
 
 interface BridgeTarget {
@@ -63,20 +92,24 @@ declare global {
     document.querySelector('meta[name="bf-session-id"]')?.getAttribute('content') ||
     'unknown';
 
-  let currentMode: PaginationMode = 'PROTO_A_NATIVE_SCROLL';
+  let currentMode: PaginationMode = 'VERTICAL_SCROLL';
   let layoutVersion = 0;
   let appliedStyleEpoch = 0;
   let currentPage = 0;
   let pageCount = 1;
   let pageBreaksY: number[] = [0];
   let styleEl: HTMLStyleElement | null = null;
+  let customFontStyleEl: HTMLStyleElement | null = null;
   let pageFrame: HTMLElement | null = null;
   let contentWrapper: HTMLElement | null = null;
   let currentAnchorTarget: DurableAnchor | null = null;
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
-  let lastMarginV = 20;
+  let lastMarginV = 24;
+  let lastMarginT = 24;
+  let lastMarginB = 24;
   let lastStylePayload: Partial<StylePayload> | null = null;
+  const publisherStyleBackup: Array<{ el: HTMLElement; text: string }> = [];
 
   function getExactViewport(): { vw: number; vh: number } {
     const vv = window.visualViewport;
@@ -102,6 +135,17 @@ declare global {
     }
   }
 
+  function snapshotPublisherStyles() {
+    if (publisherStyleBackup.length > 0) return;
+    const els = document.querySelectorAll('style:not(#bf-bundled-fonts):not(#bf-pre-reset):not(#bf-runtime-style):not(#bf-custom-fonts), link[rel="stylesheet"]');
+    els.forEach((node) => {
+      const el = node as HTMLElement;
+      if (el.tagName.toLowerCase() === 'style') {
+        publisherStyleBackup.push({ el, text: el.textContent || '' });
+      }
+    });
+  }
+
   function ensureContentWrapper(): HTMLElement {
     if (contentWrapper && document.body.contains(contentWrapper)) {
       pageFrame = document.getElementById('bf-page-frame');
@@ -110,6 +154,7 @@ declare global {
     const existing = document.getElementById('bf-reader-content');
     if (existing) {
       contentWrapper = existing;
+      existing.classList.add('bookflow-reader-prose');
       pageFrame = document.getElementById('bf-page-frame');
       return existing;
     }
@@ -117,6 +162,7 @@ declare global {
     frame.id = 'bf-page-frame';
     const wrapper = document.createElement('div');
     wrapper.id = 'bf-reader-content';
+    wrapper.className = 'bookflow-reader-prose';
     while (document.body.firstChild) {
       wrapper.appendChild(document.body.firstChild);
     }
@@ -124,6 +170,7 @@ declare global {
     document.body.appendChild(frame);
     pageFrame = frame;
     contentWrapper = wrapper;
+    snapshotPublisherStyles();
     return wrapper;
   }
 
@@ -136,8 +183,282 @@ declare global {
     return el;
   }
 
-  let lastMarginT = 20;
-  let lastMarginB = 20;
+  function ensureCustomFontStyleElement(): HTMLStyleElement {
+    if (customFontStyleEl && customFontStyleEl.parentNode) return customFontStyleEl;
+    const el = document.createElement('style');
+    el.id = 'bf-custom-fonts';
+    (document.head || document.documentElement).appendChild(el);
+    customFontStyleEl = el;
+    return el;
+  }
+
+  function unwrapSpans(root: HTMLElement, attrName: string) {
+    const spans = root.querySelectorAll(`span[${attrName}]`);
+    spans.forEach((span) => {
+      const parent = span.parentNode;
+      if (!parent) return;
+      if (attrName === 'data-bf-glossary') {
+        const orig = span.getAttribute('data-bf-orig');
+        if (orig !== null) {
+          parent.replaceChild(document.createTextNode(orig), span);
+          return;
+        }
+      }
+      while (span.firstChild) {
+        parent.insertBefore(span.firstChild, span);
+      }
+      parent.removeChild(span);
+    });
+    root.normalize();
+  }
+
+  function collectTextNodes(root: HTMLElement, skipSelector: string): Text[] {
+    const out: Text[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null = walker.nextNode();
+    while (node) {
+      const parentEl = node.parentElement;
+      if (
+        parentEl &&
+        node.nodeValue &&
+        node.nodeValue.trim().length > 0 &&
+        !parentEl.closest(skipSelector)
+      ) {
+        out.push(node as Text);
+      }
+      node = walker.nextNode();
+    }
+    return out;
+  }
+
+  function escapeRegex(s: string): string {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function applyGlossaryRules(wrapper: HTMLElement, rawJson?: string) {
+    unwrapSpans(wrapper, 'data-bf-glossary');
+    if (!rawJson || rawJson === '[]') return;
+    let rules: GlossaryEntry[] = [];
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) rules = parsed;
+    } catch {
+      return;
+    }
+    const active = rules.filter((r) => r && r.enabled !== false && r.originalTerm && r.replacementTerm);
+    if (active.length === 0) return;
+
+    const textNodes = collectTextNodes(wrapper, 'script, style, pre, code, [data-bf-glossary], [data-bf-ann]');
+    for (const tn of textNodes) {
+      const val = tn.nodeValue || '';
+      let matchedRule: GlossaryEntry | null = null;
+      let matchIdx = -1;
+      let matchLen = 0;
+
+      for (const rule of active) {
+        const flags = rule.caseSensitive ? '' : 'i';
+        const re = new RegExp(`\\b${escapeRegex(rule.originalTerm)}\\b`, flags);
+        const m = re.exec(val);
+        if (m && (matchIdx === -1 || m.index < matchIdx)) {
+          matchedRule = rule;
+          matchIdx = m.index;
+          matchLen = m[0].length;
+        }
+      }
+      if (!matchedRule || matchIdx < 0) continue;
+
+      const parent = tn.parentNode;
+      if (!parent) continue;
+      const frag = document.createDocumentFragment();
+      if (matchIdx > 0) frag.appendChild(document.createTextNode(val.slice(0, matchIdx)));
+      const span = document.createElement('span');
+      span.setAttribute('data-bf-glossary', matchedRule.id);
+      span.setAttribute('data-bf-orig', val.slice(matchIdx, matchIdx + matchLen));
+      span.className = 'bf-glossary-term';
+      span.textContent = matchedRule.replacementTerm;
+      frag.appendChild(span);
+      if (matchIdx + matchLen < val.length) {
+        frag.appendChild(document.createTextNode(val.slice(matchIdx + matchLen)));
+      }
+      parent.replaceChild(frag, tn);
+    }
+  }
+
+  function hexToRgba(hex: string, alpha: number): string {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return `rgba(250, 204, 21, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function applyAnnotations(wrapper: HTMLElement, rawJson?: string) {
+    unwrapSpans(wrapper, 'data-bf-ann');
+    if (!rawJson || rawJson === '[]') return;
+    let items: AnnotationEntry[] = [];
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) items = parsed;
+    } catch {
+      return;
+    }
+    if (items.length === 0) return;
+
+    for (const ann of items) {
+      const targetQuote = (ann.quoteExact || '').trim();
+      if (!targetQuote) continue;
+      const nodes = collectTextNodes(wrapper, 'script, style, [data-bf-ann]');
+      for (const tn of nodes) {
+        const text = tn.nodeValue || '';
+        const idx = text.indexOf(targetQuote);
+        if (idx === -1) continue;
+        const parent = tn.parentNode;
+        if (!parent) break;
+        const frag = document.createDocumentFragment();
+        if (idx > 0) frag.appendChild(document.createTextNode(text.slice(0, idx)));
+        const span = document.createElement('span');
+        span.setAttribute('data-bf-ann', ann.id);
+        span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
+        if (ann.style === 'underline') {
+          span.style.borderBottom = `2px solid ${ann.colorHex || '#F59E0B'}`;
+          span.style.paddingBottom = '1px';
+        } else if (ann.style === 'strike') {
+          span.style.textDecoration = 'line-through';
+          span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+          span.style.textDecorationThickness = '2px';
+        } else if (ann.style === 'wavy') {
+          span.style.textDecoration = 'underline wavy';
+          span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+        } else {
+          span.style.backgroundColor = hexToRgba(ann.colorHex || '#FACC15', 0.34);
+          span.style.borderRadius = '3px';
+          span.style.padding = '0 1px';
+        }
+        if (ann.note && ann.note.trim().length > 0) {
+          span.setAttribute('data-bf-has-note', '1');
+        }
+        span.textContent = text.slice(idx, idx + targetQuote.length);
+        frag.appendChild(span);
+        if (idx + targetQuote.length < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(idx + targetQuote.length)));
+        }
+        parent.replaceChild(frag, tn);
+        break;
+      }
+    }
+  }
+
+  function applyReadingTransformations(
+    wrapper: HTMLElement,
+    bionicReading: boolean,
+    highlightFirstWord: boolean
+  ) {
+    unwrapSpans(wrapper, 'data-bf-bionic');
+    unwrapSpans(wrapper, 'data-bf-firstword');
+    if (!bionicReading && !highlightFirstWord) return;
+
+    const blocks = wrapper.querySelectorAll('p, li, blockquote, dd, td');
+    blocks.forEach((block) => {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      const nodes: Text[] = [];
+      let cur = walker.nextNode();
+      while (cur) {
+        const pEl = cur.parentElement;
+        if (pEl && cur.nodeValue && cur.nodeValue.trim() && !pEl.closest('pre, code, script, style, a[role="doc-noteref"]')) {
+          nodes.push(cur as Text);
+        }
+        cur = walker.nextNode();
+      }
+      let didFirstWord = false;
+      for (const tn of nodes) {
+        const raw = tn.nodeValue || '';
+        const parent = tn.parentNode;
+        if (!parent) continue;
+
+        const tokens = raw.split(/(\s+)/);
+        const frag = document.createDocumentFragment();
+        let touched = false;
+
+        for (const tok of tokens) {
+          if (!tok || /^\s+$/.test(tok)) {
+            frag.appendChild(document.createTextNode(tok));
+            continue;
+          }
+          const alphaMatch = tok.match(/^([("'“‘\[]*)([A-Za-z\u00C0-\u024F]{2,})(.*)$/);
+          if (!didFirstWord && highlightFirstWord && /[A-Za-z0-9\u00C0-\u024F]/.test(tok)) {
+            didFirstWord = true;
+            touched = true;
+            const fw = document.createElement('span');
+            fw.setAttribute('data-bf-firstword', '1');
+            fw.style.fontWeight = '700';
+            fw.style.color = 'var(--bf-link)';
+            fw.textContent = tok;
+            frag.appendChild(fw);
+            continue;
+          }
+          if (bionicReading && alphaMatch) {
+            touched = true;
+            const lead = alphaMatch[1];
+            const word = alphaMatch[2];
+            const tail = alphaMatch[3];
+            const splitAt = word.length <= 3 ? 1 : Math.ceil(word.length * 0.48);
+            if (lead) frag.appendChild(document.createTextNode(lead));
+            const b = document.createElement('span');
+            b.setAttribute('data-bf-bionic', '1');
+            b.style.fontWeight = '700';
+            b.textContent = word.slice(0, splitAt);
+            frag.appendChild(b);
+            frag.appendChild(document.createTextNode(word.slice(splitAt) + tail));
+            continue;
+          }
+          frag.appendChild(document.createTextNode(tok));
+        }
+
+        if (touched) {
+          parent.replaceChild(frag, tn);
+        }
+      }
+    });
+  }
+
+  function applyPublisherStyleToggle(usePublisherStyles: boolean) {
+    snapshotPublisherStyles();
+    for (const item of publisherStyleBackup) {
+      item.el.textContent = usePublisherStyles ? item.text : '';
+    }
+    const links = document.querySelectorAll('link[rel="stylesheet"]');
+    links.forEach((lnk) => {
+      (lnk as HTMLLinkElement).disabled = !usePublisherStyles;
+    });
+  }
+
+  function sanitizeInlineColorsForTheme(
+    wrapper: HTMLElement,
+    isDark: boolean,
+    overrideColors: boolean
+  ) {
+    const styled = wrapper.querySelectorAll('[style]');
+    styled.forEach((el) => {
+      const hEl = el as HTMLElement;
+      if (hEl.hasAttribute('data-bf-ann') || hEl.hasAttribute('data-bf-bionic') || hEl.hasAttribute('data-bf-firstword')) {
+        return;
+      }
+      if (overrideColors) {
+        hEl.style.removeProperty('color');
+        hEl.style.removeProperty('background-color');
+        hEl.style.removeProperty('font-size');
+      } else if (isDark) {
+        const c = (hEl.style.color || '').trim().toLowerCase();
+        if (c === 'black' || c === '#000' || c === '#000000' || c.startsWith('rgb(0,')) {
+          hEl.style.removeProperty('color');
+        }
+      }
+      if (hEl.style.position === 'fixed' || hEl.style.position === 'absolute') {
+        hEl.style.position = 'static';
+      }
+    });
+  }
 
   function applyStyleVariables(style: Partial<StylePayload>) {
     lastStylePayload = { ...style };
@@ -148,10 +469,15 @@ declare global {
     const root = document.documentElement;
     const wrapper = ensureContentWrapper();
     const s = ensureStyleElement();
+    const customFontsEl = ensureCustomFontStyleElement();
+    customFontsEl.textContent = style.customFontsCss || '';
+
+    const usePublisherStyles = Boolean(style.usePublisherStyles ?? true);
+    applyPublisherStyleToggle(usePublisherStyles);
 
     const { vw, vh } = getExactViewport();
-    const marginH = Math.max(8, Number(style.marginHorizontalPx ?? 20));
-    const marginV = Math.max(8, Number(style.marginVerticalPx ?? 20));
+    const marginH = Math.max(4, Number(style.marginHorizontalPx ?? 24));
+    const marginV = Math.max(4, Number(style.marginVerticalPx ?? 24));
     const marginL = Math.max(4, Number(style.marginLeftPx ?? marginH));
     const marginR = Math.max(4, Number(style.marginRightPx ?? marginH));
     const marginT = Math.max(4, Number(style.marginTopPx ?? marginV));
@@ -160,28 +486,31 @@ declare global {
     lastMarginT = marginT;
     lastMarginB = marginB;
 
-    const baseFontPx = Math.max(10, Number(style.fontSizePx ?? 18));
+    const baseFontPx = Math.max(10, Math.min(36, Number(style.fontSizePx ?? 18)));
     const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
     const effectiveFontPx = Math.round(baseFontPx * fontScale * 10) / 10;
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const fontItalic = Boolean(style.fontItalic ?? false);
     const fontUnderline = Boolean(style.fontUnderline ?? false);
     const textShadow = Boolean(style.textShadow ?? false);
-    const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.55)));
-    const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 0.65)));
+    const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.7)));
+    const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 1.15)));
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
-    const rawAlign = style.textAlign || 'left';
+    const rawAlign = style.textAlign || 'epub-default';
     const hasAlignOverride = rawAlign !== 'epub-default';
-    const isEpubDefaultFont = Boolean(style.isEpubDefault) && Boolean(style.usePublisherStyles ?? true);
+    const isEpubDefaultFont = Boolean(style.isEpubDefault);
     const fontFamilyCss = style.fontFamilyCss || 'Literata, Georgia, serif';
     const bg = style.backgroundColor || '#F7F3EA';
     const fg = style.textColor || '#231F1A';
     const linkColor = style.linkColor || '#1D4ED8';
+    const isDarkTheme = Boolean(style.isDarkTheme ?? false);
     const overrideColors = Boolean(style.overridePublisherColors ?? true);
-    const hyphenation = Boolean(style.hyphenation ?? true);
+    const hyphenation = Boolean(style.hyphenation ?? false);
     const indentFirstLine = Boolean(style.indentFirstLine ?? false);
     const trimBlankLines = Boolean(style.trimBlankLines ?? false);
     const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? false);
+    const invertImages = Boolean(style.invertImageInDarkMode ?? false) && isDarkTheme;
+    const transparentImgBg = Boolean(style.transparentImageBackground ?? false) && !isDarkTheme;
 
     const colSpec = computeColumnLayoutSpec({
       viewportWidthPx: vw,
@@ -217,7 +546,9 @@ declare global {
     const colorRule = overrideColors
       ? `
       body, #bf-reader-content, #bf-reader-content p, #bf-reader-content div,
-      #bf-reader-content span, #bf-reader-content li, #bf-reader-content blockquote,
+      #bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]),
+      #bf-reader-content li, #bf-reader-content dd, #bf-reader-content dt,
+      #bf-reader-content blockquote, #bf-reader-content td, #bf-reader-content th,
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
         color: var(--bf-fg) !important;
@@ -300,15 +631,17 @@ declare global {
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
     const maxMediaW = isColumnPaged ? `${colSpec.contentMaxWidthPx}px` : '100%';
-    const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family);';
-    const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align);' : '';
-    const italicRule = fontItalic ? 'font-style: italic;' : '';
-    const underlineRule = fontUnderline ? 'text-decoration: underline;' : '';
-    const shadowRule = textShadow ? 'text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);' : '';
-    const indentRule = indentFirstLine ? '#bf-reader-content p { text-indent: 1.6em; }' : '';
+    const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family) !important;';
+    const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align) !important;' : '';
+    const italicRule = fontItalic ? 'font-style: italic !important;' : '';
+    const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : '';
+    const shadowRule = textShadow ? 'text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;' : '';
+    const indentRule = indentFirstLine ? '#bf-reader-content p { text-indent: 1.6em !important; }' : '';
     const trimRule = trimBlankLines
-      ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none; }'
+      ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'
       : '';
+    const imgFilterCss = invertImages ? 'filter: invert(0.88) hue-rotate(180deg);' : '';
+    const imgBlendCss = transparentImgBg ? 'mix-blend-mode: multiply;' : '';
 
     s.textContent = `
       *, *::before, *::after { box-sizing: border-box; }
@@ -316,25 +649,69 @@ declare global {
         background-color: var(--bf-bg) !important;
         color: var(--bf-fg);
         ${fontFamilyRule}
-        font-size: var(--bf-font-size);
+        font-size: var(--bf-font-size) !important;
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
-        -webkit-text-size-adjust: 100%;
+        -webkit-text-size-adjust: 100% !important;
+        text-size-adjust: 100% !important;
         ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : 'hyphens: none; -webkit-hyphens: none;'}
       }
       ${layoutModeCss}
-      #bf-reader-content p, #bf-reader-content li, #bf-reader-content blockquote {
+      #bf-reader-content,
+      #bf-reader-content p,
+      #bf-reader-content div:not(.bf-cover-page),
+      #bf-reader-content span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]),
+      #bf-reader-content li,
+      #bf-reader-content dd,
+      #bf-reader-content dt,
+      #bf-reader-content td,
+      #bf-reader-content th,
+      #bf-reader-content blockquote {
         ${fontFamilyRule}
-        font-size: var(--bf-font-size);
+        font-size: var(--bf-font-size) !important;
         font-weight: var(--bf-font-weight);
-        line-height: var(--bf-line-height);
-        letter-spacing: var(--bf-letter-spacing);
+        line-height: var(--bf-line-height) !important;
+        letter-spacing: var(--bf-letter-spacing) !important;
         ${alignRule}
         ${italicRule}
         ${underlineRule}
         ${shadowRule}
-        margin-bottom: var(--bf-para-gap);
+      }
+      #bf-reader-content p, #bf-reader-content blockquote {
+        margin-bottom: var(--bf-para-gap) !important;
+      }
+      #bf-reader-content h1 {
+        ${fontFamilyRule}
+        font-size: calc(var(--bf-font-size) * 1.55) !important;
+        line-height: 1.24 !important;
+        font-weight: 700 !important;
+        margin: 0.55em 0 0.4em !important;
+      }
+      #bf-reader-content h2 {
+        ${fontFamilyRule}
+        font-size: calc(var(--bf-font-size) * 1.32) !important;
+        line-height: 1.28 !important;
+        font-weight: 700 !important;
+        margin: 0.5em 0 0.35em !important;
+      }
+      #bf-reader-content h3 {
+        ${fontFamilyRule}
+        font-size: calc(var(--bf-font-size) * 1.16) !important;
+        line-height: 1.34 !important;
+        font-weight: 600 !important;
+        margin: 0.45em 0 0.3em !important;
+      }
+      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
+        ${fontFamilyRule}
+        font-size: calc(var(--bf-font-size) * 1.05) !important;
+        line-height: 1.38 !important;
+        font-weight: 600 !important;
+        margin: 0.35em 0 0.25em !important;
+      }
+      #bf-reader-content small, #bf-reader-content sub, #bf-reader-content sup {
+        font-size: calc(var(--bf-font-size) * 0.78) !important;
+        line-height: 1 !important;
       }
       ${indentRule}
       ${trimRule}
@@ -349,9 +726,12 @@ declare global {
         height: auto !important;
         object-fit: contain;
         break-inside: avoid;
+        ${imgFilterCss}
+        ${imgBlendCss}
       }
       #bf-reader-content pre, #bf-reader-content code {
-        font-family: 'JetBrains Mono', monospace;
+        font-family: 'JetBrains Mono', monospace !important;
+        font-size: calc(var(--bf-font-size) * 0.88) !important;
         max-width: ${maxMediaW} !important;
         white-space: pre-wrap !important;
         overflow-wrap: anywhere !important;
@@ -362,10 +742,29 @@ declare global {
         border-collapse: collapse;
         overflow-x: auto;
       }
+      .bf-glossary-term {
+        border-bottom: 1px dashed var(--bf-link);
+      }
+      @keyframes bfChapterEnterNext {
+        from { opacity: 0; transform: translate3d(20px, 0, 0); }
+        to { opacity: 1; transform: translate3d(0, 0, 0); }
+      }
+      @keyframes bfChapterEnterPrev {
+        from { opacity: 0; transform: translate3d(-20px, 0, 0); }
+        to { opacity: 1; transform: translate3d(0, 0, 0); }
+      }
       ${colorRule}
     `;
 
-    // Clear explicit horizontal scroll if switching out of column mode
+    sanitizeInlineColorsForTheme(wrapper, isDarkTheme, overrideColors);
+    applyGlossaryRules(wrapper, style.glossaryJson);
+    applyAnnotations(wrapper, style.annotationsJson);
+    applyReadingTransformations(
+      wrapper,
+      Boolean(style.bionicReading),
+      Boolean(style.highlightFirstWord)
+    );
+
     if (!isColumnPaged) {
       window.scrollTo(0, 0);
     }
@@ -404,7 +803,6 @@ declare global {
         }
         continue;
       }
-      // Avoid double-measuring outer containers (e.g. blockquote/li) that wrap child blocks
       if ((tag === 'blockquote' || tag === 'li') && el.querySelector(BLOCK_SELECTOR)) {
         continue;
       }
@@ -454,7 +852,7 @@ declare global {
     wrapper.style.transform = `translate3d(0, -${offsetY}px, 0)`;
   }
 
-  function measureAndReportLayout(requestedPage?: number, skipIfUnchanged = false): void {
+  function measureAndReportLayout(requestedPage?: number, skipIfUnchanged = false, scrollToEnd = false): void {
     const start = performance.now();
     const { vw, vh } = getExactViewport();
     const wrapper = ensureContentWrapper();
@@ -484,11 +882,23 @@ declare global {
       const totalH = Math.max(vh, document.documentElement.scrollHeight, wrapper.scrollHeight);
       nextBreaks = [];
       nextPageCount = Math.max(1, Math.ceil(totalH / vh));
-      nextPage = clampPageIndex(Math.floor((window.scrollY || 0) / vh), nextPageCount);
+      if (scrollToEnd) {
+        const bottomY = Math.max(0, totalH - vh);
+        window.scrollTo({ top: bottomY, left: 0, behavior: 'auto' });
+        nextPage = Math.max(0, nextPageCount - 1);
+      } else if (typeof requestedPage === 'number' && requestedPage > 0) {
+        const clampedReq = clampPageIndex(requestedPage, nextPageCount);
+        const maxScrollY = Math.max(0, totalH - vh);
+        const targetY = clampedReq >= nextPageCount - 1 ? maxScrollY : clampedReq * vh;
+        window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
+        nextPage = clampedReq;
+      } else {
+        nextPage = clampPageIndex(Math.round((window.scrollY || 0) / vh), nextPageCount);
+      }
     }
 
     const sig = `${currentMode}:${nextPageCount}:${Math.round(vw)}x${Math.round(vh)}:${nextBreaks.length}:${nextBreaks[nextBreaks.length - 1] ?? 0}`;
-    if (skipIfUnchanged && sig === lastReportedSignature) {
+    if (skipIfUnchanged && sig === lastReportedSignature && !scrollToEnd) {
       return;
     }
     lastReportedSignature = sig;
@@ -562,7 +972,11 @@ declare global {
     const normalized = text.replace(/\s+/g, ' ').trim();
     const quoteExact = normalized.slice(0, 64);
     const quoteSuffix = normalized.slice(64, 96);
-    const progress = pageCount <= 1 ? 0 : Math.min(1, Math.max(0, currentPage / (pageCount - 1)));
+    let progress = pageCount <= 1 ? 0 : Math.min(1, Math.max(0, currentPage / (pageCount - 1)));
+    if (currentMode === 'VERTICAL_SCROLL') {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+      progress = maxScroll <= 0 ? 0 : Math.min(1, Math.max(0, (window.scrollY || 0) / maxScroll));
+    }
 
     return {
       elementPath,
@@ -598,6 +1012,10 @@ declare global {
       window.scrollTo({ left: currentPage * vw, top: 0, behavior: 'auto' });
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
       applyControlledPageSlice(currentPage, pageBreaksY, vh);
+    } else {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+      const targetY = currentPage >= pageCount - 1 ? maxScroll : currentPage * vh;
+      window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
     }
     reportCurrentLocation();
   }
@@ -661,7 +1079,7 @@ declare global {
       switch (data.type) {
         case 'applyStyle':
           applyStyleVariables(data.payload || {});
-          measureAndReportLayout(data.payload?.targetPage);
+          measureAndReportLayout(data.payload?.targetPage, false, Boolean(data.payload?.scrollToEnd));
           break;
         case 'measure':
           measureAndReportLayout(data.payload?.targetPage);
@@ -669,9 +1087,32 @@ declare global {
         case 'goToPage':
           goToPage(Number(data.payload?.index ?? 0));
           break;
+        case 'goToEnd': {
+          const { vh } = getExactViewport();
+          const maxY = Math.max(0, document.documentElement.scrollHeight - vh);
+          window.scrollTo({ top: maxY, left: 0, behavior: 'auto' });
+          currentPage = Math.max(0, pageCount - 1);
+          reportCurrentLocation();
+          break;
+        }
         case 'goToAnchor':
           goToAnchor(data.payload || {});
           break;
+        case 'clearSelection': {
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sendToKotlin('selection', { active: false, text: '' });
+          break;
+        }
+        case 'chapterEnter': {
+          const wrapper = ensureContentWrapper();
+          const dur = Math.max(120, Math.min(650, Number(data.payload?.durationMs ?? 240)));
+          const anim = data.payload?.forward === false ? 'bfChapterEnterPrev' : 'bfChapterEnterNext';
+          wrapper.style.animation = 'none';
+          void wrapper.offsetWidth;
+          wrapper.style.animation = `${anim} ${dur}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+          break;
+        }
         default:
           break;
       }
@@ -680,7 +1121,6 @@ declare global {
     }
   }
 
-  // Listen on BOTH window (evaluateJavascript fallback) and BookFlowBridge (WebMessageListener JavaScriptReplyProxy)
   window.addEventListener('message', handleIncomingCommand);
   if (window.BookFlowBridge) {
     if (typeof window.BookFlowBridge.addEventListener === 'function') {
@@ -689,6 +1129,50 @@ declare global {
       window.BookFlowBridge.onmessage = handleIncomingCommand;
     }
   }
+
+  // Click interception for Annotation taps and Inline Footnote Popups
+  document.addEventListener('click', (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+
+    const annSpan = target.closest('[data-bf-ann]') as HTMLElement | null;
+    if (annSpan) {
+      const annId = annSpan.getAttribute('data-bf-ann');
+      if (annId) {
+        sendToKotlin('annotationTapped', { id: annId });
+        return;
+      }
+    }
+
+    const link = target.closest('a[href]') as HTMLAnchorElement | null;
+    if (!link) return;
+    const rawHref = link.getAttribute('href') || '';
+    if (!rawHref.startsWith('#')) return;
+    const fragId = rawHref.slice(1);
+    if (!fragId) return;
+    const epubType = (link.getAttribute('epub:type') || link.getAttribute('role') || '').toLowerCase();
+    const linkText = (link.textContent || '').trim();
+    const looksLikeFootnote =
+      epubType.includes('noteref') ||
+      epubType.includes('footnote') ||
+      /^(?:\[\d+\]|\d+|\*+)$/.test(linkText) ||
+      /(?:fn|note|footnote|endnote)/i.test(fragId);
+
+    if (looksLikeFootnote) {
+      const targetNote = document.getElementById(fragId);
+      if (targetNote) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const noteContainer = targetNote.closest('aside, li, p, div') || targetNote;
+        const cleanText = (noteContainer.textContent || '').trim().slice(0, 1200);
+        sendToKotlin('footnoteTapped', {
+          href: rawHref,
+          label: linkText || 'Footnote',
+          inlineHtml: cleanText,
+        });
+      }
+    }
+  });
 
   // Debounced scroll location sync (keeps native scroll / vertical scroll page counters & anchor fresh)
   let scrollSyncTimer: number | null = null;
@@ -706,13 +1190,13 @@ declare global {
             reportCurrentLocation();
           }
         } else if (currentMode === 'VERTICAL_SCROLL') {
-          const next = clampPageIndex(Math.floor((window.scrollY || 0) / vh), pageCount);
+          const next = clampPageIndex(Math.round((window.scrollY || 0) / vh), pageCount);
           if (next !== currentPage) {
             currentPage = next;
-            reportCurrentLocation();
           }
+          reportCurrentLocation();
         }
-      }, 150);
+      }, 120);
     },
     { passive: true }
   );

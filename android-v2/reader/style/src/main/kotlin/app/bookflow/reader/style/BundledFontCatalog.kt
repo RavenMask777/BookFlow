@@ -390,17 +390,21 @@ object ReaderStyleEngine {
     fun buildApplyStylePayload(
         settings: ReaderSettings,
         styleVersion: Int,
-        targetPage: Int? = null
+        targetPage: Int? = null,
+        scrollToEnd: Boolean = false
     ): JSONObject {
         val isEpubDefault = settings.fontId.equals("epub-default", ignoreCase = true)
         val font = BundledFontCatalog.findByIdOrName(settings.fontId)
             ?: BundledFontCatalog.bundledFamilies.first()
+        val resolvedFontCss = settings.customFontFamilyCss?.takeIf { it.isNotBlank() } ?: font.cssStack
         val payload = JSONObject()
         payload.put("styleVersion", styleVersion)
         payload.put("mode", settings.paginationMode.wireName)
+        payload.put("animationSpeedMs", settings.animationSpeedMs.coerceIn(120, 650))
         payload.put("isEpubDefault", isEpubDefault)
         payload.put("usePublisherStyles", settings.usePublisherStyles)
-        payload.put("fontFamilyCss", font.cssStack)
+        payload.put("fontFamilyCss", resolvedFontCss)
+        payload.put("customFontsCss", settings.customFontsCss)
         payload.put("fontSizePx", settings.fontSizePx)
         payload.put("fontScale", settings.fontScale.toDouble())
         payload.put("fontWeight", settings.fontWeight)
@@ -420,13 +424,23 @@ object ReaderStyleEngine {
         payload.put("backgroundColor", settings.customBgHex ?: settings.themeMode.backgroundHex)
         payload.put("textColor", settings.customTextHex ?: settings.themeMode.textHex)
         payload.put("linkColor", settings.customLinkHex ?: settings.themeMode.linkHex)
+        payload.put("isDarkTheme", settings.isDarkTheme)
         payload.put("overridePublisherColors", settings.overridePublisherColors)
         payload.put("hyphenation", settings.hyphenation)
         payload.put("indentFirstLine", settings.indentFirstLine)
         payload.put("trimBlankLines", settings.trimBlankLines)
         payload.put("twoColumnOnWide", settings.twoColumnOnWide)
+        payload.put("bionicReading", settings.bionicReading)
+        payload.put("highlightFirstWord", settings.highlightFirstWord)
+        payload.put("invertImageInDarkMode", settings.invertImageInDarkMode)
+        payload.put("transparentImageBackground", settings.transparentImageBackground)
+        payload.put("annotationsJson", settings.annotationsJson)
+        payload.put("glossaryJson", settings.glossaryJson)
         if (targetPage != null) {
             payload.put("targetPage", targetPage)
+        }
+        if (scrollToEnd) {
+            payload.put("scrollToEnd", true)
         }
         return payload
     }

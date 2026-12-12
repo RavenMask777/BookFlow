@@ -6,18 +6,32 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
+data class BackupImportResult(
+    val books: List<LocalBookRecord>,
+    val bookmarks: List<BookmarkRecord>,
+    val prefs: AppReaderPrefs?,
+    val annotations: List<AnnotationRecord>,
+    val glossary: List<GlossaryRuleRecord>
+)
+
 /**
  * Atomic JSON file-backed repository under app-private filesDir so imported EPUBs,
- * reading progress, bookmarks, daily reading logs, and v1.6.0 preferences survive restarts.
+ * reading progress, bookmarks, annotations, glossary rules, custom fonts/textures,
+ * daily reading logs, and v1.6.0 preferences survive restarts.
  */
 class LibraryRepository(private val rootDir: File) {
 
     private val libraryFile = File(rootDir, "library_v2.json")
     private val prefsFile = File(rootDir, "reader_prefs_v2.json")
     private val bookmarksFile = File(rootDir, "bookmarks_v2.json")
+    private val annotationsFile = File(rootDir, "annotations_v2.json")
+    private val glossaryFile = File(rootDir, "glossary_v2.json")
+
     val booksDir = File(rootDir, "books").apply { mkdirs() }
     val coversDir = File(rootDir, "covers").apply { mkdirs() }
     val corpusDir = File(rootDir, "prototype_corpus").apply { mkdirs() }
+    val fontsDir = File(rootDir, "custom_fonts").apply { mkdirs() }
+    val texturesDir = File(rootDir, "textures").apply { mkdirs() }
 
     fun loadPrefs(): AppReaderPrefs {
         if (!prefsFile.isFile) return AppReaderPrefs()
@@ -74,6 +88,67 @@ class LibraryRepository(private val rootDir: File) {
         writeAtomic(bookmarksFile, arr.toString(2))
     }
 
+    fun loadAnnotations(): List<AnnotationRecord> {
+        if (!annotationsFile.isFile) return emptyList()
+        return runCatching {
+            val arr = JSONArray(annotationsFile.readText())
+            val out = mutableListOf<AnnotationRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                out.add(AnnotationRecord.fromJson(obj))
+            }
+            out.sortedByDescending { it.createdAtMs }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveAnnotations(annotations: List<AnnotationRecord>) {
+        val arr = JSONArray()
+        annotations.forEach { arr.put(it.toJson()) }
+        writeAtomic(annotationsFile, arr.toString(2))
+    }
+
+    fun loadGlossary(): List<GlossaryRuleRecord> {
+        if (!glossaryFile.isFile) return emptyList()
+        return runCatching {
+            val arr = JSONArray(glossaryFile.readText())
+            val out = mutableListOf<GlossaryRuleRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                out.add(GlossaryRuleRecord.fromJson(obj))
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveGlossary(rules: List<GlossaryRuleRecord>) {
+        val arr = JSONArray()
+        rules.forEach { arr.put(it.toJson()) }
+        writeAtomic(glossaryFile, arr.toString(2))
+    }
+
+    fun saveCustomFontFile(fileName: String, bytes: ByteArray): File {
+        fontsDir.mkdirs()
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "custom_font.ttf" }
+        val target = File(fontsDir, "${System.currentTimeMillis()}_$safeName")
+        FileOutputStream(target).use { it.write(bytes) }
+        return target
+    }
+
+    fun deleteCustomFontFile(path: String) {
+        runCatching {
+            val file = File(path)
+            if (file.exists()) file.delete()
+        }
+    }
+
+    fun saveCustomTextureFile(fileName: String, bytes: ByteArray): File {
+        texturesDir.mkdirs()
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "texture.jpg" }
+        val target = File(texturesDir, "bg_${System.currentTimeMillis()}_$safeName")
+        FileOutputStream(target).use { it.write(bytes) }
+        return target
+    }
+
     fun extractCoverIfPresent(session: EpubArchiveSession, bookId: String): String? {
         val href = session.manifest.coverHref ?: return null
         val bytes = session.readEntryBytes(href) ?: return null
@@ -98,7 +173,9 @@ class LibraryRepository(private val rootDir: File) {
     fun exportBackupJson(
         books: List<LocalBookRecord>,
         bookmarks: List<BookmarkRecord>,
-        prefs: AppReaderPrefs
+        prefs: AppReaderPrefs,
+        annotations: List<AnnotationRecord> = emptyList(),
+        glossary: List<GlossaryRuleRecord> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("version", 2)
@@ -121,6 +198,8 @@ class LibraryRepository(private val rootDir: File) {
         }
         root.put("booksProgress", progressArr)
         root.put("bookmarks", JSONArray(bookmarks.map { it.toJson() }))
+        root.put("annotations", JSONArray(annotations.map { it.toJson() }))
+        root.put("glossary", JSONArray(glossary.map { it.toJson() }))
         root.put("prefs", prefs.toJson())
         return root.toString(2)
     }
@@ -130,6 +209,17 @@ class LibraryRepository(private val rootDir: File) {
         currentBooks: List<LocalBookRecord>,
         currentBookmarks: List<BookmarkRecord>
     ): Triple<List<LocalBookRecord>, List<BookmarkRecord>, AppReaderPrefs?> {
+        val full = importFullBackupJson(jsonText, currentBooks, currentBookmarks, emptyList(), emptyList())
+        return Triple(full.books, full.bookmarks, full.prefs)
+    }
+
+    fun importFullBackupJson(
+        jsonText: String,
+        currentBooks: List<LocalBookRecord>,
+        currentBookmarks: List<BookmarkRecord>,
+        currentAnnotations: List<AnnotationRecord>,
+        currentGlossary: List<GlossaryRuleRecord>
+    ): BackupImportResult {
         val root = JSONObject(jsonText)
         val prefs = root.optJSONObject("prefs")?.let { AppReaderPrefs.fromJson(it) }
 
@@ -179,7 +269,35 @@ class LibraryRepository(private val rootDir: File) {
             }
         }
 
-        return Triple(mergedBooks, mergedBookmarks.sortedByDescending { it.createdAtMs }, prefs)
+        val importedAnnArr = root.optJSONArray("annotations")
+        val mergedAnnotations = currentAnnotations.toMutableList()
+        if (importedAnnArr != null) {
+            val existingIds = mergedAnnotations.map { it.id }.toMutableSet()
+            for (i in 0 until importedAnnArr.length()) {
+                val obj = importedAnnArr.optJSONObject(i) ?: continue
+                val ann = AnnotationRecord.fromJson(obj)
+                if (existingIds.add(ann.id)) mergedAnnotations.add(ann)
+            }
+        }
+
+        val importedGlossArr = root.optJSONArray("glossary")
+        val mergedGlossary = currentGlossary.toMutableList()
+        if (importedGlossArr != null) {
+            val existingIds = mergedGlossary.map { it.id }.toMutableSet()
+            for (i in 0 until importedGlossArr.length()) {
+                val obj = importedGlossArr.optJSONObject(i) ?: continue
+                val rule = GlossaryRuleRecord.fromJson(obj)
+                if (existingIds.add(rule.id)) mergedGlossary.add(rule)
+            }
+        }
+
+        return BackupImportResult(
+            books = mergedBooks,
+            bookmarks = mergedBookmarks.sortedByDescending { it.createdAtMs },
+            prefs = prefs,
+            annotations = mergedAnnotations.sortedByDescending { it.createdAtMs },
+            glossary = mergedGlossary
+        )
     }
 
     private fun writeAtomic(target: File, content: String) {

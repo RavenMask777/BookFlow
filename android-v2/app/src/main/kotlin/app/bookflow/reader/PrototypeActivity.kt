@@ -2,15 +2,27 @@ package app.bookflow.reader
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.FrameMetrics
 import android.view.Window
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -44,27 +56,50 @@ import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageHint
+import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.core.model.ReaderSettings
+import app.bookflow.reader.controller.PullDirection
+import app.bookflow.reader.controller.PullStateUpdate
 import app.bookflow.reader.controller.ReaderContainer
 import app.bookflow.reader.controller.ReaderControllerListener
+import app.bookflow.reader.controller.SystemBarPolicy
+import app.bookflow.reader.controller.SystemBarsVisibility
+import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BUILT_IN_CORPUS
+import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.CorpusDescriptor
+import app.bookflow.reader.data.CustomFontRecord
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
+import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.TapZoneChoice
+import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
 import app.bookflow.reader.data.computeOverallPercent
+import app.bookflow.reader.data.inferFontMimeType
+import app.bookflow.reader.data.isValidFontBinary
+import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.style.BundledFontCatalog
 import app.bookflow.reader.ui.AppThemeModal
 import app.bookflow.reader.ui.BookInfoModal
 import app.bookflow.reader.ui.BookshelfScreen
+import app.bookflow.reader.ui.ColorSlotTarget
+import app.bookflow.reader.ui.DictionaryLookupDialog
 import app.bookflow.reader.ui.ErrorDetailDialog
 import app.bookflow.reader.ui.FontLicensesDialog
+import app.bookflow.reader.ui.FootnotePopupModal
+import app.bookflow.reader.ui.GlossaryDrawer
+import app.bookflow.reader.ui.HsvColorPickerDialog
+import app.bookflow.reader.ui.ImageGalleryModal
+import app.bookflow.reader.ui.NoteEditorDialog
+import app.bookflow.reader.ui.QuoteShareModal
 import app.bookflow.reader.ui.ReaderScreen
 import app.bookflow.reader.ui.ReadingCalendarModal
 import app.bookflow.reader.ui.RemoveBookConfirmDialog
@@ -73,11 +108,13 @@ import app.bookflow.reader.ui.TocAndBookmarksDrawer
 import app.bookflow.reader.ui.resolveUiPalette
 import app.bookflow.reader.webview.ReaderWebViewCallbacks
 import app.bookflow.reader.webview.ReaderWebViewOwner
+import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -85,6 +122,25 @@ import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private data class NoteDraftState(
+    val existingId: String? = null,
+    val quoteExact: String,
+    val chapterIndex: Int,
+    val chapterTitle: String,
+    val pageIndex: Int,
+    val elementPath: String = "root",
+    val initialColorHex: String,
+    val initialStyle: HighlightStyle,
+    val initialNote: String = ""
+)
+
+private data class FootnotePopupState(
+    val href: String,
+    val label: String,
+    val bodyText: String
+)
 
 class PrototypeActivity : ComponentActivity() {
 
@@ -99,9 +155,12 @@ class PrototypeActivity : ComponentActivity() {
     private var activeContainer: ReaderContainer? = null
     private var activeArchive: EpubArchiveSession? = null
 
+    private var lastBarVisibility = SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false)
+    private var lastLightStatusIcons = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        configureEdgeToEdgeWindow()
         repository = LibraryRepository(filesDir)
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -119,6 +178,27 @@ class PrototypeActivity : ComponentActivity() {
         }
     }
 
+    private fun configureEdgeToEdgeWindow() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
     private fun currentDisplayRefreshHz(): Float =
         runCatching {
             val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -129,6 +209,152 @@ class PrototypeActivity : ComponentActivity() {
             }
             d?.refreshRate ?: 60f
         }.getOrDefault(60f)
+
+    private fun readBatteryPercent(): Int =
+        runCatching {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
+        }.getOrDefault(100)
+
+    private fun queryDisplayName(uri: Uri, fallback: String): String {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
+    }
+
+    private fun savePngOrImageBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
+        val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "bookflow_image.png" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, cleanName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BookFlow")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+            if (uri != null) {
+                contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
+                cv.clear()
+                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+                contentResolver.update(uri, cv, null, null)
+                return "Pictures/BookFlow/$cleanName"
+            }
+        }
+        val outDir = File(filesDir, "saved_media").apply { mkdirs() }
+        val target = File(outDir, cleanName)
+        FileOutputStream(target).use { it.write(bytes) }
+        return target.absolutePath
+    }
+
+    private fun renderQuoteCardPngBytes(
+        quote: String,
+        bookTitle: String,
+        author: String,
+        chapterTitle: String,
+        bgHex: String,
+        textHex: String,
+        accentHex: String
+    ): ByteArray {
+        val width = 1080
+        val height = 1350
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val bgColor = parseHexColorInt(bgHex, 0xFF10141E.toInt())
+        val fgColor = parseHexColorInt(textHex, 0xFFE2E8F0.toInt())
+        val accColor = parseHexColorInt(accentHex, 0xFF38BDF8.toInt())
+
+        canvas.drawColor(bgColor)
+
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accColor
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(88f, 110f, 180f, 120f, 5f, 5f, accentPaint)
+
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 44f
+        }
+        val bodyWidth = width - 176
+        val displayQuote = "\"${quote.trim().take(520)}\""
+        val quoteLayout = StaticLayout.Builder.obtain(displayQuote, 0, displayQuote.length, quotePaint, bodyWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(14f, 1.15f)
+            .build()
+
+        canvas.save()
+        canvas.translate(88f, 180f)
+        quoteLayout.draw(canvas)
+        canvas.restore()
+
+        val divY = (height - 230f).coerceAtLeast(220f + quoteLayout.height + 40f)
+        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = (accColor and 0x00FFFFFF) or 0x55000000
+            strokeWidth = 2f
+        }
+        canvas.drawLine(88f, divY, (width - 88f), divY, divPaint)
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accColor
+            textSize = 34f
+            isFakeBoldText = true
+        }
+        canvas.drawText(bookTitle.take(42), 88f, divY + 58f, titlePaint)
+
+        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = (fgColor and 0x00FFFFFF) or 0xAA000000.toInt()
+            textSize = 27f
+        }
+        canvas.drawText("$author · $chapterTitle".take(54), 88f, divY + 104f, metaPaint)
+
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 96, out)
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+
+    private fun launchExternalDictionaryLookup(term: String, preferred: PreferredLookupApp): Boolean {
+        val cleaned = term.trim()
+        if (cleaned.isEmpty()) return false
+        val pkg = preferred.packageName
+        if (pkg != null) {
+            val targeted = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, cleaned)
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (targeted.resolveActivity(packageManager) != null) {
+                runCatching { startActivity(targeted); return true }
+            }
+            val processText = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_PROCESS_TEXT, cleaned)
+                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (processText.resolveActivity(packageManager) != null) {
+                runCatching { startActivity(processText); return true }
+            }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, cleaned)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Look up \"$cleaned\"")
+        runCatching { startActivity(chooser); return true }
+        return false
+    }
 
     private fun startFrameMetricsCollector() {
         runCatching {
@@ -150,6 +376,14 @@ class PrototypeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
+        applySystemBars(lastBarVisibility, lastLightStatusIcons)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applySystemBars(lastBarVisibility, lastLightStatusIcons)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -177,14 +411,21 @@ class PrototypeActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun applySystemBars(inReader: Boolean, immersive: Boolean, lightStatusIcons: Boolean) {
+    private fun applySystemBars(visibility: SystemBarsVisibility, lightStatusIcons: Boolean) {
+        lastBarVisibility = visibility
+        lastLightStatusIcons = lightStatusIcons
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (inReader && immersive) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (visibility.hideStatusBar) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
         } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+        if (visibility.hideNavigationBar) {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
         }
         controller.isAppearanceLightStatusBars = lightStatusIcons
         controller.isAppearanceLightNavigationBars = lightStatusIcons
@@ -198,6 +439,8 @@ class PrototypeActivity : ComponentActivity() {
         var prefs by remember { mutableStateOf(repository.loadPrefs()) }
         var books by remember { mutableStateOf(repository.loadBooks()) }
         var bookmarks by remember { mutableStateOf(repository.loadBookmarks()) }
+        var annotations by remember { mutableStateOf(repository.loadAnnotations()) }
+        var glossary by remember { mutableStateOf(repository.loadGlossary()) }
         var activeBook by remember { mutableStateOf<LocalBookRecord?>(null) }
 
         var isImporting by remember { mutableStateOf(false) }
@@ -216,6 +459,16 @@ class PrototypeActivity : ComponentActivity() {
         var fatalErrorText by remember { mutableStateOf<String?>(null) }
         var statusMessage by remember { mutableStateOf<String?>(null) }
 
+        var activeColorPickerTarget by remember { mutableStateOf<ColorSlotTarget?>(null) }
+        var noteDraftState by remember { mutableStateOf<NoteDraftState?>(null) }
+        var showGlossaryDrawer by remember { mutableStateOf(false) }
+        var glossaryPrefill by remember { mutableStateOf("") }
+        var imageGalleryIndex by remember { mutableStateOf<Int?>(null) }
+        var bookImages by remember { mutableStateOf<List<Pair<String, ByteArray?>>>(emptyList()) }
+        var quoteShareText by remember { mutableStateOf<String?>(null) }
+        var activeFootnote by remember { mutableStateOf<FootnotePopupState?>(null) }
+        var lookupTerm by remember { mutableStateOf<String?>(null) }
+
         var currentChapterIdx by remember { mutableIntStateOf(0) }
         var chapterCount by remember { mutableIntStateOf(1) }
         var currentPage by remember { mutableIntStateOf(0) }
@@ -223,6 +476,15 @@ class PrototypeActivity : ComponentActivity() {
         var lastAnchor by remember { mutableStateOf<DurableAnchor?>(null) }
         var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
         var pendingFragment by remember { mutableStateOf<String?>(null) }
+        var pendingEnterAnimForward by remember { mutableStateOf<Boolean?>(null) }
+
+        var selectedText by remember { mutableStateOf("") }
+        var selectionBounds by remember { mutableStateOf<SelectionBounds?>(null) }
+        var pullState by remember { mutableStateOf(PullStateUpdate()) }
+        var edgeHudText by remember { mutableStateOf<String?>(null) }
+        var autoScrollEnabled by remember { mutableStateOf(false) }
+        var autoScrollPaused by remember { mutableStateOf(false) }
+        var batteryPercent by remember { mutableIntStateOf(readBatteryPercent()) }
 
         var searchMatches by remember { mutableStateOf<List<InBookSearchMatch>>(emptyList()) }
         var isSearching by remember { mutableStateOf(false) }
@@ -232,6 +494,7 @@ class PrototypeActivity : ComponentActivity() {
         var isBenchmarkRunning by remember { mutableStateOf(false) }
 
         val uiPalette = remember(prefs.uiTheme) { resolveUiPalette(prefs.uiTheme) }
+        val customFontsCss = remember(prefs.customFonts) { buildCustomFontsCss(prefs.customFonts) }
 
         val uiRefs = remember {
             object {
@@ -245,23 +508,99 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        // Sync system status bar appearance & fullscreen immersion
         val inReader = activeBook != null
-        LaunchedEffect(inReader, prefs.hideNotificationPanel, uiPalette.isLight, prefs.themePresetId, prefs.customBgHex) {
-            val lightIcons = if (inReader) !prefs.isDarkReaderTheme() else uiPalette.isLight
-            applySystemBars(
+        val overlayOpen = chromeVisible ||
+            settingsSheetOpen ||
+            tocDrawerOpen ||
+            showGlossaryDrawer ||
+            imageGalleryIndex != null ||
+            quoteShareText != null ||
+            noteDraftState != null ||
+            activeFootnote != null ||
+            lookupTerm != null ||
+            activeColorPickerTarget != null ||
+            infoModalBook != null ||
+            removeConfirmBook != null ||
+            showFontLicenses ||
+            showAppThemeModal ||
+            showCalendarModal ||
+            fatalErrorText != null
+
+        // Sync dynamic System Bar visibility (Notification Panel + Android Bottom Navigation)
+        LaunchedEffect(
+            inReader,
+            overlayOpen,
+            prefs.hideNotificationPanel,
+            uiPalette.isLight,
+            prefs.themePresetId,
+            prefs.customBgHex,
+            prefs.uiTheme.colors.background
+        ) {
+            val lightIcons = when {
+                !inReader -> uiPalette.isLight
+                chromeVisible || settingsSheetOpen || tocDrawerOpen -> uiPalette.isLight
+                else -> !prefs.isDarkReaderTheme()
+            }
+            val barVis = SystemBarPolicy.computeVisibility(
                 inReader = inReader,
-                immersive = prefs.hideNotificationPanel,
-                lightStatusIcons = lightIcons
+                overlayOpen = overlayOpen,
+                hideNotificationPanel = prefs.hideNotificationPanel
             )
+            applySystemBars(barVis, lightIcons)
         }
 
-        // Auto-clear brief toast status messages inside reader
+        // Poll Battery % periodically inside Reader
+        LaunchedEffect(inReader) {
+            if (!inReader) return@LaunchedEffect
+            while (true) {
+                batteryPercent = readBatteryPercent()
+                delay(60_000L)
+            }
+        }
+
+        // Auto-clear brief toast & HUD messages
         LaunchedEffect(statusMessage) {
             if (statusMessage != null) {
                 delay(2800L)
                 statusMessage = null
             }
+        }
+        LaunchedEffect(edgeHudText) {
+            if (edgeHudText != null) {
+                delay(1200L)
+                edgeHudText = null
+            }
+        }
+
+        fun buildEngineSettingsForChapter(
+            p: AppReaderPrefs,
+            bookId: String?,
+            chapterIndex: Int
+        ): ReaderSettings {
+            val annArr = JSONArray()
+            if (bookId != null) {
+                annotations
+                    .filter { it.bookId == bookId && it.chapterIndex == chapterIndex }
+                    .forEach { annArr.put(it.toRuntimeJson()) }
+            }
+            val glossArr = JSONArray()
+            glossary
+                .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+                .forEach { rule ->
+                    glossArr.put(
+                        JSONObject()
+                            .put("id", rule.id)
+                            .put("originalTerm", rule.originalTerm)
+                            .put("replacementTerm", rule.replacementTerm)
+                            .put("caseSensitive", rule.caseSensitive)
+                            .put("enabled", rule.enabled)
+                    )
+                }
+            return p.toEngineSettings(
+                customFontsCss = buildCustomFontsCss(p.customFonts),
+                annotationsJson = annArr.toString(),
+                glossaryJson = glossArr.toString()
+            )
         }
 
         fun applyWindowBrightness(fraction: Float) {
@@ -284,20 +623,27 @@ class PrototypeActivity : ComponentActivity() {
             debounceMs: Long = 0L
         ) {
             persistPrefs(next)
-            if (activeBook == null) return
+            val book = activeBook ?: return
             styleVersion += 1
             val ver = styleVersion
-            val engineSettings = next.toEngineSettings()
+            val engineSettings = buildEngineSettingsForChapter(next, book.id, currentChapterIdx)
             val targetPage = if (!preserveAnchor) currentPage else null
             uiRefs.styleDebounceJob?.cancel()
             if (debounceMs <= 0L) {
-                uiRefs.owner?.applyStyle(engineSettings, ver, targetPage)
+                uiRefs.owner?.applyStyle(engineSettings, ver, targetPage, scrollToEnd = false)
             } else {
                 uiRefs.styleDebounceJob = scope.launch {
                     delay(debounceMs)
-                    uiRefs.owner?.applyStyle(engineSettings, ver, targetPage)
+                    uiRefs.owner?.applyStyle(engineSettings, ver, targetPage, scrollToEnd = false)
                 }
             }
+        }
+
+        fun reapplyCurrentChapterDecorations() {
+            val book = activeBook ?: return
+            styleVersion += 1
+            val engineSettings = buildEngineSettingsForChapter(prefs, book.id, currentChapterIdx)
+            uiRefs.owner?.applyStyle(engineSettings, styleVersion, currentPage, scrollToEnd = false)
         }
 
         fun syncActiveBookProgress(persistToDisk: Boolean = false) {
@@ -322,14 +668,20 @@ class PrototypeActivity : ComponentActivity() {
             idx: Int,
             startAtLastPage: Boolean = false,
             fragment: String? = null,
-            explicitTargetPage: Int? = null
+            explicitTargetPage: Int? = null,
+            playEnterAnim: Boolean = true,
+            forwardEnter: Boolean = !startAtLastPage
         ) {
             val archive = activeArchive ?: return
             val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
             currentChapterIdx = clamped
             lastAnchor = null
+            selectedText = ""
+            selectionBounds = null
+            pullState = PullStateUpdate()
             pendingFragment = fragment?.ifBlank { null }
             pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
+            pendingEnterAnimForward = if (playEnterAnim) forwardEnter else null
             uiRefs.owner?.loadChapter(clamped)
             syncActiveBookProgress(persistToDisk = true)
         }
@@ -341,9 +693,16 @@ class PrototypeActivity : ComponentActivity() {
 
             if (mode == PaginationMode.VERTICAL_SCROLL) {
                 val wv = owner.webView ?: return
-                val dy = if (forward) (wv.height * 0.85f).toInt() else -(wv.height * 0.85f).toInt()
-                wv.scrollBy(0, dy)
-                perfRecorder.markPageTurnVisible()
+                val dir = if (forward) 1 else -1
+                if (wv.canScrollVertically(dir)) {
+                    val dy = (wv.height * 0.85f).toInt() * dir
+                    wv.scrollBy(0, dy)
+                    perfRecorder.markPageTurnVisible()
+                } else if (forward && currentChapterIdx + 1 < chapterCount) {
+                    navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                } else if (!forward && currentChapterIdx > 0) {
+                    navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                }
                 return
             }
 
@@ -363,7 +722,7 @@ class PrototypeActivity : ComponentActivity() {
                     }
                     syncActiveBookProgress(persistToDisk = false)
                 } else if (currentChapterIdx + 1 < chapterCount) {
-                    navigateChapter(currentChapterIdx + 1, startAtLastPage = false)
+                    navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
                 }
             } else {
                 if (currentPage > 0) {
@@ -381,7 +740,48 @@ class PrototypeActivity : ComponentActivity() {
                     }
                     syncActiveBookProgress(persistToDisk = false)
                 } else if (currentChapterIdx > 0) {
-                    navigateChapter(currentChapterIdx - 1, startAtLastPage = true)
+                    navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                }
+            }
+        }
+
+        // Auto-Scroll loop inside Reader
+        LaunchedEffect(autoScrollEnabled, autoScrollPaused, overlayOpen, prefs.autoScrollSpeed, prefs.paginationMode, activeBook?.id) {
+            if (!inReader || !autoScrollEnabled || autoScrollPaused || overlayOpen) return@LaunchedEffect
+            if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) {
+                var accum = 0f
+                val density = resources.displayMetrics.density
+                while (true) {
+                    delay(16L)
+                    val wv = uiRefs.owner?.webView ?: continue
+                    if (wv.canScrollVertically(1)) {
+                        accum += (0.55f + prefs.autoScrollSpeed * 0.42f) * density
+                        val px = accum.toInt()
+                        if (px >= 1) {
+                            accum -= px
+                            wv.scrollBy(0, px)
+                        }
+                    } else if (currentChapterIdx + 1 < chapterCount) {
+                        delay(700L)
+                        navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                        delay(600L)
+                    } else {
+                        autoScrollEnabled = false
+                        statusMessage = "Reached end of book"
+                        break
+                    }
+                }
+            } else {
+                val intervalMs = (13_000L - prefs.autoScrollSpeed * 1_050L).coerceAtLeast(2_200L)
+                while (true) {
+                    delay(intervalMs)
+                    if (currentPage + 1 < totalPages || currentChapterIdx + 1 < chapterCount) {
+                        turnPage(forward = true)
+                    } else {
+                        autoScrollEnabled = false
+                        statusMessage = "Reached end of book"
+                        break
+                    }
                 }
             }
         }
@@ -418,6 +818,8 @@ class PrototypeActivity : ComponentActivity() {
         fun openBookRecord(record: LocalBookRecord) {
             uiRefs.benchJob?.cancel()
             isBenchmarkRunning = false
+            autoScrollEnabled = false
+            autoScrollPaused = false
             uiRefs.openBookJob?.cancel()
             uiRefs.openBookJob = scope.launch {
                 runCatching {
@@ -442,6 +844,13 @@ class PrototypeActivity : ComponentActivity() {
                     chromeVisible = false
                     settingsSheetOpen = false
                     tocDrawerOpen = false
+                    showGlossaryDrawer = false
+                    imageGalleryIndex = null
+                    quoteShareText = null
+                    noteDraftState = null
+                    selectedText = ""
+                    selectionBounds = null
+                    pullState = PullStateUpdate()
                     searchMatches = emptyList()
 
                     val nextBooks = (listOf(updatedRecord) + books.filterNot { it.id == updatedRecord.id })
@@ -455,12 +864,12 @@ class PrototypeActivity : ComponentActivity() {
                     totalPages = updatedRecord.lastTotalPagesInChapter.coerceAtLeast(1)
                     lastAnchor = null
                     pendingFragment = null
+                    pendingEnterAnimForward = null
                     pendingTargetPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
                     perfRecorder.reset()
 
-                    // AndroidView attaches WebViewOwner asynchronously when ReaderScreen mounts; wait briefly if needed
                     var waitCycles = 0
-                    while (uiRefs.owner == null && waitCycles < 30) {
+                    while (uiRefs.owner == null && waitCycles < 120) {
                         delay(16L)
                         waitCycles++
                     }
@@ -470,6 +879,15 @@ class PrototypeActivity : ComponentActivity() {
                     activeArchive = loaded
                     previousArchive?.close()
                     owner?.loadChapter(targetCh)
+
+                    // Extract thumbnail preview bytes asynchronously for Images tab & Gallery
+                    launch(dispatchers.io) {
+                        val imgs = loaded.listImagePaths().take(60).mapNotNull { imgPath ->
+                            val bytes = loaded.readEntryBytes(imgPath)
+                            if (bytes != null && bytes.size <= 3 * 1024 * 1024) imgPath to bytes else null
+                        }
+                        bookImages = imgs
+                    }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
                     fatalErrorText = err.stackTraceToString().take(2000)
@@ -480,10 +898,22 @@ class PrototypeActivity : ComponentActivity() {
         fun closeReaderToBookshelf() {
             uiRefs.benchJob?.cancel()
             isBenchmarkRunning = false
+            autoScrollEnabled = false
+            autoScrollPaused = false
             syncActiveBookProgress(persistToDisk = true)
             chromeVisible = false
             settingsSheetOpen = false
             tocDrawerOpen = false
+            showGlossaryDrawer = false
+            imageGalleryIndex = null
+            quoteShareText = null
+            noteDraftState = null
+            activeFootnote = null
+            lookupTerm = null
+            selectedText = ""
+            selectionBounds = null
+            pullState = PullStateUpdate()
+            bookImages = emptyList()
             searchMatches = emptyList()
             applyWindowBrightness(-1f)
             activeBook = null
@@ -644,6 +1074,82 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
+        val customFontLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                runCatching {
+                    val fileName = queryDisplayName(uri, "CustomFont.ttf")
+                    val bytes = withContext(dispatchers.io) {
+                        contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Unable to read font file")
+                    }
+                    if (!isValidFontBinary(bytes)) {
+                        statusMessage = "Unsupported font format (select .ttf, .otf, .woff, or .woff2)"
+                        return@runCatching
+                    }
+                    val savedFile = withContext(dispatchers.io) {
+                        repository.saveCustomFontFile(fileName, bytes)
+                    }
+                    val mime = inferFontMimeType(fileName, bytes)
+                    val cleanLabel = fileName.substringBeforeLast('.')
+                        .replace(Regex("[_-]+"), " ")
+                        .trim()
+                        .ifBlank { "Custom Font" }
+                        .take(36)
+                    val fontId = "cfont-${System.currentTimeMillis()}"
+                    val newRecord = CustomFontRecord(
+                        id = fontId,
+                        name = cleanLabel,
+                        fileName = fileName,
+                        localPath = savedFile.absolutePath,
+                        mimeType = mime,
+                        addedAtMs = System.currentTimeMillis()
+                    )
+                    updateAndApplyPrefs(
+                        prefs.copy(
+                            customFonts = prefs.customFonts + newRecord,
+                            fontId = fontId,
+                            usePublisherStyles = false
+                        ),
+                        preserveAnchor = true,
+                        debounceMs = 0L
+                    )
+                    statusMessage = "Imported font: $cleanLabel"
+                }.onFailure { err ->
+                    statusMessage = "Font import failed: ${err.message}"
+                }
+            }
+        }
+
+        val customTextureLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                runCatching {
+                    val fileName = queryDisplayName(uri, "texture.jpg")
+                    val bytes = withContext(dispatchers.io) {
+                        contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Unable to read image")
+                    }
+                    val savedFile = withContext(dispatchers.io) {
+                        repository.saveCustomTextureFile(fileName, bytes)
+                    }
+                    persistPrefs(
+                        prefs.copy(
+                            backgroundTexture = BackgroundTexturePreset.CUSTOM,
+                            customTextureImagePath = savedFile.absolutePath
+                        )
+                    )
+                    statusMessage = "Custom texture applied"
+                }.onFailure { err ->
+                    statusMessage = "Texture import failed: ${err.message}"
+                }
+            }
+        }
+
         val exportBackupLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/json")
         ) { uri: Uri? ->
@@ -651,7 +1157,7 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch {
                 runCatching {
                     val json = withContext(dispatchers.io) {
-                        repository.exportBackupJson(books, bookmarks, prefs)
+                        repository.exportBackupJson(books, bookmarks, prefs, annotations, glossary)
                     }
                     withContext(dispatchers.io) {
                         contentResolver.openOutputStream(uri)?.use { out ->
@@ -675,17 +1181,21 @@ class PrototypeActivity : ComponentActivity() {
                         contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                             ?: error("Unable to read backup file")
                     }
-                    val (mergedBooks, mergedBookmarks, mergedPrefs) = withContext(dispatchers.io) {
-                        repository.importBackupJson(raw, books, bookmarks)
+                    val imported = withContext(dispatchers.io) {
+                        repository.importFullBackupJson(raw, books, bookmarks, annotations, glossary)
                     }
-                    books = mergedBooks
-                    bookmarks = mergedBookmarks
-                    if (mergedPrefs != null) {
-                        persistPrefs(mergedPrefs)
+                    books = imported.books
+                    bookmarks = imported.bookmarks
+                    annotations = imported.annotations
+                    glossary = imported.glossary
+                    if (imported.prefs != null) {
+                        persistPrefs(imported.prefs)
                     }
                     withContext(dispatchers.io) {
-                        repository.saveBooks(mergedBooks)
-                        repository.saveBookmarks(mergedBookmarks)
+                        repository.saveBooks(imported.books)
+                        repository.saveBookmarks(imported.bookmarks)
+                        repository.saveAnnotations(imported.annotations)
+                        repository.saveGlossary(imported.glossary)
                     }
                     Toast.makeText(this@PrototypeActivity, "Backup restored cleanly", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
@@ -711,7 +1221,7 @@ class PrototypeActivity : ComponentActivity() {
                             .replace(wsCollapse, " ")
                             .trim()
                         val plainLower = plain.lowercase()
-                        var idx = plainLower.indexOf(qLower)
+                        val idx = plainLower.indexOf(qLower)
                         if (idx >= 0) {
                             var count = 0
                             var scan = idx
@@ -743,7 +1253,6 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        // Check previous crash logs once on start
         LaunchedEffect(Unit) {
             val crashFile = File(filesDir, "last_crash.txt")
             if (crashFile.exists()) {
@@ -752,7 +1261,6 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        // Track reading time per 5 seconds while inside an active book
         LaunchedEffect(activeBook?.id) {
             val currentId = activeBook?.id ?: return@LaunchedEffect
             var ticks = 0
@@ -776,7 +1284,6 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        // Poll telemetry HUD at 4 Hz only when developer mode is enabled inside Reader
         DisposableEffect(inReader, prefs.developerBenchmarkMode) {
             val job = if (inReader && prefs.developerBenchmarkMode) {
                 scope.launch {
@@ -807,12 +1314,17 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         BackHandler(
-            enabled = fatalErrorText != null || removeConfirmBook != null || infoModalBook != null ||
-                showAppThemeModal || showCalendarModal || showFontLicenses ||
-                tocDrawerOpen || settingsSheetOpen || chromeVisible || activeBook != null
+            enabled = overlayOpen || activeBook != null
         ) {
             when {
                 fatalErrorText != null -> fatalErrorText = null
+                activeColorPickerTarget != null -> activeColorPickerTarget = null
+                activeFootnote != null -> activeFootnote = null
+                lookupTerm != null -> lookupTerm = null
+                noteDraftState != null -> noteDraftState = null
+                quoteShareText != null -> quoteShareText = null
+                imageGalleryIndex != null -> imageGalleryIndex = null
+                showGlossaryDrawer -> showGlossaryDrawer = false
                 removeConfirmBook != null -> removeConfirmBook = null
                 infoModalBook != null -> infoModalBook = null
                 showFontLicenses -> showFontLicenses = false
@@ -882,12 +1394,18 @@ class PrototypeActivity : ComponentActivity() {
                         currentPage = currentPage,
                         totalPages = totalPages,
                         overallPercent = overallPct,
+                        batteryPercent = batteryPercent,
                         isCurrentPageBookmarked = bookmarkedHere,
                         chromeVisible = chromeVisible,
                         settingsSheetOpen = settingsSheetOpen,
                         settingsTab = settingsTab,
                         tocDrawerOpen = tocDrawerOpen,
-                        tocDrawerTab = tocDrawerTab,
+                        autoScrollEnabled = autoScrollEnabled,
+                        autoScrollPaused = autoScrollPaused,
+                        pullState = pullState,
+                        edgeHudText = edgeHudText,
+                        selectedText = selectedText,
+                        selectionBounds = selectionBounds,
                         searchMatches = searchMatches,
                         isSearching = isSearching,
                         metricsSnap = metricsSnap,
@@ -900,7 +1418,10 @@ class PrototypeActivity : ComponentActivity() {
                                     val callbacks = object : ReaderWebViewCallbacks {
                                         override fun onDocumentReady(sessionId: String) {
                                             styleVersion += 1
-                                            uiRefs.owner?.applyStyle(prefs.toEngineSettings(), styleVersion, pendingTargetPage)
+                                            val bookId = activeBook?.id
+                                            val engineSettings = buildEngineSettingsForChapter(prefs, bookId, currentChapterIdx)
+                                            val goEnd = pendingTargetPage == Int.MAX_VALUE
+                                            uiRefs.owner?.applyStyle(engineSettings, styleVersion, pendingTargetPage, scrollToEnd = goEnd)
                                         }
 
                                         override fun onLayoutMeasured(
@@ -938,6 +1459,13 @@ class PrototypeActivity : ComponentActivity() {
                                             } else if (lastAnchor != null && !hadPendingTarget) {
                                                 owner?.goToAnchor(lastAnchor!!)
                                             }
+
+                                            val enterDir = pendingEnterAnimForward
+                                            pendingEnterAnimForward = null
+                                            if (enterDir != null && owner != null && prefs.transitionMode != PageTransitionMode.INSTANT) {
+                                                owner.triggerChapterReveal(enterDir, prefs.animationSpeedMs)
+                                            }
+
                                             syncActiveBookProgress(persistToDisk = false)
                                             uiRefs.lastSeenPerfRevision = perfRecorder.revision
                                             metricsSnap = perfRecorder.snapshot()
@@ -959,8 +1487,52 @@ class PrototypeActivity : ComponentActivity() {
                                         override fun onSelectionChanged(
                                             sessionId: String,
                                             active: Boolean,
-                                            selectedText: String
-                                        ) = Unit
+                                            selectedText: String,
+                                            bounds: SelectionBounds?
+                                        ) {
+                                            val cleaned = if (active) selectedText.trim() else ""
+                                            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+                                            val vhDp = ((uiRefs.owner?.webView?.height ?: 1400).toFloat() / density).coerceAtLeast(200f)
+                                            val normBounds = bounds?.let {
+                                                SelectionBounds(
+                                                    left = it.left,
+                                                    top = (it.top / vhDp).coerceIn(0f, 1f),
+                                                    right = it.right,
+                                                    bottom = (it.bottom / vhDp).coerceIn(0f, 1f)
+                                                )
+                                            }
+                                            selectedTextStateUpdate(cleaned, normBounds) { t, b ->
+                                                selectedText = t
+                                                selectionBounds = b
+                                            }
+                                        }
+
+                                        override fun onAnnotationTapped(annotationId: String) {
+                                            val match = annotations.firstOrNull { it.id == annotationId } ?: return
+                                            noteDraftState = NoteDraftState(
+                                                existingId = match.id,
+                                                quoteExact = match.quoteExact,
+                                                chapterIndex = match.chapterIndex,
+                                                chapterTitle = match.chapterTitle,
+                                                pageIndex = match.pageIndex,
+                                                elementPath = match.elementPath,
+                                                initialColorHex = match.colorHex,
+                                                initialStyle = match.style,
+                                                initialNote = match.note
+                                            )
+                                        }
+
+                                        override fun onFootnoteLinkTapped(
+                                            href: String,
+                                            label: String,
+                                            inlineFootnoteHtml: String?
+                                        ) {
+                                            activeFootnote = FootnotePopupState(
+                                                href = href,
+                                                label = label,
+                                                bodyText = inlineFootnoteHtml.orEmpty()
+                                            )
+                                        }
 
                                         override fun onInternalLinkTapped(href: String) {
                                             val archive = activeArchive ?: return
@@ -1039,12 +1611,12 @@ class PrototypeActivity : ComponentActivity() {
                                                     TapZoneChoice.TOGGLE_CHROME -> chromeVisible = !chromeVisible
                                                     TapZoneChoice.NEXT_CHAPTER -> {
                                                         if (currentChapterIdx + 1 < chapterCount) {
-                                                            navigateChapter(currentChapterIdx + 1)
+                                                            navigateChapter(currentChapterIdx + 1, playEnterAnim = true, forwardEnter = true)
                                                         }
                                                     }
                                                     TapZoneChoice.PREV_CHAPTER -> {
                                                         if (currentChapterIdx > 0) {
-                                                            navigateChapter(currentChapterIdx - 1, startAtLastPage = true)
+                                                            navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
                                                         }
                                                     }
                                                     TapZoneChoice.BOOKMARKS -> toggleBookmarkAtCurrentPosition()
@@ -1064,18 +1636,54 @@ class PrototypeActivity : ComponentActivity() {
                                             override fun onBrightnessGesture(newBrightness: Float) {
                                                 prefs = prefs.copy(brightnessFraction = newBrightness)
                                                 applyWindowBrightness(newBrightness)
+                                                edgeHudText = "Brightness ${(newBrightness * 100f).roundToInt()}%"
                                             }
 
                                             override fun onFontSizeGesture(newFontSizePx: Int) {
+                                                edgeHudText = "Font Size $newFontSizePx px"
                                                 if (newFontSizePx != prefs.fontSizePx) {
                                                     updateAndApplyPrefs(prefs.copy(fontSizePx = newFontSizePx), true, 0L)
                                                 }
                                             }
 
+                                            override fun onVerticalPullChanged(pull: PullStateUpdate) {
+                                                pullState = pull
+                                            }
+
+                                            override fun onVerticalPullTriggered(direction: PullDirection) {
+                                                if (direction == PullDirection.NEXT && currentChapterIdx + 1 < chapterCount) {
+                                                    navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                                                } else if (direction == PullDirection.PREV && currentChapterIdx > 0) {
+                                                    navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                                                }
+                                            }
+
+                                            override fun canInteractiveTurnWithinChapter(forward: Boolean): Boolean {
+                                                if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) return false
+                                                return if (forward) currentPage + 1 < totalPages else currentPage > 0
+                                            }
+
+                                            override fun commitPageForDrag(forward: Boolean) {
+                                                val target = if (forward) (currentPage + 1) else (currentPage - 1)
+                                                val clamped = target.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                                                currentPage = clamped
+                                                when (prefs.paginationMode) {
+                                                    PaginationMode.PROTO_A_NATIVE_SCROLL ->
+                                                        uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
+                                                    PaginationMode.PROTO_A_JS_SCROLL,
+                                                    PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+                                                        owner.goToPageJs(clamped)
+                                                    PaginationMode.VERTICAL_SCROLL -> Unit
+                                                }
+                                                syncActiveBookProgress(persistToDisk = false)
+                                            }
+
                                             override fun isSelectionActive(): Boolean = owner.isSelectionActive
-                                            override fun isOverlayOpen(): Boolean =
-                                                chromeVisible || settingsSheetOpen || tocDrawerOpen || infoModalBook != null || showFontLicenses
+                                            override fun isOverlayOpen(): Boolean = overlayOpen
                                             override fun currentPaginationMode(): PaginationMode = prefs.paginationMode
+                                            override fun currentTransitionMode(): PageTransitionMode = prefs.transitionMode
+                                            override fun currentAnimationSpeedMs(): Int = prefs.animationSpeedMs
+                                            override fun currentReaderBgColorInt(): Int = parseHexColorInt(prefs.effectiveBgHex())
                                             override fun currentBrightness(): Float = prefs.brightnessFraction
                                             override fun currentFontSizePx(): Int = prefs.fontSizePx
                                             override fun isLeftEdgeBrightnessEnabled(): Boolean = prefs.leftEdgeBrightness
@@ -1095,7 +1703,6 @@ class PrototypeActivity : ComponentActivity() {
                             )
                         },
                         onBackToLibrary = { closeReaderToBookshelf() },
-                        onToggleChrome = { chromeVisible = !chromeVisible },
                         onOpenSettings = { tab ->
                             settingsTab = tab
                             settingsSheetOpen = true
@@ -1107,12 +1714,25 @@ class PrototypeActivity : ComponentActivity() {
                             tocDrawerOpen = true
                             chromeVisible = false
                         },
+                        onOpenGlossary = {
+                            glossaryPrefill = ""
+                            showGlossaryDrawer = true
+                            chromeVisible = false
+                        },
+                        onOpenImageGallery = {
+                            imageGalleryIndex = 0
+                            chromeVisible = false
+                        },
                         onToggleBookmark = { toggleBookmarkAtCurrentPosition() },
                         onPrevChapter = {
-                            if (currentChapterIdx > 0) navigateChapter(currentChapterIdx - 1)
+                            if (currentChapterIdx > 0) {
+                                navigateChapter(currentChapterIdx - 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = false)
+                            }
                         },
                         onNextChapter = {
-                            if (currentChapterIdx + 1 < chapterCount) navigateChapter(currentChapterIdx + 1)
+                            if (currentChapterIdx + 1 < chapterCount) {
+                                navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                            }
                         },
                         onJumpToChapter = { chIdx, frag ->
                             navigateChapter(chIdx, startAtLastPage = false, fragment = frag)
@@ -1123,6 +1743,123 @@ class PrototypeActivity : ComponentActivity() {
                         onOpenFontLicenses = { showFontLicenses = true },
                         onUpdatePrefs = { next, preserve, debounce ->
                             updateAndApplyPrefs(next, preserve, debounce)
+                        },
+                        onToggleAutoScroll = { enabled ->
+                            autoScrollEnabled = enabled
+                            autoScrollPaused = false
+                            if (enabled) chromeVisible = false
+                        },
+                        onToggleAutoScrollPaused = { autoScrollPaused = !autoScrollPaused },
+                        onImportCustomFontClick = {
+                            customFontLauncher.launch(arrayOf("*/*"))
+                        },
+                        onDeleteCustomFont = { fontId ->
+                            val victim = prefs.customFonts.firstOrNull { it.id == fontId }
+                            if (victim != null) {
+                                scope.launch(dispatchers.io) {
+                                    repository.deleteCustomFontFile(victim.localPath)
+                                }
+                                val nextFonts = prefs.customFonts.filterNot { it.id == fontId }
+                                val nextFontId = if (prefs.fontId == fontId) "epub-default" else prefs.fontId
+                                updateAndApplyPrefs(
+                                    prefs.copy(customFonts = nextFonts, fontId = nextFontId),
+                                    preserveAnchor = true,
+                                    debounceMs = 0L
+                                )
+                            }
+                        },
+                        onPickCustomTextureClick = {
+                            customTextureLauncher.launch(arrayOf("image/*"))
+                        },
+                        onOpenColorPicker = { target ->
+                            activeColorPickerTarget = target
+                        },
+                        onQuickHighlightSelection = { hex ->
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                val newAnn = AnnotationRecord(
+                                    id = "ann-${System.currentTimeMillis()}",
+                                    bookId = bookOpen.id,
+                                    chapterIndex = currentChapterIdx,
+                                    chapterTitle = chapterTitle,
+                                    pageIndex = currentPage,
+                                    quoteExact = quote,
+                                    elementPath = lastAnchor?.elementPath ?: "root",
+                                    colorHex = hex,
+                                    style = prefs.defaultHighlightStyle,
+                                    note = "",
+                                    createdAtMs = System.currentTimeMillis()
+                                )
+                                val nextList = listOf(newAnn) + annotations
+                                annotations = nextList
+                                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                                reapplyCurrentChapterDecorations()
+                                statusMessage = "Highlighted"
+                            }
+                        },
+                        onAddNoteSelection = {
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                noteDraftState = NoteDraftState(
+                                    quoteExact = quote,
+                                    chapterIndex = currentChapterIdx,
+                                    chapterTitle = chapterTitle,
+                                    pageIndex = currentPage,
+                                    elementPath = lastAnchor?.elementPath ?: "root",
+                                    initialColorHex = prefs.defaultHighlightColorHex,
+                                    initialStyle = prefs.defaultHighlightStyle
+                                )
+                                uiRefs.owner?.clearSelection()
+                                selectedText = ""
+                                selectionBounds = null
+                            }
+                        },
+                        onCopySelection = {
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("BookFlow Selection", quote))
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                                statusMessage = "Copied to clipboard"
+                            }
+                        },
+                        onLookupSelection = {
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                lookupTerm = quote.take(80)
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                            }
+                        },
+                        onAddGlossarySelection = {
+                            val quote = selectedText.trim().take(64)
+                            if (quote.isNotBlank()) {
+                                glossaryPrefill = quote
+                                showGlossaryDrawer = true
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                            }
+                        },
+                        onShareQuoteSelection = {
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                quoteShareText = quote
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                            }
+                        },
+                        onClearSelection = {
+                            selectedText = ""
+                            selectionBounds = null
+                            uiRefs.owner?.clearSelection()
                         },
                         onRunBenchmark = {
                             isBenchmarkRunning = true
@@ -1164,12 +1901,17 @@ class PrototypeActivity : ComponentActivity() {
                         val bookBookmarks = remember(bookmarks, bookOpen.id) {
                             bookmarks.filter { it.bookId == bookOpen.id }
                         }
+                        val bookAnnotations = remember(annotations, bookOpen.id) {
+                            annotations.filter { it.bookId == bookOpen.id }
+                        }
                         TocAndBookmarksDrawer(
                             bookTitle = bookOpen.title,
                             toc = activeArchive?.manifest?.toc.orEmpty(),
                             spine = activeArchive?.manifest?.spine.orEmpty(),
                             currentChapterIndex = currentChapterIdx,
                             bookmarks = bookBookmarks,
+                            annotations = bookAnnotations,
+                            bookImages = bookImages,
                             palette = uiPalette,
                             initialTab = tocDrawerTab,
                             onSelectTocHref = { href ->
@@ -1200,7 +1942,281 @@ class PrototypeActivity : ComponentActivity() {
                                 bookmarks = nextList
                                 scope.launch(dispatchers.io) { repository.saveBookmarks(nextList) }
                             },
+                            onSelectAnnotation = { ann ->
+                                navigateChapter(ann.chapterIndex, startAtLastPage = false, explicitTargetPage = ann.pageIndex)
+                            },
+                            onEditAnnotation = { ann ->
+                                tocDrawerOpen = false
+                                noteDraftState = NoteDraftState(
+                                    existingId = ann.id,
+                                    quoteExact = ann.quoteExact,
+                                    chapterIndex = ann.chapterIndex,
+                                    chapterTitle = ann.chapterTitle,
+                                    pageIndex = ann.pageIndex,
+                                    elementPath = ann.elementPath,
+                                    initialColorHex = ann.colorHex,
+                                    initialStyle = ann.style,
+                                    initialNote = ann.note
+                                )
+                            },
+                            onDeleteAnnotation = { annId ->
+                                val nextList = annotations.filterNot { it.id == annId }
+                                annotations = nextList
+                                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onOpenImageGallery = { imgIdx ->
+                                imageGalleryIndex = imgIdx
+                            },
                             onDismiss = { tocDrawerOpen = false }
+                        )
+                    }
+
+                    if (showGlossaryDrawer) {
+                        GlossaryDrawer(
+                            bookId = bookOpen.id,
+                            prefillOriginal = glossaryPrefill,
+                            rules = glossary,
+                            palette = uiPalette,
+                            onAddRule = { orig, repl, caseSens, isGlobal ->
+                                val rule = GlossaryRuleRecord(
+                                    id = "gl-${System.currentTimeMillis()}",
+                                    bookId = if (isGlobal) null else bookOpen.id,
+                                    originalTerm = orig,
+                                    replacementTerm = repl,
+                                    caseSensitive = caseSens,
+                                    enabled = true
+                                )
+                                val next = listOf(rule) + glossary
+                                glossary = next
+                                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onToggleRule = { ruleId ->
+                                val next = glossary.map {
+                                    if (it.id == ruleId) it.copy(enabled = !it.enabled) else it
+                                }
+                                glossary = next
+                                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onDeleteRule = { ruleId ->
+                                val next = glossary.filterNot { it.id == ruleId }
+                                glossary = next
+                                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onDismiss = { showGlossaryDrawer = false }
+                        )
+                    }
+
+                    imageGalleryIndex?.let { startIdx ->
+                        ImageGalleryModal(
+                            images = bookImages,
+                            initialIndex = startIdx,
+                            palette = uiPalette,
+                            onSaveImage = { fileName, bytes ->
+                                scope.launch {
+                                    runCatching {
+                                        val ext = fileName.substringAfterLast('.', "png").lowercase()
+                                        val mime = when (ext) {
+                                            "jpg", "jpeg" -> "image/jpeg"
+                                            "webp" -> "image/webp"
+                                            else -> "image/png"
+                                        }
+                                        val saved = withContext(dispatchers.io) {
+                                            savePngOrImageBytes(fileName, mime, bytes)
+                                        }
+                                        statusMessage = "Saved to $saved"
+                                    }.onFailure { err ->
+                                        statusMessage = "Save failed: ${err.message}"
+                                    }
+                                }
+                            },
+                            onDismiss = { imageGalleryIndex = null }
+                        )
+                    }
+
+                    quoteShareText?.let { quote ->
+                        QuoteShareModal(
+                            quote = quote,
+                            bookTitle = bookOpen.title,
+                            author = bookOpen.author,
+                            chapterTitle = chapterTitle,
+                            bgHex = prefs.effectiveBgHex(),
+                            textHex = prefs.effectiveTextHex(),
+                            accentHex = prefs.effectiveLinkHex(),
+                            palette = uiPalette,
+                            onSaveQuoteCard = {
+                                scope.launch {
+                                    runCatching {
+                                        val png = withContext(dispatchers.io) {
+                                            renderQuoteCardPngBytes(
+                                                quote = quote,
+                                                bookTitle = bookOpen.title,
+                                                author = bookOpen.author,
+                                                chapterTitle = chapterTitle,
+                                                bgHex = prefs.effectiveBgHex(),
+                                                textHex = prefs.effectiveTextHex(),
+                                                accentHex = prefs.effectiveLinkHex()
+                                            )
+                                        }
+                                        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                                        val saved = withContext(dispatchers.io) {
+                                            savePngOrImageBytes("BookFlow_Quote_$stamp.png", "image/png", png)
+                                        }
+                                        quoteShareText = null
+                                        statusMessage = "Saved quote card to $saved"
+                                    }.onFailure { err ->
+                                        statusMessage = "Save card failed: ${err.message}"
+                                    }
+                                }
+                            },
+                            onShareText = {
+                                val text = "\"$quote\"\n— ${bookOpen.title} (${bookOpen.author})"
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                runCatching {
+                                    startActivity(Intent.createChooser(intent, "Share Quote"))
+                                }
+                                quoteShareText = null
+                            },
+                            onDismiss = { quoteShareText = null }
+                        )
+                    }
+
+                    noteDraftState?.let { draft ->
+                        NoteEditorDialog(
+                            initialQuote = draft.quoteExact,
+                            initialNote = draft.initialNote,
+                            initialColorHex = draft.initialColorHex,
+                            initialStyle = draft.initialStyle,
+                            isExisting = draft.existingId != null,
+                            palette = uiPalette,
+                            onSave = { colorHex, style, noteText ->
+                                val nextList = if (draft.existingId != null) {
+                                    annotations.map {
+                                        if (it.id == draft.existingId) {
+                                            it.copy(colorHex = colorHex, style = style, note = noteText)
+                                        } else it
+                                    }
+                                } else {
+                                    val rec = AnnotationRecord(
+                                        id = "ann-${System.currentTimeMillis()}",
+                                        bookId = bookOpen.id,
+                                        chapterIndex = draft.chapterIndex,
+                                        chapterTitle = draft.chapterTitle,
+                                        pageIndex = draft.pageIndex,
+                                        quoteExact = draft.quoteExact,
+                                        elementPath = draft.elementPath,
+                                        colorHex = colorHex,
+                                        style = style,
+                                        note = noteText,
+                                        createdAtMs = System.currentTimeMillis()
+                                    )
+                                    listOf(rec) + annotations
+                                }
+                                annotations = nextList
+                                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                                noteDraftState = null
+                                reapplyCurrentChapterDecorations()
+                                statusMessage = if (draft.existingId != null) "Note updated" else "Note saved"
+                            },
+                            onDelete = if (draft.existingId != null) {
+                                {
+                                    val nextList = annotations.filterNot { it.id == draft.existingId }
+                                    annotations = nextList
+                                    scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                                    noteDraftState = null
+                                    reapplyCurrentChapterDecorations()
+                                    statusMessage = "Highlight deleted"
+                                }
+                            } else null,
+                            onDismiss = { noteDraftState = null }
+                        )
+                    }
+
+                    activeFootnote?.let { fn ->
+                        FootnotePopupModal(
+                            label = fn.label,
+                            bodyText = fn.bodyText,
+                            palette = uiPalette,
+                            onJumpToSource = {
+                                val frag = fn.href.removePrefix("#").ifBlank { null }
+                                activeFootnote = null
+                                if (frag != null) {
+                                    uiRefs.owner?.goToAnchor(
+                                        DurableAnchor(elementPath = "root", elementId = frag),
+                                        fragment = frag
+                                    )
+                                }
+                            },
+                            onDismiss = { activeFootnote = null }
+                        )
+                    }
+
+                    lookupTerm?.let { term ->
+                        val chapterMatches = remember(term, currentChapterIdx, activeArchive) {
+                            val bytes = activeArchive?.manifest?.spine?.getOrNull(currentChapterIdx)
+                                ?.let { activeArchive?.readEntryBytes(it.href) }
+                            if (bytes == null) 0
+                            else {
+                                val plain = String(bytes, Charsets.UTF_8).replace(Regex("<[^>]+>"), " ")
+                                Regex(Regex.escape(term), RegexOption.IGNORE_CASE).findAll(plain).count()
+                            }
+                        }
+                        DictionaryLookupDialog(
+                            term = term,
+                            chapterOccurrences = chapterMatches,
+                            preferredAppLabel = prefs.preferredLookupApp.label,
+                            palette = uiPalette,
+                            onSearchInBook = {
+                                lookupTerm = null
+                                chromeVisible = true
+                                runInBookSearch(term)
+                            },
+                            onAddGlossary = {
+                                lookupTerm = null
+                                glossaryPrefill = term
+                                showGlossaryDrawer = true
+                            },
+                            onLaunchExternal = {
+                                val ok = launchExternalDictionaryLookup(term, prefs.preferredLookupApp)
+                                if (!ok) {
+                                    statusMessage = "No compatible external dictionary app found"
+                                }
+                                lookupTerm = null
+                            },
+                            onDismiss = { lookupTerm = null }
+                        )
+                    }
+
+                    activeColorPickerTarget?.let { target ->
+                        val initialHex = when (target) {
+                            ColorSlotTarget.READER_BG -> prefs.effectiveBgHex()
+                            ColorSlotTarget.READER_TEXT -> prefs.effectiveTextHex()
+                            ColorSlotTarget.READER_LINK -> prefs.effectiveLinkHex()
+                            ColorSlotTarget.READER_FOOTER -> prefs.effectiveFooterHex()
+                            ColorSlotTarget.HIGHLIGHT_DEFAULT -> prefs.defaultHighlightColorHex
+                        }
+                        HsvColorPickerDialog(
+                            title = target.label,
+                            initialHex = initialHex,
+                            palette = uiPalette,
+                            onApplyHex = { newHex ->
+                                activeColorPickerTarget = null
+                                val next = when (target) {
+                                    ColorSlotTarget.READER_BG -> prefs.copy(customBgHex = newHex, overridePublisherColors = true)
+                                    ColorSlotTarget.READER_TEXT -> prefs.copy(customTextHex = newHex, overridePublisherColors = true)
+                                    ColorSlotTarget.READER_LINK -> prefs.copy(customLinkHex = newHex, overridePublisherColors = true)
+                                    ColorSlotTarget.READER_FOOTER -> prefs.copy(customFooterHex = newHex)
+                                    ColorSlotTarget.HIGHLIGHT_DEFAULT -> prefs.copy(defaultHighlightColorHex = newHex)
+                                }
+                                updateAndApplyPrefs(next, preserveAnchor = true, debounceMs = 0L)
+                            },
+                            onDismiss = { activeColorPickerTarget = null }
                         )
                     }
                 }
@@ -1271,12 +2287,15 @@ class PrototypeActivity : ComponentActivity() {
                             }
                             val nextBooks = books.filterNot { it.id == target.id }
                             val nextBookmarks = bookmarks.filterNot { it.bookId == target.id }
+                            val nextAnnotations = annotations.filterNot { it.bookId == target.id }
                             books = nextBooks
                             bookmarks = nextBookmarks
+                            annotations = nextAnnotations
                             scope.launch(dispatchers.io) {
                                 repository.deleteBookFiles(target)
                                 repository.saveBooks(nextBooks)
                                 repository.saveBookmarks(nextBookmarks)
+                                repository.saveAnnotations(nextAnnotations)
                             }
                         },
                         onDismiss = { removeConfirmBook = null }
@@ -1301,6 +2320,14 @@ class PrototypeActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private inline fun selectedTextStateUpdate(
+        text: String,
+        bounds: SelectionBounds?,
+        apply: (String, SelectionBounds?) -> Unit
+    ) {
+        apply(text, bounds)
     }
 
     private fun buildBenchmarkReportJson(

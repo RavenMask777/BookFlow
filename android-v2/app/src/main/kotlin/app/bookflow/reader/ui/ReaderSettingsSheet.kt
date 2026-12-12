@@ -10,16 +10,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +63,11 @@ import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.BackgroundTexturePreset
+import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DEFAULT_TAP_ZONES
+import app.bookflow.reader.data.HighlightStyle
+import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.READER_THEME_PRESETS
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
@@ -54,7 +75,10 @@ import app.bookflow.reader.data.TapZoneChoice
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
+import app.bookflow.reader.data.snapScale5Pct
+import app.bookflow.reader.data.snapStep
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class SettingsTabId(val label: String) {
     VISUAL("Visual"),
@@ -64,14 +88,29 @@ enum class SettingsTabId(val label: String) {
     CONTROL("Control")
 }
 
+enum class ColorSlotTarget(val label: String) {
+    READER_BG("Page Background"),
+    READER_TEXT("Prose Text Color"),
+    READER_LINK("Link / Accent Color"),
+    READER_FOOTER("Status / Footer Color"),
+    HIGHLIGHT_DEFAULT("Default Highlight Color")
+}
+
 @Composable
 fun ReaderSettingsSheet(
     prefs: AppReaderPrefs,
     fontManifest: List<BundledFontFamily>,
     palette: ResolvedUiPalette,
     isBenchmarkRunning: Boolean,
+    autoScrollEnabled: Boolean,
+    batteryPercent: Int,
     initialTab: SettingsTabId = SettingsTabId.VISUAL,
     onUpdatePrefs: (next: AppReaderPrefs, preserveAnchor: Boolean, debounceMs: Long) -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit,
+    onImportCustomFontClick: () -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
+    onPickCustomTextureClick: () -> Unit,
+    onOpenColorPicker: (ColorSlotTarget) -> Unit,
     onOpenFontLicenses: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
@@ -83,11 +122,11 @@ fun ReaderSettingsSheet(
     var showDeveloperSection by remember { mutableStateOf(prefs.developerBenchmarkMode) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Upper live preview scrim (~27% height) so prose remains readable while tapping outside closes sheet
+        // Upper live preview scrim (~25% height) so prose stays visible while tapping outside closes sheet
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.25f))
+                .background(Color.Black.copy(alpha = 0.28f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -95,32 +134,40 @@ fun ReaderSettingsSheet(
                 )
         )
 
-        // 100% Opaque Bottom Sheet (~73% height, blocks pointer bleed-through completely)
+        // 100% Opaque Compact Bottom Sheet (~75% height)
         Surface(
             color = palette.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             border = BorderStroke(1.dp, palette.border),
             shadowElevation = 16.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(0.73f)
+                .fillMaxHeight(0.75f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {}
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                    )
+            ) {
                 // Sheet Handle + Header
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .width(38.dp)
-                            .height(4.dp)
+                            .width(34.dp)
+                            .height(3.5.dp)
                             .clip(CircleShape)
                             .background(palette.border)
                     )
@@ -129,19 +176,19 @@ fun ReaderSettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = "Reader Options",
                         color = palette.text,
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             onClick = { onUpdatePrefs(prefs.resetTypographyToEpubOriginal(), true, 0L) },
@@ -150,12 +197,12 @@ fun ReaderSettingsSheet(
                             border = BorderStroke(1.dp, palette.border)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                BfResetIcon(tint = palette.primary, size = 13.dp)
-                                Text("EPUB Default", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                BfResetIcon(tint = palette.primary, size = 12.dp)
+                                Text("EPUB Default", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         Surface(
@@ -164,19 +211,19 @@ fun ReaderSettingsSheet(
                             shape = CircleShape,
                             border = BorderStroke(1.dp, palette.border)
                         ) {
-                            Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                                BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                BfCloseIcon(tint = palette.textMuted, size = 14.dp)
                             }
                         }
                     }
                 }
 
-                // 5-Tab Bar
+                // 5-Tab Bar matching v1.6.0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     SettingsTabId.entries.forEach { tab ->
                         val selected = activeTab == tab
@@ -190,11 +237,11 @@ fun ReaderSettingsSheet(
                             Text(
                                 text = tab.label,
                                 color = if (selected) palette.onPrimary else palette.textMuted,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                modifier = Modifier.padding(vertical = 8.dp)
+                                modifier = Modifier.padding(vertical = 7.dp)
                             )
                         }
                     }
@@ -202,14 +249,14 @@ fun ReaderSettingsSheet(
                 Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider(color = palette.border)
 
-                // Tab Content Body
+                // Tab Body
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (activeTab) {
                         SettingsTabId.VISUAL -> {
@@ -219,6 +266,8 @@ fun ReaderSettingsSheet(
                                 palette = palette,
                                 showFontList = showFontList,
                                 onToggleFontList = { showFontList = !showFontList },
+                                onImportCustomFontClick = onImportCustomFontClick,
+                                onDeleteCustomFont = onDeleteCustomFont,
                                 onOpenFontLicenses = onOpenFontLicenses,
                                 onUpdatePrefs = onUpdatePrefs
                             )
@@ -228,6 +277,8 @@ fun ReaderSettingsSheet(
                             ThemeSettingsTab(
                                 prefs = prefs,
                                 palette = palette,
+                                onPickCustomTextureClick = onPickCustomTextureClick,
+                                onOpenColorPicker = onOpenColorPicker,
                                 onUpdatePrefs = onUpdatePrefs
                             )
                         }
@@ -236,6 +287,7 @@ fun ReaderSettingsSheet(
                             StatusSettingsTab(
                                 prefs = prefs,
                                 palette = palette,
+                                batteryPercent = batteryPercent,
                                 onUpdatePrefs = onUpdatePrefs
                             )
                         }
@@ -245,8 +297,11 @@ fun ReaderSettingsSheet(
                                 prefs = prefs,
                                 palette = palette,
                                 isBenchmarkRunning = isBenchmarkRunning,
+                                autoScrollEnabled = autoScrollEnabled,
                                 showDeveloperSection = showDeveloperSection,
+                                onToggleAutoScroll = onToggleAutoScroll,
                                 onToggleDeveloperSection = { showDeveloperSection = !showDeveloperSection },
+                                onOpenColorPicker = onOpenColorPicker,
                                 onUpdatePrefs = onUpdatePrefs,
                                 onRunBenchmark = onRunBenchmark,
                                 onCopyBenchmarkJson = onCopyBenchmarkJson
@@ -263,7 +318,7 @@ fun ReaderSettingsSheet(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -277,32 +332,32 @@ private fun VisualSettingsTab(
     palette: ResolvedUiPalette,
     showFontList: Boolean,
     onToggleFontList: () -> Unit,
+    onImportCustomFontClick: () -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
     onOpenFontLicenses: () -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
-    // Reading Mode & Engine
-    SectionLabelText("Reading Mode & Pagination", palette)
+    // 1. Reading Mode & 6 Page Animations + Speed
+    SectionLabelText("Reading Mode & Transitions", palette)
     OpaqueSectionCard(palette = palette) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val isPaged = prefs.paginationMode != PaginationMode.VERTICAL_SCROLL
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Surface(
-                    onClick = {
-                        onUpdatePrefs(prefs.copy(paginationMode = PaginationMode.VERTICAL_SCROLL), true, 0L)
-                    },
+                    onClick = { onUpdatePrefs(prefs.copy(paginationMode = PaginationMode.VERTICAL_SCROLL), true, 0L) },
                     color = if (!isPaged) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(palette.buttonRadius),
                     border = BorderStroke(1.dp, if (!isPaged) palette.primaryBorder else palette.border),
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BfReadingModeIcon(tint = if (!isPaged) palette.primary else palette.textMuted, isPaged = false, size = 16.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Vertical Scroll", color = if (!isPaged) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        BfReadingModeIcon(tint = if (!isPaged) palette.primary else palette.textMuted, isPaged = false, size = 15.dp)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Vertical Scroll", color = if (!isPaged) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Surface(
@@ -318,90 +373,97 @@ private fun VisualSettingsTab(
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BfReadingModeIcon(tint = if (isPaged) palette.primary else palette.textMuted, isPaged = true, size = 16.dp)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Horizontal Paged", color = if (isPaged) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        BfReadingModeIcon(tint = if (isPaged) palette.primary else palette.textMuted, isPaged = true, size = 15.dp)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Horizontal Paged", color = if (isPaged) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
             if (isPaged) {
-                Text("Page Transition", color = palette.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PageTransitionMode.entries.forEach { tr ->
-                        val selected = prefs.transitionMode == tr
-                        Surface(
-                            onClick = { onUpdatePrefs(prefs.copy(transitionMode = tr), true, 0L) },
-                            color = if (selected) palette.primarySoft else palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                tr.label,
-                                color = if (selected) palette.primary else palette.text,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 7.dp)
-                            )
+                Text("Page Animation", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                PageTransitionMode.entries.chunked(3).forEach { rowModes ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        rowModes.forEach { tr ->
+                            val selected = prefs.transitionMode == tr
+                            Surface(
+                                onClick = { onUpdatePrefs(prefs.copy(transitionMode = tr), true, 0L) },
+                                color = if (selected) palette.primarySoft else palette.surfaceInput,
+                                shape = RoundedCornerShape(palette.buttonRadius),
+                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    tr.label,
+                                    color = if (selected) palette.primary else palette.text,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
+                StepperSliderRow(
+                    label = "Animation Speed",
+                    valueText = "${prefs.animationSpeedMs} ms",
+                    value = prefs.animationSpeedMs.toFloat(),
+                    valueRange = 120f..650f,
+                    onStepMinus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs - 20).coerceIn(120, 650)), true, 0L) },
+                    onStepPlus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs + 20).coerceIn(120, 650)), true, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(animationSpeedMs = it.roundToInt().coerceIn(120, 650)), true, 0L) },
+                    palette = palette
+                )
             }
         }
     }
 
-    // Font Size + Family + Weight
+    // 2. Typography + v1.6.0 Scroll Wheel + Custom Fonts
     SectionLabelText("Typography", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
-            StepperSliderRow(
-                label = "Font Size",
-                valueText = "${prefs.fontSizePx} px",
-                value = prefs.fontSizePx.toFloat(),
-                valueRange = 12f..34f,
-                onStepMinus = {
-                    val next = (prefs.fontSizePx - 1).coerceIn(12, 34)
-                    onUpdatePrefs(prefs.copy(fontSizePx = next), true, 0L)
-                },
-                onStepPlus = {
-                    val next = (prefs.fontSizePx + 1).coerceIn(12, 34)
-                    onUpdatePrefs(prefs.copy(fontSizePx = next), true, 0L)
-                },
-                onSliderChange = {
-                    onUpdatePrefs(prefs.copy(fontSizePx = it.toInt()), true, 70L)
-                },
-                palette = palette
+            // v1.6.0 Font Size Scroll Wheel
+            FontSizeWheelPickerRow(
+                fontSizePx = prefs.fontSizePx,
+                palette = palette,
+                onSelectFontSize = { next ->
+                    onUpdatePrefs(prefs.copy(fontSizePx = next.coerceIn(10, 36)), true, 40L)
+                }
             )
             HorizontalDivider(color = palette.border)
 
-            // Font Family Selector Row
-            val activeFontLabel = if (prefs.fontId.equals("epub-default", ignoreCase = true)) {
-                "EPUB Default"
-            } else {
-                fontManifest.firstOrNull { it.id.equals(prefs.fontId, ignoreCase = true) }?.familyName ?: prefs.fontId
+            // Font Family + Custom Font Importer
+            val activeFontLabel = when {
+                prefs.fontId.equals("epub-default", ignoreCase = true) -> "EPUB Default"
+                else -> prefs.customFonts.firstOrNull { it.id == prefs.fontId }?.name
+                    ?: fontManifest.firstOrNull { it.id.equals(prefs.fontId, ignoreCase = true) }?.familyName
+                    ?: prefs.fontId
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleFontList)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text("Font Family", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("11 bundled offline OFL fonts + EPUB Default", color = palette.textMuted, fontSize = 11.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Font Family", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "${fontManifest.size} offline OFL + ${prefs.customFonts.size} custom fonts",
+                        color = palette.textMuted,
+                        fontSize = 10.5.sp
+                    )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(activeFontLabel, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    BfChevronRightIcon(tint = palette.textMuted, size = 15.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(activeFontLabel, color = palette.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
                 }
             }
 
@@ -413,6 +475,67 @@ private fun VisualSettingsTab(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // Live font preview card
+                    Surface(
+                        color = Color(parseHexColorInt(prefs.effectiveBgHex())),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "AaBbCc 123 · The quick brown fox jumps over the lazy dog.",
+                            color = Color(parseHexColorInt(prefs.effectiveTextHex())),
+                            fontSize = prefs.fontSizePx.coerceIn(12, 24).sp,
+                            fontWeight = if (prefs.fontWeight >= 600) FontWeight.Bold else if (prefs.fontWeight >= 500) FontWeight.Medium else FontWeight.Normal,
+                            fontStyle = if (prefs.fontItalic) FontStyle.Italic else FontStyle.Normal,
+                            textDecoration = if (prefs.fontUnderline) TextDecoration.Underline else TextDecoration.None,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Custom user-imported fonts
+                    if (prefs.customFonts.isNotEmpty()) {
+                        Text("Imported Custom Fonts", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                        prefs.customFonts.forEach { cf ->
+                            val selected = prefs.fontId == cf.id
+                            Surface(
+                                onClick = { onUpdatePrefs(prefs.copy(fontId = cf.id), true, 0L) },
+                                color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${cf.name} (Custom)",
+                                        color = if (selected) palette.primary else palette.text,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (selected) BfCheckIcon(tint = palette.primary, size = 14.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .clickable { onDeleteCustomFont(cf.id) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            BfTrashIcon(tint = Color(0xFFF87171), size = 13.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     val options = listOf("epub-default" to "EPUB Default (Publisher Font)") +
                         fontManifest.map { it.id to "${it.familyName} (${it.category})" }
                     options.forEach { (id, label) ->
@@ -425,68 +548,83 @@ private fun VisualSettingsTab(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                                if (selected) BfCheckIcon(tint = palette.primary, size = 15.dp)
+                                Text(label, color = if (selected) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                                if (selected) BfCheckIcon(tint = palette.primary, size = 14.dp)
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = onOpenFontLicenses,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("View OFL-1.1 Font Licenses", color = palette.textMuted, fontSize = 11.sp)
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(
+                            onClick = onImportCustomFontClick,
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BfUploadIcon(tint = palette.onPrimary, size = 14.dp)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Import Font", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenFontLicenses,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("OFL Licenses", color = palette.textMuted, fontSize = 11.sp)
+                        }
                     }
                 }
             }
 
             HorizontalDivider(color = palette.border)
-            StepperSliderRow(
-                label = "Font Weight",
-                valueText = when (prefs.fontWeight) {
-                    300 -> "300 Light"
-                    400 -> "400 Reg"
-                    500 -> "500 Med"
-                    600 -> "600 Semi"
-                    700 -> "700 Bold"
-                    else -> "${prefs.fontWeight}"
-                },
-                value = prefs.fontWeight.toFloat(),
-                valueRange = 300f..800f,
-                onStepMinus = {
-                    val next = ((prefs.fontWeight - 100) / 100 * 100).coerceIn(300, 800)
-                    onUpdatePrefs(prefs.copy(fontWeight = next), true, 0L)
-                },
-                onStepPlus = {
-                    val next = ((prefs.fontWeight + 100) / 100 * 100).coerceIn(300, 800)
-                    onUpdatePrefs(prefs.copy(fontWeight = next), true, 0L)
-                },
-                onSliderChange = {
-                    val snapped = ((it.toInt() + 50) / 100 * 100).coerceIn(300, 800)
-                    onUpdatePrefs(prefs.copy(fontWeight = snapped), true, 70L)
-                },
-                palette = palette
-            )
+            // Font Weight + Quick 400/500 toggles
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Font Weight", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(400 to "400 Reg", 500 to "500 Med").forEach { (w, lbl) ->
+                            val sel = prefs.fontWeight == w
+                            Surface(
+                                onClick = { onUpdatePrefs(prefs.copy(fontWeight = w), true, 0L) },
+                                color = if (sel) palette.primarySoft else palette.surfaceInput,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (sel) palette.primaryBorder else palette.border)
+                            ) {
+                                Text(lbl, color = if (sel) palette.primary else palette.textMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                            }
+                        }
+                        Text("${prefs.fontWeight}", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(34.dp), textAlign = TextAlign.End)
+                    }
+                }
+                BfCompactSlider(
+                    value = prefs.fontWeight.toFloat(),
+                    valueRange = 300f..800f,
+                    onValueChange = {
+                        val snapped = ((it.toInt() + 50) / 100 * 100).coerceIn(300, 800)
+                        onUpdatePrefs(prefs.copy(fontWeight = snapped), true, 60L)
+                    },
+                    palette = palette
+                )
+            }
+
             HorizontalDivider(color = palette.border)
             StepperSliderRow(
                 label = "Font Scale",
-                valueText = "${(prefs.fontScale * 100).toInt()}%",
-                value = prefs.fontScale,
+                valueText = "${(snapScale5Pct(prefs.fontScale) * 100).roundToInt()}%",
+                value = snapScale5Pct(prefs.fontScale),
                 valueRange = 0.7f..1.8f,
-                onStepMinus = {
-                    onUpdatePrefs(prefs.copy(fontScale = (prefs.fontScale - 0.05f).coerceIn(0.7f, 1.8f)), true, 0L)
-                },
-                onStepPlus = {
-                    onUpdatePrefs(prefs.copy(fontScale = (prefs.fontScale + 0.05f).coerceIn(0.7f, 1.8f)), true, 0L)
-                },
-                onSliderChange = {
-                    onUpdatePrefs(prefs.copy(fontScale = it), true, 70L)
-                },
+                onStepMinus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale - 0.05f)), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale + 0.05f)), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(it)), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -527,9 +665,9 @@ private fun VisualSettingsTab(
         }
     }
 
-    // Text Alignment
+    // 3. Text Alignment
     SectionLabelText("Alignment", palette)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         listOf(
             "epub-default" to "Original",
             "left" to "Left",
@@ -548,16 +686,16 @@ private fun VisualSettingsTab(
                 Text(
                     label,
                     color = if (selected) palette.primary else palette.textMuted,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    modifier = Modifier.padding(vertical = 7.dp)
                 )
             }
         }
     }
 
-    // Spacing & Margins
+    // 4. Spacing
     SectionLabelText("Spacing & Page Margins", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
@@ -566,9 +704,9 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f", prefs.lineHeight),
                 value = prefs.lineHeight,
                 valueRange = 1.1f..2.6f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(lineHeight = (prefs.lineHeight - 0.05f).coerceIn(1.1f, 2.6f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(lineHeight = (prefs.lineHeight + 0.05f).coerceIn(1.1f, 2.6f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(lineHeight = it), true, 70L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight - 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight + 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(it, 0.05f, 1.1f, 2.6f)), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -577,9 +715,9 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f em", prefs.paragraphSpacingEm),
                 value = prefs.paragraphSpacingEm,
                 valueRange = 0f..2.2f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = (prefs.paragraphSpacingEm - 0.1f).coerceIn(0f, 2.2f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = (prefs.paragraphSpacingEm + 0.1f).coerceIn(0f, 2.2f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = it), true, 70L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm - 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm + 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(it, 0.05f, 0f, 2.2f)), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -588,55 +726,179 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f em", prefs.letterSpacingEm),
                 value = prefs.letterSpacingEm,
                 valueRange = -0.04f..0.24f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = (prefs.letterSpacingEm - 0.01f).coerceIn(-0.04f, 0.24f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = (prefs.letterSpacingEm + 0.01f).coerceIn(-0.04f, 0.24f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = it), true, 70L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f)), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
-            StepperSliderRow(
-                label = "Left Margin",
-                valueText = "${prefs.marginLeftPx} px",
-                value = prefs.marginLeftPx.toFloat(),
-                valueRange = 4f..72f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(marginLeftPx = (prefs.marginLeftPx - 2).coerceIn(4, 72)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(marginLeftPx = (prefs.marginLeftPx + 2).coerceIn(4, 72)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(marginLeftPx = it.toInt()), true, 70L) },
-                palette = palette
+
+            // Compact 2x2 Margin Grid matching v1.6.0
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactMarginCell(
+                        label = "Left Margin",
+                        valuePx = prefs.marginLeftPx,
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onMinus = { onUpdatePrefs(prefs.copy(marginLeftPx = (prefs.marginLeftPx - 2).coerceIn(0, 96)), true, 0L) },
+                        onPlus = { onUpdatePrefs(prefs.copy(marginLeftPx = (prefs.marginLeftPx + 2).coerceIn(0, 96)), true, 0L) }
+                    )
+                    CompactMarginCell(
+                        label = "Right Margin",
+                        valuePx = prefs.marginRightPx,
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onMinus = { onUpdatePrefs(prefs.copy(marginRightPx = (prefs.marginRightPx - 2).coerceIn(0, 96)), true, 0L) },
+                        onPlus = { onUpdatePrefs(prefs.copy(marginRightPx = (prefs.marginRightPx + 2).coerceIn(0, 96)), true, 0L) }
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactMarginCell(
+                        label = "Top Margin",
+                        valuePx = prefs.marginTopPx,
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onMinus = { onUpdatePrefs(prefs.copy(marginTopPx = (prefs.marginTopPx - 2).coerceIn(0, 96)), true, 0L) },
+                        onPlus = { onUpdatePrefs(prefs.copy(marginTopPx = (prefs.marginTopPx + 2).coerceIn(0, 96)), true, 0L) }
+                    )
+                    CompactMarginCell(
+                        label = "Bottom Margin",
+                        valuePx = prefs.marginBottomPx,
+                        palette = palette,
+                        modifier = Modifier.weight(1f),
+                        onMinus = { onUpdatePrefs(prefs.copy(marginBottomPx = (prefs.marginBottomPx - 2).coerceIn(0, 96)), true, 0L) },
+                        onPlus = { onUpdatePrefs(prefs.copy(marginBottomPx = (prefs.marginBottomPx + 2).coerceIn(0, 96)), true, 0L) }
+                    )
+                }
+            }
+        }
+    }
+
+    OutlinedButton(
+        onClick = {
+            onUpdatePrefs(
+                prefs.resetTypographyToEpubOriginal().copy(
+                    paginationMode = PaginationMode.VERTICAL_SCROLL,
+                    transitionMode = PageTransitionMode.CURL,
+                    animationSpeedMs = 320
+                ),
+                true,
+                0L
             )
-            HorizontalDivider(color = palette.border)
-            StepperSliderRow(
-                label = "Right Margin",
-                valueText = "${prefs.marginRightPx} px",
-                value = prefs.marginRightPx.toFloat(),
-                valueRange = 4f..72f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(marginRightPx = (prefs.marginRightPx - 2).coerceIn(4, 72)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(marginRightPx = (prefs.marginRightPx + 2).coerceIn(4, 72)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(marginRightPx = it.toInt()), true, 70L) },
-                palette = palette
-            )
-            HorizontalDivider(color = palette.border)
-            StepperSliderRow(
-                label = "Top Margin",
-                valueText = "${prefs.marginTopPx} px",
-                value = prefs.marginTopPx.toFloat(),
-                valueRange = 4f..72f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(marginTopPx = (prefs.marginTopPx - 2).coerceIn(4, 72)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(marginTopPx = (prefs.marginTopPx + 2).coerceIn(4, 72)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(marginTopPx = it.toInt()), true, 70L) },
-                palette = palette
-            )
-            HorizontalDivider(color = palette.border)
-            StepperSliderRow(
-                label = "Bottom Margin",
-                valueText = "${prefs.marginBottomPx} px",
-                value = prefs.marginBottomPx.toFloat(),
-                valueRange = 4f..72f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(marginBottomPx = (prefs.marginBottomPx - 2).coerceIn(4, 72)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(marginBottomPx = (prefs.marginBottomPx + 2).coerceIn(4, 72)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(marginBottomPx = it.toInt()), true, 70L) },
-                palette = palette
-            )
+        },
+        shape = RoundedCornerShape(palette.buttonRadius),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BfResetIcon(tint = palette.textMuted, size = 14.dp)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Reset Visual Settings", color = palette.textMuted, fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+private fun FontSizeWheelPickerRow(
+    fontSizePx: Int,
+    palette: ResolvedUiPalette,
+    onSelectFontSize: (Int) -> Unit
+) {
+    val sizes = remember { (10..36).toList() }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(fontSizePx) {
+        val idx = (fontSizePx - 10).coerceIn(0, sizes.lastIndex)
+        listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Font Size", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SmallStepButton("-", palette = palette) { onSelectFontSize(fontSizePx - 1) }
+                Text(
+                    "$fontSizePx px",
+                    color = palette.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(52.dp)
+                )
+                SmallStepButton("+", palette = palette) { onSelectFontSize(fontSizePx + 1) }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+            color = palette.surfaceInput,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(sizes) { sz ->
+                    val selected = sz == fontSizePx
+                    Surface(
+                        onClick = { onSelectFontSize(sz) },
+                        color = if (selected) palette.primary else Color.Transparent,
+                        shape = RoundedCornerShape(7.dp),
+                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
+                    ) {
+                        Text(
+                            text = "$sz",
+                            color = if (selected) palette.onPrimary else palette.textMuted,
+                            fontSize = if (selected) 13.sp else 11.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(34.dp).padding(vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactMarginCell(
+    label: String,
+    valuePx: Int,
+    palette: ResolvedUiPalette,
+    modifier: Modifier = Modifier,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit
+) {
+    Surface(
+        color = palette.surfaceInput,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(label, color = palette.textMuted, fontSize = 10.sp, maxLines = 1)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SmallStepButton("-", palette = palette, onClick = onMinus)
+                Text("$valuePx px", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                SmallStepButton("+", palette = palette, onClick = onPlus)
+            }
         }
     }
 }
@@ -645,12 +907,17 @@ private fun VisualSettingsTab(
 private fun ThemeSettingsTab(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
+    onPickCustomTextureClick: () -> Unit,
+    onOpenColorPicker: (ColorSlotTarget) -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
+    var showSavePresetPrompt by remember { mutableStateOf(false) }
+    var newPresetName by remember { mutableStateOf("") }
+
     SectionLabelText("Reading Theme Presets (7)", palette)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         READER_THEME_PRESETS.chunked(2).forEach { pair ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 pair.forEach { theme ->
                     val selected = prefs.themePresetId == theme.id && prefs.customBgHex == null
                     Surface(
@@ -677,31 +944,152 @@ private fun ThemeSettingsTab(
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text(
-                                    theme.name,
-                                    color = Color(parseHexColorInt(theme.textColor)),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (theme.isDark) "Night" else "Paper",
-                                    color = Color(parseHexColorInt(theme.footerColor)),
-                                    fontSize = 10.sp
-                                )
+                                Text(theme.name, color = Color(parseHexColorInt(theme.textColor)), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(if (theme.isDark) "Night" else "Paper", color = Color(parseHexColorInt(theme.footerColor)), fontSize = 9.5.sp)
                             }
                             if (selected) {
-                                BfCheckIcon(tint = palette.primary, size = 16.dp)
+                                BfCheckIcon(tint = palette.primary, size = 14.dp)
                             }
                         }
                     }
                 }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+
+    // Saved Custom Themes
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        SectionLabelText("Custom Themes (${prefs.customThemes.size})", palette)
+        Surface(
+            onClick = { showSavePresetPrompt = !showSavePresetPrompt },
+            color = palette.primarySoft,
+            shape = RoundedCornerShape(palette.pillRadius),
+            border = BorderStroke(1.dp, palette.primaryBorder)
+        ) {
+            Text(
+                "+ Save Current",
+                color = palette.primary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            )
+        }
+    }
+
+    if (showSavePresetPrompt) {
+        OpaqueSectionCard(palette = palette) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = palette.surfaceInput,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.weight(1f).height(36.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                        if (newPresetName.isEmpty()) {
+                            Text("Preset name...", color = palette.textMuted, fontSize = 12.sp)
+                        }
+                        BasicTextField(
+                            value = newPresetName,
+                            onValueChange = { newPresetName = it.take(28) },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        val id = "custom-${System.currentTimeMillis()}"
+                        val preset = CustomThemePreset(
+                            id = id,
+                            name = newPresetName.trim().ifBlank { "My Theme ${prefs.customThemes.size + 1}" },
+                            bgColor = prefs.effectiveBgHex(),
+                            textColor = prefs.effectiveTextHex(),
+                            accentColor = prefs.effectiveLinkHex(),
+                            footerColor = prefs.effectiveFooterHex()
+                        )
+                        onUpdatePrefs(
+                            prefs.copy(
+                                themePresetId = id,
+                                customThemes = listOf(preset) + prefs.customThemes,
+                                customBgHex = null,
+                                customTextHex = null,
+                                customLinkHex = null,
+                                customFooterHex = null
+                            ),
+                            false,
+                            0L
+                        )
+                        newPresetName = ""
+                        showSavePresetPrompt = false
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary)
+                ) {
+                    Text("Save", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    if (prefs.customThemes.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            prefs.customThemes.forEach { ct ->
+                val selected = prefs.themePresetId == ct.id && prefs.customBgHex == null
+                Surface(
+                    onClick = {
+                        onUpdatePrefs(
+                            prefs.copy(
+                                themePresetId = ct.id,
+                                customBgHex = null,
+                                customTextHex = null,
+                                customLinkHex = null,
+                                customFooterHex = null,
+                                overridePublisherColors = true
+                            ),
+                            false,
+                            0L
+                        )
+                    },
+                    color = Color(parseHexColorInt(ct.bgColor)),
+                    shape = RoundedCornerShape(palette.buttonRadius),
+                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) palette.primary else palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(ct.name, color = Color(parseHexColorInt(ct.textColor)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    onUpdatePrefs(prefs.copy(customThemes = prefs.customThemes.filterNot { it.id == ct.id }), false, 0L)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                        }
+                    }
                 }
             }
         }
@@ -720,38 +1108,226 @@ private fun ThemeSettingsTab(
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Use Publisher Styles",
-                subtitle = "Keep embedded EPUB CSS when using EPUB Default font",
+                subtitle = "Keep embedded EPUB CSS layout hints alongside overrides",
                 checked = prefs.usePublisherStyles,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(usePublisherStyles = it), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
-            ColorHexSlotRow(
+            ThemeColorSlotButton(
                 label = "Page Background",
                 hexValue = prefs.effectiveBgHex(),
                 palette = palette,
-                onApplyHex = { newHex ->
-                    onUpdatePrefs(prefs.copy(customBgHex = normalizeHex(newHex, prefs.effectiveBgHex()), overridePublisherColors = true), false, 0L)
-                }
+                onOpenPicker = { onOpenColorPicker(ColorSlotTarget.READER_BG) },
+                onQuickHex = { hex -> onUpdatePrefs(prefs.copy(customBgHex = hex, overridePublisherColors = true), false, 0L) }
             )
             HorizontalDivider(color = palette.border)
-            ColorHexSlotRow(
+            ThemeColorSlotButton(
                 label = "Prose Text Color",
                 hexValue = prefs.effectiveTextHex(),
                 palette = palette,
-                onApplyHex = { newHex ->
-                    onUpdatePrefs(prefs.copy(customTextHex = normalizeHex(newHex, prefs.effectiveTextHex()), overridePublisherColors = true), false, 0L)
-                }
+                onOpenPicker = { onOpenColorPicker(ColorSlotTarget.READER_TEXT) },
+                onQuickHex = { hex -> onUpdatePrefs(prefs.copy(customTextHex = hex, overridePublisherColors = true), false, 0L) }
             )
             HorizontalDivider(color = palette.border)
-            ColorHexSlotRow(
+            ThemeColorSlotButton(
                 label = "Link / Accent Color",
                 hexValue = prefs.effectiveLinkHex(),
                 palette = palette,
-                onApplyHex = { newHex ->
-                    onUpdatePrefs(prefs.copy(customLinkHex = normalizeHex(newHex, prefs.effectiveLinkHex()), overridePublisherColors = true), false, 0L)
-                }
+                onOpenPicker = { onOpenColorPicker(ColorSlotTarget.READER_LINK) },
+                onQuickHex = { hex -> onUpdatePrefs(prefs.copy(customLinkHex = hex, overridePublisherColors = true), false, 0L) }
             )
+            HorizontalDivider(color = palette.border)
+            ThemeColorSlotButton(
+                label = "Footer / Status Color",
+                hexValue = prefs.effectiveFooterHex(),
+                palette = palette,
+                onOpenPicker = { onOpenColorPicker(ColorSlotTarget.READER_FOOTER) },
+                onQuickHex = { hex -> onUpdatePrefs(prefs.copy(customFooterHex = hex), false, 0L) }
+            )
+        }
+    }
+
+    // Background Texture & Image Rendering Studio
+    SectionLabelText("Background Texture & Image Style", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                BackgroundTexturePreset.entries.forEach { tex ->
+                    val selected = prefs.backgroundTexture == tex
+                    Surface(
+                        onClick = {
+                            if (tex == BackgroundTexturePreset.CUSTOM && prefs.customTextureImagePath.isNullOrBlank()) {
+                                onPickCustomTextureClick()
+                            } else {
+                                onUpdatePrefs(prefs.copy(backgroundTexture = tex), false, 0L)
+                            }
+                        },
+                        color = if (selected) palette.primarySoft else palette.surfaceInput,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                    ) {
+                        Text(
+                            tex.label,
+                            color = if (selected) palette.primary else palette.text,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (prefs.backgroundTexture != BackgroundTexturePreset.NONE) {
+                if (prefs.backgroundTexture == BackgroundTexturePreset.CUSTOM) {
+                    OutlinedButton(
+                        onClick = onPickCustomTextureClick,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BfImageIcon(tint = palette.primary, size = 15.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Pick Background Image", color = palette.primary, fontSize = 11.sp)
+                    }
+                }
+                StepperSliderRow(
+                    label = "Texture Opacity",
+                    valueText = "${(prefs.backgroundTextureOpacity * 100).roundToInt()}%",
+                    value = prefs.backgroundTextureOpacity,
+                    valueRange = 0.05f..0.85f,
+                    onStepMinus = { onUpdatePrefs(prefs.copy(backgroundTextureOpacity = (prefs.backgroundTextureOpacity - 0.05f).coerceIn(0.05f, 0.85f)), false, 0L) },
+                    onStepPlus = { onUpdatePrefs(prefs.copy(backgroundTextureOpacity = (prefs.backgroundTextureOpacity + 0.05f).coerceIn(0.05f, 0.85f)), false, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(backgroundTextureOpacity = it.coerceIn(0.05f, 0.85f)), false, 0L) },
+                    palette = palette
+                )
+                StepperSliderRow(
+                    label = "Background Blur",
+                    valueText = "${prefs.backgroundTextureBlurDp} dp",
+                    value = prefs.backgroundTextureBlurDp.toFloat(),
+                    valueRange = 0f..20f,
+                    onStepMinus = { onUpdatePrefs(prefs.copy(backgroundTextureBlurDp = (prefs.backgroundTextureBlurDp - 2).coerceIn(0, 20)), false, 0L) },
+                    onStepPlus = { onUpdatePrefs(prefs.copy(backgroundTextureBlurDp = (prefs.backgroundTextureBlurDp + 2).coerceIn(0, 20)), false, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(backgroundTextureBlurDp = it.roundToInt().coerceIn(0, 20)), false, 0L) },
+                    palette = palette
+                )
+            }
+
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Apply Background to Library",
+                subtitle = "Mirror active reading texture behind Bookshelf",
+                checked = prefs.applyBgToLibrary,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(applyBgToLibrary = it), false, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Invert Book Images in Dark Mode",
+                subtitle = "Useful for black-on-white diagrams in night themes",
+                checked = prefs.invertImageInDarkMode,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(invertImageInDarkMode = it), false, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Transparent Image Background",
+                subtitle = "Blend white paper illustrations seamlessly on paper themes",
+                checked = prefs.transparentImageBackground,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(transparentImageBackground = it), false, 0L) },
+                palette = palette
+            )
+        }
+    }
+
+    OutlinedButton(
+        onClick = {
+            onUpdatePrefs(
+                prefs.copy(
+                    themePresetId = "starry-night",
+                    customBgHex = null,
+                    customTextHex = null,
+                    customLinkHex = null,
+                    customFooterHex = null,
+                    backgroundTexture = BackgroundTexturePreset.NONE,
+                    overridePublisherColors = true,
+                    invertImageInDarkMode = false,
+                    transparentImageBackground = false
+                ),
+                false,
+                0L
+            )
+        },
+        shape = RoundedCornerShape(palette.buttonRadius),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BfResetIcon(tint = palette.textMuted, size = 14.dp)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Reset Theme Settings", color = palette.textMuted, fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+private fun ThemeColorSlotButton(
+    label: String,
+    hexValue: String,
+    palette: ResolvedUiPalette,
+    onOpenPicker: () -> Unit,
+    onQuickHex: (String) -> Unit
+) {
+    val quickSwatches = listOf("#07080B", "#161922", "#F3EAD7", "#FAFAFA", "#D6DAE2", "#3B2F23", "#38BDF8", "#B45309")
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Surface(
+                onClick = onOpenPicker,
+                color = palette.surfaceInput,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(Color(parseHexColorInt(hexValue)))
+                    )
+                    Text(hexValue, color = palette.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text("Pick", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quickSwatches.forEach { sw ->
+                Surface(
+                    onClick = { onQuickHex(normalizeHex(sw, hexValue)) },
+                    color = Color(parseHexColorInt(sw)),
+                    shape = CircleShape,
+                    border = BorderStroke(
+                        if (sw.equals(hexValue, ignoreCase = true)) 2.dp else 1.dp,
+                        if (sw.equals(hexValue, ignoreCase = true)) palette.primary else palette.border
+                    ),
+                    modifier = Modifier.size(18.dp)
+                ) {}
+            }
         }
     }
 }
@@ -760,13 +1336,13 @@ private fun ThemeSettingsTab(
 private fun StatusSettingsTab(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
+    batteryPercent: Int,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
     val sb = prefs.statusBar
     val readerBg = Color(parseHexColorInt(prefs.effectiveBgHex()))
     val footerFg = Color(parseHexColorInt(prefs.effectiveFooterHex()))
 
-    // Live Mini Status Bar Preview
     SectionLabelText("Live Status Bar Preview", palette)
     Surface(
         color = readerBg,
@@ -776,10 +1352,23 @@ private fun StatusSettingsTab(
     ) {
         Text(
             text = buildString {
-                if (sb.showChapterName) append("Chapter 1 · ")
-                if (sb.showChapterPages) append("Page 2/8")
-                if (sb.showProgress) append(" · 14%")
-                if (sb.showBatteryTime) append(" · 11:42 PM")
+                if (sb.showChapterName) append("Chapter 1")
+                if (sb.showChapterPages) {
+                    if (isNotEmpty()) append(" · ")
+                    append("Page 2/8")
+                }
+                if (sb.showTotalPages) {
+                    if (isNotEmpty()) append(" ")
+                    append("[18/240]")
+                }
+                if (sb.showProgress) {
+                    if (isNotEmpty()) append(" · ")
+                    append("14%")
+                }
+                if (sb.showBatteryTime) {
+                    if (isNotEmpty()) append(" · ")
+                    append("${batteryPercent}% · 11:42 PM")
+                }
                 if (isEmpty()) append("Status Bar Hidden")
             },
             color = footerFg,
@@ -793,7 +1382,7 @@ private fun StatusSettingsTab(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = sb.marginDp.dp, vertical = 10.dp)
+                .padding(horizontal = sb.marginDp.dp, vertical = 9.dp)
         )
     }
 
@@ -830,6 +1419,13 @@ private fun StatusSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
+                title = "Book Total Pages [X/Total]",
+                checked = sb.showTotalPages,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showTotalPages = it)), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
                 title = "Overall Book Progress (%)",
                 checked = sb.showProgress,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showProgress = it)), true, 0L) },
@@ -837,7 +1433,7 @@ private fun StatusSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
-                title = "Clock & Time",
+                title = "Battery % & Clock",
                 checked = sb.showBatteryTime,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showBatteryTime = it)), true, 0L) },
                 palette = palette
@@ -854,8 +1450,8 @@ private fun StatusSettingsTab(
 
     SectionLabelText("Position & Alignment", palette)
     OpaqueSectionCard(palette = palette) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(false to "Bottom Edge", true to "Top Edge").forEach { (isTop, label) ->
                     val selected = sb.positionTop == isTop
                     Surface(
@@ -865,11 +1461,11 @@ private fun StatusSettingsTab(
                         border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
+                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
                     }
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("left" to "Left", "center" to "Center", "right" to "Right").forEach { (id, label) ->
                     val selected = sb.align == id
                     Surface(
@@ -879,7 +1475,7 @@ private fun StatusSettingsTab(
                         border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
+                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
                     }
                 }
             }
@@ -887,25 +1483,25 @@ private fun StatusSettingsTab(
                 label = "Status Font Size",
                 valueText = "${sb.fontSizeSp} sp",
                 value = sb.fontSizeSp.toFloat(),
-                valueRange = 9f..16f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = (sb.fontSizeSp - 1).coerceIn(9, 16))), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = (sb.fontSizeSp + 1).coerceIn(9, 16))), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = it.toInt())), true, 0L) },
+                valueRange = 8f..18f,
+                onStepMinus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = (sb.fontSizeSp - 1).coerceIn(8, 18))), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = (sb.fontSizeSp + 1).coerceIn(8, 18))), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(fontSizeSp = it.roundToInt().coerceIn(8, 18))), true, 0L) },
                 palette = palette
             )
             StepperSliderRow(
                 label = "Status Side Margin",
                 valueText = "${sb.marginDp} dp",
                 value = sb.marginDp.toFloat(),
-                valueRange = 4f..36f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = (sb.marginDp - 2).coerceIn(4, 36))), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = (sb.marginDp + 2).coerceIn(4, 36))), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = it.toInt())), true, 0L) },
+                valueRange = 0f..48f,
+                onStepMinus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = (sb.marginDp - 2).coerceIn(0, 48))), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = (sb.marginDp + 2).coerceIn(0, 48))), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(marginDp = it.roundToInt().coerceIn(0, 48))), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
-            Text("Tap Left Corner Action", color = palette.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Tap Left Corner Action", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 StatusBarTapAction.entries.forEach { act ->
                     val selected = sb.tapLeftAction == act
                     Surface(
@@ -915,12 +1511,12 @@ private fun StatusSettingsTab(
                         border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
+                        Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
             }
-            Text("Tap Right Corner Action", color = palette.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Tap Right Corner Action", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 StatusBarTapAction.entries.forEach { act ->
                     val selected = sb.tapRightAction == act
                     Surface(
@@ -930,11 +1526,31 @@ private fun StatusSettingsTab(
                         border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
+                        Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
             }
         }
+    }
+
+    OutlinedButton(
+        onClick = {
+            onUpdatePrefs(
+                prefs.copy(
+                    statusBar = app.bookflow.reader.data.StatusBarConfig(),
+                    hideNotificationPanel = true
+                ),
+                true,
+                0L
+            )
+        },
+        shape = RoundedCornerShape(palette.buttonRadius),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BfResetIcon(tint = palette.textMuted, size = 14.dp)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Reset Status Bar Settings", color = palette.textMuted, fontSize = 11.5.sp)
     }
 }
 
@@ -943,13 +1559,129 @@ private fun FocusSettingsTab(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
     isBenchmarkRunning: Boolean,
+    autoScrollEnabled: Boolean,
     showDeveloperSection: Boolean,
+    onToggleAutoScroll: (Boolean) -> Unit,
     onToggleDeveloperSection: () -> Unit,
+    onOpenColorPicker: (ColorSlotTarget) -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit
 ) {
-    SectionLabelText("Reading Ruler & Line Focus", palette)
+    // 1. Smart Reading Aids & Auto-Scroll
+    SectionLabelText("Smart Reading & Auto-Scroll", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column {
+            SwitchSettingRow(
+                title = "Bionic Reading",
+                subtitle = "Emphasize leading letters of words for faster scanning",
+                checked = prefs.bionicReading,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(bionicReading = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Highlight First Word",
+                subtitle = "Tint the opening word of each paragraph",
+                checked = prefs.highlightFirstWord,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(highlightFirstWord = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Auto-Scroll Reader",
+                subtitle = "Smooth continuous scrolling in Vertical Scroll mode",
+                checked = autoScrollEnabled,
+                onCheckedChange = onToggleAutoScroll,
+                palette = palette
+            )
+            if (autoScrollEnabled) {
+                HorizontalDivider(color = palette.border)
+                StepperSliderRow(
+                    label = "Auto-Scroll Speed",
+                    valueText = "${prefs.autoScrollSpeed} / 10",
+                    value = prefs.autoScrollSpeed.toFloat(),
+                    valueRange = 1f..10f,
+                    onStepMinus = { onUpdatePrefs(prefs.copy(autoScrollSpeed = (prefs.autoScrollSpeed - 1).coerceIn(1, 10)), true, 0L) },
+                    onStepPlus = { onUpdatePrefs(prefs.copy(autoScrollSpeed = (prefs.autoScrollSpeed + 1).coerceIn(1, 10)), true, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(autoScrollSpeed = it.roundToInt().coerceIn(1, 10)), true, 0L) },
+                    palette = palette
+                )
+            }
+        }
+    }
+
+    // 2. Highlights & Dictionary Lookup
+    SectionLabelText("Highlights & Lookup", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Default Highlight Style", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                HighlightStyle.entries.forEach { hs ->
+                    val selected = prefs.defaultHighlightStyle == hs
+                    Surface(
+                        onClick = { onUpdatePrefs(prefs.copy(defaultHighlightStyle = hs), true, 0L) },
+                        color = if (selected) palette.primarySoft else palette.surfaceInput,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(hs.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Default Highlight Color", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("#FACC15", "#38BDF8", "#34D399", "#FB7185", "#C084FC").forEach { sw ->
+                        val sel = prefs.defaultHighlightColorHex.equals(sw, ignoreCase = true)
+                        Surface(
+                            onClick = { onUpdatePrefs(prefs.copy(defaultHighlightColorHex = sw), true, 0L) },
+                            color = Color(parseHexColorInt(sw)),
+                            shape = CircleShape,
+                            border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) palette.text else palette.border),
+                            modifier = Modifier.size(20.dp)
+                        ) {}
+                    }
+                    Surface(
+                        onClick = { onOpenColorPicker(ColorSlotTarget.HIGHLIGHT_DEFAULT) },
+                        color = palette.surfaceInput,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        Text("Pick", color = palette.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                    }
+                }
+            }
+
+            HorizontalDivider(color = palette.border)
+            Text("Preferred Dictionary / Lookup", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PreferredLookupApp.entries.forEach { app ->
+                    val selected = prefs.preferredLookupApp == app
+                    Surface(
+                        onClick = { onUpdatePrefs(prefs.copy(preferredLookupApp = app), true, 0L) },
+                        color = if (selected) palette.primarySoft else palette.surfaceInput,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                    ) {
+                        Text(app.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Reading Ruler & Eye Care
+    SectionLabelText("Reading Ruler & Eye Care", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
             SwitchSettingRow(
@@ -962,8 +1694,8 @@ private fun FocusSettingsTab(
             if (prefs.readingRuler) {
                 HorizontalDivider(color = palette.border)
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     ReadingRulerStyle.entries.forEach { st ->
                         val selected = prefs.readingRulerStyle == st
@@ -974,7 +1706,7 @@ private fun FocusSettingsTab(
                             border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(st.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
+                            Text(st.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
                 }
@@ -985,26 +1717,21 @@ private fun FocusSettingsTab(
                     valueRange = 28f..130f,
                     onStepMinus = { onUpdatePrefs(prefs.copy(readingRulerHeightPx = (prefs.readingRulerHeightPx - 6).coerceIn(28, 130)), true, 0L) },
                     onStepPlus = { onUpdatePrefs(prefs.copy(readingRulerHeightPx = (prefs.readingRulerHeightPx + 6).coerceIn(28, 130)), true, 0L) },
-                    onSliderChange = { onUpdatePrefs(prefs.copy(readingRulerHeightPx = it.toInt()), true, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(readingRulerHeightPx = it.roundToInt().coerceIn(28, 130)), true, 0L) },
                     palette = palette
                 )
                 StepperSliderRow(
                     label = "Ruler Opacity",
-                    valueText = "${(prefs.readingRulerOpacity * 100).toInt()}%",
+                    valueText = "${(prefs.readingRulerOpacity * 100).roundToInt()}%",
                     value = prefs.readingRulerOpacity,
                     valueRange = 0.08f..0.8f,
                     onStepMinus = { onUpdatePrefs(prefs.copy(readingRulerOpacity = (prefs.readingRulerOpacity - 0.05f).coerceIn(0.08f, 0.8f)), true, 0L) },
                     onStepPlus = { onUpdatePrefs(prefs.copy(readingRulerOpacity = (prefs.readingRulerOpacity + 0.05f).coerceIn(0.08f, 0.8f)), true, 0L) },
-                    onSliderChange = { onUpdatePrefs(prefs.copy(readingRulerOpacity = it), true, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(readingRulerOpacity = it.coerceIn(0.08f, 0.8f)), true, 0L) },
                     palette = palette
                 )
             }
-        }
-    }
-
-    SectionLabelText("Eye Care & Layout Polish", palette)
-    OpaqueSectionCard(palette = palette) {
-        Column {
+            HorizontalDivider(color = palette.border)
             StepperSliderRow(
                 label = "Bluelight Warm Filter",
                 valueText = "${prefs.bluelightFilter}%",
@@ -1012,7 +1739,7 @@ private fun FocusSettingsTab(
                 valueRange = 0f..60f,
                 onStepMinus = { onUpdatePrefs(prefs.copy(bluelightFilter = (prefs.bluelightFilter - 5).coerceIn(0, 60)), true, 0L) },
                 onStepPlus = { onUpdatePrefs(prefs.copy(bluelightFilter = (prefs.bluelightFilter + 5).coerceIn(0, 60)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(bluelightFilter = it.toInt()), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(bluelightFilter = it.roundToInt().coerceIn(0, 60)), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -1023,7 +1750,7 @@ private fun FocusSettingsTab(
                 valueRange = 0f..70f,
                 onStepMinus = { onUpdatePrefs(prefs.copy(screenDimmer = (prefs.screenDimmer - 5).coerceIn(0, 70)), true, 0L) },
                 onStepPlus = { onUpdatePrefs(prefs.copy(screenDimmer = (prefs.screenDimmer + 5).coerceIn(0, 70)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(screenDimmer = it.toInt()), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(screenDimmer = it.roundToInt().coerceIn(0, 70)), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -1043,7 +1770,7 @@ private fun FocusSettingsTab(
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Two-Column on Wide Tablets",
-                subtitle = "Single-column always enforced in portrait phones",
+                subtitle = "Single-column enforced on portrait phones",
                 checked = prefs.twoColumnOnWide,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(twoColumnOnWide = it), true, 0L) },
                 palette = palette
@@ -1051,38 +1778,46 @@ private fun FocusSettingsTab(
         }
     }
 
-    SectionLabelText("Edge Swipes", palette)
-    OpaqueSectionCard(palette = palette) {
-        Column {
-            SwitchSettingRow(
-                title = "Left Edge Brightness Swipe",
-                checked = prefs.leftEdgeBrightness,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(leftEdgeBrightness = it), true, 0L) },
-                palette = palette
+    OutlinedButton(
+        onClick = {
+            onToggleAutoScroll(false)
+            onUpdatePrefs(
+                prefs.copy(
+                    bionicReading = false,
+                    highlightFirstWord = false,
+                    readingRuler = false,
+                    bluelightFilter = 0,
+                    screenDimmer = 0,
+                    indentFirstLine = false,
+                    trimBlankLines = false,
+                    twoColumnOnWide = false
+                ),
+                true,
+                0L
             )
-            HorizontalDivider(color = palette.border)
-            SwitchSettingRow(
-                title = "Right Edge Font Size Swipe",
-                checked = prefs.rightEdgeFontSize,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(rightEdgeFontSize = it), true, 0L) },
-                palette = palette
-            )
-        }
+        },
+        shape = RoundedCornerShape(palette.buttonRadius),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        BfResetIcon(tint = palette.textMuted, size = 14.dp)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Reset Focus & Eye Care", color = palette.textMuted, fontSize = 11.5.sp)
     }
 
-    // Collapsible Developer Tools (cleanly separated from consumer reading options)
+    // Collapsible Developer Tools
     OpaqueSectionCard(palette = palette) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleDeveloperSection)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Developer Engine & Benchmark Tools", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                BfChevronRightIcon(tint = palette.textMuted, size = 15.dp)
+                Text("Developer Engine & Benchmark Tools", color = palette.textMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
             }
             if (showDeveloperSection) {
                 HorizontalDivider(color = palette.border)
@@ -1093,11 +1828,11 @@ private fun FocusSettingsTab(
                     palette = palette
                 )
                 HorizontalDivider(color = palette.border)
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pagination Engine Prototype", color = palette.textMuted, fontSize = 11.sp)
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Pagination Engine Mode", color = palette.textMuted, fontSize = 10.5.sp)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         PaginationMode.entries.forEach { mode ->
                             val selected = prefs.paginationMode == mode
@@ -1107,11 +1842,11 @@ private fun FocusSettingsTab(
                                 shape = RoundedCornerShape(8.dp),
                                 border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
                             ) {
-                                Text(mode.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                Text(mode.label, color = if (selected) palette.primary else palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                             }
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = onRunBenchmark,
                             enabled = !isBenchmarkRunning,
@@ -1119,7 +1854,7 @@ private fun FocusSettingsTab(
                             colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", fontSize = 11.sp)
+                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", fontSize = 10.5.sp)
                         }
                         OutlinedButton(
                             onClick = onCopyBenchmarkJson,
@@ -1127,7 +1862,7 @@ private fun FocusSettingsTab(
                             border = BorderStroke(1.dp, palette.border),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Copy Bench JSON", color = palette.text, fontSize = 11.sp)
+                            Text("Copy Bench JSON", color = palette.text, fontSize = 10.5.sp)
                         }
                     }
                 }
@@ -1144,47 +1879,97 @@ private fun ControlSettingsTab(
     onSelectZoneCell: (Int) -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
+    SectionLabelText("Edge Swipes", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column {
+            SwitchSettingRow(
+                title = "Left Edge Brightness Swipe",
+                subtitle = "Slide vertically along left 15% edge to adjust brightness",
+                checked = prefs.leftEdgeBrightness,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(leftEdgeBrightness = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Right Edge Font Size Swipe",
+                subtitle = "Slide vertically along right 15% edge to adjust font size",
+                checked = prefs.rightEdgeFontSize,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(rightEdgeFontSize = it), true, 0L) },
+                palette = palette
+            )
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         SectionLabelText("9-Grid Screen Tap Events", palette)
-        Surface(
-            onClick = {
-                onSelectZoneCell(-1)
-                onUpdatePrefs(prefs.copy(tapZones = DEFAULT_TAP_ZONES), true, 0L)
-            },
-            color = palette.surfaceCard,
-            shape = RoundedCornerShape(palette.pillRadius),
-            border = BorderStroke(1.dp, palette.border)
-        ) {
-            Text(
-                "Reset Default",
-                color = palette.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+                onClick = {
+                    val swapped = (0 until 9).map { idx ->
+                        val row = idx / 3
+                        val col = idx % 3
+                        val mirrorCol = 2 - col
+                        val effective = resolveEffectiveTapZoneChoice(
+                            prefs.tapZones.getOrElse(row * 3 + mirrorCol) { TapZoneChoice.DEFAULT },
+                            row * 3 + mirrorCol
+                        )
+                        effective
+                    }
+                    onSelectZoneCell(-1)
+                    onUpdatePrefs(prefs.copy(tapZones = swapped), true, 0L)
+                },
+                color = palette.surfaceCard,
+                shape = RoundedCornerShape(palette.pillRadius),
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BfSwapHorizIcon(tint = palette.text, size = 12.dp)
+                    Text("Swap L/R", color = palette.text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Surface(
+                onClick = {
+                    onSelectZoneCell(-1)
+                    onUpdatePrefs(prefs.copy(tapZones = DEFAULT_TAP_ZONES), true, 0L)
+                },
+                color = palette.surfaceCard,
+                shape = RoundedCornerShape(palette.pillRadius),
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Text(
+                    "Reset",
+                    color = palette.primary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 
     Text(
-        "Tap any zone below to assign an action (Default maps Left=Prev, Center=Menu, Right=Next).",
+        "Tap any zone to customize (Default: Left = Prev, Center = Menu, Right = Next).",
         color = palette.textMuted,
-        fontSize = 11.sp,
-        lineHeight = 16.sp
+        fontSize = 10.5.sp
     )
 
     OpaqueSectionCard(palette = palette) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             for (row in 0 until 3) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     for (col in 0 until 3) {
                         val idx = row * 3 + col
@@ -1202,17 +1987,17 @@ private fun ControlSettingsTab(
                             },
                             shape = RoundedCornerShape(palette.buttonRadius),
                             border = BorderStroke(1.dp, if (isEditing || isCustom) palette.primaryBorder else palette.border),
-                            modifier = Modifier.weight(1f).height(64.dp)
+                            modifier = Modifier.weight(1f).height(56.dp)
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxSize().padding(6.dp),
+                                modifier = Modifier.fillMaxSize().padding(4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = if (rawChoice == TapZoneChoice.DEFAULT) resolved.shortLabel else rawChoice.shortLabel,
                                     color = if (isEditing) palette.onPrimary else palette.text,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
@@ -1232,9 +2017,9 @@ private fun ControlSettingsTab(
     if (editingZoneIndex in 0..8) {
         SectionLabelText("Assign Action to Zone #${editingZoneIndex + 1}", palette)
         OpaqueSectionCard(palette = palette) {
-            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 TapZoneChoice.entries.chunked(2).forEach { pair ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         pair.forEach { choice ->
                             val current = prefs.tapZones.getOrElse(editingZoneIndex) { TapZoneChoice.DEFAULT } == choice
                             Surface(
@@ -1253,10 +2038,10 @@ private fun ControlSettingsTab(
                                 Text(
                                     choice.label,
                                     color = if (current) palette.primary else palette.text,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)
                                 )
                             }
                         }
