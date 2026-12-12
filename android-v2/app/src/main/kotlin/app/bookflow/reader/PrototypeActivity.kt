@@ -1487,10 +1487,10 @@ class PrototypeActivity : ComponentActivity() {
                                         override fun onSelectionChanged(
                                             sessionId: String,
                                             active: Boolean,
-                                            selectedText: String,
+                                            rawSelectedText: String,
                                             bounds: SelectionBounds?
                                         ) {
-                                            val cleaned = if (active) selectedText.trim() else ""
+                                            val cleaned = if (active) rawSelectedText.trim() else ""
                                             val density = resources.displayMetrics.density.coerceAtLeast(1f)
                                             val vhDp = ((uiRefs.owner?.webView?.height ?: 1400).toFloat() / density).coerceAtLeast(200f)
                                             val normBounds = bounds?.let {
@@ -1501,10 +1501,8 @@ class PrototypeActivity : ComponentActivity() {
                                                     bottom = (it.bottom / vhDp).coerceIn(0f, 1f)
                                                 )
                                             }
-                                            selectedTextStateUpdate(cleaned, normBounds) { t, b ->
-                                                selectedText = t
-                                                selectionBounds = b
-                                            }
+                                            selectedText = cleaned
+                                            selectionBounds = normBounds
                                         }
 
                                         override fun onAnnotationTapped(annotationId: String) {
@@ -2320,14 +2318,6 @@ class PrototypeActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private inline fun selectedTextStateUpdate(
-        text: String,
-        bounds: SelectionBounds?,
-        apply: (String, SelectionBounds?) -> Unit
-    ) {
-        apply(text, bounds)
     }
 
     private fun buildBenchmarkReportJson(
