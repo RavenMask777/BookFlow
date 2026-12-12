@@ -220,7 +220,7 @@ data class UiThemeConfig(
             val presetId = obj.optString("presetId", MATERIAL_UI_PRESETS[0].id)
             val matched = MATERIAL_UI_PRESETS.firstOrNull { it.id == presetId }
                 ?: MATERIAL_UI_PRESETS[0]
-            val style = UiStyleMode.fromWire(obj.optString("style", null))
+            val style = UiStyleMode.fromWire(obj.optString("style", ""))
             val baseColors = if (presetId == "custom") MATERIAL_UI_PRESETS[0].colors else matched.colors
             return UiThemeConfig(
                 presetId = presetId,
@@ -980,7 +980,7 @@ fun computeOverallPercent(
 ): Int {
     val safeChapters = chapterCount.coerceAtLeast(1)
     val safePages = totalPagesInChapter.coerceAtLeast(1)
-    val chFraction = if (safePages <= 1) 0.5 else (pageIndex.coerceIn(0, safePages - 1) + 1).toDouble() / safePages
+    val chFraction = (pageIndex.coerceIn(0, safePages - 1) + 1).toDouble() / safePages
     val overall = ((chapterIndex.coerceIn(0, safeChapters - 1) + chFraction) / safeChapters) * 100.0
     return overall.roundToInt().coerceIn(0, 100)
 }

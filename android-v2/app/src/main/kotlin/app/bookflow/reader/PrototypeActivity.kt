@@ -154,6 +154,7 @@ class PrototypeActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
             activeWebViewOwner?.onTrimMemory()
             activeContainer?.transitionCoordinator?.releaseMemory()
