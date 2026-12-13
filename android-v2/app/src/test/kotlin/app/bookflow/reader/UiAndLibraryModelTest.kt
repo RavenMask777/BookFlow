@@ -376,10 +376,10 @@ class UiAndLibraryModelTest {
 
             val imported = repo.importFullBackupJson(
                 jsonText = fullJson,
-                existingBooks = listOf(book),
-                existingBookmarks = emptyList(),
-                existingAnnotations = emptyList(),
-                existingGlossary = emptyList()
+                currentBooks = listOf(book),
+                currentBookmarks = emptyList(),
+                currentAnnotations = emptyList(),
+                currentGlossary = emptyList()
             )
             assertEquals(1, imported.annotations.size)
             assertEquals(HighlightStyle.WAVY, imported.annotations[0].style)
