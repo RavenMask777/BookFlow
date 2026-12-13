@@ -86,22 +86,54 @@ class TransitionOverlayView(context: Context) : View(context) {
                 canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
                 bitmapPaint.alpha = 255
             }
-            PageTransitionMode.SLIDE,
-            PageTransitionMode.COVER -> {
+            PageTransitionMode.SLIDE -> {
                 val tx = if (forward) -p * w else p * w
                 canvas.save()
                 canvas.translate(tx, 0f)
+                bitmapPaint.alpha = ((1f - p * 0.28f) * 255f).toInt().coerceIn(0, 255)
+                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                bitmapPaint.alpha = 255
+                canvas.restore()
+
+                val edgeX = if (forward) w + tx else tx
+                val shadowW = (w * 0.05f).coerceIn(10f, 28f)
+                val sx0 = if (forward) edgeX else edgeX - shadowW
+                val sx1 = if (forward) edgeX + shadowW else edgeX
+                val colors = if (forward) intArrayOf(Color.argb((48 * (1f - p)).toInt(), 0, 0, 0), Color.TRANSPARENT)
+                else intArrayOf(Color.TRANSPARENT, Color.argb((48 * (1f - p)).toInt(), 0, 0, 0))
+                shadowPaint.shader = LinearGradient(sx0, 0f, sx1, 0f, colors, null, Shader.TileMode.CLAMP)
+                canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
+            }
+            PageTransitionMode.COVER -> {
+                val tx = if (forward) -p * w else p * w
+                // Subtle ambient dim on the newly revealed underlying page
+                val veilAlpha = (84f * (1f - p)).toInt().coerceIn(0, 84)
+                if (veilAlpha > 0) {
+                    val revLeft = if (forward) (w + tx).coerceAtLeast(0f) else 0f
+                    val revRight = if (forward) w else tx.coerceAtMost(w)
+                    if (revRight > revLeft) {
+                        shadowPaint.shader = null
+                        shadowPaint.color = Color.argb(veilAlpha, 0, 0, 0)
+                        canvas.drawRect(revLeft, 0f, revRight, h, shadowPaint)
+                    }
+                }
+
+                val liftScale = (1f - 0.024f * p).coerceIn(0.95f, 1f)
+                canvas.save()
+                canvas.translate(tx, 0f)
+                canvas.scale(liftScale, liftScale, if (forward) 0f else w, h * 0.5f)
                 bitmapPaint.alpha = 255
                 canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
                 canvas.restore()
 
-                // Trailing edge depth shadow onto incoming page below
+                // Deep layered book-cover drop shadow cast onto incoming sheet
                 val edgeX = if (forward) w + tx else tx
-                val shadowW = (w * 0.08f).coerceIn(14f, 44f)
+                val shadowW = (w * 0.14f).coerceIn(22f, 64f)
                 val sx0 = if (forward) edgeX else edgeX - shadowW
                 val sx1 = if (forward) edgeX + shadowW else edgeX
-                val colors = if (forward) intArrayOf(Color.argb((75 * (1f - p)).toInt(), 0, 0, 0), Color.TRANSPARENT)
-                else intArrayOf(Color.TRANSPARENT, Color.argb((75 * (1f - p)).toInt(), 0, 0, 0))
+                val shadowAlpha = (145 * (1f - p)).toInt().coerceIn(0, 145)
+                val colors = if (forward) intArrayOf(Color.argb(shadowAlpha, 0, 0, 0), Color.TRANSPARENT)
+                else intArrayOf(Color.TRANSPARENT, Color.argb(shadowAlpha, 0, 0, 0))
                 shadowPaint.shader = LinearGradient(sx0, 0f, sx1, 0f, colors, null, Shader.TileMode.CLAMP)
                 canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
             }

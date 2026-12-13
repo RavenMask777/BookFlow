@@ -395,4 +395,156 @@ class UiAndLibraryModelTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun resolveStartupBookTargetFollowsV16AutoResumeAndCrashGuards() {
+        val books = listOf(
+            LocalBookRecord(
+                id = "unread",
+                title = "Unread",
+                author = "A",
+                filePath = "/tmp/unread.epub",
+                addedAtMs = 5000L,
+                lastReadAtMs = 0L
+            ),
+            LocalBookRecord(
+                id = "older",
+                title = "Older Read",
+                author = "A",
+                filePath = "/tmp/older.epub",
+                addedAtMs = 1000L,
+                lastReadAtMs = 2000L
+            ),
+            LocalBookRecord(
+                id = "latest",
+                title = "Latest Read",
+                author = "A",
+                filePath = "/tmp/latest.epub",
+                addedAtMs = 1500L,
+                lastReadAtMs = 9000L
+            )
+        )
+
+        // Default startup picks latest read book
+        assertEquals(
+            "latest",
+            app.bookflow.reader.data.resolveStartupBookTarget(books)?.id
+        )
+
+        // Explicit launch target overrides recency when readable
+        assertEquals(
+            "unread",
+            app.bookflow.reader.data.resolveStartupBookTarget(books, explicitBookId = "unread")?.id
+        )
+
+        // openLibraryOnly skips auto-resume
+        assertEquals(
+            null,
+            app.bookflow.reader.data.resolveStartupBookTarget(books, openLibraryOnly = true)
+        )
+
+        // Crash guard skips problematic book and falls back to previous readable book
+        assertEquals(
+            "older",
+            app.bookflow.reader.data.resolveStartupBookTarget(books, skipBookId = "latest")?.id
+        )
+
+        // Missing/unreadable file falls back gracefully to readable or null (Bookshelf)
+        assertEquals(
+            "older",
+            app.bookflow.reader.data.resolveStartupBookTarget(
+                books,
+                isBookReadable = { it.id != "latest" }
+            )?.id
+        )
+        assertEquals(
+            null,
+            app.bookflow.reader.data.resolveStartupBookTarget(
+                books,
+                isBookReadable = { false }
+            )
+        )
+    }
+
+    @Test
+    fun perScreenTapZonesIsolatePagedAndVerticalModesAndPreserveLegacyGlobal() {
+        val legacyGlobal = listOf(
+            TapZoneChoice.PREV_CHAPTER, TapZoneChoice.TOGGLE_CHROME, TapZoneChoice.NEXT_CHAPTER,
+            TapZoneChoice.PREV_PAGE, TapZoneChoice.TOGGLE_CHROME, TapZoneChoice.NEXT_PAGE,
+            TapZoneChoice.BOOKMARKS, TapZoneChoice.OPTIONS, TapZoneChoice.NONE
+        )
+        // Legacy mode (Same as Global): both modes share global
+        val globalPrefs = AppReaderPrefs(tapZones = legacyGlobal, tapZoneCustomPerMode = false)
+        assertEquals(TapZoneChoice.PREV_CHAPTER, globalPrefs.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL)[0])
+        assertEquals(TapZoneChoice.PREV_CHAPTER, globalPrefs.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[0])
+
+        // Enabling Per-Screen Custom seeds both modes from global without losing user config
+        var customPrefs = globalPrefs.withTapZoneCustomPerMode(true)
+        assertTrue(customPrefs.tapZoneCustomPerMode)
+        assertEquals(TapZoneChoice.PREV_CHAPTER, customPrefs.tapZonesForScreen(app.bookflow.reader.data.TapZoneScreenKey.PAGED)[0])
+        assertEquals(TapZoneChoice.PREV_CHAPTER, customPrefs.tapZonesForScreen(app.bookflow.reader.data.TapZoneScreenKey.VERTICAL)[0])
+
+        // Editing Paged MUST NOT modify Vertical
+        val pagedCustom = legacyGlobal.toMutableList().apply { set(4, TapZoneChoice.TOC) }
+        customPrefs = customPrefs.withTapZonesForScreen(app.bookflow.reader.data.TapZoneScreenKey.PAGED, pagedCustom)
+        assertEquals(TapZoneChoice.TOC, customPrefs.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL)[4])
+        assertEquals(TapZoneChoice.TOGGLE_CHROME, customPrefs.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[4])
+
+        // Switching to Vertical edits must keep Paged untouched
+        val verticalCustom = legacyGlobal.toMutableList().apply { set(0, TapZoneChoice.PREV_PAGE); set(2, TapZoneChoice.NEXT_PAGE) }
+        customPrefs = customPrefs.withTapZonesForScreen(app.bookflow.reader.data.TapZoneScreenKey.VERTICAL, verticalCustom)
+        assertEquals(TapZoneChoice.TOC, customPrefs.tapZonesForMode(PaginationMode.PROTO_B_CONTROLLED_LAYOUT)[4])
+        assertEquals(TapZoneChoice.PREV_CHAPTER, customPrefs.tapZonesForMode(PaginationMode.PROTO_B_CONTROLLED_LAYOUT)[0])
+        assertEquals(TapZoneChoice.PREV_PAGE, customPrefs.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[0])
+
+        // JSON persistence roundtrip
+        val decoded = AppReaderPrefs.fromJson(customPrefs.toJson())
+        assertTrue(decoded.tapZoneCustomPerMode)
+        assertEquals(TapZoneChoice.TOC, decoded.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL)[4])
+        assertEquals(TapZoneChoice.PREV_PAGE, decoded.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[0])
+
+        // Lossless engine grid preserves chapter/TOC/options actions
+        val engineGrid = buildEngineTapZoneGrid(decoded.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL))
+        assertEquals(NineZoneAction.PREV_CHAPTER, engineGrid.actionAt(0, 0))
+        assertEquals(NineZoneAction.TOC, engineGrid.actionAt(1, 1))
+        assertEquals(NineZoneAction.OPTIONS, engineGrid.actionAt(1, 2))
+    }
+
+    @Test
+    fun glossaryWholeWordAndShelfMetadataPersistCleanly() {
+        val legacyRuleJson = org.json.JSONObject()
+            .put("id", "g1")
+            .put("bookId", "__global__")
+            .put("originalTerm", "hero")
+            .put("replacementTerm", "protagonist")
+            .put("wholeWord", false)
+            .put("caseSensitive", true)
+        val parsedRule = GlossaryRuleRecord.fromJson(legacyRuleJson)
+        assertEquals(null, parsedRule.bookId)
+        assertFalse(parsedRule.wholeWord)
+        assertTrue(parsedRule.caseSensitive)
+
+        val book = LocalBookRecord(
+            id = "b-meta",
+            title = "Chronicles",
+            author = "Writer",
+            filePath = "/tmp/c.epub",
+            category = "Fantasy",
+            series = "Chronicle Cycle #1",
+            tags = listOf("epic", "magic")
+        )
+        val decodedBook = LocalBookRecord.fromJson(book.toJson())
+        assertEquals("Fantasy", decodedBook.category)
+        assertEquals("Chronicle Cycle #1", decodedBook.series)
+        assertEquals(listOf("epic", "magic"), decodedBook.tags)
+
+        val shelfPrefs = AppReaderPrefs.fromJson(
+            AppReaderPrefs(
+                shelfFilter = app.bookflow.reader.data.ShelfFilter.FAVORITES,
+                shelfIsGridView = false
+            ).toJson()
+        )
+        assertEquals(app.bookflow.reader.data.ShelfFilter.FAVORITES, shelfPrefs.shelfFilter)
+        assertFalse(shelfPrefs.shelfIsGridView)
+    }
 }

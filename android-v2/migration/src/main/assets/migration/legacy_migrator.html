@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none';" />
+  <title>BookFlow Legacy IndexedDB Streamer</title>
+</head>
+<body>
+<script>
+(function () {
+  const DB_NAME = 'bookflow_offline_db';
+  let activeDb = null;
+
+  function send(payload) {
+    if (window.BookFlowLegacyMigrator && typeof window.BookFlowLegacyMigrator.postMessage === 'function') {
+      window.BookFlowLegacyMigrator.postMessage(JSON.stringify(payload));
+    }
+  }
+
+  function safeArrayFromLs(storeName) {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem('bf_' + storeName) : null;
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function openExistingDbReadOnly() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      let existed = true;
+      const req = window.indexedDB.open(DB_NAME);
+      req.onupgradeneeded = function () {
+        existed = false;
+        try { req.transaction.abort(); } catch (_) {}
+      };
+      req.onerror = function () {
+        if (!existed) {
+          resolve(null);
+        } else {
+          reject(req.error || new Error('IndexedDB open failed'));
+        }
+      };
+      req.onsuccess = function () {
+        const db = req.result;
+        if (!existed || !db.objectStoreNames || db.objectStoreNames.length === 0) {
+          try { db.close(); } catch (_) {}
+          resolve(null);
+          return;
+        }
+        resolve(db);
+      };
+    });
+  }
+
+  function readAllFromStore(db, storeName) {
+    return new Promise(function (resolve) {
+      if (!db.objectStoreNames.contains(storeName)) {
+        resolve(safeArrayFromLs(storeName));
+        return;
+      }
+      try {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = function () {
+          resolve(Array.isArray(req.result) ? req.result : []);
+        };
+        req.onerror = function () {
+          resolve(safeArrayFromLs(storeName));
+        };
+      } catch (_) {
+        resolve(safeArrayFromLs(storeName));
+      }
+    });
+  }
+
+  function readByBookId(db, storeName, bookId) {
+    return new Promise(function (resolve, reject) {
+      if (!db || !db.objectStoreNames.contains(storeName)) {
+        resolve([]);
+        return;
+      }
+      try {
+        const tx = db.transaction(storeName, 'readonly');
+        const store = tx.objectStore(storeName);
+        if (store.indexNames && store.indexNames.contains('by_bookId')) {
+          const req = store.index('by_bookId').getAll(IDBKeyRange.only(bookId));
+          req.onsuccess = function () { resolve(Array.isArray(req.result) ? req.result : []); };
+          req.onerror = function () { reject(req.error || new Error('Index read failed')); };
+        } else {
+          const out = [];
+          const req = store.openCursor();
+          req.onsuccess = function () {
+            const cursor = req.result;
+            if (!cursor) {
+              resolve(out);
+              return;
+            }
+            const val = cursor.value;
+            if (val && val.bookId === bookId) out.push(val);
+            cursor.continue();
+          };
+          req.onerror = function () { reject(req.error || new Error('Cursor read failed')); };
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  function blobToBase64(blob) {
+    return new Promise(function (resolve) {
+      if (!blob) {
+        resolve('');
+        return;
+      }
+      try {
+        const reader = new FileReader();
+        reader.onloadend = function () {
+          const res = typeof reader.result === 'string' ? reader.result : '';
+          const comma = res.indexOf(',');
+          resolve(comma >= 0 ? res.slice(comma + 1) : res);
+        };
+        reader.onerror = function () { resolve(''); };
+        reader.readAsDataURL(blob);
+      } catch (_) {
+        resolve('');
+      }
+    });
+  }
+
+  function dataUrlToBase64(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl) return '';
+    const comma = dataUrl.indexOf(',');
+    if (comma < 0) return '';
+    return dataUrl.slice(comma + 1);
+  }
+
+  window.__bfMigFetchBook = async function (bookId, requestId) {
+    try {
+      if (!activeDb) {
+        send({ type: 'BOOK_ERROR', requestId: requestId, bookId: bookId, error: 'Database handle not open' });
+        return;
+      }
+      const chapters = await readByBookId(activeDb, 'chapters', bookId);
+      chapters.sort(function (a, b) { return (a.index || 0) - (b.index || 0); });
+      const slimChapters = chapters.map(function (ch) {
+        return {
+          index: Number(ch.index || 0),
+          href: String(ch.href || ('chapter_' + ch.index + '.xhtml')),
+          title: String(ch.title || ('Chapter ' + (Number(ch.index || 0) + 1))),
+          htmlContent: String(ch.htmlContent || '')
+        };
+      });
+
+      const rawImages = await readByBookId(activeDb, 'images', bookId);
+      const imageMetas = [];
+      for (let i = 0; i < rawImages.length; i++) {
+        const img = rawImages[i];
+        let b64 = '';
+        if (img.blob) {
+          b64 = await blobToBase64(img.blob);
+        } else if (typeof img.dataUrl === 'string' && img.dataUrl.length > 0) {
+          b64 = dataUrlToBase64(img.dataUrl);
+        }
+        send({
+          type: 'BOOK_IMAGE',
+          requestId: requestId,
+          bookId: bookId,
+          imageIndex: i,
+          totalImages: rawImages.length,
+          image: {
+            id: String(img.id || ''),
+            href: String(img.href || img.fileName || ('image_' + i + '.bin')),
+            fileName: String(img.fileName || ('image_' + i + '.bin')),
+            mimeType: String(img.mimeType || 'image/jpeg'),
+            base64: b64
+          }
+        });
+        imageMetas.push({ id: String(img.id || ''), href: String(img.href || '') });
+      }
+
+      const CHUNK_CHAPTERS = 8;
+      for (let start = 0; start < slimChapters.length; start += CHUNK_CHAPTERS) {
+        send({
+          type: 'BOOK_CHAPTERS_CHUNK',
+          requestId: requestId,
+          bookId: bookId,
+          startIndex: start,
+          chapters: slimChapters.slice(start, start + CHUNK_CHAPTERS)
+        });
+      }
+
+      send({
+        type: 'BOOK_COMPLETE',
+        requestId: requestId,
+        bookId: bookId,
+        chapterCount: slimChapters.length,
+        imageCount: imageMetas.length
+      });
+    } catch (err) {
+      send({
+        type: 'BOOK_ERROR',
+        requestId: requestId,
+        bookId: bookId,
+        error: (err && err.message) ? String(err.message) : 'Failed reading book chapters/images'
+      });
+    }
+  };
+
+  window.__bfMigFinish = function () {
+    if (activeDb) {
+      try { activeDb.close(); } catch (_) {}
+      activeDb = null;
+    }
+    send({ type: 'CLOSED' });
+  };
+
+  (async function start() {
+    try {
+      const db = await openExistingDbReadOnly();
+      if (!db) {
+        send({ type: 'NO_LEGACY_DATA', origin: location.origin });
+        return;
+      }
+      activeDb = db;
+      const results = await Promise.all([
+        readAllFromStore(db, 'books'),
+        readAllFromStore(db, 'progress'),
+        readAllFromStore(db, 'stats'),
+        readAllFromStore(db, 'bookmarks'),
+        readAllFromStore(db, 'annotations'),
+        readAllFromStore(db, 'glossary'),
+        readAllFromStore(db, 'settings')
+      ]);
+
+      const settingsRows = results[6] || [];
+      let readerSettings = null;
+      for (let i = 0; i < settingsRows.length; i++) {
+        if (settingsRows[i] && settingsRows[i].id === 'reader_settings' && settingsRows[i].value) {
+          readerSettings = settingsRows[i].value;
+          break;
+        }
+      }
+
+      const slimBooks = (results[0] || []).map(function (b) {
+        return {
+          id: String(b.id || ''),
+          title: String(b.title || 'Untitled Book'),
+          author: String(b.author || 'Unknown Author'),
+          description: String(b.description || ''),
+          coverUrl: typeof b.coverUrl === 'string' ? b.coverUrl : '',
+          chapterCount: Number(b.chapterCount || 1),
+          fileSizeBytes: Number(b.fileSizeBytes || 0),
+          addedAt: Number(b.addedAt || 0),
+          lastReadAt: Number(b.lastReadAt || 0),
+          isSample: Boolean(b.isSample),
+          category: String(b.category || ''),
+          series: String(b.series || ''),
+          tags: Array.isArray(b.tags) ? b.tags : [],
+          language: String(b.language || 'en'),
+          embeddedCss: typeof b.embeddedCss === 'string' ? b.embeddedCss : ''
+        };
+      });
+
+      send({
+        type: 'META',
+        origin: location.origin,
+        dbVersion: db.version || 0,
+        books: slimBooks,
+        progress: results[1] || [],
+        stats: results[2] || [],
+        bookmarks: results[3] || [],
+        annotations: results[4] || [],
+        glossary: results[5] || [],
+        settings: readerSettings
+      });
+    } catch (err) {
+      send({
+        type: 'ERROR',
+        origin: location.origin,
+        error: (err && err.message) ? String(err.message) : 'Unexpected migration error'
+      });
+    }
+  })();
+})();
+</script>
+</body>
+</html>

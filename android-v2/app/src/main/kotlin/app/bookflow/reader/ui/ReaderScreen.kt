@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
@@ -176,41 +177,64 @@ fun ReaderScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Content column respects displayCutout always + systemBars dynamically when visible
+        // Full-bleed reading layout: readerBg + texture extend under camera cutout & system bars seamlessly.
+        // Only status bar / prose padding clears the cutout and currently visible system bars.
+        val hasTexture = prefs.backgroundTexture.wireId != "none"
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.systemBars))
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         ) {
             if (prefs.statusBar.visible && prefs.statusBar.positionTop) {
-                MiniStatusBar(
-                    prefs = prefs,
-                    chapterIndex = currentChapterIndex,
-                    chapterCount = chapterCount,
-                    chapterTitle = currentChapterTitle,
-                    currentPage = currentPage,
-                    totalPages = totalPages,
-                    overallPercent = overallPercent,
-                    batteryPercent = batteryPercent,
-                    clockText = clockText,
-                    readerBg = if (prefs.backgroundTexture.wireId == "none") readerBg else Color.Transparent,
-                    footerColor = footerColor,
-                    onTapLeft = {
-                        when (prefs.statusBar.tapLeftAction) {
-                            StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                            StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                            StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                            StatusBarTapAction.NONE -> Unit
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (hasTexture) Color.Transparent else readerBg)
+                        .windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top)
+                        )
+                ) {
+                    MiniStatusBar(
+                        prefs = prefs,
+                        chapterIndex = currentChapterIndex,
+                        chapterCount = chapterCount,
+                        chapterTitle = currentChapterTitle,
+                        currentPage = currentPage,
+                        totalPages = totalPages,
+                        overallPercent = overallPercent,
+                        batteryPercent = batteryPercent,
+                        clockText = clockText,
+                        readerBg = Color.Transparent,
+                        footerColor = footerColor,
+                        onTapLeft = {
+                            when (prefs.statusBar.tapLeftAction) {
+                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
+                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
+                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
+                                StatusBarTapAction.NONE -> Unit
+                            }
+                        },
+                        onTapRight = {
+                            when (prefs.statusBar.tapRightAction) {
+                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
+                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
+                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
+                                StatusBarTapAction.NONE -> Unit
+                            }
                         }
-                    },
-                    onTapRight = {
-                        when (prefs.statusBar.tapRightAction) {
-                            StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                            StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                            StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                            StatusBarTapAction.NONE -> Unit
-                        }
-                    }
+                    )
+                }
+            } else {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.statusBars
+                                .union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top)
+                        )
                 )
             }
 
@@ -368,34 +392,47 @@ fun ReaderScreen(
             }
 
             if (prefs.statusBar.visible && !prefs.statusBar.positionTop) {
-                MiniStatusBar(
-                    prefs = prefs,
-                    chapterIndex = currentChapterIndex,
-                    chapterCount = chapterCount,
-                    chapterTitle = currentChapterTitle,
-                    currentPage = currentPage,
-                    totalPages = totalPages,
-                    overallPercent = overallPercent,
-                    batteryPercent = batteryPercent,
-                    clockText = clockText,
-                    readerBg = if (prefs.backgroundTexture.wireId == "none") readerBg else Color.Transparent,
-                    footerColor = footerColor,
-                    onTapLeft = {
-                        when (prefs.statusBar.tapLeftAction) {
-                            StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                            StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                            StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                            StatusBarTapAction.NONE -> Unit
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (hasTexture) Color.Transparent else readerBg)
+                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                ) {
+                    MiniStatusBar(
+                        prefs = prefs,
+                        chapterIndex = currentChapterIndex,
+                        chapterCount = chapterCount,
+                        chapterTitle = currentChapterTitle,
+                        currentPage = currentPage,
+                        totalPages = totalPages,
+                        overallPercent = overallPercent,
+                        batteryPercent = batteryPercent,
+                        clockText = clockText,
+                        readerBg = Color.Transparent,
+                        footerColor = footerColor,
+                        onTapLeft = {
+                            when (prefs.statusBar.tapLeftAction) {
+                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
+                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
+                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
+                                StatusBarTapAction.NONE -> Unit
+                            }
+                        },
+                        onTapRight = {
+                            when (prefs.statusBar.tapRightAction) {
+                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
+                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
+                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
+                                StatusBarTapAction.NONE -> Unit
+                            }
                         }
-                    },
-                    onTapRight = {
-                        when (prefs.statusBar.tapRightAction) {
-                            StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                            StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                            StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                            StatusBarTapAction.NONE -> Unit
-                        }
-                    }
+                    )
+                }
+            } else {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 )
             }
         }
@@ -445,7 +482,7 @@ fun ReaderScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(48.dp)
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -461,15 +498,15 @@ fun ReaderScreen(
                                 shape = RoundedCornerShape(palette.buttonRadius),
                                 border = BorderStroke(1.dp, palette.border)
                             ) {
-                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                                    BfBackIcon(tint = palette.text, size = 18.dp)
+                                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                                    BfBackIcon(tint = palette.text, size = 17.dp)
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = book.title,
                                     color = palette.text,
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -477,7 +514,7 @@ fun ReaderScreen(
                                 Text(
                                     text = "$currentChapterTitle · ${overallPercent}%",
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -864,50 +901,41 @@ fun ReaderScreen(
 
 @Composable
 private fun PullToLoadIndicator(
-    direction: PullDirection,
+    @Suppress("UNUSED_PARAMETER") direction: PullDirection,
     progress: Float,
     isReady: Boolean,
     hasTarget: Boolean,
     palette: ResolvedUiPalette,
     modifier: Modifier = Modifier
 ) {
-    val label = when {
-        !hasTarget -> if (direction == PullDirection.PREV) "Start of Book" else "End of Book"
-        isReady -> if (direction == PullDirection.PREV) "Release for Prev Chapter" else "Release for Next Chapter"
-        else -> if (direction == PullDirection.PREV) "Pull for Prev Chapter" else "Pull for Next Chapter"
-    }
-    Surface(
-        color = if (isReady) palette.primary else palette.surface.copy(alpha = 0.94f),
-        shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, if (isReady) palette.primary else palette.border),
-        shadowElevation = 6.dp,
+    if (!hasTarget || progress <= 0.02f) return
+    val p = progress.coerceIn(0f, 1f)
+    val scale = 0.85f + 0.15f * p
+    val ringAlpha = 0.35f + 0.65f * p
+    Canvas(
         modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Canvas(modifier = Modifier.size(16.dp)) {
-                drawCircle(
-                    color = (if (isReady) palette.onPrimary else palette.border).copy(alpha = 0.35f),
-                    style = Stroke(width = 2.2.dp.toPx())
-                )
-                drawArc(
-                    color = if (isReady) palette.onPrimary else palette.primary,
-                    startAngle = -90f,
-                    sweepAngle = (progress.coerceIn(0f, 1f) * 360f),
-                    useCenter = false,
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                )
+            .size(28.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = ringAlpha
+                if (isReady) {
+                    rotationZ = 180f
+                }
             }
-            Text(
-                text = label,
-                color = if (isReady) palette.onPrimary else palette.text,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+    ) {
+        val strokePx = 2.8.dp.toPx()
+        drawCircle(
+            color = palette.textMuted.copy(alpha = 0.25f),
+            style = Stroke(width = strokePx)
+        )
+        drawArc(
+            color = palette.primary,
+            startAngle = -90f,
+            sweepAngle = p * 360f,
+            useCenter = false,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
     }
 }
 

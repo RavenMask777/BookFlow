@@ -96,8 +96,15 @@ import app.bookflow.reader.data.hexToHsv
 import app.bookflow.reader.data.hsvToHex
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.parseHexColorInt
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import app.bookflow.reader.style.BundledFontCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.Locale
 
 @Composable
 fun AppThemeModal(
@@ -424,9 +431,16 @@ fun BookInfoModal(
     onOpenBook: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSetRating: (Int) -> Unit,
+    onUpdateMetadata: (category: String, series: String, tags: List<String>) -> Unit = { _, _, _ -> },
+    onExportModifiedEpub: (() -> Unit)? = null,
     onRemoveBook: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var categoryDraft by remember(book.id, book.category) { mutableStateOf(book.category) }
+    var seriesDraft by remember(book.id, book.series) { mutableStateOf(book.series) }
+    var tagsDraft by remember(book.id, book.tags) { mutableStateOf(book.tags.joinToString(", ")) }
+    var metadataSavedFlash by remember(book.id) { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -437,7 +451,7 @@ fun BookInfoModal(
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 640.dp)
+                .heightIn(max = 680.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -511,7 +525,7 @@ fun BookInfoModal(
                                             size = 13.dp
                                         )
                                         Text(
-                                            if (book.isFavorite) "Favorite" else "Favorite",
+                                            "Favorite",
                                             color = if (book.isFavorite) Color(0xFFF43F5E) else palette.textMuted,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium
@@ -560,6 +574,108 @@ fun BookInfoModal(
                         StatBadgeCard("Chapter", "${book.lastChapterIndex + 1}/${book.chapterCount}", palette, Modifier.weight(1f))
                     }
 
+                    // Library Organization (Category / Series / Tags)
+                    OpaqueSectionCard(palette = palette) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SectionLabelText("Library Organization", palette)
+                                if (metadataSavedFlash) {
+                                    Text("Saved", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = palette.surfaceInput,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.weight(1f).height(38.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+                                        if (categoryDraft.isEmpty()) Text("Category (e.g. Fantasy)", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        BasicTextField(
+                                            value = categoryDraft,
+                                            onValueChange = { categoryDraft = it; metadataSavedFlash = false },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                            cursorBrush = SolidColor(palette.primary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = palette.surfaceInput,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.weight(1f).height(38.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+                                        if (seriesDraft.isEmpty()) Text("Series / Volume", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        BasicTextField(
+                                            value = seriesDraft,
+                                            onValueChange = { seriesDraft = it; metadataSavedFlash = false },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                            cursorBrush = SolidColor(palette.primary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = palette.surfaceInput,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                modifier = Modifier.fillMaxWidth().height(38.dp)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+                                    if (tagsDraft.isEmpty()) Text("Tags (comma-separated, e.g. isekai, litrpg)", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicTextField(
+                                        value = tagsDraft,
+                                        onValueChange = { tagsDraft = it; metadataSavedFlash = false },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                        cursorBrush = SolidColor(palette.primary),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val parsedTags = tagsDraft.split(',')
+                                            .map { it.trim() }
+                                            .filter { it.isNotEmpty() }
+                                            .distinct()
+                                        onUpdateMetadata(categoryDraft.trim(), seriesDraft.trim(), parsedTags)
+                                        metadataSavedFlash = true
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primarySoft,
+                                        contentColor = palette.primary
+                                    ),
+                                    border = BorderStroke(1.dp, palette.primaryBorder),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Save Metadata", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
                     if (book.description.isNotBlank()) {
                         OpaqueSectionCard(palette = palette) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -571,6 +687,19 @@ fun BookInfoModal(
                                     lineHeight = 18.sp
                                 )
                             }
+                        }
+                    }
+
+                    if (onExportModifiedEpub != null) {
+                        OutlinedButton(
+                            onClick = onExportModifiedEpub,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.primaryBorder),
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                        ) {
+                            BfUploadIcon(tint = palette.primary, size = 15.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Export EPUB Copy (Glossary)", color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -928,7 +1057,8 @@ fun TocAndBookmarksDrawer(
     currentChapterIndex: Int,
     bookmarks: List<BookmarkRecord>,
     annotations: List<app.bookflow.reader.data.AnnotationRecord>,
-    bookImages: List<Pair<String, ByteArray?>>,
+    imagePaths: List<String>,
+    readImageBytes: suspend (String) -> ByteArray?,
     palette: ResolvedUiPalette,
     initialTab: Int = 0,
     onSelectTocHref: (String) -> Unit,
@@ -997,7 +1127,7 @@ fun TocAndBookmarksDrawer(
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(bookTitle, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${spine.size} ch · ${bookmarks.size} marks · ${annotations.size} notes · ${bookImages.size} imgs",
+                            "${spine.size} ch · ${bookmarks.size} marks · ${annotations.size} notes · ${imagePaths.size} imgs",
                             color = palette.textMuted,
                             fontSize = 10.5.sp,
                             maxLines = 1,
@@ -1303,7 +1433,7 @@ fun TocAndBookmarksDrawer(
                     }
 
                     else -> {
-                        if (bookImages.isEmpty()) {
+                        if (imagePaths.isEmpty()) {
                             Box(
                                 modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
                                 contentAlignment = Alignment.Center
@@ -1316,48 +1446,81 @@ fun TocAndBookmarksDrawer(
                                 )
                             }
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                contentPadding = PaddingValues(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(bookImages.indices.toList().chunked(2)) { pairIndices ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${imagePaths.size} illustrations & assets",
+                                        color = palette.textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenImageGallery(-1)
+                                        },
+                                        color = palette.primarySoft,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, palette.primaryBorder)
                                     ) {
-                                        pairIndices.forEach { idx ->
-                                            val (name, bytes) = bookImages[idx]
-                                            Surface(
-                                                onClick = {
-                                                    onDismiss()
-                                                    onOpenImageGallery(idx)
-                                                },
-                                                color = palette.surfaceCard,
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, palette.border),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    EpubImageThumbnail(
-                                                        bytes = bytes,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(108.dp)
-                                                            .clip(RoundedCornerShape(6.dp))
-                                                            .background(palette.surfaceInput)
-                                                    )
-                                                    Text(
-                                                        name.substringAfterLast('/'),
-                                                        color = palette.textMuted,
-                                                        fontSize = 10.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
+                                        Text(
+                                            "Open Gallery",
+                                            color = palette.primary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(imagePaths.indices.toList().chunked(2)) { pairIndices ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            pairIndices.forEach { idx ->
+                                                val imgPath = imagePaths[idx]
+                                                Surface(
+                                                    onClick = {
+                                                        onDismiss()
+                                                        onOpenImageGallery(idx)
+                                                    },
+                                                    color = palette.surfaceCard,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, palette.border),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        EpubLazyThumbnail(
+                                                            path = imgPath,
+                                                            readImageBytes = readImageBytes,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(108.dp)
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(palette.surfaceInput)
+                                                        )
+                                                        Text(
+                                                            imgPath.substringAfterLast('/'),
+                                                            color = palette.textMuted,
+                                                            fontSize = 10.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
+                                            if (pairIndices.size == 1) Spacer(modifier = Modifier.weight(1f))
                                         }
-                                        if (pairIndices.size == 1) Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -1370,24 +1533,46 @@ fun TocAndBookmarksDrawer(
 }
 
 @Composable
-private fun EpubImageThumbnail(bytes: ByteArray?, modifier: Modifier = Modifier) {
-    val bmp = remember(bytes) {
-        if (bytes == null || bytes.isEmpty()) null
-        else runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-        }.getOrNull()
+private fun EpubLazyThumbnail(
+    path: String,
+    readImageBytes: suspend (String) -> ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
+    val bmpState = produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, path) {
+        if (isSvg) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            val bytes = readImageBytes(path) ?: return@withContext null
+            if (bytes.isEmpty()) return@withContext null
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                while (maxDim / sample > 480) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+            }.getOrNull()
+        }
     }
-    if (bmp != null) {
-        Image(
+    val bmp = bmpState.value
+    when {
+        isSvg -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text("SVG", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        bmp != null -> Image(
             bitmap = bmp,
-            contentDescription = null,
+            contentDescription = path,
             contentScale = ContentScale.Crop,
             modifier = modifier
         )
-    } else {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text("Image", color = Color.Gray, fontSize = 10.sp)
+        else -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text("Loading", color = Color.Gray, fontSize = 10.sp)
         }
     }
 }
@@ -1699,14 +1884,18 @@ fun GlossaryDrawer(
     prefillOriginal: String = "",
     rules: List<app.bookflow.reader.data.GlossaryRuleRecord>,
     palette: ResolvedUiPalette,
-    onAddRule: (original: String, replacement: String, caseSensitive: Boolean, global: Boolean) -> Unit,
+    onAddRule: (original: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, global: Boolean) -> Unit,
+    onEditRule: (ruleId: String, original: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, global: Boolean) -> Unit,
     onToggleRule: (String) -> Unit,
     onDeleteRule: (String) -> Unit,
+    onExportModifiedEpub: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    var editingRuleId by remember { mutableStateOf<String?>(null) }
     var origDraft by remember(prefillOriginal) { mutableStateOf(prefillOriginal) }
     var replDraft by remember { mutableStateOf("") }
     var caseSensitive by remember { mutableStateOf(false) }
+    var wholeWord by remember { mutableStateOf(true) }
     var isGlobal by remember { mutableStateOf(bookId == null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1714,7 +1903,7 @@ fun GlossaryDrawer(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
             border = BorderStroke(1.dp, palette.border),
-            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 640.dp)
+            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 670.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -1722,7 +1911,10 @@ fun GlossaryDrawer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Glossary & Name Replacement", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Term & Name Replacement", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("Non-destructive live glossary across chapters & search", color = palette.textMuted, fontSize = 10.5.sp)
+                    }
                     Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
                         Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                             BfCloseIcon(tint = palette.textMuted, size = 15.dp)
@@ -1777,14 +1969,35 @@ fun GlossaryDrawer(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        onClick = { wholeWord = !wholeWord },
+                                        color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
+                                    ) {
+                                        Text(
+                                            if (wholeWord) "Whole Word" else "Substring",
+                                            color = if (wholeWord) palette.primary else palette.textMuted,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
                                     Surface(
                                         onClick = { caseSensitive = !caseSensitive },
                                         color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
                                         shape = RoundedCornerShape(6.dp),
                                         border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
                                     ) {
-                                        Text("Match Case", color = if (caseSensitive) palette.primary else palette.textMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                        Text(
+                                            "Match Case",
+                                            color = if (caseSensitive) palette.primary else palette.textMuted,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
                                     }
                                     if (bookId != null) {
                                         Surface(
@@ -1793,23 +2006,72 @@ fun GlossaryDrawer(
                                             shape = RoundedCornerShape(6.dp),
                                             border = BorderStroke(1.dp, if (isGlobal) palette.primaryBorder else palette.border)
                                         ) {
-                                            Text(if (isGlobal) "All Books" else "This Book", color = if (isGlobal) palette.primary else palette.textMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                            Text(
+                                                if (isGlobal) "All Books" else "This Book",
+                                                color = if (isGlobal) palette.primary else palette.textMuted,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            )
                                         }
                                     }
                                 }
-                                Button(
-                                    onClick = {
-                                        if (origDraft.isNotBlank() && replDraft.isNotBlank()) {
-                                            onAddRule(origDraft.trim(), replDraft.trim(), caseSensitive, isGlobal)
-                                            origDraft = ""
-                                            replDraft = ""
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (editingRuleId != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingRuleId = null
+                                                origDraft = ""
+                                                replDraft = ""
+                                                caseSensitive = false
+                                                wholeWord = true
+                                                isGlobal = bookId == null
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Cancel", color = palette.textMuted, fontSize = 10.5.sp)
                                         }
-                                    },
-                                    enabled = origDraft.isNotBlank() && replDraft.isNotBlank(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary)
-                                ) {
-                                    Text("+ Add Rule", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (origDraft.isNotBlank() && replDraft.isNotBlank()) {
+                                                val activeEditId = editingRuleId
+                                                if (activeEditId != null) {
+                                                    onEditRule(
+                                                        activeEditId,
+                                                        origDraft.trim(),
+                                                        replDraft.trim(),
+                                                        caseSensitive,
+                                                        wholeWord,
+                                                        isGlobal
+                                                    )
+                                                    editingRuleId = null
+                                                } else {
+                                                    onAddRule(
+                                                        origDraft.trim(),
+                                                        replDraft.trim(),
+                                                        caseSensitive,
+                                                        wholeWord,
+                                                        isGlobal
+                                                    )
+                                                }
+                                                origDraft = ""
+                                                replDraft = ""
+                                            }
+                                        },
+                                        enabled = origDraft.isNotBlank() && replDraft.isNotBlank(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            if (editingRuleId != null) "Save" else "+ Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1828,14 +2090,15 @@ fun GlossaryDrawer(
                         )
                     } else {
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(scoped, key = { it.id }) { rule ->
+                                val isBeingEdited = editingRuleId == rule.id
                                 Surface(
-                                    color = palette.surfaceCard,
+                                    color = if (isBeingEdited) palette.primarySoft else palette.surfaceCard,
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    border = BorderStroke(1.dp, if (isBeingEdited) palette.primaryBorder else palette.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -1852,15 +2115,35 @@ fun GlossaryDrawer(
                                             )
                                             Text(
                                                 (if (rule.bookId == null) "Global" else "This Book") +
-                                                    if (rule.caseSensitive) " · Case-Sensitive" else "",
+                                                    (if (rule.wholeWord) " · Whole Word" else " · Substring") +
+                                                    (if (rule.caseSensitive) " · Case-Sensitive" else ""),
                                                 color = palette.textMuted,
                                                 fontSize = 10.sp
                                             )
                                         }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             AppToggleSwitch(checked = rule.enabled, onCheckedChange = { onToggleRule(rule.id) }, palette = palette)
                                             Box(
-                                                modifier = Modifier.size(28.dp).clip(CircleShape).clickable { onDeleteRule(rule.id) },
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        editingRuleId = rule.id
+                                                        origDraft = rule.originalTerm
+                                                        replDraft = rule.replacementTerm
+                                                        caseSensitive = rule.caseSensitive
+                                                        wholeWord = rule.wholeWord
+                                                        isGlobal = rule.bookId == null
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                BfNoteIcon(tint = palette.textMuted, size = 14.dp)
+                                            }
+                                            Box(
+                                                modifier = Modifier.size(28.dp).clip(CircleShape).clickable {
+                                                    if (editingRuleId == rule.id) editingRuleId = null
+                                                    onDeleteRule(rule.id)
+                                                },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
@@ -1871,60 +2154,308 @@ fun GlossaryDrawer(
                             }
                         }
                     }
+
+                    if (onExportModifiedEpub != null && bookId != null) {
+                        HorizontalDivider(color = palette.border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Creates a modified EPUB copy. Original stays untouched.",
+                                color = palette.textMuted,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Button(
+                                onClick = onExportModifiedEpub,
+                                enabled = scoped.any { it.enabled },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary,
+                                    contentColor = palette.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                BfUploadIcon(tint = palette.onPrimary, size = 14.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export EPUB Copy", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+private fun formatImageByteCount(bytes: Int): String {
+    if (bytes <= 0) return "0 B"
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+    return String.format(Locale.US, "%.2f MB", kb / 1024.0)
+}
+
 @Composable
 fun ImageGalleryModal(
-    images: List<Pair<String, ByteArray?>>,
+    bookTitle: String,
+    imagePaths: List<String>,
     initialIndex: Int,
     palette: ResolvedUiPalette,
+    readImageBytes: suspend (String) -> ByteArray?,
     onSaveImage: (fileName: String, bytes: ByteArray) -> Unit,
+    onShareImage: (fileName: String, bytes: ByteArray) -> Unit,
+    onExportAllImages: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var index by remember(initialIndex) { mutableIntStateOf(initialIndex.coerceIn(0, (images.size - 1).coerceAtLeast(0))) }
-    val item = images.getOrNull(index)
+    val scope = rememberCoroutineScope()
+    val pageSize = 16
+    val totalPages = ((imagePaths.size - 1).coerceAtLeast(0) / pageSize) + 1
+    var selectedIndex by remember(initialIndex, imagePaths.size) {
+        mutableStateOf(if (initialIndex in imagePaths.indices) initialIndex else null)
+    }
+    var page by remember(initialIndex) {
+        mutableIntStateOf(if (initialIndex in imagePaths.indices) initialIndex / pageSize else 0)
+    }
+    val clampedPage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+    val visibleStart = clampedPage * pageSize
+    val visiblePaths = remember(imagePaths, clampedPage) {
+        imagePaths.drop(visibleStart).take(pageSize)
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
             border = BorderStroke(1.dp, palette.border),
-            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 680.dp)
+            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 700.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        if (images.isEmpty()) "EPUB Images" else "Image ${index + 1} of ${images.size}",
-                        color = palette.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
-                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+            val activeIdx = selectedIndex
+            if (activeIdx == null) {
+                // Paginated 16/page Grid View (v1.6.0 parity)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("EPUB Illustration Gallery", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "$bookTitle · ${imagePaths.size} extracted visual assets",
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (imagePaths.isNotEmpty()) {
+                                Button(
+                                    onClick = onExportAllImages,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    BfImportIcon(tint = palette.onPrimary, size = 14.dp)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Export All", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                                Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                    BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = palette.border)
+
+                    if (imagePaths.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                            Text("No embedded images found in this EPUB.", color = palette.textMuted, fontSize = 13.sp)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(visiblePaths.indices.toList().chunked(2)) { pairOffsets ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pairOffsets.forEach { offset ->
+                                        val globalIdx = visibleStart + offset
+                                        val path = visiblePaths[offset]
+                                        val fileName = path.substringAfterLast('/')
+                                        Surface(
+                                            onClick = { selectedIndex = globalIdx },
+                                            color = palette.surfaceCard,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                EpubLazyThumbnail(
+                                                    path = path,
+                                                    readImageBytes = readImageBytes,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(118.dp)
+                                                        .clip(RoundedCornerShape(7.dp))
+                                                        .background(palette.surfaceInput)
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        fileName,
+                                                        color = palette.text,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                scope.launch {
+                                                                    val bytes = withContext(Dispatchers.IO) { readImageBytes(path) }
+                                                                    if (bytes != null && bytes.isNotEmpty()) {
+                                                                        onSaveImage(fileName, bytes)
+                                                                    }
+                                                                }
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        BfImportIcon(tint = palette.primary, size = 13.dp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pairOffsets.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            HorizontalDivider(color = palette.border)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { if (clampedPage > 0) page = clampedPage - 1 },
+                                    enabled = clampedPage > 0,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    BfChevronLeftIcon(tint = palette.text, size = 14.dp)
+                                    Text("Prev", color = palette.text, fontSize = 11.sp)
+                                }
+                                Text(
+                                    "Page ${clampedPage + 1} / $totalPages",
+                                    color = palette.textMuted,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = { if (clampedPage + 1 < totalPages) page = clampedPage + 1 },
+                                    enabled = clampedPage + 1 < totalPages,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text("Next", color = palette.text, fontSize = 11.sp)
+                                    BfChevronRightIcon(tint = palette.text, size = 14.dp)
+                                }
+                            }
                         }
                     }
                 }
-                HorizontalDivider(color = palette.border)
+            } else {
+                // Fullscreen Lightbox View with Metadata, Share & Lossless Save
+                val path = imagePaths[activeIdx]
+                val fileName = path.substringAfterLast('/')
+                val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
+                val assetState = produceState<Triple<ByteArray?, androidx.compose.ui.graphics.ImageBitmap?, Pair<Int, Int>>?>(
+                    initialValue = null,
+                    path
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        val bytes = readImageBytes(path) ?: return@withContext Triple(null, null, 0 to 0)
+                        if (isSvg || bytes.isEmpty()) {
+                            return@withContext Triple(bytes, null, 0 to 0)
+                        }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        val origW = bounds.outWidth.coerceAtLeast(0)
+                        val origH = bounds.outHeight.coerceAtLeast(0)
+                        var sample = 1
+                        val maxDim = maxOf(origW, origH)
+                        while (maxDim / sample > 2048) {
+                            sample *= 2
+                        }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        val bmp = runCatching {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                        }.getOrNull()
+                        Triple(bytes, bmp, origW to origH)
+                    }
+                }
+                val bytes = assetState.value?.first
+                val bmp = assetState.value?.second
+                val dims = assetState.value?.third ?: (0 to 0)
 
-                if (item == null) {
-                    Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text("No images found in this EPUB.", color = palette.textMuted, fontSize = 13.sp)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = {
+                                    page = activeIdx / pageSize
+                                    selectedIndex = null
+                                },
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    BfGridIcon(tint = palette.text, size = 14.dp)
+                                    Text("Grid", color = palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Text(
+                                "Image ${activeIdx + 1} of ${imagePaths.size}",
+                                color = palette.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                            }
+                        }
                     }
-                } else {
-                    val (path, bytes) = item
-                    val bmp = remember(path, bytes) {
-                        if (bytes == null || bytes.isEmpty()) null
-                        else runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
-                    }
+                    HorizontalDivider(color = palette.border)
+
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1933,54 +2464,94 @@ fun ImageGalleryModal(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(360.dp)
+                                .height(340.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.surfaceInput),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (bmp != null) {
-                                Image(
+                            when {
+                                assetState.value == null -> Text("Loading image...", color = palette.textMuted, fontSize = 12.sp)
+                                isSvg -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("SVG Vector Graphic", color = palette.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("Tap Save or Share to export lossless SVG", color = palette.textMuted, fontSize = 11.sp)
+                                }
+                                bmp != null -> Image(
                                     bitmap = bmp,
                                     contentDescription = path,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize().padding(6.dp)
                                 )
-                            } else {
-                                Text("Unable to decode image", color = palette.textMuted, fontSize = 12.sp)
+                                else -> Text("Unable to decode image", color = palette.textMuted, fontSize = 12.sp)
                             }
                         }
-                        Text(path.substringAfterLast('/'), color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                        // Image metadata (dimensions, file size, archive path)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(fileName, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val dimStr = when {
+                                isSvg -> "Vector SVG"
+                                dims.first > 0 && dims.second > 0 -> "${dims.first} × ${dims.second} px"
+                                else -> "Image"
+                            }
+                            val sizeStr = formatImageByteCount(bytes?.size ?: 0)
+                            Text(
+                                "$dimStr · $sizeStr · $path",
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
-                                onClick = { if (index > 0) index-- },
-                                enabled = index > 0,
+                                onClick = { if (activeIdx > 0) selectedIndex = activeIdx - 1 },
+                                enabled = activeIdx > 0,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                BfChevronLeftIcon(tint = palette.text, size = 16.dp)
+                                BfChevronLeftIcon(tint = palette.text, size = 15.dp)
+                            }
+                            OutlinedButton(
+                                onClick = { if (bytes != null && bytes.isNotEmpty()) onShareImage(fileName, bytes) },
+                                enabled = bytes != null && bytes.isNotEmpty(),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                BfShareIcon(tint = palette.text, size = 14.dp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Share", color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             }
                             Button(
-                                onClick = { if (bytes != null) onSaveImage(path.substringAfterLast('/'), bytes) },
+                                onClick = { if (bytes != null && bytes.isNotEmpty()) onSaveImage(fileName, bytes) },
                                 enabled = bytes != null && bytes.isNotEmpty(),
                                 shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                             ) {
-                                BfImportIcon(tint = palette.onPrimary, size = 15.dp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Save to Pictures", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                BfImportIcon(tint = palette.onPrimary, size = 14.dp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
-                                onClick = { if (index + 1 < images.size) index++ },
-                                enabled = index + 1 < images.size,
+                                onClick = { if (activeIdx + 1 < imagePaths.size) selectedIndex = activeIdx + 1 },
+                                enabled = activeIdx + 1 < imagePaths.size,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                BfChevronRightIcon(tint = palette.text, size = 16.dp)
+                                BfChevronRightIcon(tint = palette.text, size = 15.dp)
                             }
                         }
                     }

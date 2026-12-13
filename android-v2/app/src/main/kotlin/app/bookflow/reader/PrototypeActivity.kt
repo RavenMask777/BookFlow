@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -53,6 +54,8 @@ import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubStreamingParser
+import app.bookflow.core.epub.EpubTermExportEngine
+import app.bookflow.core.epub.TermReplacementSpec
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageHint
@@ -78,6 +81,8 @@ import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.PreferredLookupApp
+import app.bookflow.migration.LegacyBookFlowMigrator
+import app.bookflow.migration.MigrationPhase
 import app.bookflow.reader.data.TapZoneChoice
 import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
@@ -86,6 +91,7 @@ import app.bookflow.reader.data.inferFontMimeType
 import app.bookflow.reader.data.isValidFontBinary
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
+import app.bookflow.reader.data.resolveStartupBookTarget
 import app.bookflow.reader.style.BundledFontCatalog
 import app.bookflow.reader.ui.AppThemeModal
 import app.bookflow.reader.ui.BookInfoModal
@@ -175,6 +181,14 @@ class PrototypeActivity : ComponentActivity() {
 
         setContent {
             BookFlowAppRoot()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            configureEdgeToEdgeWindow()
+            applySystemBars(lastBarVisibility, lastLightStatusIcons)
         }
     }
 
@@ -379,13 +393,6 @@ class PrototypeActivity : ComponentActivity() {
         applySystemBars(lastBarVisibility, lastLightStatusIcons)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            applySystemBars(lastBarVisibility, lastLightStatusIcons)
-        }
-    }
-
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         @Suppress("DEPRECATION")
@@ -464,7 +471,9 @@ class PrototypeActivity : ComponentActivity() {
         var showGlossaryDrawer by remember { mutableStateOf(false) }
         var glossaryPrefill by remember { mutableStateOf("") }
         var imageGalleryIndex by remember { mutableStateOf<Int?>(null) }
-        var bookImages by remember { mutableStateOf<List<Pair<String, ByteArray?>>>(emptyList()) }
+        var bookImagePaths by remember { mutableStateOf<List<String>>(emptyList()) }
+        var pendingExportImage by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+        var pendingModifiedEpubBook by remember { mutableStateOf<LocalBookRecord?>(null) }
         var quoteShareText by remember { mutableStateOf<String?>(null) }
         var activeFootnote by remember { mutableStateOf<FootnotePopupState?>(null) }
         var lookupTerm by remember { mutableStateOf<String?>(null) }
@@ -538,7 +547,7 @@ class PrototypeActivity : ComponentActivity() {
         ) {
             val lightIcons = when {
                 !inReader -> uiPalette.isLight
-                chromeVisible || settingsSheetOpen || tocDrawerOpen -> uiPalette.isLight
+                overlayOpen -> uiPalette.isLight
                 else -> !prefs.isDarkReaderTheme()
             }
             val barVis = SystemBarPolicy.computeVisibility(
@@ -593,6 +602,7 @@ class PrototypeActivity : ComponentActivity() {
                             .put("originalTerm", rule.originalTerm)
                             .put("replacementTerm", rule.replacementTerm)
                             .put("caseSensitive", rule.caseSensitive)
+                            .put("wholeWord", rule.wholeWord)
                             .put("enabled", rule.enabled)
                     )
                 }
@@ -611,7 +621,7 @@ class PrototypeActivity : ComponentActivity() {
 
         fun persistPrefs(next: AppReaderPrefs) {
             prefs = next
-            uiRefs.container?.updateTapGrid(buildEngineTapZoneGrid(next.tapZones))
+            uiRefs.container?.updateTapGrid(buildEngineTapZoneGrid(next.tapZonesForMode(next.paginationMode)))
             scope.launch(dispatchers.io) {
                 repository.savePrefs(next)
             }
@@ -815,7 +825,7 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch(dispatchers.io) { repository.saveBookmarks(nextList) }
         }
 
-        fun openBookRecord(record: LocalBookRecord) {
+        fun openBookRecord(record: LocalBookRecord, isStartupAutoResume: Boolean = false) {
             uiRefs.benchJob?.cancel()
             isBenchmarkRunning = false
             autoScrollEnabled = false
@@ -823,6 +833,9 @@ class PrototypeActivity : ComponentActivity() {
             uiRefs.openBookJob?.cancel()
             uiRefs.openBookJob = scope.launch {
                 runCatching {
+                    withContext(dispatchers.io) {
+                        runCatching { File(filesDir, "pending_open_book_id.txt").writeText(record.id) }
+                    }
                     val file = File(record.filePath)
                     if (!file.isFile) error("EPUB file not found on device.")
                     val loaded = withContext(dispatchers.io) {
@@ -880,17 +893,17 @@ class PrototypeActivity : ComponentActivity() {
                     previousArchive?.close()
                     owner?.loadChapter(targetCh)
 
-                    // Extract thumbnail preview bytes asynchronously for Images tab & Gallery
-                    launch(dispatchers.io) {
-                        val imgs = loaded.listImagePaths().take(60).mapNotNull { imgPath ->
-                            val bytes = loaded.readEntryBytes(imgPath)
-                            if (bytes != null && bytes.size <= 3 * 1024 * 1024) imgPath to bytes else null
-                        }
-                        bookImages = imgs
-                    }
+                    // Enumerate all embedded image paths lazily (no artificial count or 3MB cap)
+                    bookImagePaths = loaded.listImagePaths()
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
-                    fatalErrorText = err.stackTraceToString().take(2000)
+                    runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
+                    if (isStartupAutoResume) {
+                        activeBook = null
+                        statusMessage = "Saved book unavailable — opened Bookshelf"
+                    } else {
+                        fatalErrorText = err.stackTraceToString().take(2000)
+                    }
                 }
             }
         }
@@ -900,6 +913,7 @@ class PrototypeActivity : ComponentActivity() {
             isBenchmarkRunning = false
             autoScrollEnabled = false
             autoScrollPaused = false
+            runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
             syncActiveBookProgress(persistToDisk = true)
             chromeVisible = false
             settingsSheetOpen = false
@@ -913,7 +927,7 @@ class PrototypeActivity : ComponentActivity() {
             selectedText = ""
             selectionBounds = null
             pullState = PullStateUpdate()
-            bookImages = emptyList()
+            bookImagePaths = emptyList()
             searchMatches = emptyList()
             applyWindowBrightness(-1f)
             activeBook = null
@@ -1204,8 +1218,117 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
+        val saveGalleryImageLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("*/*")
+        ) { uri: Uri? ->
+            val pending = pendingExportImage
+            pendingExportImage = null
+            if (uri == null || pending == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                runCatching {
+                    withContext(dispatchers.io) {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(pending.second)
+                        } ?: error("Unable to write image file")
+                    }
+                    statusMessage = "Saved ${pending.first}"
+                }.onFailure { err ->
+                    statusMessage = "Save failed: ${err.message}"
+                }
+            }
+        }
+
+        val exportAllImagesZipLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/zip")
+        ) { uri: Uri? ->
+            val archive = activeArchive
+            val paths = bookImagePaths
+            if (uri == null || archive == null || paths.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch {
+                runCatching {
+                    val count = withContext(dispatchers.io) {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
+                        } ?: error("Unable to create ZIP archive")
+                    }
+                    statusMessage = "Exported $count images to ZIP"
+                }.onFailure { err ->
+                    statusMessage = "ZIP export failed: ${err.message}"
+                }
+            }
+        }
+
+        val exportModifiedEpubLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/epub+zip")
+        ) { uri: Uri? ->
+            val targetBook = pendingModifiedEpubBook ?: activeBook
+            pendingModifiedEpubBook = null
+            if (uri == null || targetBook == null) return@rememberLauncherForActivityResult
+            val activeSpecs = glossary
+                .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
+                .map {
+                    TermReplacementSpec(
+                        originalTerm = it.originalTerm,
+                        replacementTerm = it.replacementTerm,
+                        caseSensitive = it.caseSensitive,
+                        wholeWord = it.wholeWord,
+                        enabled = it.enabled
+                    )
+                }
+            scope.launch {
+                runCatching {
+                    val res = withContext(dispatchers.io) {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            EpubTermExportEngine.exportModifiedEpub(
+                                sourceEpub = File(targetBook.filePath),
+                                outputStream = out,
+                                rules = activeSpecs
+                            )
+                        } ?: error("Unable to open destination EPUB stream")
+                    }
+                    statusMessage = "Exported EPUB copy (${res.totalReplacements} replacements in ${res.modifiedEntryCount} chapters)"
+                }.onFailure { err ->
+                    fatalErrorText = err.stackTraceToString().take(1800)
+                }
+            }
+        }
+
+        fun shareBytesViaFileProvider(fileName: String, mimeType: String, bytes: ByteArray, chooserTitle: String) {
+            scope.launch {
+                runCatching {
+                    val uri = withContext(dispatchers.io) {
+                        val safe = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "asset.bin" }
+                        val dir = File(cacheDir, "shared_assets").apply { mkdirs() }
+                        val target = File(dir, safe)
+                        FileOutputStream(target).use { it.write(bytes) }
+                        FileProvider.getUriForFile(this@PrototypeActivity, "${packageName}.fileprovider", target)
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = mimeType
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, chooserTitle))
+                }.onFailure { err ->
+                    statusMessage = "Share failed: ${err.message}"
+                }
+            }
+        }
+
         fun runInBookSearch(query: String) {
             val archive = activeArchive ?: return
+            val bookId = activeBook?.id
+            val activeSpecs = glossary
+                .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+                .map {
+                    TermReplacementSpec(
+                        originalTerm = it.originalTerm,
+                        replacementTerm = it.replacementTerm,
+                        caseSensitive = it.caseSensitive,
+                        wholeWord = it.wholeWord,
+                        enabled = it.enabled
+                    )
+                }
             uiRefs.searchJob?.cancel()
             uiRefs.searchJob = scope.launch {
                 isSearching = true
@@ -1216,10 +1339,15 @@ class PrototypeActivity : ComponentActivity() {
                     val found = mutableListOf<InBookSearchMatch>()
                     for (item in archive.manifest.spine) {
                         val rawBytes = archive.readEntryBytes(item.href) ?: continue
-                        val plain = String(rawBytes, Charsets.UTF_8)
+                        val rawPlain = String(rawBytes, Charsets.UTF_8)
                             .replace(tagStripper, " ")
                             .replace(wsCollapse, " ")
                             .trim()
+                        val plain = if (activeSpecs.isEmpty()) {
+                            rawPlain
+                        } else {
+                            EpubTermExportEngine.splitAndReplacePlainText(rawPlain, activeSpecs).first
+                        }
                         val plainLower = plain.lowercase()
                         val idx = plainLower.indexOf(qLower)
                         if (idx >= 0) {
@@ -1258,6 +1386,53 @@ class PrototypeActivity : ComponentActivity() {
             if (crashFile.exists()) {
                 fatalErrorText = runCatching { crashFile.readText() }.getOrNull()
                 runCatching { crashFile.delete() }
+            }
+            val pendingFile = File(filesDir, "pending_open_book_id.txt")
+            val crashedBookId = if (pendingFile.isFile) {
+                runCatching { pendingFile.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull().also {
+                    runCatching { pendingFile.delete() }
+                }
+            } else null
+
+            // Run idempotent, read-only v1.6.0 IndexedDB migration if not yet committed
+            val migrator = LegacyBookFlowMigrator(this@PrototypeActivity, filesDir)
+            val migrationState = runCatching { migrator.runIfNeeded() }.getOrNull()
+            if (migrationState?.phase == MigrationPhase.COMMITTED) {
+                val (p, b, bm, ann, gl) = withContext(dispatchers.io) {
+                    listOf(
+                        repository.loadPrefs(),
+                        repository.loadBooks(),
+                        repository.loadBookmarks(),
+                        repository.loadAnnotations(),
+                        repository.loadGlossary()
+                    )
+                }
+                @Suppress("UNCHECKED_CAST")
+                prefs = p as AppReaderPrefs
+                @Suppress("UNCHECKED_CAST")
+                books = b as List<LocalBookRecord>
+                @Suppress("UNCHECKED_CAST")
+                bookmarks = bm as List<BookmarkRecord>
+                @Suppress("UNCHECKED_CAST")
+                annotations = ann as List<AnnotationRecord>
+                @Suppress("UNCHECKED_CAST")
+                glossary = gl as List<GlossaryRuleRecord>
+            }
+
+            // Reopen last read book via v1.6.0 resolveStartupBookTarget parity (graceful fallback to Bookshelf)
+            val currentBooks = withContext(dispatchers.io) { repository.loadBooks() }
+            if (currentBooks.isNotEmpty()) {
+                books = currentBooks
+                val target = resolveStartupBookTarget(
+                    books = currentBooks,
+                    explicitBookId = intent?.getStringExtra("openBookId"),
+                    openLibraryOnly = intent?.getBooleanExtra("openLibraryOnly", false) == true,
+                    skipBookId = crashedBookId,
+                    isBookReadable = { File(it.filePath).isFile }
+                )
+                if (target != null && activeBook == null) {
+                    openBookRecord(target, isStartupAutoResume = true)
+                }
             }
         }
 
@@ -1373,6 +1548,32 @@ class PrototypeActivity : ComponentActivity() {
                         onOpenFontLicenses = { showFontLicenses = true },
                         onToggleDeveloperHud = { enabled ->
                             persistPrefs(prefs.copy(developerBenchmarkMode = enabled))
+                        },
+                        onChangeShelfFilter = { nextFilter ->
+                            persistPrefs(prefs.copy(shelfFilter = nextFilter))
+                        },
+                        onChangeShelfViewMode = { grid ->
+                            persistPrefs(prefs.copy(shelfIsGridView = grid))
+                        },
+                        onRunLegacyMigration = {
+                            scope.launch {
+                                statusMessage = "Checking legacy v1.6.0 library..."
+                                val res = runCatching {
+                                    LegacyBookFlowMigrator(this@PrototypeActivity, filesDir).runIfNeeded(forceRetry = true)
+                                }.getOrNull()
+                                if (res?.phase == MigrationPhase.COMMITTED) {
+                                    prefs = withContext(dispatchers.io) { repository.loadPrefs() }
+                                    books = withContext(dispatchers.io) { repository.loadBooks() }
+                                    bookmarks = withContext(dispatchers.io) { repository.loadBookmarks() }
+                                    annotations = withContext(dispatchers.io) { repository.loadAnnotations() }
+                                    glossary = withContext(dispatchers.io) { repository.loadGlossary() }
+                                    statusMessage = "Migrated ${res.migratedCounts["books"] ?: 0} legacy books"
+                                } else if (res?.phase == MigrationPhase.NO_LEGACY_DATA) {
+                                    statusMessage = "No legacy v1.6.0 data found"
+                                } else {
+                                    statusMessage = "Migration status: ${res?.phase?.name ?: "ERROR"}"
+                                }
+                            }
                         }
                     )
                 } else {
@@ -1414,9 +1615,15 @@ class PrototypeActivity : ComponentActivity() {
                         webViewContent = {
                             AndroidView(
                                 modifier = Modifier.fillMaxSize(),
+                                update = { container ->
+                                    container.updateTapGrid(
+                                        buildEngineTapZoneGrid(prefs.tapZonesForMode(prefs.paginationMode))
+                                    )
+                                },
                                 factory = { ctx ->
                                     val callbacks = object : ReaderWebViewCallbacks {
                                         override fun onDocumentReady(sessionId: String) {
+                                            runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
                                             styleVersion += 1
                                             val bookId = activeBook?.id
                                             val engineSettings = buildEngineSettingsForChapter(prefs, bookId, currentChapterIdx)
@@ -1582,7 +1789,7 @@ class PrototypeActivity : ComponentActivity() {
                                     val container = ReaderContainer(
                                         context = ctx,
                                         perfRecorder = perfRecorder,
-                                        tapGrid = buildEngineTapZoneGrid(prefs.tapZones),
+                                        tapGrid = buildEngineTapZoneGrid(prefs.tapZonesForMode(prefs.paginationMode)),
                                         listener = object : ReaderControllerListener {
                                             override fun onZoneOrKeyAction(action: NineZoneAction) {
                                                 if (settingsSheetOpen || tocDrawerOpen || chromeVisible) {
@@ -1594,15 +1801,34 @@ class PrototypeActivity : ComponentActivity() {
                                                 when (action) {
                                                     NineZoneAction.NEXT_PAGE -> turnPage(forward = true)
                                                     NineZoneAction.PREV_PAGE -> turnPage(forward = false)
+                                                    NineZoneAction.NEXT_CHAPTER -> {
+                                                        if (currentChapterIdx + 1 < chapterCount) {
+                                                            navigateChapter(currentChapterIdx + 1, playEnterAnim = true, forwardEnter = true)
+                                                        }
+                                                    }
+                                                    NineZoneAction.PREV_CHAPTER -> {
+                                                        if (currentChapterIdx > 0) {
+                                                            navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                                                        }
+                                                    }
                                                     NineZoneAction.TOGGLE_MENU -> chromeVisible = !chromeVisible
                                                     NineZoneAction.BOOKMARK -> toggleBookmarkAtCurrentPosition()
+                                                    NineZoneAction.TOC -> {
+                                                        tocDrawerTab = 0
+                                                        tocDrawerOpen = true
+                                                    }
+                                                    NineZoneAction.OPTIONS -> {
+                                                        settingsTab = SettingsTabId.VISUAL
+                                                        settingsSheetOpen = true
+                                                    }
                                                     NineZoneAction.NONE -> Unit
                                                 }
                                             }
 
                                             override fun onZoneTapped(col: Int, row: Int, action: NineZoneAction) {
                                                 val idx = (row * 3 + col).coerceIn(0, 8)
-                                                val rawChoice = prefs.tapZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
+                                                val activeZones = prefs.tapZonesForMode(prefs.paginationMode)
+                                                val rawChoice = activeZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
                                                 when (resolveEffectiveTapZoneChoice(rawChoice, idx)) {
                                                     TapZoneChoice.PREV_PAGE -> turnPage(forward = false)
                                                     TapZoneChoice.NEXT_PAGE -> turnPage(forward = true)
@@ -1718,7 +1944,7 @@ class PrototypeActivity : ComponentActivity() {
                             chromeVisible = false
                         },
                         onOpenImageGallery = {
-                            imageGalleryIndex = 0
+                            imageGalleryIndex = -1
                             chromeVisible = false
                         },
                         onToggleBookmark = { toggleBookmarkAtCurrentPosition() },
@@ -1909,7 +2135,8 @@ class PrototypeActivity : ComponentActivity() {
                             currentChapterIndex = currentChapterIdx,
                             bookmarks = bookBookmarks,
                             annotations = bookAnnotations,
-                            bookImages = bookImages,
+                            imagePaths = bookImagePaths,
+                            readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
                             palette = uiPalette,
                             initialTab = tocDrawerTab,
                             onSelectTocHref = { href ->
@@ -1976,16 +2203,34 @@ class PrototypeActivity : ComponentActivity() {
                             prefillOriginal = glossaryPrefill,
                             rules = glossary,
                             palette = uiPalette,
-                            onAddRule = { orig, repl, caseSens, isGlobal ->
+                            onAddRule = { orig, repl, caseSens, wholeW, isGlobal ->
                                 val rule = GlossaryRuleRecord(
                                     id = "gl-${System.currentTimeMillis()}",
                                     bookId = if (isGlobal) null else bookOpen.id,
                                     originalTerm = orig,
                                     replacementTerm = repl,
                                     caseSensitive = caseSens,
-                                    enabled = true
+                                    wholeWord = wholeW,
+                                    enabled = true,
+                                    createdAtMs = System.currentTimeMillis()
                                 )
                                 val next = listOf(rule) + glossary
+                                glossary = next
+                                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onEditRule = { ruleId, orig, repl, caseSens, wholeW, isGlobal ->
+                                val next = glossary.map { r ->
+                                    if (r.id == ruleId) {
+                                        r.copy(
+                                            bookId = if (isGlobal) null else bookOpen.id,
+                                            originalTerm = orig,
+                                            replacementTerm = repl,
+                                            caseSensitive = caseSens,
+                                            wholeWord = wholeW
+                                        )
+                                    } else r
+                                }
                                 glossary = next
                                 scope.launch(dispatchers.io) { repository.saveGlossary(next) }
                                 reapplyCurrentChapterDecorations()
@@ -2004,32 +2249,40 @@ class PrototypeActivity : ComponentActivity() {
                                 scope.launch(dispatchers.io) { repository.saveGlossary(next) }
                                 reapplyCurrentChapterDecorations()
                             },
+                            onExportModifiedEpub = {
+                                pendingModifiedEpubBook = bookOpen
+                                val slug = bookOpen.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "book" }
+                                exportModifiedEpubLauncher.launch("${slug}_glossary.epub")
+                            },
                             onDismiss = { showGlossaryDrawer = false }
                         )
                     }
 
                     imageGalleryIndex?.let { startIdx ->
                         ImageGalleryModal(
-                            images = bookImages,
+                            bookTitle = bookOpen.title,
+                            imagePaths = bookImagePaths,
                             initialIndex = startIdx,
                             palette = uiPalette,
+                            readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
                             onSaveImage = { fileName, bytes ->
-                                scope.launch {
-                                    runCatching {
-                                        val ext = fileName.substringAfterLast('.', "png").lowercase()
-                                        val mime = when (ext) {
-                                            "jpg", "jpeg" -> "image/jpeg"
-                                            "webp" -> "image/webp"
-                                            else -> "image/png"
-                                        }
-                                        val saved = withContext(dispatchers.io) {
-                                            savePngOrImageBytes(fileName, mime, bytes)
-                                        }
-                                        statusMessage = "Saved to $saved"
-                                    }.onFailure { err ->
-                                        statusMessage = "Save failed: ${err.message}"
-                                    }
+                                pendingExportImage = fileName to bytes
+                                saveGalleryImageLauncher.launch(fileName)
+                            },
+                            onShareImage = { fileName, bytes ->
+                                val ext = fileName.substringAfterLast('.', "png").lowercase()
+                                val mime = when (ext) {
+                                    "jpg", "jpeg" -> "image/jpeg"
+                                    "webp" -> "image/webp"
+                                    "gif" -> "image/gif"
+                                    "svg" -> "image/svg+xml"
+                                    else -> "image/png"
                                 }
+                                shareBytesViaFileProvider(fileName, mime, bytes, "Share $fileName")
+                            },
+                            onExportAllImages = {
+                                val slug = bookOpen.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "book" }
+                                exportAllImagesZipLauncher.launch("${slug}-images.zip")
                             },
                             onDismiss = { imageGalleryIndex = null }
                         )
@@ -2265,6 +2518,26 @@ class PrototypeActivity : ComponentActivity() {
                             books = nextBooks
                             if (activeBook?.id == fresh.id) activeBook = activeBook?.copy(rating = newRating)
                             scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+                        },
+                        onUpdateMetadata = { category, series, tags ->
+                            val nextBooks = books.map {
+                                if (it.id == fresh.id) it.copy(category = category, series = series, tags = tags) else it
+                            }
+                            books = nextBooks
+                            if (activeBook?.id == fresh.id) {
+                                activeBook = activeBook?.copy(category = category, series = series, tags = tags)
+                            }
+                            scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+                            statusMessage = "Book metadata saved"
+                        },
+                        onExportModifiedEpub = {
+                            val slug = fresh.title.lowercase()
+                                .replace(Regex("[^a-z0-9]+"), "_")
+                                .trim('_')
+                                .ifBlank { "bookflow_export" }
+                            pendingModifiedEpubBook = fresh
+                            infoModalBook = null
+                            exportModifiedEpubLauncher.launch("${slug}_glossary.epub")
                         },
                         onRemoveBook = {
                             infoModalBook = null

@@ -15,8 +15,8 @@ android {
         applicationId = "app.bookflow.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20001
-        versionName = "2.0.0-alpha.1"
+        versionCode = 20002
+        versionName = "2.0.0-alpha.2"
     }
 
     androidResources {

@@ -60,7 +60,7 @@ class EpubArchiveSession(
 
     fun listImagePaths(): List<String> {
         if (closed) return emptyList()
-        val imgExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+        val imgExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
         return entryLookup.values
             .distinct()
             .filter { name ->

@@ -34,7 +34,7 @@ jobs:
       - name: Install JS build tooling & verify TS reader runtime
         run: |
           bun install --frozen-lockfile
-          bun x tsx --test android-v2/reader/runtime-js/src/paginationMath.test.ts
+          bun x tsx --test android-v2/reader/runtime-js/src/*.test.ts
           node android-v2/reader/runtime-js/build.mjs
 
       - name: Setup Java 21
@@ -54,7 +54,7 @@ jobs:
       - name: Run Kotlin unit tests and build debug .beta APK (debug signing only)
         run: gradle -p android-v2 testDebugUnitTest assembleDebug --no-daemon --stacktrace --console=plain
 
-      - name: Verify beta APK size, WOFF2 font footprint, ABI & offline permissions
+      - name: Verify beta APK size, version, WOFF2 font footprint, ABI & offline permissions
         run: |
           set -euo pipefail
           APK_IN="android-v2/app/build/outputs/apk/debug/app-debug.apk"
@@ -65,7 +65,7 @@ jobs:
             echo "::error::Could not locate built debug beta APK under android-v2/app/build/outputs/apk."
             exit 1
           fi
-          APK_OUT="BookFlow-2.0-prototype-beta.apk"
+          APK_OUT="BookFlow-v2.0.0-alpha.2-beta.apk"
           cp "$APK_IN" "$APK_OUT"
 
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
@@ -78,6 +78,10 @@ jobs:
 
           if [[ "$BADGING" != *"name='app.bookflow.reader.beta'"* ]]; then
             echo "::error::Expected beta applicationIdSuffix app.bookflow.reader.beta."
+            exit 1
+          fi
+          if [[ "$BADGING" != *"versionCode='20002'"* || "$BADGING" != *"versionName='2.0.0-alpha.2-beta'"* ]]; then
+            echo "::error::Expected versionCode='20002' and versionName='2.0.0-alpha.2-beta' in prototype APK."
             exit 1
           fi
           if printf '%s\n' "$BADGING" | grep -qE "name='android\.permission\.(INTERNET|FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK)'"; then
@@ -101,7 +105,7 @@ jobs:
           echo "Measured Bundled WOFF2 Font Payload in APK: ${WOFF2_BYTES} bytes (${WOFF2_MIB} MiB)"
 
           {
-            printf 'Debug-signed Phase 1 prototype APK (`app.bookflow.reader.beta`, `v2.0.0-alpha.1`, `versionCode 20001`, installs side-by-side with BookFlow v1.6.0).\n\n'
+            printf 'Debug-signed BookFlow 2.0 Kotlin-native prototype APK (`app.bookflow.reader.beta`, `v2.0.0-alpha.2`, `versionCode 20002`, installs side-by-side with BookFlow v1.6.0).\n\n'
             printf -- '- **Commit**: `%s`\n' "$GITHUB_SHA"
             printf -- '- **Measured APK Size**: %s MiB (%s bytes)\n' "$APK_MIB" "$APK_BYTES"
             printf -- '- **Bundled OFL-1.1 WOFF2 Payload**: %s MiB (%s bytes)\n' "$WOFF2_MIB" "$WOFF2_BYTES"
@@ -112,18 +116,18 @@ jobs:
       - name: Upload Beta Prototype APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: BookFlow-2.0-prototype-beta-apk
-          path: BookFlow-2.0-prototype-beta.apk
+          name: BookFlow-v2.0.0-alpha.2-beta-apk
+          path: BookFlow-v2.0.0-alpha.2-beta.apk
 
       - name: Publish Beta Prototype Pre-Release (debug-signed APK only)
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v2.')
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: prototype-beta
-          name: BookFlow 2.0.0-alpha.1 Beta Prototype (Debug APK)
+          tag_name: v2.0.0-alpha.2
+          name: BookFlow v2.0.0-alpha.2 Beta Prototype (Debug APK)
           prerelease: true
           make_latest: false
           overwrite_files: true
           fail_on_unmatched_files: true
           body_path: PROTO_NOTES.md
-          files: BookFlow-2.0-prototype-beta.apk
+          files: BookFlow-v2.0.0-alpha.2-beta.apk

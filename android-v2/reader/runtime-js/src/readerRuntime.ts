@@ -7,6 +7,12 @@ import {
   isStaleSession,
   PaginationMode,
 } from './paginationMath';
+import { processInlineImagesInContainer } from './imageTransform';
+import {
+  computeEffectiveFontSizePx,
+  RuntimeGlossaryRule,
+  splitTextWithGlossary,
+} from './textReplace';
 
 interface StylePayload {
   styleVersion: number;
@@ -45,6 +51,7 @@ interface StylePayload {
   highlightFirstWord: boolean;
   invertImageInDarkMode: boolean;
   transparentImageBackground: boolean;
+  hasBackgroundTexture?: boolean;
   annotationsJson?: string;
   glossaryJson?: string;
   targetPage?: number;
@@ -109,6 +116,8 @@ declare global {
   let lastMarginT = 24;
   let lastMarginB = 24;
   let lastStylePayload: Partial<StylePayload> | null = null;
+  let pendingScrollToEnd = false;
+  let userMovedSinceLoad = false;
   const publisherStyleBackup: Array<{ el: HTMLElement; text: string }> = [];
 
   function getExactViewport(): { vw: number; vh: number } {
@@ -231,54 +240,40 @@ declare global {
     return out;
   }
 
-  function escapeRegex(s: string): string {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
   function applyGlossaryRules(wrapper: HTMLElement, rawJson?: string) {
     unwrapSpans(wrapper, 'data-bf-glossary');
     if (!rawJson || rawJson === '[]') return;
-    let rules: GlossaryEntry[] = [];
+    let rules: RuntimeGlossaryRule[] = [];
     try {
       const parsed = JSON.parse(rawJson);
       if (Array.isArray(parsed)) rules = parsed;
     } catch {
       return;
     }
-    const active = rules.filter((r) => r && r.enabled !== false && r.originalTerm && r.replacementTerm);
+    const active = rules.filter((r) => r && r.enabled !== false && r.originalTerm && r.originalTerm.length > 0);
     if (active.length === 0) return;
 
     const textNodes = collectTextNodes(wrapper, 'script, style, pre, code, [data-bf-glossary], [data-bf-ann]');
     for (const tn of textNodes) {
       const val = tn.nodeValue || '';
-      let matchedRule: GlossaryEntry | null = null;
-      let matchIdx = -1;
-      let matchLen = 0;
-
-      for (const rule of active) {
-        const flags = rule.caseSensitive ? '' : 'i';
-        const re = new RegExp(`\\b${escapeRegex(rule.originalTerm)}\\b`, flags);
-        const m = re.exec(val);
-        if (m && (matchIdx === -1 || m.index < matchIdx)) {
-          matchedRule = rule;
-          matchIdx = m.index;
-          matchLen = m[0].length;
-        }
-      }
-      if (!matchedRule || matchIdx < 0) continue;
+      const segments = splitTextWithGlossary(val, active);
+      const hasReplacement = segments.some((s) => s.ruleId !== null);
+      if (!hasReplacement) continue;
 
       const parent = tn.parentNode;
       if (!parent) continue;
       const frag = document.createDocumentFragment();
-      if (matchIdx > 0) frag.appendChild(document.createTextNode(val.slice(0, matchIdx)));
-      const span = document.createElement('span');
-      span.setAttribute('data-bf-glossary', matchedRule.id);
-      span.setAttribute('data-bf-orig', val.slice(matchIdx, matchIdx + matchLen));
-      span.className = 'bf-glossary-term';
-      span.textContent = matchedRule.replacementTerm;
-      frag.appendChild(span);
-      if (matchIdx + matchLen < val.length) {
-        frag.appendChild(document.createTextNode(val.slice(matchIdx + matchLen)));
+      for (const seg of segments) {
+        if (seg.ruleId === null) {
+          if (seg.text) frag.appendChild(document.createTextNode(seg.text));
+        } else {
+          const span = document.createElement('span');
+          span.setAttribute('data-bf-glossary', seg.ruleId);
+          span.setAttribute('data-bf-orig', seg.originalText ?? '');
+          span.className = 'bf-glossary-term';
+          span.textContent = seg.text;
+          frag.appendChild(span);
+        }
       }
       parent.replaceChild(frag, tn);
     }
@@ -447,12 +442,15 @@ declare global {
       if (overrideColors) {
         hEl.style.removeProperty('color');
         hEl.style.removeProperty('background-color');
-        hEl.style.removeProperty('font-size');
       } else if (isDark) {
         const c = (hEl.style.color || '').trim().toLowerCase();
         if (c === 'black' || c === '#000' || c === '#000000' || c.startsWith('rgb(0,')) {
           hEl.style.removeProperty('color');
         }
+      }
+      const fs = (hEl.style.fontSize || '').trim().toLowerCase();
+      if (fs === '0' || fs === '0px' || fs === '0pt' || fs === '0em') {
+        hEl.style.removeProperty('font-size');
       }
       if (hEl.style.position === 'fixed' || hEl.style.position === 'absolute') {
         hEl.style.position = 'static';
@@ -488,7 +486,7 @@ declare global {
 
     const baseFontPx = Math.max(10, Math.min(36, Number(style.fontSizePx ?? 18)));
     const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
-    const effectiveFontPx = Math.round(baseFontPx * fontScale * 10) / 10;
+    const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale);
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const fontItalic = Boolean(style.fontItalic ?? false);
     const fontUnderline = Boolean(style.fontUnderline ?? false);
@@ -509,8 +507,9 @@ declare global {
     const indentFirstLine = Boolean(style.indentFirstLine ?? false);
     const trimBlankLines = Boolean(style.trimBlankLines ?? false);
     const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? false);
-    const invertImages = Boolean(style.invertImageInDarkMode ?? false) && isDarkTheme;
-    const transparentImgBg = Boolean(style.transparentImageBackground ?? false) && !isDarkTheme;
+    const invertImages = Boolean(style.invertImageInDarkMode ?? false);
+    const transparentImgBg = Boolean(style.transparentImageBackground ?? false);
+    const hasTexture = Boolean(style.hasBackgroundTexture ?? false);
 
     const colSpec = computeColumnLayoutSpec({
       viewportWidthPx: vw,
@@ -614,23 +613,36 @@ declare global {
         will-change: transform;
       }`
         : `
-      html, body {
+      html {
         margin: 0 !important;
         padding: 0 !important;
         width: 100% !important;
+        min-height: 100% !important;
         height: auto !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
+        overflow-y: visible !important;
+        overflow-x: clip !important;
+      }
+      body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        min-height: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
       }
       #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
         width: 100% !important;
         padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
+        overflow-x: hidden;
       }`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
     const maxMediaW = isColumnPaged ? `${colSpec.contentMaxWidthPx}px` : '100%';
+    const rootBgRule = hasTexture
+      ? 'background-color: transparent !important;'
+      : 'background-color: var(--bf-bg) !important;';
     const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family) !important;';
     const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align) !important;' : '';
     const italicRule = fontItalic ? 'font-style: italic !important;' : '';
@@ -640,13 +652,11 @@ declare global {
     const trimRule = trimBlankLines
       ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'
       : '';
-    const imgFilterCss = invertImages ? 'filter: invert(0.88) hue-rotate(180deg);' : '';
-    const imgBlendCss = transparentImgBg ? 'mix-blend-mode: multiply;' : '';
 
     s.textContent = `
       *, *::before, *::after { box-sizing: border-box; }
       html, body {
-        background-color: var(--bf-bg) !important;
+        ${rootBgRule}
         color: var(--bf-fg);
         ${fontFamilyRule}
         font-size: var(--bf-font-size) !important;
@@ -658,10 +668,18 @@ declare global {
         ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : 'hyphens: none; -webkit-hyphens: none;'}
       }
       ${layoutModeCss}
-      #bf-reader-content,
+      #bf-reader-content {
+        ${fontFamilyRule}
+        font-size: var(--bf-font-size) !important;
+        font-weight: var(--bf-font-weight);
+        line-height: var(--bf-line-height);
+        letter-spacing: var(--bf-letter-spacing);
+        ${alignRule}
+        ${italicRule}
+        ${underlineRule}
+        ${shadowRule}
+      }
       #bf-reader-content p,
-      #bf-reader-content div:not(.bf-cover-page),
-      #bf-reader-content span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]),
       #bf-reader-content li,
       #bf-reader-content dd,
       #bf-reader-content dt,
@@ -678,40 +696,50 @@ declare global {
         ${underlineRule}
         ${shadowRule}
       }
+      #bf-reader-content span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]) {
+        ${fontFamilyRule}
+        ${italicRule}
+        ${underlineRule}
+        ${shadowRule}
+      }
+      #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
+      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
+        ${fontFamilyRule}
+        ${alignRule}
+        ${italicRule}
+        ${shadowRule}
+        text-wrap: balance;
+      }
       #bf-reader-content p, #bf-reader-content blockquote {
         margin-bottom: var(--bf-para-gap) !important;
       }
       #bf-reader-content h1 {
-        ${fontFamilyRule}
-        font-size: calc(var(--bf-font-size) * 1.55) !important;
-        line-height: 1.24 !important;
-        font-weight: 700 !important;
-        margin: 0.55em 0 0.4em !important;
+        font-size: calc(var(--bf-font-size) * 1.45);
+        line-height: 1.24;
+        font-weight: 700;
+        margin: 0.55em 0 0.35em;
       }
       #bf-reader-content h2 {
-        ${fontFamilyRule}
-        font-size: calc(var(--bf-font-size) * 1.32) !important;
-        line-height: 1.28 !important;
-        font-weight: 700 !important;
-        margin: 0.5em 0 0.35em !important;
+        font-size: calc(var(--bf-font-size) * 1.26);
+        line-height: 1.28;
+        font-weight: 700;
+        margin: 0.5em 0 0.32em;
       }
       #bf-reader-content h3 {
-        ${fontFamilyRule}
-        font-size: calc(var(--bf-font-size) * 1.16) !important;
-        line-height: 1.34 !important;
-        font-weight: 600 !important;
-        margin: 0.45em 0 0.3em !important;
+        font-size: calc(var(--bf-font-size) * 1.14);
+        line-height: 1.32;
+        font-weight: 600;
+        margin: 0.42em 0 0.28em;
       }
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        ${fontFamilyRule}
-        font-size: calc(var(--bf-font-size) * 1.05) !important;
-        line-height: 1.38 !important;
-        font-weight: 600 !important;
-        margin: 0.35em 0 0.25em !important;
+        font-size: calc(var(--bf-font-size) * 1.04);
+        line-height: 1.36;
+        font-weight: 600;
+        margin: 0.32em 0 0.22em;
       }
       #bf-reader-content small, #bf-reader-content sub, #bf-reader-content sup {
-        font-size: calc(var(--bf-font-size) * 0.78) !important;
-        line-height: 1 !important;
+        font-size: 0.78em;
+        line-height: 1;
       }
       ${indentRule}
       ${trimRule}
@@ -726,12 +754,17 @@ declare global {
         height: auto !important;
         object-fit: contain;
         break-inside: avoid;
-        ${imgFilterCss}
-        ${imgBlendCss}
+      }
+      #bf-reader-content img[data-bf-invert="true"] {
+        filter: invert(0.88) hue-rotate(180deg);
+      }
+      #bf-reader-content img[data-bf-processed="transparent"] {
+        background: transparent !important;
+        border-radius: 0 !important;
       }
       #bf-reader-content pre, #bf-reader-content code {
         font-family: 'JetBrains Mono', monospace !important;
-        font-size: calc(var(--bf-font-size) * 0.88) !important;
+        font-size: 0.88em;
         max-width: ${maxMediaW} !important;
         white-space: pre-wrap !important;
         overflow-wrap: anywhere !important;
@@ -765,11 +798,27 @@ declare global {
       Boolean(style.highlightFirstWord)
     );
 
-    if (!isColumnPaged) {
+    const epochAtTransform = appliedStyleEpoch;
+    processInlineImagesInContainer(
+      wrapper,
+      {
+        transparentImageBackground: transparentImgBg,
+        invertImageInDarkMode: invertImages,
+        isDarkTheme,
+      },
+      () => {
+        if (epochAtTransform !== appliedStyleEpoch) return;
+        const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
+        measureAndReportLayout(currentPage, false, keepAtBottom);
+      }
+    );
+
+    if (!isColumnPaged && !style.scrollToEnd) {
       window.scrollTo(0, 0);
     }
 
     scheduleFontReadyRemeasure(appliedStyleEpoch);
+    scheduleImageLoadRemeasure(wrapper, appliedStyleEpoch);
   }
 
   function scheduleFontReadyRemeasure(epoch: number) {
@@ -777,8 +826,25 @@ declare global {
     if (!fonts || !fonts.ready || fonts.status === 'loaded') return;
     fonts.ready.then(() => {
       if (epoch !== appliedStyleEpoch) return;
-      measureAndReportLayout(currentPage, true);
+      const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
+      measureAndReportLayout(currentPage, !keepAtBottom, keepAtBottom);
     }).catch(() => {});
+  }
+
+  function scheduleImageLoadRemeasure(wrapper: HTMLElement, epoch: number) {
+    const imgs = wrapper.querySelectorAll('img');
+    imgs.forEach((imgEl) => {
+      const img = imgEl as HTMLImageElement;
+      if (img.complete || img.dataset.bfLoadBound === '1') return;
+      img.dataset.bfLoadBound = '1';
+      const onSettled = () => {
+        if (epoch !== appliedStyleEpoch) return;
+        const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
+        measureAndReportLayout(currentPage, false, keepAtBottom);
+      };
+      img.addEventListener('load', onSettled, { once: true });
+      img.addEventListener('error', onSettled, { once: true });
+    });
   }
 
   const ATOMIC_BLOCK_TAGS = new Set(['img', 'svg', 'table', 'figure', 'pre']);
@@ -845,7 +911,7 @@ declare global {
     const usableH = Math.max(120, Math.floor(vh) - lastMarginT - lastMarginB);
     const offsetY = breaks[pageIdx] ?? 0;
     const nextBreak = pageIdx + 1 < breaks.length ? breaks[pageIdx + 1] : offsetY + usableH;
-    const sliceH = Math.max(1, Math.min(usableH, nextBreak - offsetY));
+    const sliceH = Math.max(1, Math.min(usableH, nextBreak - offsetY + 2));
     if (pageFrame) {
       pageFrame.style.setProperty('height', `${sliceH}px`, 'important');
     }
@@ -908,6 +974,8 @@ declare global {
     pageBreaksY = nextBreaks;
 
     const measureMs = Math.round((performance.now() - start) * 100) / 100;
+    const sampleEl = wrapper.querySelector('p') || wrapper;
+    const cs = window.getComputedStyle(sampleEl);
     sendToKotlin('layout', {
       mode: currentMode,
       layoutVersion,
@@ -919,6 +987,11 @@ declare global {
       scrollHeight: document.documentElement.scrollHeight,
       pageBreaksY,
       measureMs,
+      computedSample: {
+        fontSizePx: Number.parseFloat(cs.fontSize || '18') || 18,
+        lineHeightPx: Number.parseFloat(cs.lineHeight || '27') || 27,
+        fontWeight: Number.parseInt(cs.fontWeight || '400', 10) || 400,
+      },
     });
     reportCurrentLocation();
   }
@@ -1078,16 +1151,21 @@ declare global {
 
       switch (data.type) {
         case 'applyStyle':
+          pendingScrollToEnd = Boolean(data.payload?.scrollToEnd);
+          userMovedSinceLoad = false;
           applyStyleVariables(data.payload || {});
-          measureAndReportLayout(data.payload?.targetPage, false, Boolean(data.payload?.scrollToEnd));
+          measureAndReportLayout(data.payload?.targetPage, false, pendingScrollToEnd);
           break;
         case 'measure':
           measureAndReportLayout(data.payload?.targetPage);
           break;
         case 'goToPage':
+          pendingScrollToEnd = false;
           goToPage(Number(data.payload?.index ?? 0));
           break;
         case 'goToEnd': {
+          pendingScrollToEnd = true;
+          userMovedSinceLoad = false;
           const { vh } = getExactViewport();
           const maxY = Math.max(0, document.documentElement.scrollHeight - vh);
           window.scrollTo({ top: maxY, left: 0, behavior: 'auto' });
@@ -1173,6 +1251,15 @@ declare global {
       }
     }
   });
+
+  window.addEventListener(
+    'touchstart',
+    () => {
+      userMovedSinceLoad = true;
+      pendingScrollToEnd = false;
+    },
+    { passive: true }
+  );
 
   // Debounced scroll location sync (keeps native scroll / vertical scroll page counters & anchor fresh)
   let scrollSyncTimer: number | null = null;

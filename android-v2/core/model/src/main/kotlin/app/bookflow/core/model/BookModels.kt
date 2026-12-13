@@ -47,7 +47,11 @@ enum class NineZoneAction {
     NEXT_PAGE,
     TOGGLE_MENU,
     BOOKMARK,
-    NONE
+    NONE,
+    NEXT_CHAPTER,
+    PREV_CHAPTER,
+    TOC,
+    OPTIONS
 }
 
 data class SpineItem(
@@ -149,6 +153,7 @@ data class ReaderSettings(
     val highlightFirstWord: Boolean = false,
     val invertImageInDarkMode: Boolean = false,
     val transparentImageBackground: Boolean = false,
+    val hasBackgroundTexture: Boolean = false,
     val customFontsCss: String = "",
     val customFontFamilyCss: String? = null,
     val annotationsJson: String = "[]",

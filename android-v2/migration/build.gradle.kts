@@ -24,8 +24,10 @@ android {
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
+    implementation(project(":core:epub"))
     implementation(project(":reader:style"))
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

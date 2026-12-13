@@ -150,8 +150,8 @@ class ReaderWebViewOwner(
             builtInZoomControls = false
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            // Exact CSS-pixel 1:1 viewport fidelity (never wide desktop viewport inflation)
-            useWideViewPort = false
+            // Exact CSS-pixel 1:1 viewport fidelity honoring meta viewport device-width (matches Chrome/Capacitor)
+            useWideViewPort = true
             loadWithOverviewMode = false
             layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
             textZoom = 100

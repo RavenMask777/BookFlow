@@ -72,11 +72,13 @@ import app.bookflow.reader.data.READER_THEME_PRESETS
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
 import app.bookflow.reader.data.TapZoneChoice
+import app.bookflow.reader.data.TapZoneScreenKey
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.data.snapScale5Pct
 import app.bookflow.reader.data.snapStep
+import app.bookflow.reader.data.swapTapZonesLeftRightGrid
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -482,10 +484,11 @@ private fun VisualSettingsTab(
                         border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val previewPx = (prefs.fontSizePx * snapScale5Pct(prefs.fontScale)).coerceIn(11f, 22f)
                         Text(
                             text = "AaBbCc 123 · The quick brown fox jumps over the lazy dog.",
                             color = Color(parseHexColorInt(prefs.effectiveTextHex())),
-                            fontSize = prefs.fontSizePx.coerceIn(12, 24).sp,
+                            fontSize = previewPx.sp,
                             fontWeight = if (prefs.fontWeight >= 600) FontWeight.Bold else if (prefs.fontWeight >= 500) FontWeight.Medium else FontWeight.Normal,
                             fontStyle = if (prefs.fontItalic) FontStyle.Italic else FontStyle.Normal,
                             textDecoration = if (prefs.fontUnderline) TextDecoration.Underline else TextDecoration.None,
@@ -617,10 +620,17 @@ private fun VisualSettingsTab(
             }
 
             HorizontalDivider(color = palette.border)
+            val snappedScale = snapScale5Pct(prefs.fontScale)
+            val effectiveFontPx = (prefs.fontSizePx * snappedScale * 10f).roundToInt() / 10f
+            val scaleReadout = if (kotlin.math.abs(snappedScale - 1.0f) < 0.01f) {
+                "${(snappedScale * 100).roundToInt()}%"
+            } else {
+                "${(snappedScale * 100).roundToInt()}% (${effectiveFontPx}px)"
+            }
             StepperSliderRow(
                 label = "Font Scale",
-                valueText = "${(snapScale5Pct(prefs.fontScale) * 100).roundToInt()}%",
-                value = snapScale5Pct(prefs.fontScale),
+                valueText = scaleReadout,
+                value = snappedScale,
                 valueRange = 0.7f..1.8f,
                 onStepMinus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale - 0.05f)), true, 0L) },
                 onStepPlus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale + 0.05f)), true, 0L) },
@@ -1879,6 +1889,21 @@ private fun ControlSettingsTab(
     onSelectZoneCell: (Int) -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
+    val activeReadingScreen = remember(prefs.paginationMode) {
+        TapZoneScreenKey.fromPaginationMode(prefs.paginationMode)
+    }
+    var selectedScreen by remember(prefs.paginationMode) {
+        mutableStateOf(activeReadingScreen)
+    }
+    val editingScreen = if (prefs.tapZoneCustomPerMode) selectedScreen else TapZoneScreenKey.GLOBAL
+    val activeZones = prefs.tapZonesForScreen(editingScreen)
+    val hasMenuZone = (0 until 9).any { idx ->
+        resolveEffectiveTapZoneChoice(
+            activeZones.getOrElse(idx) { TapZoneChoice.DEFAULT },
+            idx
+        ) == TapZoneChoice.TOGGLE_CHROME
+    }
+
     SectionLabelText("Edge Swipes", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
@@ -1900,27 +1925,87 @@ private fun ControlSettingsTab(
         }
     }
 
+    SectionLabelText("Screen Tap Granularity", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column {
+            SwitchSettingRow(
+                title = "Per-Screen Custom Controls",
+                subtitle = if (prefs.tapZoneCustomPerMode) {
+                    "Separate 9-grid tap maps for Horizontal Paged & Vertical Scroll"
+                } else {
+                    "Same as Global — all reading screens share one tap layout"
+                },
+                checked = prefs.tapZoneCustomPerMode,
+                onCheckedChange = { enabled ->
+                    onSelectZoneCell(-1)
+                    onUpdatePrefs(prefs.withTapZoneCustomPerMode(enabled), true, 0L)
+                },
+                palette = palette
+            )
+            if (prefs.tapZoneCustomPerMode) {
+                HorizontalDivider(color = palette.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(TapZoneScreenKey.PAGED, TapZoneScreenKey.VERTICAL).forEach { scr ->
+                        val isSelected = selectedScreen == scr
+                        val isCurrentMode = activeReadingScreen == scr
+                        Surface(
+                            onClick = {
+                                selectedScreen = scr
+                                onSelectZoneCell(-1)
+                            },
+                            color = if (isSelected) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) palette.primaryBorder else palette.border
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = scr.label,
+                                    color = if (isSelected) palette.primary else palette.text,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (isCurrentMode) "Active Mode" else "Custom Profile",
+                                    color = if (isSelected) palette.primary.copy(alpha = 0.85f) else palette.textMuted,
+                                    fontSize = 9.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        SectionLabelText("9-Grid Screen Tap Events", palette)
+        SectionLabelText(
+            if (prefs.tapZoneCustomPerMode) "9-Grid Tap Events (${selectedScreen.label})"
+            else "9-Grid Tap Events (Global)",
+            palette
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(
                 onClick = {
-                    val swapped = (0 until 9).map { idx ->
-                        val row = idx / 3
-                        val col = idx % 3
-                        val mirrorCol = 2 - col
-                        val effective = resolveEffectiveTapZoneChoice(
-                            prefs.tapZones.getOrElse(row * 3 + mirrorCol) { TapZoneChoice.DEFAULT },
-                            row * 3 + mirrorCol
-                        )
-                        effective
-                    }
+                    val swapped = swapTapZonesLeftRightGrid(activeZones)
                     onSelectZoneCell(-1)
-                    onUpdatePrefs(prefs.copy(tapZones = swapped), true, 0L)
+                    onUpdatePrefs(prefs.withTapZonesForScreen(editingScreen, swapped), true, 0L)
                 },
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(palette.pillRadius),
@@ -1938,7 +2023,11 @@ private fun ControlSettingsTab(
             Surface(
                 onClick = {
                     onSelectZoneCell(-1)
-                    onUpdatePrefs(prefs.copy(tapZones = DEFAULT_TAP_ZONES), true, 0L)
+                    onUpdatePrefs(
+                        prefs.withTapZonesForScreen(editingScreen, DEFAULT_TAP_ZONES),
+                        true,
+                        0L
+                    )
                 },
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(palette.pillRadius),
@@ -1961,6 +2050,22 @@ private fun ControlSettingsTab(
         fontSize = 10.5.sp
     )
 
+    if (!hasMenuZone) {
+        Surface(
+            color = Color(0x26F59E0B),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, Color(0x88F59E0B)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Conflict warning: No zone is assigned to Menu on this screen. Assign Menu or use the Back button to open controls.",
+                color = Color(0xFFF59E0B),
+                fontSize = 10.5.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+            )
+        }
+    }
+
     OpaqueSectionCard(palette = palette) {
         Column(
             modifier = Modifier.padding(8.dp),
@@ -1973,7 +2078,7 @@ private fun ControlSettingsTab(
                 ) {
                     for (col in 0 until 3) {
                         val idx = row * 3 + col
-                        val rawChoice = prefs.tapZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
+                        val rawChoice = activeZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
                         val resolved = resolveEffectiveTapZoneChoice(rawChoice, idx)
                         val isEditing = editingZoneIndex == idx
                         val isCustom = rawChoice != TapZoneChoice.DEFAULT
@@ -2021,13 +2126,13 @@ private fun ControlSettingsTab(
                 TapZoneChoice.entries.chunked(2).forEach { pair ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         pair.forEach { choice ->
-                            val current = prefs.tapZones.getOrElse(editingZoneIndex) { TapZoneChoice.DEFAULT } == choice
+                            val current = activeZones.getOrElse(editingZoneIndex) { TapZoneChoice.DEFAULT } == choice
                             Surface(
                                 onClick = {
-                                    val updated = prefs.tapZones.toMutableList()
+                                    val updated = activeZones.toMutableList()
                                     while (updated.size < 9) updated.add(TapZoneChoice.DEFAULT)
                                     updated[editingZoneIndex] = choice
-                                    onUpdatePrefs(prefs.copy(tapZones = updated), true, 0L)
+                                    onUpdatePrefs(prefs.withTapZonesForScreen(editingScreen, updated), true, 0L)
                                     onSelectZoneCell(-1)
                                 },
                                 color = if (current) palette.primarySoft else palette.surfaceInput,

@@ -1,15 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#18181B"
-        android:pathData="M0,0h108v108h-108z" />
-    <path
-        android:fillColor="#F5EFE6"
-        android:pathData="M28,26h22c4.4,0 8,3.6 8,8v48c-3.5,-3 -8,-4 -12,-4H28c-2.2,0 -4,-1.8 -4,-4V30c0,-2.2 1.8,-4 4,-4z" />
-    <path
-        android:fillColor="#E2D7C3"
-        android:pathData="M80,26H58c-4.4,0 -8,3.6 -8,8v48c3.5,-3 8,-4 12,-4h18c2.2,0 4,-1.8 4,-4V30c0,-2.2 -1.8,-4 -4,-4z" />
+    <!-- BookFlow v1.6.0 origami sailboat, waves, and twin birds scaled into 72dp adaptive safe zone -->
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="0.140625"
+        android:scaleY="0.140625">
+        <!-- Minimalist origami paper boat / open-book sailboat -->
+        <path
+            android:pathData="M104 224L168 294M104 224L190 258L248 148L308 250L390 184M104 224L244 304M248 148L244 304M244 304L408 198L348 298"
+            android:strokeColor="#F4F4F5"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- Upper cradling wave -->
+        <path
+            android:pathData="M44 298C108 268 176 318 256 318C336 318 404 274 468 296"
+            android:strokeColor="#38BDF8"
+            android:strokeAlpha="0.82"
+            android:strokeWidth="13.5"
+            android:strokeLineCap="round" />
+        <!-- Lower flowing wave -->
+        <path
+            android:pathData="M44 344C132 298 198 358 278 350C356 342 414 308 468 332"
+            android:strokeColor="#F4F4F5"
+            android:strokeWidth="15"
+            android:strokeLineCap="round" />
+        <!-- Water ripples -->
+        <path
+            android:pathData="M182 384Q256 376 330 384"
+            android:strokeColor="#38BDF8"
+            android:strokeAlpha="0.56"
+            android:strokeWidth="12"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M216 408Q256 402 296 408"
+            android:strokeColor="#F4F4F5"
+            android:strokeAlpha="0.34"
+            android:strokeWidth="10"
+            android:strokeLineCap="round" />
+        <!-- Minimalist twin birds -->
+        <path
+            android:pathData="M354 114Q376 102 390 120Q410 94 440 100"
+            android:strokeColor="#F4F4F5"
+            android:strokeAlpha="0.9"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M314 144Q332 135 344 150Q362 129 384 134"
+            android:strokeColor="#F4F4F5"
+            android:strokeAlpha="0.72"
+            android:strokeWidth="10.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>

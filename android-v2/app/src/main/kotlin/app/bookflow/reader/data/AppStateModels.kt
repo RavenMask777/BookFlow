@@ -373,7 +373,38 @@ enum class TapZoneChoice(val wireId: String, val label: String, val shortLabel: 
     }
 }
 
+enum class TapZoneScreenKey(val wireId: String, val label: String, val shortLabel: String) {
+    GLOBAL("global", "Global Default", "Global"),
+    PAGED("paged", "Horizontal Paged Reading", "Paged"),
+    VERTICAL("vertical", "Vertical Scroll Reading", "Vertical");
+
+    companion object {
+        fun fromPaginationMode(mode: PaginationMode): TapZoneScreenKey =
+            if (mode == PaginationMode.VERTICAL_SCROLL) VERTICAL else PAGED
+
+        fun fromWire(value: String?): TapZoneScreenKey? =
+            entries.firstOrNull { it.wireId.equals(value, ignoreCase = true) }
+    }
+}
+
 val DEFAULT_TAP_ZONES: List<TapZoneChoice> = List(9) { TapZoneChoice.DEFAULT }
+
+fun normalizeTapZonesList(zones: List<TapZoneChoice>?): List<TapZoneChoice> {
+    if (zones == null || zones.isEmpty()) return DEFAULT_TAP_ZONES
+    return List(9) { idx -> zones.getOrElse(idx) { TapZoneChoice.DEFAULT } }
+}
+
+fun swapTapZonesLeftRightGrid(zones: List<TapZoneChoice>): List<TapZoneChoice> {
+    val safe = normalizeTapZonesList(zones)
+    val swapped = MutableList(9) { TapZoneChoice.DEFAULT }
+    for (row in 0..2) {
+        val base = row * 3
+        swapped[base] = safe[base + 2]
+        swapped[base + 1] = safe[base + 1]
+        swapped[base + 2] = safe[base]
+    }
+    return swapped.toList()
+}
 
 fun resolveEffectiveTapZoneChoice(choice: TapZoneChoice, cellIndex: Int): TapZoneChoice {
     if (choice != TapZoneChoice.DEFAULT) return choice
@@ -386,16 +417,18 @@ fun resolveEffectiveTapZoneChoice(choice: TapZoneChoice, cellIndex: Int): TapZon
 }
 
 fun buildEngineTapZoneGrid(tapZones: List<TapZoneChoice>): TapZoneGrid {
-    val safe = if (tapZones.size == 9) tapZones else DEFAULT_TAP_ZONES
+    val safe = normalizeTapZonesList(tapZones)
     val mapped = safe.mapIndexed { idx, raw ->
         when (resolveEffectiveTapZoneChoice(raw, idx)) {
-            TapZoneChoice.PREV_PAGE, TapZoneChoice.PREV_CHAPTER -> NineZoneAction.PREV_PAGE
-            TapZoneChoice.NEXT_PAGE, TapZoneChoice.NEXT_CHAPTER -> NineZoneAction.NEXT_PAGE
+            TapZoneChoice.PREV_PAGE -> NineZoneAction.PREV_PAGE
+            TapZoneChoice.NEXT_PAGE -> NineZoneAction.NEXT_PAGE
+            TapZoneChoice.PREV_CHAPTER -> NineZoneAction.PREV_CHAPTER
+            TapZoneChoice.NEXT_CHAPTER -> NineZoneAction.NEXT_CHAPTER
             TapZoneChoice.BOOKMARKS -> NineZoneAction.BOOKMARK
+            TapZoneChoice.TOC -> NineZoneAction.TOC
+            TapZoneChoice.OPTIONS -> NineZoneAction.OPTIONS
             TapZoneChoice.NONE -> NineZoneAction.NONE
             TapZoneChoice.TOGGLE_CHROME,
-            TapZoneChoice.TOC,
-            TapZoneChoice.OPTIONS,
             TapZoneChoice.DEFAULT -> NineZoneAction.TOGGLE_MENU
         }
     }
@@ -560,7 +593,9 @@ data class GlossaryRuleRecord(
     val originalTerm: String,
     val replacementTerm: String,
     val caseSensitive: Boolean = false,
-    val enabled: Boolean = true
+    val wholeWord: Boolean = true,
+    val enabled: Boolean = true,
+    val createdAtMs: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -568,18 +603,23 @@ data class GlossaryRuleRecord(
         .put("originalTerm", originalTerm)
         .put("replacementTerm", replacementTerm)
         .put("caseSensitive", caseSensitive)
+        .put("wholeWord", wholeWord)
         .put("enabled", enabled)
+        .put("createdAtMs", createdAtMs)
 
     companion object {
         fun fromJson(obj: JSONObject): GlossaryRuleRecord {
-            val rawBook = obj.opt("bookId")?.toString()?.takeIf { it != "null" && it.isNotBlank() }
+            val rawBook = obj.opt("bookId")?.toString()
+                ?.takeIf { it != "null" && it.isNotBlank() && it != "__global__" }
             return GlossaryRuleRecord(
                 id = obj.getString("id"),
                 bookId = rawBook,
                 originalTerm = obj.optString("originalTerm", ""),
                 replacementTerm = obj.optString("replacementTerm", ""),
                 caseSensitive = obj.optBoolean("caseSensitive", false),
-                enabled = obj.optBoolean("enabled", true)
+                wholeWord = obj.optBoolean("wholeWord", true),
+                enabled = obj.optBoolean("enabled", true),
+                createdAtMs = obj.optLong("createdAtMs", 0L)
             )
         }
     }
@@ -695,10 +735,63 @@ data class AppReaderPrefs(
     val leftEdgeBrightness: Boolean = true,
     val rightEdgeFontSize: Boolean = true,
     val tapZones: List<TapZoneChoice> = DEFAULT_TAP_ZONES,
+    val tapZoneCustomPerMode: Boolean = false,
+    val tapZoneProfiles: Map<String, List<TapZoneChoice>> = emptyMap(),
+    val shelfFilter: ShelfFilter = ShelfFilter.ALL,
+    val shelfIsGridView: Boolean = true,
     val statusBar: StatusBarConfig = StatusBarConfig(),
     val uiTheme: UiThemeConfig = UiThemeConfig(),
     val developerBenchmarkMode: Boolean = false
 ) {
+    fun tapZonesForScreen(screen: TapZoneScreenKey): List<TapZoneChoice> {
+        if (screen == TapZoneScreenKey.GLOBAL || !tapZoneCustomPerMode) {
+            return normalizeTapZonesList(tapZones)
+        }
+        val profile = tapZoneProfiles[screen.wireId]
+        return if (profile != null && profile.size == 9) {
+            normalizeTapZonesList(profile)
+        } else {
+            normalizeTapZonesList(tapZones)
+        }
+    }
+
+    fun tapZonesForMode(mode: PaginationMode): List<TapZoneChoice> =
+        tapZonesForScreen(TapZoneScreenKey.fromPaginationMode(mode))
+
+    fun withTapZonesForScreen(
+        screen: TapZoneScreenKey,
+        zones: List<TapZoneChoice>
+    ): AppReaderPrefs {
+        val safe = normalizeTapZonesList(zones)
+        if (screen == TapZoneScreenKey.GLOBAL || !tapZoneCustomPerMode) {
+            return copy(tapZones = safe)
+        }
+        val nextProfiles = tapZoneProfiles.toMutableMap()
+        if (!nextProfiles.containsKey(TapZoneScreenKey.PAGED.wireId)) {
+            nextProfiles[TapZoneScreenKey.PAGED.wireId] = normalizeTapZonesList(tapZones)
+        }
+        if (!nextProfiles.containsKey(TapZoneScreenKey.VERTICAL.wireId)) {
+            nextProfiles[TapZoneScreenKey.VERTICAL.wireId] = normalizeTapZonesList(tapZones)
+        }
+        nextProfiles[screen.wireId] = safe
+        return copy(tapZoneProfiles = nextProfiles.toMap())
+    }
+
+    fun withTapZoneCustomPerMode(enabled: Boolean): AppReaderPrefs {
+        if (!enabled) return copy(tapZoneCustomPerMode = false)
+        val nextProfiles = tapZoneProfiles.toMutableMap()
+        if (nextProfiles[TapZoneScreenKey.PAGED.wireId]?.size != 9) {
+            nextProfiles[TapZoneScreenKey.PAGED.wireId] = normalizeTapZonesList(tapZones)
+        }
+        if (nextProfiles[TapZoneScreenKey.VERTICAL.wireId]?.size != 9) {
+            nextProfiles[TapZoneScreenKey.VERTICAL.wireId] = normalizeTapZonesList(tapZones)
+        }
+        return copy(
+            tapZoneCustomPerMode = true,
+            tapZoneProfiles = nextProfiles.toMap()
+        )
+    }
+
     fun activeCustomTheme(): CustomThemePreset? =
         customThemes.firstOrNull { it.id == themePresetId }
 
@@ -756,6 +849,7 @@ data class AppReaderPrefs(
             highlightFirstWord = highlightFirstWord,
             invertImageInDarkMode = invertImageInDarkMode,
             transparentImageBackground = transparentImageBackground,
+            hasBackgroundTexture = backgroundTexture != BackgroundTexturePreset.NONE,
             customFontsCss = customFontsCss,
             customFontFamilyCss = customFamilyCss,
             annotationsJson = annotationsJson,
@@ -854,6 +948,18 @@ data class AppReaderPrefs(
         put("leftEdgeBrightness", leftEdgeBrightness)
         put("rightEdgeFontSize", rightEdgeFontSize)
         put("tapZones", JSONArray(tapZones.map { it.wireId }))
+        put("tapZoneCustomPerMode", tapZoneCustomPerMode)
+        if (tapZoneProfiles.isNotEmpty()) {
+            val profilesObj = JSONObject()
+            tapZoneProfiles.forEach { (key, list) ->
+                if (list.size == 9) {
+                    profilesObj.put(key, JSONArray(list.map { it.wireId }))
+                }
+            }
+            put("tapZoneProfiles", profilesObj)
+        }
+        put("shelfFilter", shelfFilter.wireId)
+        put("shelfIsGridView", shelfIsGridView)
         put("statusBar", statusBar.toJson())
         put("uiTheme", uiTheme.toJson())
         put("developerBenchmarkMode", developerBenchmarkMode)
@@ -873,6 +979,33 @@ data class AppReaderPrefs(
                 List(9) { i -> TapZoneChoice.fromWire(zonesArr.optString(i, "default")) }
             } else {
                 DEFAULT_TAP_ZONES
+            }
+            val parsedProfiles = linkedMapOf<String, List<TapZoneChoice>>()
+            val profilesObj = obj.optJSONObject("tapZoneProfiles")
+            if (profilesObj != null) {
+                val keys = profilesObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val arr = profilesObj.optJSONArray(key)
+                    if (arr != null && arr.length() == 9) {
+                        parsedProfiles[key] = List(9) { i ->
+                            TapZoneChoice.fromWire(arr.optString(i, "default"))
+                        }
+                    }
+                }
+            }
+            // Compatibility with optional flat keys
+            obj.optJSONArray("pagedTapZones")?.takeIf { it.length() == 9 }?.let { arr ->
+                parsedProfiles.putIfAbsent(
+                    TapZoneScreenKey.PAGED.wireId,
+                    List(9) { i -> TapZoneChoice.fromWire(arr.optString(i, "default")) }
+                )
+            }
+            obj.optJSONArray("verticalTapZones")?.takeIf { it.length() == 9 }?.let { arr ->
+                parsedProfiles.putIfAbsent(
+                    TapZoneScreenKey.VERTICAL.wireId,
+                    List(9) { i -> TapZoneChoice.fromWire(arr.optString(i, "default")) }
+                )
             }
             val customThemesArr = obj.optJSONArray("customThemes")
             val customThemes = buildList {
@@ -954,6 +1087,10 @@ data class AppReaderPrefs(
                 leftEdgeBrightness = obj.optBoolean("leftEdgeBrightness", true),
                 rightEdgeFontSize = obj.optBoolean("rightEdgeFontSize", true),
                 tapZones = tapZones,
+                tapZoneCustomPerMode = obj.optBoolean("tapZoneCustomPerMode", false),
+                tapZoneProfiles = parsedProfiles.toMap(),
+                shelfFilter = ShelfFilter.fromWire(obj.optString("shelfFilter", "all")),
+                shelfIsGridView = obj.optBoolean("shelfIsGridView", true),
                 statusBar = StatusBarConfig.fromJson(obj.optJSONObject("statusBar")),
                 uiTheme = UiThemeConfig.fromJson(obj.optJSONObject("uiTheme")),
                 developerBenchmarkMode = obj.optBoolean("developerBenchmarkMode", false)
@@ -984,7 +1121,10 @@ data class LocalBookRecord(
     val isFavorite: Boolean = false,
     val rating: Int = 0,
     val readingSeconds: Long = 0L,
-    val dailySeconds: Map<String, Long> = emptyMap()
+    val dailySeconds: Map<String, Long> = emptyMap(),
+    val category: String = "",
+    val series: String = "",
+    val tags: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -1011,6 +1151,9 @@ data class LocalBookRecord(
         val dailyObj = JSONObject()
         dailySeconds.forEach { (day, sec) -> dailyObj.put(day, sec) }
         put("dailySeconds", dailyObj)
+        if (category.isNotBlank()) put("category", category)
+        if (series.isNotBlank()) put("series", series)
+        if (tags.isNotEmpty()) put("tags", JSONArray(tags))
     }
 
     companion object {
@@ -1023,6 +1166,15 @@ data class LocalBookRecord(
                     val k = keys.next()
                     val v = dailyObj.optLong(k, 0L)
                     if (v > 0L) dailyMap[k] = v
+                }
+            }
+            val tagsArr = obj.optJSONArray("tags")
+            val tagsList = buildList {
+                if (tagsArr != null) {
+                    for (i in 0 until tagsArr.length()) {
+                        val t = tagsArr.optString(i, "").trim()
+                        if (t.isNotEmpty()) add(t)
+                    }
                 }
             }
             return LocalBookRecord(
@@ -1047,10 +1199,45 @@ data class LocalBookRecord(
                 isFavorite = obj.optBoolean("isFavorite", false),
                 rating = obj.optInt("rating", 0).coerceIn(0, 5),
                 readingSeconds = obj.optLong("readingSeconds", 0L).coerceAtLeast(0L),
-                dailySeconds = dailyMap
+                dailySeconds = dailyMap,
+                category = obj.optString("category", "").trim(),
+                series = obj.optString("series", "").trim(),
+                tags = tagsList
             )
         }
     }
+}
+
+/**
+ * Mirrors v1.6.0 resolveStartupBookTarget:
+ * - Honors explicit launch targets first when valid & readable
+ * - Respects openLibraryOnly when no explicit target is requested
+ * - Skips skipBookId when recovering from a previous mid-open crash
+ * - Picks the most recently opened book (lastReadAtMs > 0) that is readable
+ * - Returns null (graceful fallback to Bookshelf) when no previously opened book is available
+ */
+fun resolveStartupBookTarget(
+    books: List<LocalBookRecord>,
+    explicitBookId: String? = null,
+    openLibraryOnly: Boolean = false,
+    skipBookId: String? = null,
+    isBookReadable: (LocalBookRecord) -> Boolean = { true }
+): LocalBookRecord? {
+    if (books.isEmpty()) return null
+    val explicit = explicitBookId?.trim()?.takeIf { it.isNotEmpty() }
+    if (explicit != null) {
+        val matched = books.firstOrNull { it.id == explicit && isBookReadable(it) }
+        if (matched != null) return matched
+    }
+    if (openLibraryOnly) return null
+
+    return books
+        .asSequence()
+        .filter { it.id != skipBookId && it.lastReadAtMs > 0L && isBookReadable(it) }
+        .maxWithOrNull(
+            compareBy<LocalBookRecord> { it.lastReadAtMs }
+                .thenBy { it.addedAtMs }
+        )
 }
 
 data class BookmarkRecord(
@@ -1092,11 +1279,19 @@ data class InBookSearchMatch(
     val matchCount: Int
 )
 
-enum class ShelfFilter(val label: String) {
-    ALL("All"),
-    READING("Reading"),
-    FAVORITES("Favorites"),
-    FINISHED("Finished")
+enum class ShelfFilter(val label: String, val wireId: String) {
+    ALL("All", "all"),
+    READING("Reading", "reading"),
+    FAVORITES("Favorites", "favorites"),
+    FINISHED("Finished", "finished");
+
+    companion object {
+        fun fromWire(value: String?): ShelfFilter =
+            entries.firstOrNull {
+                it.wireId.equals(value, ignoreCase = true) ||
+                    it.name.equals(value, ignoreCase = true)
+            } ?: ALL
+    }
 }
 
 data class CorpusDescriptor(

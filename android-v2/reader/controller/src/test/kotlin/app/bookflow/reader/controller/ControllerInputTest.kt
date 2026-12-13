@@ -74,6 +74,56 @@ class ControllerInputTest {
     }
 
     @Test
+    fun customNineZoneGridPreservesChapterTocAndOptionsActions() {
+        val customGrid = app.bookflow.core.model.TapZoneGrid(
+            listOf(
+                NineZoneAction.PREV_CHAPTER, NineZoneAction.TOC, NineZoneAction.NEXT_CHAPTER,
+                NineZoneAction.PREV_PAGE, NineZoneAction.OPTIONS, NineZoneAction.NEXT_PAGE,
+                NineZoneAction.BOOKMARK, NineZoneAction.TOGGLE_MENU, NineZoneAction.NONE
+            )
+        )
+        val topLeft = InputPriorityEngine.resolveTap(
+            isSelectionActive = false,
+            isLinkHit = false,
+            isOverlayOpen = false,
+            x = 50f, y = 50f,
+            viewportWidth = 900, viewportHeight = 1600,
+            grid = customGrid
+        )
+        assertEquals(NineZoneAction.PREV_CHAPTER, topLeft.action)
+
+        val topCenter = InputPriorityEngine.resolveTap(
+            isSelectionActive = false,
+            isLinkHit = false,
+            isOverlayOpen = false,
+            x = 450f, y = 50f,
+            viewportWidth = 900, viewportHeight = 1600,
+            grid = customGrid
+        )
+        assertEquals(NineZoneAction.TOC, topCenter.action)
+
+        val topRight = InputPriorityEngine.resolveTap(
+            isSelectionActive = false,
+            isLinkHit = false,
+            isOverlayOpen = false,
+            x = 850f, y = 50f,
+            viewportWidth = 900, viewportHeight = 1600,
+            grid = customGrid
+        )
+        assertEquals(NineZoneAction.NEXT_CHAPTER, topRight.action)
+
+        val midCenter = InputPriorityEngine.resolveTap(
+            isSelectionActive = false,
+            isLinkHit = false,
+            isOverlayOpen = false,
+            x = 450f, y = 800f,
+            viewportWidth = 900, viewportHeight = 1600,
+            grid = customGrid
+        )
+        assertEquals(NineZoneAction.OPTIONS, midCenter.action)
+    }
+
+    @Test
     fun edgeClassificationAndClampingStayWithinSafeBounds() {
         assertEquals(EdgeSwipeKind.LEFT_BRIGHTNESS, InputPriorityEngine.classifyEdgeRegion(40f, 1000))
         assertEquals(EdgeSwipeKind.RIGHT_FONT_SIZE, InputPriorityEngine.classifyEdgeRegion(920f, 1000))
@@ -209,5 +259,14 @@ class ControllerInputTest {
         assertEquals(true, PageCurlMath.shouldCommitPageTurn(progress = 0.08f, velocityPxPerMs = -0.6f, forward = true))
         assertEquals(false, PageCurlMath.shouldCommitPageTurn(progress = 0.45f, velocityPxPerMs = 0.6f, forward = true))
         assertEquals(true, PageCurlMath.shouldCommitPageTurn(progress = 0.35f, velocityPxPerMs = 0f, forward = true))
+    }
+
+    @Test
+    fun pageTransitionModesRemainDistinctIncludingSlideAndCover() {
+        val modes = app.bookflow.core.model.PageTransitionMode.entries
+        assertEquals(6, modes.size)
+        assertEquals(true, modes.contains(app.bookflow.core.model.PageTransitionMode.SLIDE))
+        assertEquals(true, modes.contains(app.bookflow.core.model.PageTransitionMode.COVER))
+        assertEquals(false, app.bookflow.core.model.PageTransitionMode.SLIDE == app.bookflow.core.model.PageTransitionMode.COVER)
     }
 }

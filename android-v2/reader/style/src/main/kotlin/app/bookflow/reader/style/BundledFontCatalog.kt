@@ -434,6 +434,7 @@ object ReaderStyleEngine {
         payload.put("highlightFirstWord", settings.highlightFirstWord)
         payload.put("invertImageInDarkMode", settings.invertImageInDarkMode)
         payload.put("transparentImageBackground", settings.transparentImageBackground)
+        payload.put("hasBackgroundTexture", settings.hasBackgroundTexture)
         payload.put("annotationsJson", settings.annotationsJson)
         payload.put("glossaryJson", settings.glossaryJson)
         if (targetPage != null) {

@@ -98,12 +98,22 @@ fun BookshelfScreen(
     onOpenCalendar: () -> Unit,
     onOpenAppTheme: () -> Unit,
     onOpenFontLicenses: () -> Unit,
-    onToggleDeveloperHud: (Boolean) -> Unit
+    onToggleDeveloperHud: (Boolean) -> Unit,
+    onChangeShelfFilter: (ShelfFilter) -> Unit = {},
+    onChangeShelfViewMode: (Boolean) -> Unit = {},
+    onRunLegacyMigration: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ShelfFilter.ALL) }
-    var isGridView by remember { mutableStateOf(true) }
+    var filter by remember(prefs.shelfFilter) { mutableStateOf(prefs.shelfFilter) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var isGridView by remember(prefs.shelfIsGridView) { mutableStateOf(prefs.shelfIsGridView) }
     var showDrawer by remember { mutableStateOf(false) }
+
+    val availableCategories = remember(books) {
+        books.mapNotNull { it.category.trim().takeIf { cat -> cat.isNotEmpty() } }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+    }
 
     val mostRecentBook = remember(books) {
         books.sortedWith(
@@ -112,8 +122,9 @@ fun BookshelfScreen(
         ).firstOrNull()
     }
 
-    val filteredBooks = remember(books, query, filter) {
+    val filteredBooks = remember(books, query, filter, selectedCategory) {
         val q = query.trim().lowercase()
+        val activeCat = selectedCategory?.lowercase()
         books.filter { book ->
             val pct = book.overallPercent
             val matchesFilter = when (filter) {
@@ -123,10 +134,14 @@ fun BookshelfScreen(
                 ShelfFilter.FINISHED -> pct >= 100
             }
             if (!matchesFilter) return@filter false
+            if (activeCat != null && book.category.trim().lowercase() != activeCat) return@filter false
             if (q.isEmpty()) return@filter true
             book.title.lowercase().contains(q) ||
                 book.author.lowercase().contains(q) ||
-                book.description.lowercase().contains(q)
+                book.description.lowercase().contains(q) ||
+                book.category.lowercase().contains(q) ||
+                book.series.lowercase().contains(q) ||
+                book.tags.any { it.lowercase().contains(q) }
         }
     }
 
@@ -315,16 +330,19 @@ fun BookshelfScreen(
                     ) {
                         ShelfFilter.entries.forEach { item ->
                             val selected = filter == item
+                            val label = if (item == ShelfFilter.ALL) "${item.label} (${books.size})" else item.label
                             Surface(
                                 onClick = {
-                                    filter = if (selected && item != ShelfFilter.ALL) ShelfFilter.ALL else item
+                                    val next = if (selected && item != ShelfFilter.ALL) ShelfFilter.ALL else item
+                                    filter = next
+                                    onChangeShelfFilter(next)
                                 },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(palette.pillRadius),
                                 border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
                             ) {
                                 Text(
-                                    text = item.label,
+                                    text = label,
                                     color = if (selected) palette.primary else palette.textMuted,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -347,7 +365,10 @@ fun BookshelfScreen(
                                     .size(32.dp)
                                     .clip(RoundedCornerShape(palette.buttonRadius - 2.dp))
                                     .background(if (isGridView) palette.primarySoft else Color.Transparent)
-                                    .clickable { isGridView = true },
+                                    .clickable {
+                                        isGridView = true
+                                        onChangeShelfViewMode(true)
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 BfGridIcon(tint = if (isGridView) palette.primary else palette.textMuted, size = 16.dp)
@@ -357,10 +378,55 @@ fun BookshelfScreen(
                                     .size(32.dp)
                                     .clip(RoundedCornerShape(palette.buttonRadius - 2.dp))
                                     .background(if (!isGridView) palette.primarySoft else Color.Transparent)
-                                    .clickable { isGridView = false },
+                                    .clickable {
+                                        isGridView = false
+                                        onChangeShelfViewMode(false)
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 BfListIcon(tint = if (!isGridView) palette.primary else palette.textMuted, size = 16.dp)
+                            }
+                        }
+                    }
+                }
+
+                if (availableCategories.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val allCatsSelected = selectedCategory == null
+                        Surface(
+                            onClick = { selectedCategory = null },
+                            color = if (allCatsSelected) palette.primarySoft else palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.pillRadius),
+                            border = BorderStroke(1.dp, if (allCatsSelected) palette.primaryBorder else palette.border)
+                        ) {
+                            Text(
+                                text = "All Categories",
+                                color = if (allCatsSelected) palette.primary else palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (allCatsSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        availableCategories.forEach { cat ->
+                            val selected = selectedCategory?.equals(cat, ignoreCase = true) == true
+                            Surface(
+                                onClick = { selectedCategory = if (selected) null else cat },
+                                color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                shape = RoundedCornerShape(palette.pillRadius),
+                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                            ) {
+                                Text(
+                                    text = cat,
+                                    color = if (selected) palette.primary else palette.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
                         }
                     }
@@ -691,6 +757,16 @@ fun BookshelfScreen(
                             }
                         )
                         DrawerActionItem(
+                            title = "Migrate v1.6.0 Library & Settings",
+                            subtitle = "Re-check legacy IndexedDB without altering v1.6 data",
+                            palette = palette,
+                            enabled = true,
+                            onClick = {
+                                showDrawer = false
+                                onRunLegacyMigration()
+                            }
+                        )
+                        DrawerActionItem(
                             title = "Offline Bundled Fonts (11 OFL-1.1)",
                             subtitle = "View typography licenses & sizes",
                             palette = palette,
@@ -872,6 +948,20 @@ private fun BookGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val badgeText = listOfNotNull(
+                    book.category.trim().takeIf { it.isNotEmpty() },
+                    book.series.trim().takeIf { it.isNotEmpty() }
+                ).joinToString(" · ")
+                if (badgeText.isNotEmpty()) {
+                    Text(
+                        text = badgeText,
+                        color = palette.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -939,6 +1029,19 @@ private fun BookListRow(
                             text = formatDurationShort(book.readingSeconds),
                             color = palette.textMuted,
                             fontSize = 11.sp
+                        )
+                    }
+                    val rowMeta = listOfNotNull(
+                        book.category.trim().takeIf { it.isNotEmpty() },
+                        book.series.trim().takeIf { it.isNotEmpty() }
+                    ).joinToString(" · ")
+                    if (rowMeta.isNotEmpty()) {
+                        Text(
+                            text = rowMeta,
+                            color = palette.textMuted,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
