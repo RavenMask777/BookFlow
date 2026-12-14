@@ -58,6 +58,11 @@ class EpubArchiveSession(
         return FontDeobfuscator.deobfuscateInPlace(raw, alg, manifest.uniqueIdentifier)
     }
 
+    fun readSpineItemText(spineIndex: Int): String {
+        val item = manifest.spine.getOrNull(spineIndex) ?: return ""
+        return readEntryBytes(item.href)?.decodeToString().orEmpty()
+    }
+
     fun listImagePaths(): List<String> {
         if (closed) return emptyList()
         val imgExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
