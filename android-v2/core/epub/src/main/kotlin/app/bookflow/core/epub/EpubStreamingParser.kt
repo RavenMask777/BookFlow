@@ -121,9 +121,16 @@ object EpubStreamingParser {
 
             val parsedOpf = parseOpf(opfBytes, opfDir)
             val toc = loadToc(zipFile, lookup, parsedOpf.navHref, parsedOpf.ncxHref, parsedOpf.spine)
-            val tocTitleByHref = toc.associateBy({ it.href.substringBefore('#').lowercase() }, { it.title })
+            val tocTitleByHref = linkedMapOf<String, String>()
+            for (entry in toc) {
+                val fileKey = entry.href.substringBefore('#').lowercase()
+                val cleanTitle = entry.title.trim()
+                if (fileKey.isNotEmpty() && cleanTitle.isNotEmpty()) {
+                    tocTitleByHref.putIfAbsent(fileKey, cleanTitle)
+                }
+            }
             val namedSpine = parsedOpf.spine.map { item ->
-                val resolvedTitle = tocTitleByHref[item.href.lowercase()]?.takeIf { it.isNotBlank() }
+                val resolvedTitle = tocTitleByHref[item.href.lowercase()]
                 if (resolvedTitle != null) item.copy(title = resolvedTitle) else item
             }
 
@@ -428,13 +435,51 @@ object EpubStreamingParser {
 
     private fun parseNavToc(bytes: ByteArray, baseDir: String): List<TocEntry> {
         val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return emptyList()
-        val links = doc.getElementsByTagNameNS("*", "a")
-        val fallbackLinks = if (links.length > 0) links else doc.getElementsByTagName("a")
+        val navNodes = doc.getElementsByTagNameNS("*", "nav").let {
+            if (it.length > 0) it else doc.getElementsByTagName("nav")
+        }
+        var primaryTocNav: Element? = null
+        val fallbackNonExcludedNavs = mutableListOf<Element>()
+        for (i in 0 until navNodes.length) {
+            val nav = navNodes.item(i) as? Element ?: continue
+            val epubType = (
+                nav.getAttributeNS("http://www.idpf.org/2007/ops", "type")
+                    .ifBlank { nav.getAttribute("epub:type") }
+                ).lowercase()
+            val role = nav.getAttribute("role").lowercase()
+            val id = nav.getAttribute("id").lowercase()
+            val tokens = epubType.split(WHITESPACE_REGEX).filter { it.isNotBlank() }.toSet()
+            val isExcluded = tokens.contains("landmarks") ||
+                tokens.contains("page-list") ||
+                tokens.contains("loi") ||
+                tokens.contains("lot") ||
+                role == "doc-pagelist"
+            if (isExcluded) continue
+            if (tokens.contains("toc") || role == "doc-toc" || id == "toc") {
+                if (primaryTocNav == null) primaryTocNav = nav
+            } else {
+                fallbackNonExcludedNavs.add(nav)
+            }
+        }
+
+        val targetRoot: Element? = primaryTocNav ?: fallbackNonExcludedNavs.firstOrNull()
+        val links = if (targetRoot != null) {
+            targetRoot.getElementsByTagNameNS("*", "a").let {
+                if (it.length > 0) it else targetRoot.getElementsByTagName("a")
+            }
+        } else if (navNodes.length == 0) {
+            doc.getElementsByTagNameNS("*", "a").let {
+                if (it.length > 0) it else doc.getElementsByTagName("a")
+            }
+        } else {
+            return emptyList()
+        }
+
         val out = mutableListOf<TocEntry>()
-        for (i in 0 until fallbackLinks.length) {
-            val a = fallbackLinks.item(i) as? Element ?: continue
+        for (i in 0 until links.length) {
+            val a = links.item(i) as? Element ?: continue
             val href = a.getAttribute("href")
-            val label = a.textContent?.trim().orEmpty()
+            val label = a.textContent?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
             if (href.isBlank() || label.isBlank()) continue
             val norm = runCatching {
                 val frag = href.substringAfter('#', "")
@@ -455,7 +500,7 @@ object EpubStreamingParser {
             val np = fallbackPoints.item(i) as? Element ?: continue
             val textEl = firstByLocalName(np, "text")
             val contentEl = firstByLocalName(np, "content")
-            val label = textEl?.textContent?.trim().orEmpty()
+            val label = textEl?.textContent?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
             val src = contentEl?.getAttribute("src").orEmpty()
             if (label.isBlank() || src.isBlank()) continue
             val norm = runCatching {

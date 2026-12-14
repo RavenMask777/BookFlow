@@ -1510,12 +1510,21 @@ fun computeOverallPercent(
     chapterCount: Int,
     pageIndex: Int,
     totalPagesInChapter: Int
-): Int {
+): Int = computeOverallPercentExact(chapterIndex, chapterCount, pageIndex, totalPagesInChapter)
+    .roundToInt()
+    .coerceIn(0, 100)
+
+fun computeOverallPercentExact(
+    chapterIndex: Int,
+    chapterCount: Int,
+    pageIndex: Int,
+    totalPagesInChapter: Int
+): Float {
     val safeChapters = chapterCount.coerceAtLeast(1)
     val safePages = totalPagesInChapter.coerceAtLeast(1)
     val chFraction = (pageIndex.coerceIn(0, safePages - 1) + 1).toDouble() / safePages
     val overall = ((chapterIndex.coerceIn(0, safeChapters - 1) + chFraction) / safeChapters) * 100.0
-    return overall.roundToInt().coerceIn(0, 100)
+    return overall.toFloat().coerceIn(0f, 100f)
 }
 
 fun parseHexColorInt(hex: String, fallback: Int = 0xFF10141E.toInt()): Int {

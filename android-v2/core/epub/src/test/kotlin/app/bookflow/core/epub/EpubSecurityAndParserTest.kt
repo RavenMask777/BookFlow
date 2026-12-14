@@ -248,4 +248,53 @@ class EpubSecurityAndParserTest {
         assertTrue("Expected zero exceptions under concurrent read+close, got: $errors", errors.isEmpty())
         assertEquals(null, session.readEntryBytes("OEBPS/ch1.xhtml"))
     }
+
+    @Test
+    fun ignoresLandmarksAndPageListNavsAndPrefersPrimaryTocChapterTitle() {
+        val tmp = File.createTempFile("bookflow-nav-landmarks", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Book</dc:title><dc:creator>Author</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>"""
+            )
+            add(
+                "OEBPS/nav.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+                    <nav epub:type="toc" id="toc"><ol>
+                        <li><a href="ch1.xhtml">Chapter 1</a></li>
+                        <li><a href="ch1.xhtml#sub1">Part B</a></li>
+                        <li><a href="ch2.xhtml">Chapter 2</a></li>
+                    </ol></nav>
+                    <nav epub:type="landmarks"><ol>
+                        <li><a epub:type="bodymatter" href="ch1.xhtml">Start of Story</a></li>
+                    </ol></nav>
+                    <nav epub:type="page-list"><ol>
+                        <li><a href="ch1.xhtml#p1">1</a></li>
+                    </ol></nav>
+                </body></html>"""
+            )
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="sub1">Hi</p></body></html>""")
+            add("OEBPS/ch2.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Next</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-nav").use { session ->
+            assertEquals("Chapter 1", session.manifest.spine[0].title)
+            assertEquals("Chapter 2", session.manifest.spine[1].title)
+            val tocTitles = session.manifest.toc.map { it.title }
+            assertEquals(listOf("Chapter 1", "Part B", "Chapter 2"), tocTitles)
+            assertFalse(tocTitles.contains("Start of Story"))
+            assertFalse(tocTitles.contains("1"))
+        }
+    }
 }

@@ -1412,46 +1412,167 @@ private fun StatusSettingsTab(
     val footerFg = Color(parseHexColorInt(prefs.effectiveFooterHex()))
 
     SectionLabelText("Live Status Bar Preview", palette)
+    val previewClock = if (sb.use12Hour) "08:40 pm" else "20:40"
+    val previewColor = footerFg.copy(alpha = 0.90f)
+    val previewTabular = remember { TextStyle(fontFeatureSettings = "tnum") }
+    val showLeft = sb.showBatteryTime
+    val showCenter = sb.showChapterName || sb.showChapterPages || sb.showTotalPages
+    val showRight = sb.showProgress
+
+    @Composable
+    fun PreviewLeft() {
+        if (showLeft) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(3.dp),
+                    border = BorderStroke(1.dp, footerFg.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = "${batteryPercent.coerceIn(0, 100)}%",
+                        color = previewColor,
+                        fontSize = (sb.fontSizeSp - 2).coerceAtLeast(8).sp,
+                        style = previewTabular,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                    )
+                }
+                Text(
+                    text = previewClock,
+                    color = previewColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = previewTabular,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun PreviewCenter(centerAligned: Boolean, modifier: Modifier = Modifier) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(
+                4.dp,
+                if (centerAligned) Alignment.CenterHorizontally else Alignment.Start
+            )
+        ) {
+            if (sb.showChapterName) {
+                Text(
+                    text = "Chapter 1",
+                    color = previewColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            if (sb.showChapterPages) {
+                Text(
+                    text = "(2/8)",
+                    color = previewColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    style = previewTabular,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            if (sb.showTotalPages) {
+                Text(
+                    text = "[18/240]",
+                    color = previewColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    style = previewTabular,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun PreviewRight() {
+        if (showRight) {
+            Text(
+                text = "14.0%",
+                color = previewColor,
+                fontSize = sb.fontSizeSp.sp,
+                fontWeight = FontWeight.Medium,
+                style = previewTabular,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
     Surface(
         color = readerBg,
         shape = RoundedCornerShape(palette.buttonRadius),
         border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = buildString {
-                if (sb.showChapterName) append("Chapter 1")
-                if (sb.showChapterPages) {
-                    if (isNotEmpty()) append(" · ")
-                    append("Page 2/8")
+        if (!showLeft && !showCenter && !showRight) {
+            Text(
+                text = "Status Bar Hidden",
+                color = previewColor,
+                fontSize = sb.fontSizeSp.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sb.marginDp.dp, vertical = 9.dp)
+            )
+        } else {
+            when (sb.align) {
+                "left" -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start)
+                ) {
+                    PreviewLeft()
+                    if (showCenter) PreviewCenter(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
+                    PreviewRight()
                 }
-                if (sb.showTotalPages) {
-                    if (isNotEmpty()) append(" ")
-                    append("[18/240]")
+                "right" -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                ) {
+                    PreviewLeft()
+                    if (showCenter) PreviewCenter(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
+                    PreviewRight()
                 }
-                if (sb.showProgress) {
-                    if (isNotEmpty()) append(" · ")
-                    append("14%")
+                else -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PreviewLeft()
+                    if (showCenter) {
+                        PreviewCenter(
+                            centerAligned = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    PreviewRight()
                 }
-                if (sb.showBatteryTime) {
-                    if (isNotEmpty()) append(" · ")
-                    append("${batteryPercent}% · 11:42 PM")
-                }
-                if (isEmpty()) append("Status Bar Hidden")
-            },
-            color = footerFg,
-            fontSize = sb.fontSizeSp.sp,
-            textAlign = when (sb.align) {
-                "left" -> TextAlign.Start
-                "right" -> TextAlign.End
-                else -> TextAlign.Center
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sb.marginDp.dp, vertical = 9.dp)
-        )
+            }
+        }
     }
 
     OpaqueSectionCard(palette = palette) {
@@ -1480,7 +1601,7 @@ private fun StatusSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
-                title = "Chapter Pages (Page X/Y)",
+                title = "Chapter Pages (X/Y)",
                 checked = sb.showChapterPages,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showChapterPages = it)), true, 0L) },
                 palette = palette

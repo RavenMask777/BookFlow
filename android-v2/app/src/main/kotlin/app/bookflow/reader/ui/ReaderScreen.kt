@@ -78,6 +78,7 @@ import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
 import app.bookflow.reader.data.computeBookLevelPages
+import app.bookflow.reader.data.computeOverallPercentExact
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.delay
@@ -159,8 +160,9 @@ fun ReaderScreen(
     LaunchedEffect(prefs.statusBar.use12Hour, prefs.statusBar.showBatteryTime) {
         if (!prefs.statusBar.showBatteryTime) return@LaunchedEffect
         while (true) {
-            val fmt = if (prefs.statusBar.use12Hour) "h:mm a" else "HH:mm"
-            clockText = SimpleDateFormat(fmt, Locale.getDefault()).format(Date())
+            val fmt = if (prefs.statusBar.use12Hour) "hh:mm a" else "HH:mm"
+            val formatted = SimpleDateFormat(fmt, Locale.getDefault()).format(Date())
+            clockText = if (prefs.statusBar.use12Hour) formatted.lowercase(Locale.getDefault()) else formatted
             delay(15_000L)
         }
     }
@@ -205,7 +207,6 @@ fun ReaderScreen(
                         chapterTitle = currentChapterTitle,
                         currentPage = currentPage,
                         totalPages = totalPages,
-                        overallPercent = overallPercent,
                         batteryPercent = batteryPercent,
                         clockText = clockText,
                         readerBg = Color.Transparent,
@@ -218,6 +219,7 @@ fun ReaderScreen(
                                 StatusBarTapAction.NONE -> Unit
                             }
                         },
+                        onTapCenter = { onOpenTocDrawer(0) },
                         onTapRight = {
                             when (prefs.statusBar.tapRightAction) {
                                 StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
@@ -407,7 +409,6 @@ fun ReaderScreen(
                         chapterTitle = currentChapterTitle,
                         currentPage = currentPage,
                         totalPages = totalPages,
-                        overallPercent = overallPercent,
                         batteryPercent = batteryPercent,
                         clockText = clockText,
                         readerBg = Color.Transparent,
@@ -420,6 +421,7 @@ fun ReaderScreen(
                                 StatusBarTapAction.NONE -> Unit
                             }
                         },
+                        onTapCenter = { onOpenTocDrawer(0) },
                         onTapRight = {
                             when (prefs.statusBar.tapRightAction) {
                                 StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
@@ -1087,69 +1089,197 @@ private fun MiniStatusBar(
     chapterTitle: String,
     currentPage: Int,
     totalPages: Int,
-    overallPercent: Int,
     batteryPercent: Int,
     clockText: String,
     readerBg: Color,
     footerColor: Color,
     onTapLeft: () -> Unit,
+    onTapCenter: () -> Unit,
     onTapRight: () -> Unit
 ) {
     val sb = prefs.statusBar
     val (bookPage, bookTotal) = remember(chapterIndex, chapterCount, currentPage, totalPages) {
         computeBookLevelPages(chapterIndex, chapterCount, currentPage, totalPages)
     }
-    val parts = buildList {
-        if (sb.showChapterName && chapterTitle.isNotBlank()) add(chapterTitle)
-        if (sb.showChapterPages) add("Page ${currentPage + 1}/$totalPages")
-        if (sb.showTotalPages) add("[$bookPage/$bookTotal]")
-        if (sb.showProgress) add("$overallPercent%")
-        if (sb.showBatteryTime && clockText.isNotBlank()) {
-            val bat = if (batteryPercent in 0..100) "${batteryPercent}% · " else ""
-            add("$bat$clockText")
+    val overallPercentExact = remember(chapterIndex, chapterCount, currentPage, totalPages) {
+        computeOverallPercentExact(chapterIndex, chapterCount, currentPage, totalPages)
+    }
+    val progressText = remember(overallPercentExact) {
+        String.format(Locale.US, "%.1f%%", overallPercentExact)
+    }
+    val statusTextColor = footerColor.copy(alpha = 0.90f)
+    val tabularStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
+
+    val showLeftGroup = sb.showBatteryTime && (clockText.isNotBlank() || batteryPercent in 0..100)
+    val showCenterGroup = (sb.showChapterName && chapterTitle.isNotBlank()) ||
+        sb.showChapterPages ||
+        sb.showTotalPages
+    val showRightGroup = sb.showProgress
+
+    @Composable
+    fun LeftSlot(modifier: Modifier = Modifier) {
+        Row(
+            modifier = modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTapLeft
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (showLeftGroup) {
+                if (batteryPercent in 0..100) {
+                    Surface(
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(3.dp),
+                        border = BorderStroke(1.dp, footerColor.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "${batteryPercent}%",
+                            color = statusTextColor,
+                            fontSize = (sb.fontSizeSp - 2).coerceAtLeast(8).sp,
+                            style = tabularStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                        )
+                    }
+                }
+                if (clockText.isNotBlank()) {
+                    Text(
+                        text = clockText,
+                        color = statusTextColor,
+                        fontSize = sb.fontSizeSp.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = tabularStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else if (sb.tapLeftAction != StatusBarTapAction.NONE) {
+                Spacer(modifier = Modifier.width(24.dp).height(18.dp))
+            }
         }
     }
-    val text = parts.joinToString(" · ")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(readerBg)
-            .padding(horizontal = sb.marginDp.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(0.18f)
-                .height(18.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onTapLeft
+
+    @Composable
+    fun CenterSlot(centerAligned: Boolean, modifier: Modifier = Modifier) {
+        Row(
+            modifier = modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTapCenter
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(
+                4.dp,
+                if (centerAligned) Alignment.CenterHorizontally else Alignment.Start
+            )
+        ) {
+            if (sb.showChapterName && chapterTitle.isNotBlank()) {
+                Text(
+                    text = chapterTitle,
+                    color = statusTextColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-        )
-        Text(
-            text = text,
-            color = footerColor,
-            fontSize = sb.fontSizeSp.sp,
-            textAlign = when (sb.align) {
-                "left" -> TextAlign.Start
-                "right" -> TextAlign.End
-                else -> TextAlign.Center
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.64f)
-        )
-        Box(
-            modifier = Modifier
-                .weight(0.18f)
-                .height(18.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onTapRight
+            }
+            if (sb.showChapterPages) {
+                Text(
+                    text = "(${currentPage + 1}/$totalPages)",
+                    color = statusTextColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    style = tabularStyle,
+                    maxLines = 1,
+                    softWrap = false
                 )
-        )
+            }
+            if (sb.showTotalPages) {
+                Text(
+                    text = "[$bookPage/$bookTotal]",
+                    color = statusTextColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    style = tabularStyle,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun RightSlot(modifier: Modifier = Modifier) {
+        Box(
+            modifier = modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTapRight
+            ),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            if (showRightGroup) {
+                Text(
+                    text = progressText,
+                    color = statusTextColor,
+                    fontSize = sb.fontSizeSp.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = tabularStyle,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            } else if (sb.tapRightAction != StatusBarTapAction.NONE) {
+                Spacer(modifier = Modifier.width(24.dp).height(18.dp))
+            }
+        }
+    }
+
+    when (sb.align) {
+        "left" -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(readerBg)
+                .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start)
+        ) {
+            if (showLeftGroup || sb.tapLeftAction != StatusBarTapAction.NONE) LeftSlot()
+            if (showCenterGroup) CenterSlot(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
+            if (showRightGroup || sb.tapRightAction != StatusBarTapAction.NONE) RightSlot()
+        }
+        "right" -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(readerBg)
+                .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+        ) {
+            if (showLeftGroup || sb.tapLeftAction != StatusBarTapAction.NONE) LeftSlot()
+            if (showCenterGroup) CenterSlot(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
+            if (showRightGroup || sb.tapRightAction != StatusBarTapAction.NONE) RightSlot()
+        }
+        else -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(readerBg)
+                .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LeftSlot()
+            if (showCenterGroup) {
+                CenterSlot(
+                    centerAligned = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            RightSlot()
+        }
     }
 }
 

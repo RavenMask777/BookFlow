@@ -25,6 +25,7 @@ import app.bookflow.reader.data.buildEngineTapZoneGrid
 import app.bookflow.reader.data.buildReadingCalendarMonth
 import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
+import app.bookflow.reader.data.computeOverallPercentExact
 import app.bookflow.reader.data.formatDurationShort
 import app.bookflow.reader.data.hexToHsv
 import app.bookflow.reader.data.hsvToHex
@@ -330,6 +331,8 @@ class UiAndLibraryModelTest {
         assertEquals("#AABBCC", normalizeHex("#abc", "#000000"))
         assertEquals("#808080", mixHex("#000000", "#FFFFFF", 0.5f))
         assertEquals(50, computeOverallPercent(1, 4, 0, 1))
+        assertEquals(0.909f, computeOverallPercentExact(0, 10, 0, 11), 0.01f)
+        assertEquals(57.25f, computeOverallPercentExact(240, 420, 4, 11), 0.02f)
         assertEquals("1h 5m", formatDurationShort(3900L))
         assertEquals("<1m", formatDurationShort(15L))
     }
