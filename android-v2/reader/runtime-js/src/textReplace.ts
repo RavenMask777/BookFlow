@@ -121,9 +121,196 @@ export function applyGlossaryToPlainText(
 
 export function computeEffectiveFontSizePx(
   baseFontSizePx: number,
-  fontScale: number
+  fontScale: number,
+  systemFontScale = 1.0,
+  measuredZoomScale = 1.0
 ): number {
   const safeBase = Math.max(10, Math.min(36, Number.isFinite(baseFontSizePx) ? baseFontSizePx : 18));
   const safeScale = Math.max(0.7, Math.min(2.0, Number.isFinite(fontScale) ? fontScale : 1.0));
-  return Math.round(safeBase * safeScale * 10) / 10;
+  const safeSys = Math.max(0.75, Math.min(1.35, Number.isFinite(systemFontScale) ? systemFontScale : 1.0));
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(measuredZoomScale) ? measuredZoomScale : 1.0));
+  const sysCorrection = Math.abs(safeSys - safeZoom) > 0.03 ? safeSys / safeZoom : 1.0;
+  return Math.round(safeBase * safeScale * sysCorrection * 10) / 10;
+}
+
+export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean): string {
+  if (enabled) {
+    const tone = isDarkTheme ? '0 1px 2px rgba(0, 0, 0, 0.42)' : '0 1px 1px rgba(0, 0, 0, 0.08)';
+    return `#bf-reader-content { text-shadow: ${tone}; }`;
+  }
+  return '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }';
+}
+
+export function buildFontSmoothingCssRules(enabled: boolean): string {
+  if (enabled) {
+    return '-webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-kerning: normal;';
+  }
+  return '-webkit-font-smoothing: auto; text-rendering: optimizeSpeed; font-kerning: none;';
+}
+
+export function detectShadowInCssText(cssText: string): boolean {
+  if (!cssText) return false;
+  const regex = /text-shadow\s*:\s*([^;!}]+)/gi;
+  let match: RegExpExecArray | null = regex.exec(cssText);
+  while (match) {
+    const val = match[1].trim().toLowerCase();
+    if (val && val !== 'none' && val !== 'initial' && val !== 'inherit' && val !== 'unset') {
+      return true;
+    }
+    match = regex.exec(cssText);
+  }
+  return false;
+}
+
+export function normalizeDetectedAlign(rawAlign: string | null | undefined): string {
+  const clean = (rawAlign || '').trim().toLowerCase();
+  switch (clean) {
+    case 'justify':
+      return 'justify';
+    case 'center':
+      return 'center';
+    case 'right':
+    case 'end':
+      return 'right';
+    case 'left':
+    case 'start':
+      return 'left';
+    default:
+      return 'epub-default';
+  }
+}
+
+export interface EpubCssSampleInput {
+  chars: number;
+  fontSizePx: number;
+  fontWeight: number;
+  isItalic: boolean;
+  isUnderline: boolean;
+  lineHeightPx: number | null;
+  marginBottomPx: number;
+  letterSpacingPx: number;
+  textAlign: string;
+  hyphenAuto: boolean;
+}
+
+export interface InspectedEpubCssResult {
+  hasProse: boolean;
+  fontSizePx: number;
+  fontWeight: number;
+  fontItalic: boolean;
+  fontUnderline: boolean;
+  textShadow: boolean;
+  lineHeight: number;
+  paragraphSpacingEm: number;
+  letterSpacingEm: number;
+  textAlign: string;
+  hyphenation: boolean;
+}
+
+function weightedMedian(items: Array<{ value: number; weight: number }>): number {
+  if (items.length === 0) return 0;
+  const sorted = [...items].sort((a, b) => a.value - b.value);
+  const totalWeight = sorted.reduce((acc, it) => acc + Math.max(1, it.weight), 0);
+  let cumulative = 0;
+  for (const item of sorted) {
+    cumulative += Math.max(1, item.weight);
+    if (cumulative >= totalWeight / 2) return item.value;
+  }
+  return sorted[sorted.length - 1].value;
+}
+
+export function computeDominantEpubTypography(
+  samples: EpubCssSampleInput[],
+  zoomScale = 1.0,
+  hasCssShadow = false
+): InspectedEpubCssResult {
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(zoomScale) ? zoomScale : 1.0));
+  const totalChars = samples.reduce((sum, s) => sum + Math.max(0, s.chars), 0);
+  if (samples.length === 0 || totalChars < 40) {
+    return {
+      hasProse: false,
+      fontSizePx: 18,
+      fontWeight: 400,
+      fontItalic: false,
+      fontUnderline: false,
+      textShadow: hasCssShadow,
+      lineHeight: 1.7,
+      paragraphSpacingEm: 1.15,
+      letterSpacingEm: 0,
+      textAlign: 'epub-default',
+      hyphenation: false,
+    };
+  }
+
+  const sizeEntries = samples
+    .filter((s) => Number.isFinite(s.fontSizePx) && s.fontSizePx > 0)
+    .map((s) => ({ value: s.fontSizePx / safeZoom, weight: Math.max(1, s.chars) }));
+  const rawSize = sizeEntries.length > 0 ? weightedMedian(sizeEntries) : 18;
+  const fontSizePx = Math.max(10, Math.min(36, Math.round(rawSize)));
+
+  const weightEntries = samples
+    .filter((s) => Number.isFinite(s.fontWeight) && s.fontWeight > 0)
+    .map((s) => ({ value: s.fontWeight, weight: Math.max(1, s.chars) }));
+  const rawWeight = weightEntries.length > 0 ? weightedMedian(weightEntries) : 400;
+  const fontWeight = Math.max(300, Math.min(800, Math.round(rawWeight / 100) * 100));
+
+  let italicChars = 0;
+  let underlineChars = 0;
+  let hyphenChars = 0;
+  const alignWeights: Record<string, number> = {};
+  const lhEntries: Array<{ value: number; weight: number }> = [];
+  const gapEntries: Array<{ value: number; weight: number }> = [];
+  const lsEntries: Array<{ value: number; weight: number }> = [];
+
+  for (const s of samples) {
+    const w = Math.max(1, s.chars);
+    if (s.isItalic) italicChars += w;
+    if (s.isUnderline) underlineChars += w;
+    if (s.hyphenAuto) hyphenChars += w;
+    const alignKey = normalizeDetectedAlign(s.textAlign);
+    alignWeights[alignKey] = (alignWeights[alignKey] ?? 0) + w;
+
+    const unitPx = Math.max(8, s.fontSizePx);
+    if (s.lineHeightPx !== null && Number.isFinite(s.lineHeightPx) && s.lineHeightPx > 0) {
+      lhEntries.push({ value: s.lineHeightPx / unitPx, weight: w });
+    } else {
+      lhEntries.push({ value: 1.5, weight: w });
+    }
+    if (Number.isFinite(s.marginBottomPx) && s.marginBottomPx >= 0) {
+      gapEntries.push({ value: s.marginBottomPx / unitPx, weight: w });
+    }
+    if (Number.isFinite(s.letterSpacingPx)) {
+      lsEntries.push({ value: s.letterSpacingPx / unitPx, weight: w });
+    }
+  }
+
+  const rawLh = lhEntries.length > 0 ? weightedMedian(lhEntries) : 1.7;
+  const lineHeight = Math.max(1.1, Math.min(2.6, Math.round(rawLh * 20) / 20));
+  const rawGap = gapEntries.length > 0 ? weightedMedian(gapEntries) : 1.15;
+  const paragraphSpacingEm = Math.max(0, Math.min(2.2, Math.round(rawGap * 20) / 20));
+  const rawLs = lsEntries.length > 0 ? weightedMedian(lsEntries) : 0;
+  const letterSpacingEm = Math.max(-0.04, Math.min(0.24, Math.round(rawLs * 100) / 100));
+
+  let bestAlign = 'epub-default';
+  let bestAlignW = 0;
+  for (const [k, v] of Object.entries(alignWeights)) {
+    if (v > bestAlignW) {
+      bestAlign = k;
+      bestAlignW = v;
+    }
+  }
+
+  return {
+    hasProse: true,
+    fontSizePx,
+    fontWeight,
+    fontItalic: italicChars > totalChars * 0.6,
+    fontUnderline: underlineChars > totalChars * 0.6,
+    textShadow: hasCssShadow,
+    lineHeight,
+    paragraphSpacingEm,
+    letterSpacingEm,
+    textAlign: bestAlign,
+    hyphenation: hyphenChars > totalChars * 0.5,
+  };
 }

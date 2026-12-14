@@ -72,6 +72,7 @@ import app.bookflow.core.model.PaginationMode
 import app.bookflow.reader.controller.PullDirection
 import app.bookflow.reader.controller.PullStateUpdate
 import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.ReadingRulerStyle
@@ -91,6 +92,7 @@ fun ReaderScreen(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
     fontManifest: List<BundledFontFamily>,
+    detectedEpubCss: DetectedEpubCss? = null,
     currentChapterIndex: Int,
     currentChapterTitle: String,
     chapterCount: Int,
@@ -884,6 +886,7 @@ fun ReaderScreen(
                 autoScrollEnabled = autoScrollEnabled,
                 batteryPercent = batteryPercent,
                 initialTab = settingsTab,
+                detectedEpubCss = detectedEpubCss,
                 onUpdatePrefs = onUpdatePrefs,
                 onToggleAutoScroll = onToggleAutoScroll,
                 onImportCustomFontClick = onImportCustomFontClick,

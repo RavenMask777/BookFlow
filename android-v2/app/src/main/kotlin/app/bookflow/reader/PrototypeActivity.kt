@@ -75,6 +75,7 @@ import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.CustomFontRecord
+import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.InBookSearchMatch
@@ -449,6 +450,7 @@ class PrototypeActivity : ComponentActivity() {
         var annotations by remember { mutableStateOf(repository.loadAnnotations()) }
         var glossary by remember { mutableStateOf(repository.loadGlossary()) }
         var activeBook by remember { mutableStateOf<LocalBookRecord?>(null) }
+        var detectedEpubCss by remember { mutableStateOf<DetectedEpubCss?>(null) }
 
         var isImporting by remember { mutableStateOf(false) }
         var styleVersion by remember { mutableIntStateOf(1) }
@@ -609,7 +611,8 @@ class PrototypeActivity : ComponentActivity() {
             return p.toEngineSettings(
                 customFontsCss = buildCustomFontsCss(p.customFonts),
                 annotationsJson = annArr.toString(),
-                glossaryJson = glossArr.toString()
+                glossaryJson = glossArr.toString(),
+                systemFontScale = resources.configuration.fontScale
             )
         }
 
@@ -685,6 +688,7 @@ class PrototypeActivity : ComponentActivity() {
             val archive = activeArchive ?: return
             val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
             currentChapterIdx = clamped
+            detectedEpubCss = null
             lastAnchor = null
             selectedText = ""
             selectionBounds = null
@@ -854,6 +858,7 @@ class PrototypeActivity : ComponentActivity() {
                         lastReadAtMs = System.currentTimeMillis()
                     )
                     activeBook = updatedRecord
+                    detectedEpubCss = null
                     chromeVisible = false
                     settingsSheetOpen = false
                     tocDrawerOpen = false
@@ -931,6 +936,7 @@ class PrototypeActivity : ComponentActivity() {
             searchMatches = emptyList()
             applyWindowBrightness(-1f)
             activeBook = null
+            detectedEpubCss = null
             uiRefs.owner = null
             uiRefs.container = null
             activeWebViewOwner?.destroy()
@@ -1125,7 +1131,8 @@ class PrototypeActivity : ComponentActivity() {
                         prefs.copy(
                             customFonts = prefs.customFonts + newRecord,
                             fontId = fontId,
-                            usePublisherStyles = false
+                            usePublisherStyles = false,
+                            followEpubCss = false
                         ),
                         preserveAnchor = true,
                         debounceMs = 0L
@@ -1589,6 +1596,7 @@ class PrototypeActivity : ComponentActivity() {
                         prefs = prefs,
                         palette = uiPalette,
                         fontManifest = fontManifest,
+                        detectedEpubCss = detectedEpubCss,
                         currentChapterIndex = currentChapterIdx,
                         currentChapterTitle = chapterTitle,
                         chapterCount = chapterCount,
@@ -1629,6 +1637,44 @@ class PrototypeActivity : ComponentActivity() {
                                             val engineSettings = buildEngineSettingsForChapter(prefs, bookId, currentChapterIdx)
                                             val goEnd = pendingTargetPage == Int.MAX_VALUE
                                             uiRefs.owner?.applyStyle(engineSettings, styleVersion, pendingTargetPage, scrollToEnd = goEnd)
+                                        }
+
+                                        override fun onEpubCssInspected(
+                                            sessionId: String,
+                                            hasProse: Boolean,
+                                            fontSizePx: Int,
+                                            fontWeight: Int,
+                                            fontItalic: Boolean,
+                                            fontUnderline: Boolean,
+                                            textShadow: Boolean,
+                                            lineHeight: Float,
+                                            paragraphSpacingEm: Float,
+                                            letterSpacingEm: Float,
+                                            textAlign: String,
+                                            hyphenation: Boolean,
+                                            zoomScale: Float
+                                        ) {
+                                            val detected = DetectedEpubCss(
+                                                hasProse = hasProse,
+                                                fontSizePx = fontSizePx,
+                                                fontWeight = fontWeight,
+                                                fontItalic = fontItalic,
+                                                fontUnderline = fontUnderline,
+                                                textShadow = textShadow,
+                                                lineHeight = lineHeight,
+                                                paragraphSpacingEm = paragraphSpacingEm,
+                                                letterSpacingEm = letterSpacingEm,
+                                                textAlign = textAlign,
+                                                hyphenation = hyphenation,
+                                                zoomScale = zoomScale
+                                            )
+                                            detectedEpubCss = detected
+                                            if (prefs.followEpubCss && detected.hasProse) {
+                                                val synced = prefs.withDetectedEpubCss(detected)
+                                                if (synced != prefs) {
+                                                    persistPrefs(synced)
+                                                }
+                                            }
                                         }
 
                                         override fun onLayoutMeasured(
@@ -1866,7 +1912,11 @@ class PrototypeActivity : ComponentActivity() {
                                             override fun onFontSizeGesture(newFontSizePx: Int) {
                                                 edgeHudText = "Font Size $newFontSizePx px"
                                                 if (newFontSizePx != prefs.fontSizePx) {
-                                                    updateAndApplyPrefs(prefs.copy(fontSizePx = newFontSizePx), true, 0L)
+                                                    updateAndApplyPrefs(
+                                                        prefs.copy(fontSizePx = newFontSizePx, followEpubCss = false),
+                                                        true,
+                                                        0L
+                                                    )
                                                 }
                                             }
 

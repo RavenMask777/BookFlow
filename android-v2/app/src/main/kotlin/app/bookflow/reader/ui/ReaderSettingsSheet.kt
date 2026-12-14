@@ -66,6 +66,7 @@ import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DEFAULT_TAP_ZONES
+import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.READER_THEME_PRESETS
@@ -107,6 +108,7 @@ fun ReaderSettingsSheet(
     autoScrollEnabled: Boolean,
     batteryPercent: Int,
     initialTab: SettingsTabId = SettingsTabId.VISUAL,
+    detectedEpubCss: DetectedEpubCss? = null,
     onUpdatePrefs: (next: AppReaderPrefs, preserveAnchor: Boolean, debounceMs: Long) -> Unit,
     onToggleAutoScroll: (Boolean) -> Unit,
     onImportCustomFontClick: () -> Unit,
@@ -193,7 +195,7 @@ fun ReaderSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
-                            onClick = { onUpdatePrefs(prefs.resetTypographyToEpubOriginal(), true, 0L) },
+                            onClick = { onUpdatePrefs(prefs.resetTypographyToEpubOriginal(detectedEpubCss), true, 0L) },
                             color = palette.surfaceCard,
                             shape = RoundedCornerShape(palette.pillRadius),
                             border = BorderStroke(1.dp, palette.border)
@@ -265,6 +267,7 @@ fun ReaderSettingsSheet(
                             VisualSettingsTab(
                                 prefs = prefs,
                                 fontManifest = fontManifest,
+                                detectedEpubCss = detectedEpubCss,
                                 palette = palette,
                                 showFontList = showFontList,
                                 onToggleFontList = { showFontList = !showFontList },
@@ -331,6 +334,7 @@ fun ReaderSettingsSheet(
 private fun VisualSettingsTab(
     prefs: AppReaderPrefs,
     fontManifest: List<BundledFontFamily>,
+    detectedEpubCss: DetectedEpubCss?,
     palette: ResolvedUiPalette,
     showFontList: Boolean,
     onToggleFontList: () -> Unit,
@@ -429,12 +433,49 @@ private fun VisualSettingsTab(
     SectionLabelText("Typography", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
+            if (detectedEpubCss != null && detectedEpubCss.hasProse) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.surfaceInput)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "EPUB CSS: %dpx · W%d · Line %.2f",
+                            detectedEpubCss.fontSizePx,
+                            detectedEpubCss.fontWeight,
+                            detectedEpubCss.lineHeight
+                        ),
+                        color = palette.textMuted,
+                        fontSize = 10.5.sp
+                    )
+                    Surface(
+                        color = if (prefs.followEpubCss) palette.primarySoft else palette.surfaceCard,
+                        shape = RoundedCornerShape(palette.pillRadius),
+                        border = BorderStroke(1.dp, if (prefs.followEpubCss) palette.primaryBorder else palette.border)
+                    ) {
+                        Text(
+                            text = if (prefs.followEpubCss) "Synced" else "Custom",
+                            color = if (prefs.followEpubCss) palette.primary else palette.textMuted,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+            }
+
             // v1.6.0 Font Size Scroll Wheel
             FontSizeWheelPickerRow(
                 fontSizePx = prefs.fontSizePx,
                 palette = palette,
                 onSelectFontSize = { next ->
-                    onUpdatePrefs(prefs.copy(fontSizePx = next.coerceIn(10, 36)), true, 40L)
+                    onUpdatePrefs(prefs.copy(fontSizePx = next.coerceIn(10, 36), followEpubCss = false), true, 40L)
                 }
             )
             HorizontalDivider(color = palette.border)
@@ -504,7 +545,7 @@ private fun VisualSettingsTab(
                         prefs.customFonts.forEach { cf ->
                             val selected = prefs.fontId == cf.id
                             Surface(
-                                onClick = { onUpdatePrefs(prefs.copy(fontId = cf.id), true, 0L) },
+                                onClick = { onUpdatePrefs(prefs.copy(fontId = cf.id, usePublisherStyles = false, followEpubCss = false), true, 0L) },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
                                 border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
@@ -544,7 +585,17 @@ private fun VisualSettingsTab(
                     options.forEach { (id, label) ->
                         val selected = prefs.fontId.equals(id, ignoreCase = true)
                         Surface(
-                            onClick = { onUpdatePrefs(prefs.copy(fontId = id), true, 0L) },
+                            onClick = {
+                                onUpdatePrefs(
+                                    prefs.copy(
+                                        fontId = id,
+                                        usePublisherStyles = id.equals("epub-default", ignoreCase = true),
+                                        followEpubCss = false
+                                    ),
+                                    true,
+                                    0L
+                                )
+                            },
                             color = if (selected) palette.primarySoft else palette.surfaceCard,
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
@@ -597,7 +648,7 @@ private fun VisualSettingsTab(
                         listOf(400 to "400 Reg", 500 to "500 Med").forEach { (w, lbl) ->
                             val sel = prefs.fontWeight == w
                             Surface(
-                                onClick = { onUpdatePrefs(prefs.copy(fontWeight = w), true, 0L) },
+                                onClick = { onUpdatePrefs(prefs.copy(fontWeight = w, followEpubCss = false), true, 0L) },
                                 color = if (sel) palette.primarySoft else palette.surfaceInput,
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(1.dp, if (sel) palette.primaryBorder else palette.border)
@@ -613,7 +664,7 @@ private fun VisualSettingsTab(
                     valueRange = 300f..800f,
                     onValueChange = {
                         val snapped = ((it.toInt() + 50) / 100 * 100).coerceIn(300, 800)
-                        onUpdatePrefs(prefs.copy(fontWeight = snapped), true, 60L)
+                        onUpdatePrefs(prefs.copy(fontWeight = snapped, followEpubCss = false), true, 60L)
                     },
                     palette = palette
                 )
@@ -632,30 +683,30 @@ private fun VisualSettingsTab(
                 valueText = scaleReadout,
                 value = snappedScale,
                 valueRange = 0.7f..1.8f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale - 0.05f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale + 0.05f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(it)), true, 60L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale - 0.05f), followEpubCss = false), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(prefs.fontScale + 0.05f), followEpubCss = false), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(it), followEpubCss = false), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Bold Text",
                 checked = prefs.fontWeight >= 600,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(fontWeight = if (it) 700 else 400), true, 0L) },
+                onCheckedChange = { onUpdatePrefs(prefs.copy(fontWeight = if (it) 700 else 400, followEpubCss = false), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Italic Style",
                 checked = prefs.fontItalic,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(fontItalic = it), true, 0L) },
+                onCheckedChange = { onUpdatePrefs(prefs.copy(fontItalic = it, followEpubCss = false), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Underline Text",
                 checked = prefs.fontUnderline,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(fontUnderline = it), true, 0L) },
+                onCheckedChange = { onUpdatePrefs(prefs.copy(fontUnderline = it, followEpubCss = false), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -667,9 +718,16 @@ private fun VisualSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
+                title = "Smooth (Anti-Alias)",
+                checked = prefs.fontSmoothing,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(fontSmoothing = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
                 title = "Auto Hyphenation",
                 checked = prefs.hyphenation,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(hyphenation = it), true, 0L) },
+                onCheckedChange = { onUpdatePrefs(prefs.copy(hyphenation = it, followEpubCss = false), true, 0L) },
                 palette = palette
             )
         }
@@ -687,7 +745,7 @@ private fun VisualSettingsTab(
         ).forEach { (id, label) ->
             val selected = prefs.textAlign == id
             Surface(
-                onClick = { onUpdatePrefs(prefs.copy(textAlign = id), true, 0L) },
+                onClick = { onUpdatePrefs(prefs.copy(textAlign = id, followEpubCss = false), true, 0L) },
                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                 shape = RoundedCornerShape(palette.buttonRadius),
                 border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
@@ -714,9 +772,9 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f", prefs.lineHeight),
                 value = prefs.lineHeight,
                 valueRange = 1.1f..2.6f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight - 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight + 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(it, 0.05f, 1.1f, 2.6f)), true, 60L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight - 0.05f, 0.05f, 1.1f, 2.6f), followEpubCss = false), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight + 0.05f, 0.05f, 1.1f, 2.6f), followEpubCss = false), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(it, 0.05f, 1.1f, 2.6f), followEpubCss = false), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -725,9 +783,9 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f em", prefs.paragraphSpacingEm),
                 value = prefs.paragraphSpacingEm,
                 valueRange = 0f..2.2f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm - 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm + 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(it, 0.05f, 0f, 2.2f)), true, 60L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm - 0.1f, 0.05f, 0f, 2.2f), followEpubCss = false), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm + 0.1f, 0.05f, 0f, 2.2f), followEpubCss = false), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(it, 0.05f, 0f, 2.2f), followEpubCss = false), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -736,9 +794,9 @@ private fun VisualSettingsTab(
                 valueText = String.format(Locale.US, "%.2f em", prefs.letterSpacingEm),
                 value = prefs.letterSpacingEm,
                 valueRange = -0.04f..0.24f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f)), true, 60L) },
+                onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -791,7 +849,7 @@ private fun VisualSettingsTab(
     OutlinedButton(
         onClick = {
             onUpdatePrefs(
-                prefs.resetTypographyToEpubOriginal().copy(
+                prefs.resetTypographyToEpubOriginal(detectedEpubCss).copy(
                     paginationMode = PaginationMode.VERTICAL_SCROLL,
                     transitionMode = PageTransitionMode.CURL,
                     animationSpeedMs = 320

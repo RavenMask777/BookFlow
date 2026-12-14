@@ -63,6 +63,21 @@ interface ReaderWebViewCallbacks {
     )
     fun onAnnotationTapped(annotationId: String) {}
     fun onFootnoteLinkTapped(href: String, label: String, inlineFootnoteHtml: String?) {}
+    fun onEpubCssInspected(
+        sessionId: String,
+        hasProse: Boolean,
+        fontSizePx: Int,
+        fontWeight: Int,
+        fontItalic: Boolean,
+        fontUnderline: Boolean,
+        textShadow: Boolean,
+        lineHeight: Float,
+        paragraphSpacingEm: Float,
+        letterSpacingEm: Float,
+        textAlign: String,
+        hyphenation: Boolean,
+        zoomScale: Float
+    ) {}
     fun onInternalLinkTapped(href: String)
     fun onExternalLinkBlocked(url: String)
     fun onRendererCrashed(didCrash: Boolean)
@@ -105,8 +120,24 @@ class ReaderWebViewOwner(
     private var documentReadyForSession: Boolean = false
     private var pendingStyleCommand: PendingStyleCommand? = null
 
+    @Volatile
+    var activeTextZoomPercent: Int = 100
+        private set
+
     val isSelectionActive: Boolean
         get() = selectionActiveFlag
+
+    fun syncTextZoomFromConfig(targetContext: Context = context): Int {
+        val sysScale = targetContext.resources.configuration.fontScale.coerceIn(0.75f, 1.35f)
+        val zoomPct = Math.round(sysScale * 100f).coerceIn(75, 135)
+        activeTextZoomPercent = zoomPct
+        webView?.settings?.let { ws ->
+            if (ws.textZoom != zoomPct) {
+                ws.textZoom = zoomPct
+            }
+        }
+        return zoomPct
+    }
 
     fun getWebViewPackageVersion(): String {
         val pkg = WebViewCompat.getCurrentWebViewPackage(context)
@@ -150,11 +181,11 @@ class ReaderWebViewOwner(
             builtInZoomControls = false
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = true
-            // Exact CSS-pixel 1:1 viewport fidelity honoring meta viewport device-width (matches Chrome/Capacitor)
+            // Exact CSS-pixel 1:1 viewport fidelity while aligning font zoom to Android system fontScale
             useWideViewPort = true
             loadWithOverviewMode = false
             layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
-            textZoom = 100
+            textZoom = syncTextZoomFromConfig(containerContext)
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 @Suppress("DEPRECATION")
                 WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_OFF)
@@ -191,6 +222,7 @@ class ReaderWebViewOwner(
         val archive = activeArchive ?: return
         val item = archive.manifest.spine.getOrNull(spineIndex) ?: return
         val wv = webView ?: return
+        syncTextZoomFromConfig(wv.context)
         activeSessionId = newSessionId()
         activeNonce = newNonce()
         replyProxy = null
@@ -414,6 +446,23 @@ class ReaderWebViewOwner(
                 val label = payload.optString("label", "Footnote")
                 val inlineHtml = payload.optString("inlineHtml", "").ifBlank { null }
                 callbacks.onFootnoteLinkTapped(href, label, inlineHtml)
+            }
+            "epubCss" -> {
+                callbacks.onEpubCssInspected(
+                    sessionId = msgSession,
+                    hasProse = payload.optBoolean("hasProse", false),
+                    fontSizePx = payload.optInt("fontSizePx", 18).coerceIn(10, 36),
+                    fontWeight = payload.optInt("fontWeight", 400).coerceIn(300, 800),
+                    fontItalic = payload.optBoolean("fontItalic", false),
+                    fontUnderline = payload.optBoolean("fontUnderline", false),
+                    textShadow = payload.optBoolean("textShadow", false),
+                    lineHeight = payload.optDouble("lineHeight", 1.7).toFloat().coerceIn(1.0f, 3.0f),
+                    paragraphSpacingEm = payload.optDouble("paragraphSpacingEm", 1.15).toFloat().coerceIn(0f, 3.0f),
+                    letterSpacingEm = payload.optDouble("letterSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.5f),
+                    textAlign = payload.optString("textAlign", "epub-default"),
+                    hyphenation = payload.optBoolean("hyphenation", false),
+                    zoomScale = payload.optDouble("zoomScale", 1.0).toFloat().coerceIn(0.5f, 2.0f)
+                )
             }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }

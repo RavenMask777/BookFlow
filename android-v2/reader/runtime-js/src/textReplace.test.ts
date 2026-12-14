@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyGlossaryToPlainText,
+  buildFontSmoothingCssRules,
+  buildTextShadowCssRules,
+  computeDominantEpubTypography,
   computeEffectiveFontSizePx,
+  detectShadowInCssText,
+  normalizeDetectedAlign,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
 } from './textReplace';
@@ -54,12 +59,114 @@ test('splitTextWithGlossary skips disabled or empty rules without mutating text'
   assert.equal(applyGlossaryToPlainText(original, rules), original);
 });
 
-test('computeEffectiveFontSizePx preserves exact 1px=1dp parity without drift', () => {
+test('computeEffectiveFontSizePx preserves exact 1px=1dp parity and compensates Blink textZoom mismatch', () => {
   assert.equal(computeEffectiveFontSizePx(18, 1.0), 18);
   assert.equal(computeEffectiveFontSizePx(18, 1.25), 22.5);
   assert.equal(computeEffectiveFontSizePx(24, 1.0), 24);
   assert.equal(computeEffectiveFontSizePx(4, 1.0), 10);
   assert.equal(computeEffectiveFontSizePx(100, 3.0), 72);
+  // WebView applied textZoom=0.85 accurately -> no extra CSS zoom multiplier
+  assert.equal(computeEffectiveFontSizePx(18, 1.0, 0.85, 0.85), 18);
+  // Blink ignored textZoom (measuredZoomScale=1.0 vs systemFontScale=0.85) -> compensate by 0.85
+  assert.equal(computeEffectiveFontSizePx(20, 1.0, 0.85, 1.0), 17);
+});
+
+test('buildTextShadowCssRules preserves EPUB shadows when enabled and suppresses all shadows when disabled', () => {
+  const enabledDark = buildTextShadowCssRules(true, true);
+  assert.ok(enabledDark.startsWith('#bf-reader-content { text-shadow:'));
+  assert.ok(!enabledDark.includes('!important'));
+  assert.ok(!enabledDark.includes('#bf-reader-content p'));
+
+  const enabledLight = buildTextShadowCssRules(true, false);
+  assert.ok(enabledLight.startsWith('#bf-reader-content { text-shadow:'));
+  assert.ok(!enabledLight.includes('!important'));
+
+  const disabled = buildTextShadowCssRules(false, true);
+  assert.equal(disabled, '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }');
+});
+
+test('buildFontSmoothingCssRules emits anti-aliasing declarations cleanly', () => {
+  const on = buildFontSmoothingCssRules(true);
+  assert.ok(on.includes('-webkit-font-smoothing: antialiased'));
+  assert.ok(on.includes('text-rendering: optimizeLegibility'));
+  assert.ok(on.includes('font-kerning: normal'));
+
+  const off = buildFontSmoothingCssRules(false);
+  assert.ok(off.includes('-webkit-font-smoothing: auto'));
+  assert.ok(off.includes('text-rendering: optimizeSpeed'));
+  assert.ok(off.includes('font-kerning: none'));
+});
+
+test('detectShadowInCssText and computeDominantEpubTypography inspect EPUB styles accurately', () => {
+  assert.equal(detectShadowInCssText('h1 { text-shadow: 2px 0 0 #ff0000; }'), true);
+  assert.equal(detectShadowInCssText('p { text-shadow: none; }'), false);
+  assert.equal(normalizeDetectedAlign('start'), 'left');
+  assert.equal(normalizeDetectedAlign('JUSTIFY'), 'justify');
+
+  // Short cover-only page hasProse = false
+  const coverOnly = computeDominantEpubTypography(
+    [
+      {
+        chars: 12,
+        fontSizePx: 28,
+        fontWeight: 700,
+        isItalic: false,
+        isUnderline: false,
+        lineHeightPx: 34,
+        marginBottomPx: 10,
+        letterSpacingPx: 0,
+        textAlign: 'center',
+        hyphenAuto: false,
+      },
+    ],
+    1.0,
+    true
+  );
+  assert.equal(coverOnly.hasProse, false);
+  assert.equal(coverOnly.textShadow, true);
+
+  // Prose chapter computes weighted dominant metrics compensating for zoomScale=0.85
+  const prose = computeDominantEpubTypography(
+    [
+      {
+        chars: 25,
+        fontSizePx: 24 * 0.85,
+        fontWeight: 700,
+        isItalic: true,
+        isUnderline: false,
+        lineHeightPx: 32 * 0.85,
+        marginBottomPx: 12 * 0.85,
+        letterSpacingPx: 0,
+        textAlign: 'center',
+        hyphenAuto: false,
+      },
+      {
+        chars: 240,
+        fontSizePx: 16 * 0.85,
+        fontWeight: 500,
+        isItalic: false,
+        isUnderline: false,
+        lineHeightPx: 26.4 * 0.85,
+        marginBottomPx: 14.4 * 0.85,
+        letterSpacingPx: 0.32 * 0.85,
+        textAlign: 'justify',
+        hyphenAuto: true,
+      },
+    ],
+    0.85,
+    true
+  );
+  assert.equal(prose.hasProse, true);
+  assert.equal(prose.fontSizePx, 16);
+  assert.equal(prose.fontWeight, 500);
+  assert.equal(prose.fontItalic, false);
+  assert.equal(prose.fontUnderline, false);
+  assert.equal(prose.textShadow, true);
+  assert.equal(prose.lineHeight, 1.65);
+  assert.equal(prose.paragraphSpacingEm, 0.9);
+  assert.equal(prose.letterSpacingEm, 0.02);
+  assert.equal(prose.textAlign, 'justify');
+  assert.equal(prose.hyphenation, true);
 });
 
 test('glossary replacement benchmark processes 10,000-word chapter within strict CPU budget', () => {

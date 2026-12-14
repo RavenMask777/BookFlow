@@ -8,6 +8,7 @@ import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.CustomThemePreset
+import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.LibraryRepository
@@ -141,6 +142,73 @@ class UiAndLibraryModelTest {
         assertFalse(reset.overridePublisherColors)
         assertEquals("epub-default", reset.textAlign)
         assertTrue(reset.usePublisherStyles)
+        assertTrue(reset.followEpubCss)
+        assertTrue(reset.textShadow)
+        assertTrue(reset.fontSmoothing)
+    }
+
+    @Test
+    fun epubCssSyncAndEpoch2MigrationPreserveUserTogglesCleanly() {
+        val detected = DetectedEpubCss(
+            hasProse = true,
+            fontSizePx = 15,
+            fontWeight = 500,
+            fontItalic = false,
+            fontUnderline = false,
+            textShadow = true,
+            lineHeight = 1.6f,
+            paragraphSpacingEm = 0.9f,
+            letterSpacingEm = 0.02f,
+            textAlign = "justify",
+            hyphenation = true,
+            zoomScale = 0.85f
+        )
+
+        val base = AppReaderPrefs()
+        val synced = base.withDetectedEpubCss(detected)
+        assertEquals(15, synced.fontSizePx)
+        assertEquals(500, synced.fontWeight)
+        assertEquals(1.6f, synced.lineHeight, 0.01f)
+        assertEquals(0.9f, synced.paragraphSpacingEm, 0.01f)
+        assertEquals(0.02f, synced.letterSpacingEm, 0.005f)
+        assertTrue(synced.hyphenation)
+        assertEquals("epub-default", synced.textAlign)
+        assertTrue(synced.followEpubCss)
+
+        val engineFollow = synced.toEngineSettings(systemFontScale = 0.85f)
+        assertTrue(engineFollow.preservePublisherTypography)
+        assertTrue(engineFollow.textShadow)
+        assertTrue(engineFollow.fontSmoothing)
+        assertEquals(0.85f, engineFollow.systemFontScale, 0.001f)
+
+        val engineCustom = synced.copy(followEpubCss = false).toEngineSettings()
+        assertFalse(engineCustom.preservePublisherTypography)
+
+        // Reset with detected EPUB CSS re-syncs immediately
+        val resetWithCss = AppReaderPrefs(fontId = "literata", fontSizePx = 26, followEpubCss = false)
+            .resetTypographyToEpubOriginal(detected)
+        assertEquals("epub-default", resetWithCss.fontId)
+        assertEquals(15, resetWithCss.fontSizePx)
+        assertTrue(resetWithCss.followEpubCss)
+
+        // Epoch 1 legacy JSON upgrades textShadow & fontSmoothing to true
+        val legacyEpoch1Json = org.json.JSONObject()
+            .put("fontId", "epub-default")
+            .put("usePublisherStyles", true)
+            .put("textShadow", false)
+            .put("prefsStyleEpoch", 1)
+        val upgraded = AppReaderPrefs.fromJson(legacyEpoch1Json)
+        assertTrue(upgraded.textShadow)
+        assertTrue(upgraded.fontSmoothing)
+        assertTrue(upgraded.followEpubCss)
+        assertEquals(2, upgraded.prefsStyleEpoch)
+
+        // Epoch 2 explicit false toggles stay disabled across roundtrip
+        val explicitOff = AppReaderPrefs(textShadow = false, fontSmoothing = false, followEpubCss = false)
+        val roundtrip = AppReaderPrefs.fromJson(explicitOff.toJson())
+        assertFalse(roundtrip.textShadow)
+        assertFalse(roundtrip.fontSmoothing)
+        assertFalse(roundtrip.followEpubCss)
     }
 
     @Test
@@ -274,6 +342,10 @@ class UiAndLibraryModelTest {
         assertEquals(320, defaults.animationSpeedMs)
         assertEquals("epub-default", defaults.fontId)
         assertEquals(18, defaults.fontSizePx)
+        assertTrue(defaults.textShadow)
+        assertTrue(defaults.fontSmoothing)
+        assertTrue(defaults.followEpubCss)
+        assertEquals(2, defaults.prefsStyleEpoch)
 
         // Legacy and wire transition parsing
         assertEquals(PageTransitionMode.CURL, PageTransitionMode.fromRaw("curl"))

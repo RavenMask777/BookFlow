@@ -679,6 +679,21 @@ data class StatusBarConfig(
     }
 }
 
+data class DetectedEpubCss(
+    val hasProse: Boolean = false,
+    val fontSizePx: Int = 18,
+    val fontWeight: Int = 400,
+    val fontItalic: Boolean = false,
+    val fontUnderline: Boolean = false,
+    val textShadow: Boolean = false,
+    val lineHeight: Float = 1.7f,
+    val paragraphSpacingEm: Float = 1.15f,
+    val letterSpacingEm: Float = 0f,
+    val textAlign: String = "epub-default",
+    val hyphenation: Boolean = false,
+    val zoomScale: Float = 1.0f
+)
+
 data class AppReaderPrefs(
     val paginationMode: PaginationMode = PaginationMode.VERTICAL_SCROLL,
     val transitionMode: PageTransitionMode = PageTransitionMode.CURL,
@@ -703,13 +718,16 @@ data class AppReaderPrefs(
     val fontWeight: Int = 400,
     val fontItalic: Boolean = false,
     val fontUnderline: Boolean = false,
-    val textShadow: Boolean = false,
+    val textShadow: Boolean = true,
+    val fontSmoothing: Boolean = true,
     val lineHeight: Float = 1.7f,
     val paragraphSpacingEm: Float = 1.15f,
     val letterSpacingEm: Float = 0f,
     val textAlign: String = "epub-default",
     val hyphenation: Boolean = false,
     val usePublisherStyles: Boolean = true,
+    val followEpubCss: Boolean = true,
+    val prefsStyleEpoch: Int = 2,
     val overridePublisherColors: Boolean = true,
     val marginLeftPx: Int = 24,
     val marginRightPx: Int = 24,
@@ -807,7 +825,8 @@ data class AppReaderPrefs(
     fun toEngineSettings(
         customFontsCss: String = "",
         annotationsJson: String = "[]",
-        glossaryJson: String = "[]"
+        glossaryJson: String = "[]",
+        systemFontScale: Float = 1.0f
     ): ReaderSettings {
         val preset = activeThemePreset()
         val matchedCustomFont = customFonts.firstOrNull { it.id == fontId }
@@ -832,11 +851,14 @@ data class AppReaderPrefs(
             fontItalic = fontItalic,
             fontUnderline = fontUnderline,
             textShadow = textShadow,
+            fontSmoothing = fontSmoothing,
             letterSpacingEm = letterSpacingEm.coerceIn(-0.05f, 0.5f),
             indentFirstLine = indentFirstLine,
             trimBlankLines = trimBlankLines,
             twoColumnOnWide = twoColumnOnWide,
             usePublisherStyles = usePublisherStyles,
+            preservePublisherTypography = followEpubCss && usePublisherStyles,
+            systemFontScale = systemFontScale.coerceIn(0.75f, 1.35f),
             marginLeftPx = marginLeftPx.coerceIn(0, 96),
             marginRightPx = marginRightPx.coerceIn(0, 96),
             marginTopPx = marginTopPx.coerceIn(0, 96),
@@ -857,28 +879,53 @@ data class AppReaderPrefs(
         )
     }
 
-    fun resetTypographyToEpubOriginal(): AppReaderPrefs = copy(
-        fontId = "epub-default",
-        usePublisherStyles = true,
-        overridePublisherColors = false,
-        textAlign = "epub-default",
-        fontSizePx = 18,
-        fontScale = 1.0f,
-        fontWeight = 400,
-        fontItalic = false,
-        fontUnderline = false,
-        textShadow = false,
-        hyphenation = false,
-        lineHeight = 1.7f,
-        paragraphSpacingEm = 1.15f,
-        letterSpacingEm = 0f,
-        marginLeftPx = 24,
-        marginRightPx = 24,
-        marginTopPx = 24,
-        marginBottomPx = 24,
-        indentFirstLine = false,
-        trimBlankLines = false
-    )
+    fun withDetectedEpubCss(detected: DetectedEpubCss): AppReaderPrefs {
+        if (!detected.hasProse) return this
+        return copy(
+            fontSizePx = detected.fontSizePx.coerceIn(10, 36),
+            fontWeight = ((detected.fontWeight.coerceIn(300, 800) + 50) / 100) * 100,
+            fontItalic = detected.fontItalic,
+            fontUnderline = detected.fontUnderline,
+            lineHeight = snapStep(detected.lineHeight, 0.05f, 1.1f, 2.6f),
+            paragraphSpacingEm = snapStep(detected.paragraphSpacingEm, 0.05f, 0f, 2.2f),
+            letterSpacingEm = snapStep(detected.letterSpacingEm, 0.01f, -0.04f, 0.24f),
+            hyphenation = detected.hyphenation,
+            textAlign = "epub-default"
+        )
+    }
+
+    fun resetTypographyToEpubOriginal(detected: DetectedEpubCss? = null): AppReaderPrefs {
+        val base = copy(
+            fontId = "epub-default",
+            usePublisherStyles = true,
+            followEpubCss = true,
+            prefsStyleEpoch = 2,
+            overridePublisherColors = false,
+            textAlign = "epub-default",
+            fontSizePx = 18,
+            fontScale = 1.0f,
+            fontWeight = 400,
+            fontItalic = false,
+            fontUnderline = false,
+            textShadow = true,
+            fontSmoothing = true,
+            hyphenation = false,
+            lineHeight = 1.7f,
+            paragraphSpacingEm = 1.15f,
+            letterSpacingEm = 0f,
+            marginLeftPx = 24,
+            marginRightPx = 24,
+            marginTopPx = 24,
+            marginBottomPx = 24,
+            indentFirstLine = false,
+            trimBlankLines = false
+        )
+        return if (detected != null && detected.hasProse) {
+            base.withDetectedEpubCss(detected)
+        } else {
+            base
+        }
+    }
 
     fun toggleDayNight(): AppReaderPrefs {
         val nextId = if (isDarkReaderTheme()) "warm-sepia" else "starry-night"
@@ -917,12 +964,15 @@ data class AppReaderPrefs(
         put("fontItalic", fontItalic)
         put("fontUnderline", fontUnderline)
         put("textShadow", textShadow)
+        put("fontSmoothing", fontSmoothing)
         put("lineHeight", lineHeight.toDouble())
         put("paragraphSpacingEm", paragraphSpacingEm.toDouble())
         put("letterSpacingEm", letterSpacingEm.toDouble())
         put("textAlign", textAlign)
         put("hyphenation", hyphenation)
         put("usePublisherStyles", usePublisherStyles)
+        put("followEpubCss", followEpubCss)
+        put("prefsStyleEpoch", prefsStyleEpoch)
         put("overridePublisherColors", overridePublisherColors)
         put("marginLeftPx", marginLeftPx)
         put("marginRightPx", marginRightPx)
@@ -1031,6 +1081,17 @@ data class AppReaderPrefs(
             val rawLink = obj.optString("customLinkHex", "").takeIf { it.isNotBlank() }
             val rawFooter = obj.optString("customFooterHex", "").takeIf { it.isNotBlank() }
             val rawTexImg = obj.optString("customTextureImagePath", "").takeIf { it.isNotBlank() }
+            val storedEpoch = obj.optInt("prefsStyleEpoch", 1)
+            val resolvedFontId = obj.optString("fontId", "epub-default").ifBlank { "epub-default" }
+            val resolvedUsePubStyles = obj.optBoolean("usePublisherStyles", true)
+            val upgradedFromLegacyEpoch = storedEpoch < 2
+            val resolvedTextShadow = if (upgradedFromLegacyEpoch) true else obj.optBoolean("textShadow", true)
+            val resolvedFontSmoothing = if (upgradedFromLegacyEpoch) true else obj.optBoolean("fontSmoothing", true)
+            val resolvedFollowEpubCss = if (upgradedFromLegacyEpoch) {
+                resolvedFontId.equals("epub-default", ignoreCase = true) && resolvedUsePubStyles
+            } else {
+                obj.optBoolean("followEpubCss", resolvedFontId.equals("epub-default", ignoreCase = true) && resolvedUsePubStyles)
+            }
             return AppReaderPrefs(
                 paginationMode = mode,
                 transitionMode = transition,
@@ -1048,20 +1109,23 @@ data class AppReaderPrefs(
                 applyBgToLibrary = obj.optBoolean("applyBgToLibrary", false),
                 invertImageInDarkMode = obj.optBoolean("invertImageInDarkMode", false),
                 transparentImageBackground = obj.optBoolean("transparentImageBackground", false),
-                fontId = obj.optString("fontId", "epub-default").ifBlank { "epub-default" },
+                fontId = resolvedFontId,
                 customFonts = customFonts,
                 fontSizePx = obj.optInt("fontSizePx", 18).coerceIn(10, 36),
                 fontScale = snapScale5Pct(obj.optDouble("fontScale", 1.0).toFloat()),
                 fontWeight = ((obj.optInt("fontWeight", 400).coerceIn(300, 800) + 50) / 100) * 100,
                 fontItalic = obj.optBoolean("fontItalic", false),
                 fontUnderline = obj.optBoolean("fontUnderline", false),
-                textShadow = obj.optBoolean("textShadow", false),
+                textShadow = resolvedTextShadow,
+                fontSmoothing = resolvedFontSmoothing,
                 lineHeight = obj.optDouble("lineHeight", 1.7).toFloat().coerceIn(1.0f, 3.0f),
                 paragraphSpacingEm = obj.optDouble("paragraphSpacingEm", 1.15).toFloat().coerceIn(0f, 3.0f),
                 letterSpacingEm = obj.optDouble("letterSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.5f),
                 textAlign = obj.optString("textAlign", "epub-default"),
                 hyphenation = obj.optBoolean("hyphenation", false),
-                usePublisherStyles = obj.optBoolean("usePublisherStyles", true),
+                usePublisherStyles = resolvedUsePubStyles,
+                followEpubCss = resolvedFollowEpubCss,
+                prefsStyleEpoch = 2,
                 overridePublisherColors = obj.optBoolean("overridePublisherColors", true),
                 marginLeftPx = obj.optInt("marginLeftPx", 24).coerceIn(0, 96),
                 marginRightPx = obj.optInt("marginRightPx", 24).coerceIn(0, 96),

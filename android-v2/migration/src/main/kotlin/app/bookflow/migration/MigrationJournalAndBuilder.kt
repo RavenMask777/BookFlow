@@ -639,13 +639,23 @@ object LegacyDataMapper {
         if (legacy.has("fontWeight")) out.put("fontWeight", legacy.optInt("fontWeight", 400))
         if (legacy.has("fontItalic")) out.put("fontItalic", legacy.optBoolean("fontItalic", false))
         if (legacy.has("fontUnderline")) out.put("fontUnderline", legacy.optBoolean("fontUnderline", false))
-        if (legacy.has("textShadow")) out.put("textShadow", legacy.optBoolean("textShadow", false))
+        out.put(
+            "textShadow",
+            if (legacy.has("textShadow")) legacy.optBoolean("textShadow", true) else true
+        )
+        out.put(
+            "fontSmoothing",
+            if (legacy.has("fontSmoothing")) legacy.optBoolean("fontSmoothing", true) else true
+        )
         if (legacy.has("lineHeight")) out.put("lineHeight", legacy.optDouble("lineHeight", 1.7))
         if (legacy.has("paragraphSpacing")) out.put("paragraphSpacingEm", legacy.optDouble("paragraphSpacing", 1.15))
         if (legacy.has("letterSpacing")) out.put("letterSpacingEm", legacy.optDouble("letterSpacing", 0.0))
         if (legacy.has("textAlign")) out.put("textAlign", legacy.optString("textAlign", "epub-default"))
         if (legacy.has("hyphenation")) out.put("hyphenation", legacy.optBoolean("hyphenation", false))
-        if (legacy.has("usePublisherStyles")) out.put("usePublisherStyles", legacy.optBoolean("usePublisherStyles", true))
+        val usePubStyles = legacy.optBoolean("usePublisherStyles", true)
+        if (legacy.has("usePublisherStyles")) out.put("usePublisherStyles", usePubStyles)
+        out.put("followEpubCss", resolvedFontId.equals("epub-default", ignoreCase = true) && usePubStyles)
+        out.put("prefsStyleEpoch", 2)
         if (legacy.has("overrideBookColor")) out.put("overridePublisherColors", legacy.optBoolean("overrideBookColor", false))
         if (legacy.has("marginLeft")) out.put("marginLeftPx", legacy.optInt("marginLeft", 24))
         if (legacy.has("marginRight")) out.put("marginRightPx", legacy.optInt("marginRight", 24))

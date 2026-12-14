@@ -9,7 +9,12 @@ import {
 } from './paginationMath';
 import { processInlineImagesInContainer } from './imageTransform';
 import {
+  buildFontSmoothingCssRules,
+  buildTextShadowCssRules,
+  computeDominantEpubTypography,
   computeEffectiveFontSizePx,
+  detectShadowInCssText,
+  EpubCssSampleInput,
   RuntimeGlossaryRule,
   splitTextWithGlossary,
 } from './textReplace';
@@ -20,6 +25,8 @@ interface StylePayload {
   animationSpeedMs: number;
   isEpubDefault: boolean;
   usePublisherStyles: boolean;
+  preservePublisherTypography?: boolean;
+  systemFontScale?: number;
   fontFamilyCss: string;
   customFontsCss?: string;
   fontSizePx: number;
@@ -28,6 +35,7 @@ interface StylePayload {
   fontItalic: boolean;
   fontUnderline: boolean;
   textShadow: boolean;
+  fontSmoothing?: boolean;
   lineHeight: number;
   paragraphSpacingEm: number;
   letterSpacingEm: number;
@@ -152,6 +160,109 @@ declare global {
       if (el.tagName.toLowerCase() === 'style') {
         publisherStyleBackup.push({ el, text: el.textContent || '' });
       }
+    });
+  }
+
+  function measureCssZoomScale(): number {
+    try {
+      const host = document.body || document.documentElement;
+      if (!host) return 1.0;
+      const probe = document.createElement('span');
+      probe.setAttribute(
+        'style',
+        'font-size:100px !important;position:fixed;visibility:hidden;pointer-events:none;left:-9999px;top:-9999px;line-height:1;'
+      );
+      probe.textContent = 'M';
+      host.appendChild(probe);
+      const measured = Number.parseFloat(window.getComputedStyle(probe).fontSize || '100');
+      host.removeChild(probe);
+      const ratio = Number.isFinite(measured) && measured > 0 ? measured / 100 : 1.0;
+      return Math.max(0.5, Math.min(2.0, ratio));
+    } catch {
+      return 1.0;
+    }
+  }
+
+  function inspectEpubCssDefaults() {
+    const wrapper = ensureContentWrapper();
+    snapshotPublisherStyles();
+    const zoomScale = measureCssZoomScale();
+
+    let hasCssShadow = publisherStyleBackup.some((item) => detectShadowInCssText(item.text));
+    if (!hasCssShadow) {
+      const shadowCandidates = wrapper.querySelectorAll('p, h1, h2, h3, h4, h5, h6, span, div, blockquote, li');
+      const limit = Math.min(40, shadowCandidates.length);
+      for (let i = 0; i < limit; i++) {
+        const sh = window.getComputedStyle(shadowCandidates[i]).textShadow;
+        if (sh && sh !== 'none') {
+          hasCssShadow = true;
+          break;
+        }
+      }
+    }
+
+    const sampledEls: Element[] = [];
+    const primaryCandidates = wrapper.querySelectorAll('p, li, blockquote, dd');
+    for (let i = 0; i < primaryCandidates.length && sampledEls.length < 24; i++) {
+      const el = primaryCandidates[i];
+      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt.length >= 16) sampledEls.push(el);
+    }
+
+    if (sampledEls.length < 24) {
+      const divCandidates = wrapper.querySelectorAll(
+        'div:not(.bf-cover-page):not(.bf-cover):not([class*="cover"])'
+      );
+      for (let i = 0; i < divCandidates.length && sampledEls.length < 24; i++) {
+        const el = divCandidates[i];
+        if (el.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table')) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (txt.length >= 16) sampledEls.push(el);
+      }
+    }
+
+    const samples: EpubCssSampleInput[] = sampledEls.map((el) => {
+      const cs = window.getComputedStyle(el);
+      const chars = (el.textContent || '').replace(/\s+/g, ' ').trim().length;
+      const fontSizePx = Number.parseFloat(cs.fontSize || '18') || 18;
+      const fontWeight = Number.parseInt(cs.fontWeight || '400', 10) || 400;
+      const isItalic = cs.fontStyle === 'italic' || cs.fontStyle === 'oblique';
+      const textDec = (cs.textDecorationLine || cs.textDecoration || '').toLowerCase();
+      const isUnderline = textDec.includes('underline');
+      const lhParsed = Number.parseFloat(cs.lineHeight || '');
+      const lineHeightPx = Number.isFinite(lhParsed) && lhParsed > 0 ? lhParsed : null;
+      const marginBottomPx = Number.parseFloat(cs.marginBottom || '0') || 0;
+      const lsParsed = Number.parseFloat(cs.letterSpacing || '0');
+      const letterSpacingPx = Number.isFinite(lsParsed) ? lsParsed : 0;
+      const hyp = (cs.hyphens || (cs as unknown as { webkitHyphens?: string }).webkitHyphens || '').toLowerCase();
+      return {
+        chars,
+        fontSizePx,
+        fontWeight,
+        isItalic,
+        isUnderline,
+        lineHeightPx,
+        marginBottomPx,
+        letterSpacingPx,
+        textAlign: cs.textAlign || 'start',
+        hyphenAuto: hyp === 'auto',
+      };
+    });
+
+    const inspected = computeDominantEpubTypography(samples, zoomScale, hasCssShadow);
+    sendToKotlin('epubCss', {
+      hasProse: inspected.hasProse,
+      fontSizePx: inspected.fontSizePx,
+      fontWeight: inspected.fontWeight,
+      fontItalic: inspected.fontItalic,
+      fontUnderline: inspected.fontUnderline,
+      textShadow: inspected.textShadow,
+      lineHeight: inspected.lineHeight,
+      paragraphSpacingEm: inspected.paragraphSpacingEm,
+      letterSpacingEm: inspected.letterSpacingEm,
+      textAlign: inspected.textAlign,
+      hyphenation: inspected.hyphenation,
+      zoomScale,
     });
   }
 
@@ -486,17 +597,23 @@ declare global {
 
     const baseFontPx = Math.max(10, Math.min(36, Number(style.fontSizePx ?? 18)));
     const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
-    const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale);
+    const sysFontScale = Math.max(0.75, Math.min(1.35, Number(style.systemFontScale ?? 1.0)));
+    const zoomScale = measureCssZoomScale();
+    const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale, sysFontScale, zoomScale);
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const fontItalic = Boolean(style.fontItalic ?? false);
     const fontUnderline = Boolean(style.fontUnderline ?? false);
-    const textShadow = Boolean(style.textShadow ?? false);
+    const textShadow = Boolean(style.textShadow ?? true);
+    const fontSmoothing = Boolean(style.fontSmoothing ?? true);
     const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.7)));
     const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 1.15)));
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
     const rawAlign = style.textAlign || 'epub-default';
     const hasAlignOverride = rawAlign !== 'epub-default';
     const isEpubDefaultFont = Boolean(style.isEpubDefault);
+    const preservePubTypography = Boolean(
+      style.preservePublisherTypography ?? (isEpubDefaultFont && usePublisherStyles)
+    );
     const fontFamilyCss = style.fontFamilyCss || 'Literata, Georgia, serif';
     const bg = style.backgroundColor || '#F7F3EA';
     const fg = style.textColor || '#231F1A';
@@ -645,16 +762,45 @@ declare global {
       : 'background-color: var(--bf-bg) !important;';
     const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family) !important;';
     const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align) !important;' : '';
-    const italicRule = fontItalic ? 'font-style: italic !important;' : '';
-    const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : '';
-    const shadowRule = textShadow ? 'text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;' : '';
+    const italicBlockRule = fontItalic ? 'font-style: italic !important;' : 'font-style: normal !important;';
+    const italicInlineRule = fontItalic ? 'font-style: italic !important;' : '';
+    const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : 'text-decoration: none;';
+    const shadowCssBlock = buildTextShadowCssRules(textShadow, isDarkTheme);
+    const smoothingDecls = buildFontSmoothingCssRules(fontSmoothing);
     const indentRule = indentFirstLine ? '#bf-reader-content p { text-indent: 1.6em !important; }' : '';
     const trimRule = trimBlankLines
       ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'
       : '';
+    const zoomFallbackRule = Math.abs(sysFontScale - zoomScale) > 0.03
+      ? `font-size: ${(sysFontScale / zoomScale * 100).toFixed(2)}%;`
+      : '';
 
-    s.textContent = `
-      *, *::before, *::after { box-sizing: border-box; }
+    const typographyCssBlock = preservePubTypography
+      ? `
+      html {
+        ${zoomFallbackRule}
+      }
+      html, body {
+        ${rootBgRule}
+        color: var(--bf-fg);
+        ${smoothingDecls}
+        -webkit-text-size-adjust: 100% !important;
+        text-size-adjust: 100% !important;
+        ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : ''}
+      }
+      ${layoutModeCss}
+      #bf-reader-content {
+        ${smoothingDecls}
+        ${alignRule}
+      }
+      #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
+      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
+        ${alignRule}
+        text-wrap: balance;
+      }
+      ${shadowCssBlock}
+      `
+      : `
       html, body {
         ${rootBgRule}
         color: var(--bf-fg);
@@ -663,6 +809,7 @@ declare global {
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
+        ${smoothingDecls}
         -webkit-text-size-adjust: 100% !important;
         text-size-adjust: 100% !important;
         ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : 'hyphens: none; -webkit-hyphens: none;'}
@@ -674,12 +821,12 @@ declare global {
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
+        ${smoothingDecls}
         ${alignRule}
-        ${italicRule}
         ${underlineRule}
-        ${shadowRule}
       }
       #bf-reader-content p,
+      #bf-reader-content div:not(.bf-cover-page):not(.bf-cover):not([class*="cover"]),
       #bf-reader-content li,
       #bf-reader-content dd,
       #bf-reader-content dt,
@@ -688,59 +835,62 @@ declare global {
       #bf-reader-content blockquote {
         ${fontFamilyRule}
         font-size: var(--bf-font-size) !important;
-        font-weight: var(--bf-font-weight);
+        font-weight: var(--bf-font-weight) !important;
         line-height: var(--bf-line-height) !important;
         letter-spacing: var(--bf-letter-spacing) !important;
         ${alignRule}
-        ${italicRule}
+        ${italicBlockRule}
         ${underlineRule}
-        ${shadowRule}
       }
       #bf-reader-content span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]) {
         ${fontFamilyRule}
-        ${italicRule}
-        ${underlineRule}
-        ${shadowRule}
+        ${italicInlineRule}
+        ${fontUnderline ? 'text-decoration: underline !important;' : ''}
+      }
+      #bf-reader-content p, #bf-reader-content blockquote {
+        margin-bottom: var(--bf-para-gap) !important;
       }
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
         ${fontFamilyRule}
         ${alignRule}
-        ${italicRule}
-        ${shadowRule}
+        ${italicInlineRule}
         text-wrap: balance;
       }
-      #bf-reader-content p, #bf-reader-content blockquote {
-        margin-bottom: var(--bf-para-gap) !important;
-      }
       #bf-reader-content h1 {
-        font-size: calc(var(--bf-font-size) * 1.45);
+        font-size: calc(var(--bf-font-size) * 1.45) !important;
         line-height: 1.24;
         font-weight: 700;
         margin: 0.55em 0 0.35em;
       }
       #bf-reader-content h2 {
-        font-size: calc(var(--bf-font-size) * 1.26);
+        font-size: calc(var(--bf-font-size) * 1.26) !important;
         line-height: 1.28;
         font-weight: 700;
         margin: 0.5em 0 0.32em;
       }
       #bf-reader-content h3 {
-        font-size: calc(var(--bf-font-size) * 1.14);
+        font-size: calc(var(--bf-font-size) * 1.14) !important;
         line-height: 1.32;
         font-weight: 600;
         margin: 0.42em 0 0.28em;
       }
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        font-size: calc(var(--bf-font-size) * 1.04);
+        font-size: calc(var(--bf-font-size) * 1.04) !important;
         line-height: 1.36;
         font-weight: 600;
         margin: 0.32em 0 0.22em;
       }
       #bf-reader-content small, #bf-reader-content sub, #bf-reader-content sup {
-        font-size: 0.78em;
+        font-size: 0.78em !important;
         line-height: 1;
       }
+      ${shadowCssBlock}
+      `;
+
+    s.textContent = `
+      *, *::before, *::after { box-sizing: border-box; }
+      ${typographyCssBlock}
       ${indentRule}
       ${trimRule}
       #bf-reader-content figure {
@@ -1327,6 +1477,7 @@ declare global {
 
   function notifyReady() {
     ensureContentWrapper();
+    inspectEpubCssDefaults();
     sendToKotlin('ready', { schema: SCHEMA_VERSION });
   }
 
