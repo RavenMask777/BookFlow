@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 data class BackupImportResult(
     val books: List<LocalBookRecord>,
@@ -33,7 +34,14 @@ class LibraryRepository(private val rootDir: File) {
     val fontsDir = File(rootDir, "custom_fonts").apply { mkdirs() }
     val texturesDir = File(rootDir, "textures").apply { mkdirs() }
 
-    fun loadPrefs(): AppReaderPrefs {
+    private val fileLocks = ConcurrentHashMap<String, Any>()
+    private val lastWrittenContent = ConcurrentHashMap<String, String>()
+
+    private fun lockFor(file: File): Any =
+        fileLocks.computeIfAbsent(file.absolutePath) { Any() }
+
+    fun loadPrefs(): AppReaderPrefs = synchronized(lockFor(prefsFile)) {
+        lastWrittenContent.remove(prefsFile.absolutePath)
         if (!prefsFile.isFile) return AppReaderPrefs()
         return runCatching {
             AppReaderPrefs.fromJson(JSONObject(prefsFile.readText()))
@@ -41,14 +49,15 @@ class LibraryRepository(private val rootDir: File) {
     }
 
     fun savePrefs(prefs: AppReaderPrefs) {
-        writeAtomic(prefsFile, prefs.toJson().toString(2))
+        writeAtomic(prefsFile, prefs.toJson().toString())
     }
 
-    fun loadBooks(): List<LocalBookRecord> {
+    fun loadBooks(): List<LocalBookRecord> = synchronized(lockFor(libraryFile)) {
+        lastWrittenContent.remove(libraryFile.absolutePath)
         if (!libraryFile.isFile) return emptyList()
         return runCatching {
             val arr = JSONArray(libraryFile.readText())
-            val out = mutableListOf<LocalBookRecord>()
+            val out = ArrayList<LocalBookRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val record = LocalBookRecord.fromJson(obj)
@@ -66,14 +75,15 @@ class LibraryRepository(private val rootDir: File) {
     fun saveBooks(books: List<LocalBookRecord>) {
         val arr = JSONArray()
         books.forEach { arr.put(it.toJson()) }
-        writeAtomic(libraryFile, arr.toString(2))
+        writeAtomic(libraryFile, arr.toString())
     }
 
-    fun loadBookmarks(): List<BookmarkRecord> {
+    fun loadBookmarks(): List<BookmarkRecord> = synchronized(lockFor(bookmarksFile)) {
+        lastWrittenContent.remove(bookmarksFile.absolutePath)
         if (!bookmarksFile.isFile) return emptyList()
         return runCatching {
             val arr = JSONArray(bookmarksFile.readText())
-            val out = mutableListOf<BookmarkRecord>()
+            val out = ArrayList<BookmarkRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(BookmarkRecord.fromJson(obj))
@@ -85,14 +95,15 @@ class LibraryRepository(private val rootDir: File) {
     fun saveBookmarks(bookmarks: List<BookmarkRecord>) {
         val arr = JSONArray()
         bookmarks.forEach { arr.put(it.toJson()) }
-        writeAtomic(bookmarksFile, arr.toString(2))
+        writeAtomic(bookmarksFile, arr.toString())
     }
 
-    fun loadAnnotations(): List<AnnotationRecord> {
+    fun loadAnnotations(): List<AnnotationRecord> = synchronized(lockFor(annotationsFile)) {
+        lastWrittenContent.remove(annotationsFile.absolutePath)
         if (!annotationsFile.isFile) return emptyList()
         return runCatching {
             val arr = JSONArray(annotationsFile.readText())
-            val out = mutableListOf<AnnotationRecord>()
+            val out = ArrayList<AnnotationRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(AnnotationRecord.fromJson(obj))
@@ -104,14 +115,15 @@ class LibraryRepository(private val rootDir: File) {
     fun saveAnnotations(annotations: List<AnnotationRecord>) {
         val arr = JSONArray()
         annotations.forEach { arr.put(it.toJson()) }
-        writeAtomic(annotationsFile, arr.toString(2))
+        writeAtomic(annotationsFile, arr.toString())
     }
 
-    fun loadGlossary(): List<GlossaryRuleRecord> {
+    fun loadGlossary(): List<GlossaryRuleRecord> = synchronized(lockFor(glossaryFile)) {
+        lastWrittenContent.remove(glossaryFile.absolutePath)
         if (!glossaryFile.isFile) return emptyList()
         return runCatching {
             val arr = JSONArray(glossaryFile.readText())
-            val out = mutableListOf<GlossaryRuleRecord>()
+            val out = ArrayList<GlossaryRuleRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(GlossaryRuleRecord.fromJson(obj))
@@ -123,7 +135,7 @@ class LibraryRepository(private val rootDir: File) {
     fun saveGlossary(rules: List<GlossaryRuleRecord>) {
         val arr = JSONArray()
         rules.forEach { arr.put(it.toJson()) }
-        writeAtomic(glossaryFile, arr.toString(2))
+        writeAtomic(glossaryFile, arr.toString())
     }
 
     fun saveCustomFontFile(fileName: String, bytes: ByteArray): File {
@@ -301,17 +313,25 @@ class LibraryRepository(private val rootDir: File) {
     }
 
     private fun writeAtomic(target: File, content: String) {
-        rootDir.mkdirs()
-        val tmp = File(rootDir, "${target.name}.tmp")
-        tmp.writeText(content)
-        if (target.exists() && !target.delete()) {
-            target.writeText(content)
-            tmp.delete()
-            return
-        }
-        if (!tmp.renameTo(target)) {
-            target.writeText(content)
-            tmp.delete()
+        val key = target.absolutePath
+        synchronized(lockFor(target)) {
+            if (lastWrittenContent[key] == content && target.isFile) {
+                return
+            }
+            rootDir.mkdirs()
+            val tmp = File(rootDir, "${target.name}.tmp")
+            tmp.writeText(content)
+            if (target.exists() && !target.delete()) {
+                target.writeText(content)
+                tmp.delete()
+                lastWrittenContent[key] = content
+                return
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(content)
+                tmp.delete()
+            }
+            lastWrittenContent[key] = content
         }
     }
 }

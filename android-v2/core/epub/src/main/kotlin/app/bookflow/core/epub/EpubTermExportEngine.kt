@@ -69,15 +69,122 @@ object EpubTermExportEngine {
             .sortedWith(compareByDescending<IndexedValue<TermReplacementSpec>> { it.value.originalTerm.length }.thenBy { it.index })
             .map { it.value }
 
-    /**
-     * Global, non-overlapping, longest-match-first plain text replacement.
-     * Replacement output is never re-scanned by subsequent rules.
-     */
-    fun splitAndReplacePlainText(text: String, rules: List<TermReplacementSpec>): Pair<String, Int> {
-        if (text.isEmpty()) return text to 0
-        val active = compileActiveRules(rules)
-        if (active.isEmpty()) return text to 0
+    class CompiledTermReplacer internal constructor(
+        private val active: List<TermReplacementSpec>,
+        private val combinedPattern: Pattern
+    ) {
+        /**
+         * Global, non-overlapping, longest-match-first plain text replacement.
+         * Replacement output is never re-scanned by subsequent rules.
+         */
+        fun replacePlainText(text: String): Pair<String, Int> {
+            if (text.isEmpty()) return text to 0
+            val matcher = combinedPattern.matcher(text)
 
+            var lastEnd = 0
+            var count = 0
+            var out: StringBuilder? = null
+
+            while (matcher.find()) {
+                var matchedRule: TermReplacementSpec? = null
+                for (i in active.indices) {
+                    if (matcher.start(i + 1) >= 0) {
+                        matchedRule = active[i]
+                        break
+                    }
+                }
+                if (matchedRule == null) continue
+                val sb = out ?: StringBuilder(text.length + 32).also { out = it }
+                sb.append(text, lastEnd, matcher.start())
+                sb.append(matchedRule.replacementTerm)
+                lastEnd = matcher.end()
+                count++
+            }
+
+            if (count == 0 || out == null) return text to 0
+            out!!.append(text, lastEnd, text.length)
+            return out!!.toString() to count
+        }
+
+        /**
+         * Replaces visible prose text nodes inside XHTML/HTML/NCX documents while preserving:
+         * - XML prolog, DOCTYPE, CDATA, comments
+         * - Tags and attributes (never modifies id, class, href, alt, src, etc.)
+         * - <head>, <title>, <script>, <style>, <svg>, <noscript>, <template> subtrees
+         * Chunks with zero rule matches remain byte-for-byte identical.
+         */
+        fun replaceVisibleProseInXhtml(xhtml: String): Pair<String, Int> {
+            if (xhtml.isEmpty()) return xhtml to 0
+
+            val out = StringBuilder(xhtml.length + 64)
+            val skipStack = ArrayList<String>()
+            var totalReplaced = 0
+            var i = 0
+            val n = xhtml.length
+
+            while (i < n) {
+                val ch = xhtml[i]
+                if (ch == '<') {
+                    when {
+                        xhtml.startsWith("<!--", i) -> {
+                            val end = xhtml.indexOf("-->", i + 4)
+                            val stop = if (end >= 0) end + 3 else n
+                            out.append(xhtml, i, stop)
+                            i = stop
+                        }
+                        xhtml.startsWith("<![CDATA[", i) -> {
+                            val end = xhtml.indexOf("]]>", i + 9)
+                            val stop = if (end >= 0) end + 3 else n
+                            out.append(xhtml, i, stop)
+                            i = stop
+                        }
+                        xhtml.startsWith("<?", i) -> {
+                            val end = xhtml.indexOf("?>", i + 2)
+                            val stop = if (end >= 0) end + 2 else n
+                            out.append(xhtml, i, stop)
+                            i = stop
+                        }
+                        xhtml.startsWith("<!", i) -> {
+                            val end = findTagEnd(xhtml, i + 2)
+                            out.append(xhtml, i, end)
+                            i = end
+                        }
+                        else -> {
+                            val end = findTagEnd(xhtml, i + 1)
+                            val rawTag = xhtml.substring(i, end)
+                            updateSkipStack(rawTag, skipStack)
+                            out.append(rawTag)
+                            i = end
+                        }
+                    }
+                } else {
+                    val nextTag = xhtml.indexOf('<', i)
+                    val stop = if (nextTag >= 0) nextTag else n
+                    if (skipStack.isNotEmpty() || isSliceBlank(xhtml, i, stop)) {
+                        out.append(xhtml, i, stop)
+                    } else {
+                        val rawChunk = xhtml.substring(i, stop)
+                        val decoded = decodeEntitiesForMatching(rawChunk)
+                        val (replaced, count) = replacePlainText(decoded)
+                        if (count > 0) {
+                            totalReplaced += count
+                            out.append(escapeXmlText(replaced))
+                        } else {
+                            out.append(rawChunk)
+                        }
+                    }
+                    i = stop
+                }
+            }
+
+            if (totalReplaced == 0) return xhtml to 0
+            return out.toString() to totalReplaced
+        }
+    }
+
+    fun compileTermReplacer(rules: List<TermReplacementSpec>): CompiledTermReplacer? {
+        val active = compileActiveRules(rules)
+        if (active.isEmpty()) return null
         val patternParts = active.map { rule ->
             val escaped = Pattern.quote(rule.originalTerm)
             val prefix = if (rule.wholeWord && isWordChar(rule.originalTerm.first())) "(?<![\\p{L}\\p{N}_])" else ""
@@ -86,31 +193,24 @@ object EpubTermExportEngine {
             "($prefix$caseFlag$suffix)"
         }
         val combined = Pattern.compile(patternParts.joinToString("|"), Pattern.UNICODE_CASE)
-        val matcher = combined.matcher(text)
+        return CompiledTermReplacer(active, combined)
+    }
 
-        var lastEnd = 0
-        var count = 0
-        var out: StringBuilder? = null
+    /**
+     * Global, non-overlapping, longest-match-first plain text replacement.
+     * Replacement output is never re-scanned by subsequent rules.
+     */
+    fun splitAndReplacePlainText(text: String, rules: List<TermReplacementSpec>): Pair<String, Int> {
+        if (text.isEmpty()) return text to 0
+        val compiled = compileTermReplacer(rules) ?: return text to 0
+        return compiled.replacePlainText(text)
+    }
 
-        while (matcher.find()) {
-            var matchedRule: TermReplacementSpec? = null
-            for (i in active.indices) {
-                if (matcher.start(i + 1) >= 0) {
-                    matchedRule = active[i]
-                    break
-                }
-            }
-            if (matchedRule == null) continue
-            val sb = out ?: StringBuilder(text.length + 32).also { out = it }
-            sb.append(text, lastEnd, matcher.start())
-            sb.append(matchedRule.replacementTerm)
-            lastEnd = matcher.end()
-            count++
+    private fun isSliceBlank(s: String, start: Int, end: Int): Boolean {
+        for (idx in start until end) {
+            if (!s[idx].isWhitespace()) return false
         }
-
-        if (count == 0 || out == null) return text to 0
-        out!!.append(text, lastEnd, text.length)
-        return out!!.toString() to count
+        return true
     }
 
     internal fun decodeEntitiesForMatching(rawChunk: String): String {
@@ -152,72 +252,9 @@ object EpubTermExportEngine {
      * Chunks with zero rule matches remain byte-for-byte identical.
      */
     fun replaceVisibleProseInXhtml(xhtml: String, rules: List<TermReplacementSpec>): Pair<String, Int> {
-        val active = compileActiveRules(rules)
-        if (active.isEmpty() || xhtml.isEmpty()) return xhtml to 0
-
-        val out = StringBuilder(xhtml.length + 64)
-        val skipStack = ArrayList<String>()
-        var totalReplaced = 0
-        var i = 0
-        val n = xhtml.length
-
-        while (i < n) {
-            val ch = xhtml[i]
-            if (ch == '<') {
-                when {
-                    xhtml.startsWith("<!--", i) -> {
-                        val end = xhtml.indexOf("-->", i + 4)
-                        val stop = if (end >= 0) end + 3 else n
-                        out.append(xhtml, i, stop)
-                        i = stop
-                    }
-                    xhtml.startsWith("<![CDATA[", i) -> {
-                        val end = xhtml.indexOf("]]>", i + 9)
-                        val stop = if (end >= 0) end + 3 else n
-                        out.append(xhtml, i, stop)
-                        i = stop
-                    }
-                    xhtml.startsWith("<?", i) -> {
-                        val end = xhtml.indexOf("?>", i + 2)
-                        val stop = if (end >= 0) end + 2 else n
-                        out.append(xhtml, i, stop)
-                        i = stop
-                    }
-                    xhtml.startsWith("<!", i) -> {
-                        val end = findTagEnd(xhtml, i + 2)
-                        out.append(xhtml, i, end)
-                        i = end
-                    }
-                    else -> {
-                        val end = findTagEnd(xhtml, i + 1)
-                        val rawTag = xhtml.substring(i, end)
-                        updateSkipStack(rawTag, skipStack)
-                        out.append(rawTag)
-                        i = end
-                    }
-                }
-            } else {
-                val nextTag = xhtml.indexOf('<', i)
-                val stop = if (nextTag >= 0) nextTag else n
-                val rawChunk = xhtml.substring(i, stop)
-                if (skipStack.isNotEmpty() || rawChunk.isBlank()) {
-                    out.append(rawChunk)
-                } else {
-                    val decoded = decodeEntitiesForMatching(rawChunk)
-                    val (replaced, count) = splitAndReplacePlainText(decoded, active)
-                    if (count > 0) {
-                        totalReplaced += count
-                        out.append(escapeXmlText(replaced))
-                    } else {
-                        out.append(rawChunk)
-                    }
-                }
-                i = stop
-            }
-        }
-
-        if (totalReplaced == 0) return xhtml to 0
-        return out.toString() to totalReplaced
+        if (xhtml.isEmpty()) return xhtml to 0
+        val compiled = compileTermReplacer(rules) ?: return xhtml to 0
+        return compiled.replaceVisibleProseInXhtml(xhtml)
     }
 
     private fun findTagEnd(s: String, start: Int): Int {
@@ -276,8 +313,8 @@ object EpubTermExportEngine {
         sourceEpub: File,
         rules: List<TermReplacementSpec>
     ): EpubTermExportResult {
-        val active = compileActiveRules(rules)
-        if (active.isEmpty() || !sourceEpub.isFile) {
+        val compiled = compileTermReplacer(rules)
+        if (compiled == null || !sourceEpub.isFile) {
             return EpubTermExportResult(modifiedEntryCount = 0, totalReplacements = 0, outputBytesWritten = 0L)
         }
         var modifiedEntries = 0
@@ -289,7 +326,7 @@ object EpubTermExportEngine {
                 if (entry.isDirectory || !isProseArchiveEntry(entry.name)) continue
                 val bytes = zip.getInputStream(entry).use { it.readBytes() }
                 val text = String(bytes, Charsets.UTF_8)
-                val (_, count) = replaceVisibleProseInXhtml(text, active)
+                val (_, count) = compiled.replaceVisibleProseInXhtml(text)
                 if (count > 0) {
                     modifiedEntries++
                     totalReplacements += count
@@ -317,7 +354,7 @@ object EpubTermExportEngine {
         rules: List<TermReplacementSpec>
     ): EpubTermExportResult {
         require(sourceEpub.isFile) { "Source EPUB file does not exist: ${sourceEpub.absolutePath}" }
-        val active = compileActiveRules(rules)
+        val compiled = compileTermReplacer(rules)
         var modifiedEntries = 0
         var totalReplacements = 0
 
@@ -334,9 +371,9 @@ object EpubTermExportEngine {
                 for (entry in allEntries) {
                     if (entry.name.equals("mimetype", ignoreCase = true)) continue
                     val rawBytes = zip.getInputStream(entry).use { it.readBytes() }
-                    val outBytes = if (active.isNotEmpty() && isProseArchiveEntry(entry.name)) {
+                    val outBytes = if (compiled != null && isProseArchiveEntry(entry.name)) {
                         val originalText = String(rawBytes, Charsets.UTF_8)
-                        val (replacedText, count) = replaceVisibleProseInXhtml(originalText, active)
+                        val (replacedText, count) = compiled.replaceVisibleProseInXhtml(originalText)
                         if (count > 0) {
                             modifiedEntries++
                             totalReplacements += count

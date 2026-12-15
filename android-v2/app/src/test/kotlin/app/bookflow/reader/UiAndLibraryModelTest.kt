@@ -622,4 +622,110 @@ class UiAndLibraryModelTest {
         assertEquals(app.bookflow.reader.data.ShelfFilter.FAVORITES, shelfPrefs.shelfFilter)
         assertFalse(shelfPrefs.shelfIsGridView)
     }
+
+    @Test
+    fun hasWebViewStyleChangeFromIgnoresUiOnlyPrefsAndDetectsStyleProps() {
+        val base = AppReaderPrefs()
+        val uiOnlyChanged = base.copy(
+            bluelightFilter = 35,
+            screenDimmer = 20,
+            readingRuler = true,
+            readingRulerStyle = ReadingRulerStyle.BAR,
+            readingRulerHeightPx = 90,
+            readingRulerOpacity = 0.55f,
+            transitionMode = PageTransitionMode.COVER,
+            animationSpeedMs = 450,
+            hideNotificationPanel = true,
+            backgroundTexture = BackgroundTexturePreset.LINEN,
+            backgroundTextureOpacity = 0.42f,
+            backgroundTextureBlurDp = 8,
+            statusBar = base.statusBar.copy(showClock = false, visible = false),
+            tapZoneCustomPerMode = true,
+            autoScrollSpeed = 2.4f,
+            developerBenchmarkMode = true,
+            uiTheme = base.uiTheme.copy(style = UiStyleMode.CLASSIC)
+        )
+        assertFalse(uiOnlyChanged.hasWebViewStyleChangeFrom(base))
+
+        val webViewDiffCases = listOf(
+            base.copy(fontId = "literata"),
+            base.copy(fontSizePx = base.fontSizePx + 2),
+            base.copy(fontScale = 1.2f),
+            base.copy(fontWeight = 700),
+            base.copy(fontItalic = true),
+            base.copy(fontUnderline = true),
+            base.copy(textShadow = !base.textShadow),
+            base.copy(fontSmoothing = !base.fontSmoothing),
+            base.copy(lineHeight = 2.0f),
+            base.copy(paragraphSpacingEm = 1.5f),
+            base.copy(letterSpacingEm = 0.1f),
+            base.copy(textAlign = "justify"),
+            base.copy(hyphenation = !base.hyphenation),
+            base.copy(usePublisherStyles = !base.usePublisherStyles),
+            base.copy(followEpubCss = !base.followEpubCss),
+            base.copy(overridePublisherColors = !base.overridePublisherColors),
+            base.copy(marginLeftPx = base.marginLeftPx + 4),
+            base.copy(indentFirstLine = !base.indentFirstLine),
+            base.copy(trimBlankLines = !base.trimBlankLines),
+            base.copy(twoColumnOnWide = !base.twoColumnOnWide),
+            base.copy(paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL),
+            base.copy(themePresetId = "warm-sepia")
+        )
+        webViewDiffCases.forEach { mutated ->
+            assertTrue("Expected WebView style diff for $mutated", mutated.hasWebViewStyleChangeFrom(base))
+        }
+    }
+
+    @Test
+    fun libraryRepositoryConcurrentAtomicWritesAndRedundantSkipStressTest() {
+        val tempDir = Files.createTempDirectory("bf-repo-stress").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            val epubFile = File(tempDir, "book.epub").apply { writeText("dummy") }
+            val initialBook = LocalBookRecord(
+                id = "b-stress",
+                title = "Stress Book",
+                author = "Tester",
+                filePath = epubFile.absolutePath,
+                chapterCount = 120
+            )
+            val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            val threads = (0 until 8).map { tid ->
+                Thread {
+                    try {
+                        for (iter in 0 until 25) {
+                            repo.saveBooks(listOf(initialBook.copy(lastChapterIndex = iter, overallPercent = (iter * 4) % 100)))
+                            repo.savePrefs(AppReaderPrefs(fontSizePx = 14 + ((tid + iter) % 10)))
+                            val booksLoaded = repo.loadBooks()
+                            if (booksLoaded.isEmpty()) {
+                                errors.add(IllegalStateException("Expected persisted book record"))
+                            }
+                            repo.loadPrefs()
+                        }
+                    } catch (t: Throwable) {
+                        errors.add(t)
+                    }
+                }
+            }
+            threads.forEach { it.start() }
+            threads.forEach { it.join(10_000) }
+            assertTrue("Unexpected concurrency errors: $errors", errors.isEmpty())
+
+            // Verify redundant identical save skips disk rewrite, while external rewrite + load restores state
+            val stablePrefs = AppReaderPrefs(fontSizePx = 21, themePresetId = "warm-sepia")
+            repo.savePrefs(stablePrefs)
+            val prefsFile = File(tempDir, "reader_prefs.json")
+            assertTrue(prefsFile.isFile)
+            val snapshotJson = prefsFile.readText()
+            // Overwrite externally with different value; duplicate in-memory save is intentionally skipped,
+            // then loadPrefs() invalidates memoized hash and re-enables write.
+            prefsFile.writeText(AppReaderPrefs(fontSizePx = 15).toJson().toString())
+            assertEquals(15, repo.loadPrefs().fontSizePx)
+            repo.savePrefs(stablePrefs)
+            assertEquals(21, repo.loadPrefs().fontSizePx)
+            assertTrue(snapshotJson.contains("warm-sepia"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

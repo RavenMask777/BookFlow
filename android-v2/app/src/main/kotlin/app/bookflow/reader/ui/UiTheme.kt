@@ -1,6 +1,5 @@
 package app.bookflow.reader.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,7 +35,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -376,12 +374,11 @@ fun ReaderBackgroundTextureLayer(
                 null
             } else {
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                        val file = File(customPath)
-                        if (!file.isFile) return@runCatching null
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
-                    }.getOrNull()
+                    BookFlowBitmapCache.decodeSampledFile(
+                        path = customPath,
+                        maxDimensionPx = 1280,
+                        preferRgb565 = false
+                    )
                 }
             }
         }

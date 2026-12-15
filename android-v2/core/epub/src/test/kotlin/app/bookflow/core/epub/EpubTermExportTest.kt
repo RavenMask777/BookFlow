@@ -180,4 +180,42 @@ class EpubTermExportTest {
         assertTrue(out.contains("Champion0"))
         assertTrue("Expected 5000-paragraph XHTML glossary rewrite < 2000ms, took ${elapsedMs}ms", elapsedMs < 2000.0)
     }
+
+    @Test
+    fun compiledTermReplacerMatchesOneShotAndRunsMultiChapterStress() {
+        val rules = (0 until 25).map { idx ->
+            TermReplacementSpec(
+                originalTerm = "Knight$idx",
+                replacementTerm = "Paladin$idx",
+                caseSensitive = idx % 2 == 0,
+                wholeWord = true
+            )
+        }
+        val compiled = EpubTermExportEngine.compileTermReplacer(rules)
+        assertTrue(compiled != null)
+
+        val chapterBody = StringBuilder(16_000).apply {
+            append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Knight0</title></head><body>")
+            for (p in 0 until 40) {
+                append("<p data-i=\"").append(p).append("\">Knight").append(p % 25)
+                    .append(" and Knight").append((p + 7) % 25)
+                    .append(" crossed the valley cleanly.</p>")
+            }
+            append("</body></html>")
+        }.toString()
+
+        val oneShot = EpubTermExportEngine.replaceVisibleProseInXhtml(chapterBody, rules)
+        val reused = compiled!!.replaceVisibleProseInXhtml(chapterBody)
+        assertEquals(oneShot.second, reused.second)
+        assertEquals(oneShot.first, reused.first)
+
+        val t0 = System.nanoTime()
+        var totalHits = 0
+        for (ch in 0 until 50) {
+            totalHits += compiled.replaceVisibleProseInXhtml(chapterBody).second
+        }
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertEquals(50 * 80, totalHits)
+        assertTrue("Expected 50-chapter compiled XHTML replacement < 1500ms, took ${elapsedMs}ms", elapsedMs < 1500.0)
+    }
 }

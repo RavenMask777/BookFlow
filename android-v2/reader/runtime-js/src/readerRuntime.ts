@@ -11,12 +11,13 @@ import { processInlineImagesInContainer } from './imageTransform';
 import {
   buildFontSmoothingCssRules,
   buildTextShadowCssRules,
+  compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
   detectShadowInCssText,
   EpubCssSampleInput,
   RuntimeGlossaryRule,
-  splitTextWithGlossary,
+  splitTextWithCompiledGlossary,
 } from './textReplace';
 
 interface StylePayload {
@@ -126,6 +127,15 @@ declare global {
   let lastStylePayload: Partial<StylePayload> | null = null;
   let pendingScrollToEnd = false;
   let userMovedSinceLoad = false;
+  let lastCustomFontsCss = '';
+  let lastUsePublisherStyles: boolean | null = null;
+  let cachedZoomScale: number | null = null;
+  let lastSanitizeKey = '';
+  let lastGlossaryJson = '[]';
+  let lastAnnotationsJson = '[]';
+  let lastReadingTransformKey = 'false:false';
+  let lastImageTransformKey = 'false:false:false';
+  let hasAppliedImageTransforms = false;
   const publisherStyleBackup: Array<{ el: HTMLElement; text: string }> = [];
 
   function getExactViewport(): { vw: number; vh: number } {
@@ -314,6 +324,7 @@ declare global {
 
   function unwrapSpans(root: HTMLElement, attrName: string) {
     const spans = root.querySelectorAll(`span[${attrName}]`);
+    if (spans.length === 0) return;
     spans.forEach((span) => {
       const parent = span.parentNode;
       if (!parent) return;
@@ -361,15 +372,14 @@ declare global {
     } catch {
       return;
     }
-    const active = rules.filter((r) => r && r.enabled !== false && r.originalTerm && r.originalTerm.length > 0);
-    if (active.length === 0) return;
+    const compiled = compileGlossaryMatcher(rules);
+    if (compiled.length === 0) return;
 
     const textNodes = collectTextNodes(wrapper, 'script, style, pre, code, [data-bf-glossary], [data-bf-ann]');
     for (const tn of textNodes) {
       const val = tn.nodeValue || '';
-      const segments = splitTextWithGlossary(val, active);
-      const hasReplacement = segments.some((s) => s.ruleId !== null);
-      if (!hasReplacement) continue;
+      const segments = splitTextWithCompiledGlossary(val, compiled);
+      if (segments.length === 1 && segments[0].ruleId === null) continue;
 
       const parent = tn.parentNode;
       if (!parent) continue;
@@ -411,18 +421,22 @@ declare global {
     }
     if (items.length === 0) return;
 
+    const nodes = collectTextNodes(wrapper, 'script, style, [data-bf-ann]');
+    if (nodes.length === 0) return;
+
     for (const ann of items) {
       const targetQuote = (ann.quoteExact || '').trim();
       if (!targetQuote) continue;
-      const nodes = collectTextNodes(wrapper, 'script, style, [data-bf-ann]');
-      for (const tn of nodes) {
+      for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
+        const tn = nodes[nIdx];
         const text = tn.nodeValue || '';
         const idx = text.indexOf(targetQuote);
         if (idx === -1) continue;
         const parent = tn.parentNode;
         if (!parent) break;
         const frag = document.createDocumentFragment();
-        if (idx > 0) frag.appendChild(document.createTextNode(text.slice(0, idx)));
+        const beforeText = idx > 0 ? document.createTextNode(text.slice(0, idx)) : null;
+        if (beforeText) frag.appendChild(beforeText);
         const span = document.createElement('span');
         span.setAttribute('data-bf-ann', ann.id);
         span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
@@ -446,10 +460,21 @@ declare global {
         }
         span.textContent = text.slice(idx, idx + targetQuote.length);
         frag.appendChild(span);
-        if (idx + targetQuote.length < text.length) {
-          frag.appendChild(document.createTextNode(text.slice(idx + targetQuote.length)));
-        }
+        const afterText =
+          idx + targetQuote.length < text.length
+            ? document.createTextNode(text.slice(idx + targetQuote.length))
+            : null;
+        if (afterText) frag.appendChild(afterText);
         parent.replaceChild(frag, tn);
+
+        const replacementNodes: Text[] = [];
+        if (beforeText && beforeText.nodeValue && beforeText.nodeValue.trim().length > 0) {
+          replacementNodes.push(beforeText);
+        }
+        if (afterText && afterText.nodeValue && afterText.nodeValue.trim().length > 0) {
+          replacementNodes.push(afterText);
+        }
+        nodes.splice(nIdx, 1, ...replacementNodes);
         break;
       }
     }
@@ -570,8 +595,12 @@ declare global {
   }
 
   function applyStyleVariables(style: Partial<StylePayload>) {
-    lastStylePayload = { ...style };
+    const savedPayload: Partial<StylePayload> = { ...style };
+    delete savedPayload.targetPage;
+    delete savedPayload.scrollToEnd;
+    lastStylePayload = savedPayload;
     appliedStyleEpoch += 1;
+    const prevMode = currentMode;
     if (style.mode) {
       currentMode = style.mode;
     }
@@ -579,10 +608,18 @@ declare global {
     const wrapper = ensureContentWrapper();
     const s = ensureStyleElement();
     const customFontsEl = ensureCustomFontStyleElement();
-    customFontsEl.textContent = style.customFontsCss || '';
+    const nextCustomCss = style.customFontsCss || '';
+    if (nextCustomCss !== lastCustomFontsCss) {
+      customFontsEl.textContent = nextCustomCss;
+      lastCustomFontsCss = nextCustomCss;
+    }
 
     const usePublisherStyles = Boolean(style.usePublisherStyles ?? true);
-    applyPublisherStyleToggle(usePublisherStyles);
+    if (lastUsePublisherStyles !== usePublisherStyles) {
+      applyPublisherStyleToggle(usePublisherStyles);
+      lastUsePublisherStyles = usePublisherStyles;
+      cachedZoomScale = null;
+    }
 
     const { vw, vh } = getExactViewport();
     const marginH = Math.max(4, Number(style.marginHorizontalPx ?? 24));
@@ -598,7 +635,7 @@ declare global {
     const baseFontPx = Math.max(10, Math.min(36, Number(style.fontSizePx ?? 18)));
     const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
     const sysFontScale = Math.max(0.75, Math.min(1.35, Number(style.systemFontScale ?? 1.0)));
-    const zoomScale = measureCssZoomScale();
+    const zoomScale = cachedZoomScale ?? (cachedZoomScale = measureCssZoomScale());
     const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale, sysFontScale, zoomScale);
     const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const fontItalic = Boolean(style.fontItalic ?? false);
@@ -939,31 +976,60 @@ declare global {
       ${colorRule}
     `;
 
-    sanitizeInlineColorsForTheme(wrapper, isDarkTheme, overrideColors);
-    applyGlossaryRules(wrapper, style.glossaryJson);
-    applyAnnotations(wrapper, style.annotationsJson);
-    applyReadingTransformations(
-      wrapper,
-      Boolean(style.bionicReading),
-      Boolean(style.highlightFirstWord)
-    );
+    const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
+    if (sanitizeKey !== lastSanitizeKey) {
+      sanitizeInlineColorsForTheme(wrapper, isDarkTheme, overrideColors);
+      lastSanitizeKey = sanitizeKey;
+    }
 
-    const epochAtTransform = appliedStyleEpoch;
-    processInlineImagesInContainer(
-      wrapper,
-      {
-        transparentImageBackground: transparentImgBg,
-        invertImageInDarkMode: invertImages,
-        isDarkTheme,
-      },
-      () => {
-        if (epochAtTransform !== appliedStyleEpoch) return;
-        const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
-        measureAndReportLayout(currentPage, false, keepAtBottom);
-      }
-    );
+    const nextGlossaryJson = style.glossaryJson || '[]';
+    const nextAnnotationsJson = style.annotationsJson || '[]';
+    const nextTransformKey = `${Boolean(style.bionicReading)}:${Boolean(style.highlightFirstWord)}`;
+    const glossaryChanged = nextGlossaryJson !== lastGlossaryJson;
+    const annotationsChanged = glossaryChanged || nextAnnotationsJson !== lastAnnotationsJson;
+    const transformChanged = annotationsChanged || nextTransformKey !== lastReadingTransformKey;
 
-    if (!isColumnPaged && !style.scrollToEnd) {
+    if (glossaryChanged) {
+      applyGlossaryRules(wrapper, nextGlossaryJson);
+      lastGlossaryJson = nextGlossaryJson;
+    }
+    if (annotationsChanged) {
+      applyAnnotations(wrapper, nextAnnotationsJson);
+      lastAnnotationsJson = nextAnnotationsJson;
+    }
+    if (transformChanged) {
+      applyReadingTransformations(
+        wrapper,
+        Boolean(style.bionicReading),
+        Boolean(style.highlightFirstWord)
+      );
+      lastReadingTransformKey = nextTransformKey;
+    }
+
+    const nextImageKey = `${isDarkTheme}:${transparentImgBg}:${invertImages}`;
+    const needsImageWork = transparentImgBg || (isDarkTheme && invertImages);
+    if (nextImageKey !== lastImageTransformKey && (needsImageWork || hasAppliedImageTransforms)) {
+      lastImageTransformKey = nextImageKey;
+      hasAppliedImageTransforms = needsImageWork;
+      const epochAtTransform = appliedStyleEpoch;
+      processInlineImagesInContainer(
+        wrapper,
+        {
+          transparentImageBackground: transparentImgBg,
+          invertImageInDarkMode: invertImages,
+          isDarkTheme,
+        },
+        () => {
+          if (epochAtTransform !== appliedStyleEpoch) return;
+          const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
+          measureAndReportLayout(currentPage, false, keepAtBottom);
+        }
+      );
+    } else {
+      lastImageTransformKey = nextImageKey;
+    }
+
+    if (!isColumnPaged && !style.scrollToEnd && (prevMode !== currentMode || style.targetPage === 0)) {
       window.scrollTo(0, 0);
     }
 
@@ -1446,6 +1512,7 @@ declare global {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         resizeTimer = null;
+        cachedZoomScale = null;
         if (lastStylePayload) {
           applyStyleVariables(lastStylePayload);
         }

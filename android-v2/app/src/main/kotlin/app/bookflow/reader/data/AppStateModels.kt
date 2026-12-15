@@ -822,6 +822,44 @@ data class AppReaderPrefs(
     fun effectiveFooterHex(): String = customFooterHex ?: activeCustomTheme()?.footerColor ?: activeThemePreset().footerColor
     fun isDarkReaderTheme(): Boolean = !isLightHexColor(effectiveBgHex())
 
+    fun hasWebViewStyleChangeFrom(previous: AppReaderPrefs): Boolean {
+        return paginationMode != previous.paginationMode ||
+            themePresetId != previous.themePresetId ||
+            customBgHex != previous.customBgHex ||
+            customTextHex != previous.customTextHex ||
+            customLinkHex != previous.customLinkHex ||
+            customThemes != previous.customThemes ||
+            fontId != previous.fontId ||
+            customFonts != previous.customFonts ||
+            fontSizePx != previous.fontSizePx ||
+            fontScale != previous.fontScale ||
+            fontWeight != previous.fontWeight ||
+            fontItalic != previous.fontItalic ||
+            fontUnderline != previous.fontUnderline ||
+            textShadow != previous.textShadow ||
+            fontSmoothing != previous.fontSmoothing ||
+            lineHeight != previous.lineHeight ||
+            paragraphSpacingEm != previous.paragraphSpacingEm ||
+            letterSpacingEm != previous.letterSpacingEm ||
+            textAlign != previous.textAlign ||
+            hyphenation != previous.hyphenation ||
+            usePublisherStyles != previous.usePublisherStyles ||
+            followEpubCss != previous.followEpubCss ||
+            overridePublisherColors != previous.overridePublisherColors ||
+            marginLeftPx != previous.marginLeftPx ||
+            marginRightPx != previous.marginRightPx ||
+            marginTopPx != previous.marginTopPx ||
+            marginBottomPx != previous.marginBottomPx ||
+            indentFirstLine != previous.indentFirstLine ||
+            trimBlankLines != previous.trimBlankLines ||
+            twoColumnOnWide != previous.twoColumnOnWide ||
+            bionicReading != previous.bionicReading ||
+            highlightFirstWord != previous.highlightFirstWord ||
+            invertImageInDarkMode != previous.invertImageInDarkMode ||
+            transparentImageBackground != previous.transparentImageBackground ||
+            (backgroundTexture != BackgroundTexturePreset.NONE) != (previous.backgroundTexture != BackgroundTexturePreset.NONE)
+    }
+
     fun toEngineSettings(
         customFontsCss: String = "",
         annotationsJson: String = "[]",

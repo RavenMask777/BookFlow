@@ -1,0 +1,915 @@
+package app.bookflow.reader.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.model.SpineItem
+import app.bookflow.core.model.TocEntry
+import app.bookflow.reader.data.AnnotationRecord
+import app.bookflow.reader.data.BookmarkRecord
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.parseHexColorInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun TocAndBookmarksDrawer(
+    bookTitle: String,
+    toc: List<TocEntry>,
+    spine: List<SpineItem>,
+    currentChapterIndex: Int,
+    bookmarks: List<BookmarkRecord>,
+    annotations: List<AnnotationRecord>,
+    imagePaths: List<String>,
+    readImageBytes: suspend (String) -> ByteArray?,
+    palette: ResolvedUiPalette,
+    initialTab: Int = 0,
+    onSelectTocHref: (String) -> Unit,
+    onSelectSpineIndex: (Int) -> Unit,
+    onSelectBookmark: (BookmarkRecord) -> Unit,
+    onDeleteBookmark: (String) -> Unit,
+    onSelectAnnotation: (AnnotationRecord) -> Unit,
+    onEditAnnotation: (AnnotationRecord) -> Unit,
+    onDeleteAnnotation: (String) -> Unit,
+    onOpenImageGallery: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var reverseOrder by remember { mutableStateOf(false) }
+
+    val displaySpine = remember(spine, reverseOrder) {
+        if (reverseOrder) spine.reversed() else spine
+    }
+    val displayToc = remember(toc, reverseOrder) {
+        if (reverseOrder) toc.reversed() else toc
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+    ) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(topStart = palette.cardRadius, bottomStart = palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.88f)
+                .align(Alignment.CenterEnd)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                    )
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars
+                            .only(WindowInsetsSides.Bottom)
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(bookTitle, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${spine.size} ch · ${bookmarks.size} marks · ${annotations.size} notes · ${imagePaths.size} imgs",
+                            color = palette.textMuted,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        onClick = onDismiss,
+                        color = palette.surfaceCard,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+
+                // 4-Tab Bar: Contents | Bookmarks | Notes | Images
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        0 to "Contents",
+                        1 to "Marks (${bookmarks.size})",
+                        2 to "Notes (${annotations.size})",
+                        3 to "Images"
+                    ).forEach { (tabIdx, label) ->
+                        val selected = activeTab == tabIdx
+                        Surface(
+                            onClick = { activeTab = tabIdx },
+                            color = if (selected) palette.primarySoft else palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                label,
+                                color = if (selected) palette.primary else palette.textMuted,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp)
+                            )
+                        }
+                    }
+                    if (activeTab == 0) {
+                        Surface(
+                            onClick = { reverseOrder = !reverseOrder },
+                            color = if (reverseOrder) palette.primarySoft else palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, if (reverseOrder) palette.primaryBorder else palette.border)
+                        ) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                BfSwapVertIcon(tint = if (reverseOrder) palette.primary else palette.textMuted, size = 14.dp)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = palette.border)
+
+                when (activeTab) {
+                    0 -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (displayToc.isNotEmpty()) {
+                                items(displayToc) { entry ->
+                                    val pathOnly = entry.href.substringBefore('#')
+                                    val isCurrent = spine.getOrNull(currentChapterIndex)?.href.equals(pathOnly, ignoreCase = true)
+                                    Surface(
+                                        onClick = {
+                                            onSelectTocHref(entry.href)
+                                            onDismiss()
+                                        },
+                                        color = if (isCurrent) palette.primarySoft else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = entry.title,
+                                            color = if (isCurrent) palette.primary else palette.text,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            modifier = Modifier.padding(
+                                                start = (10 + entry.level * 12).dp,
+                                                end = 10.dp,
+                                                top = 8.dp,
+                                                bottom = 8.dp
+                                            )
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(displaySpine) { item ->
+                                    val isCurrent = item.index == currentChapterIndex
+                                    Surface(
+                                        onClick = {
+                                            onSelectSpineIndex(item.index)
+                                            onDismiss()
+                                        },
+                                        color = if (isCurrent) palette.primarySoft else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            color = if (isCurrent) palette.primary else palette.text,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        if (bookmarks.isEmpty()) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "No bookmarks in this book yet.\nTap the bookmark icon in the top bar while reading.",
+                                    color = palette.textMuted,
+                                    fontSize = 12.5.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                items(bookmarks, key = { it.id }) { bm ->
+                                    Surface(
+                                        onClick = {
+                                            onSelectBookmark(bm)
+                                            onDismiss()
+                                        },
+                                        color = palette.surfaceCard,
+                                        shape = RoundedCornerShape(palette.buttonRadius),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    "${bm.chapterTitle} · Page ${bm.pageIndex + 1}",
+                                                    color = palette.primary,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                if (bm.snippet.isNotBlank()) {
+                                                    Text(
+                                                        bm.snippet,
+                                                        color = palette.textMuted,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onDeleteBookmark(bm.id) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        if (annotations.isEmpty()) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "No highlights or notes yet.\nLong-press any text while reading to highlight or add a note.",
+                                    color = palette.textMuted,
+                                    fontSize = 12.5.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                items(annotations, key = { it.id }) { ann ->
+                                    Surface(
+                                        onClick = {
+                                            onSelectAnnotation(ann)
+                                            onDismiss()
+                                        },
+                                        color = palette.surfaceCard,
+                                        shape = RoundedCornerShape(palette.buttonRadius),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(10.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(parseHexColorInt(ann.colorHex)))
+                                                    )
+                                                    Text(
+                                                        "${ann.chapterTitle} · ${ann.style.label}",
+                                                        color = palette.primary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(28.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { onEditAnnotation(ann) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        BfNoteIcon(tint = palette.textMuted, size = 13.dp)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(28.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { onDeleteAnnotation(ann.id) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        BfTrashIcon(tint = Color(0xFFF87171), size = 13.dp)
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                "\"${ann.quoteExact}\"",
+                                                color = palette.text,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (ann.note.isNotBlank()) {
+                                                Surface(
+                                                    color = palette.surfaceInput,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        ann.note,
+                                                        color = palette.textMuted,
+                                                        fontSize = 11.sp,
+                                                        modifier = Modifier.padding(7.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        if (imagePaths.isEmpty()) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "No embedded images found in this EPUB.",
+                                    color = palette.textMuted,
+                                    fontSize = 12.5.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${imagePaths.size} illustrations & assets",
+                                        color = palette.textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenImageGallery(-1)
+                                        },
+                                        color = palette.primarySoft,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, palette.primaryBorder)
+                                    ) {
+                                        Text(
+                                            "Open Gallery",
+                                            color = palette.primary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(imagePaths.indices.toList().chunked(2)) { pairIndices ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            pairIndices.forEach { idx ->
+                                                val imgPath = imagePaths[idx]
+                                                Surface(
+                                                    onClick = {
+                                                        onDismiss()
+                                                        onOpenImageGallery(idx)
+                                                    },
+                                                    color = palette.surfaceCard,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, palette.border),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        EpubLazyThumbnail(
+                                                            path = imgPath,
+                                                            cacheScope = bookTitle,
+                                                            readImageBytes = readImageBytes,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(108.dp)
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .background(palette.surfaceInput)
+                                                        )
+                                                        Text(
+                                                            imgPath.substringAfterLast('/'),
+                                                            color = palette.textMuted,
+                                                            fontSize = 10.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (pairIndices.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EpubLazyThumbnail(
+    path: String,
+    cacheScope: String,
+    readImageBytes: suspend (String) -> ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
+    val bmpState = produceState<ImageBitmap?>(initialValue = null, cacheScope, path) {
+        if (isSvg) {
+            value = null
+            return@produceState
+        }
+        val cacheKey = "thumb:$cacheScope:$path"
+        val cached = BookFlowBitmapCache.getCachedBytesBitmap(cacheKey)?.first
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            val bytes = readImageBytes(path) ?: return@withContext null
+            if (bytes.isEmpty()) return@withContext null
+            BookFlowBitmapCache.decodeSampledBytes(
+                cacheKey = cacheKey,
+                bytes = bytes,
+                maxDimensionPx = 480,
+                preferRgb565 = true
+            ).first
+        }
+    }
+    val bmp = bmpState.value
+    when {
+        isSvg -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text("SVG", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        bmp != null -> Image(
+            bitmap = bmp,
+            contentDescription = path,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+        else -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text("Loading", color = Color.Gray, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+fun GlossaryDrawer(
+    bookId: String?,
+    prefillOriginal: String = "",
+    rules: List<GlossaryRuleRecord>,
+    palette: ResolvedUiPalette,
+    onAddRule: (original: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, global: Boolean) -> Unit,
+    onEditRule: (ruleId: String, original: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, global: Boolean) -> Unit,
+    onToggleRule: (String) -> Unit,
+    onDeleteRule: (String) -> Unit,
+    onExportModifiedEpub: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    var editingRuleId by remember { mutableStateOf<String?>(null) }
+    var origDraft by remember(prefillOriginal) { mutableStateOf(prefillOriginal) }
+    var replDraft by remember { mutableStateOf("") }
+    var caseSensitive by remember { mutableStateOf(false) }
+    var wholeWord by remember { mutableStateOf(true) }
+    var isGlobal by remember { mutableStateOf(bookId == null) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 670.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Term & Name Replacement", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("Non-destructive live glossary across chapters & search", color = palette.textMuted, fontSize = 10.5.sp)
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OpaqueSectionCard(palette = palette) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    color = palette.surfaceInput,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.weight(1f).height(38.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                        if (origDraft.isEmpty()) Text("Original term...", color = palette.textMuted, fontSize = 11.5.sp)
+                                        BasicTextField(
+                                            value = origDraft,
+                                            onValueChange = { origDraft = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                            cursorBrush = SolidColor(palette.primary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = palette.surfaceInput,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.weight(1f).height(38.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                        if (replDraft.isEmpty()) Text("Replace with...", color = palette.textMuted, fontSize = 11.5.sp)
+                                        BasicTextField(
+                                            value = replDraft,
+                                            onValueChange = { replDraft = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                            cursorBrush = SolidColor(palette.primary),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Surface(
+                                        onClick = { wholeWord = !wholeWord },
+                                        color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
+                                    ) {
+                                        Text(
+                                            if (wholeWord) "Whole Word" else "Substring",
+                                            color = if (wholeWord) palette.primary else palette.textMuted,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = { caseSensitive = !caseSensitive },
+                                        color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
+                                    ) {
+                                        Text(
+                                            "Match Case",
+                                            color = if (caseSensitive) palette.primary else palette.textMuted,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    if (bookId != null) {
+                                        Surface(
+                                            onClick = { isGlobal = !isGlobal },
+                                            color = if (isGlobal) palette.primarySoft else palette.surfaceInput,
+                                            shape = RoundedCornerShape(6.dp),
+                                            border = BorderStroke(1.dp, if (isGlobal) palette.primaryBorder else palette.border)
+                                        ) {
+                                            Text(
+                                                if (isGlobal) "All Books" else "This Book",
+                                                color = if (isGlobal) palette.primary else palette.textMuted,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (editingRuleId != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingRuleId = null
+                                                origDraft = ""
+                                                replDraft = ""
+                                                caseSensitive = false
+                                                wholeWord = true
+                                                isGlobal = bookId == null
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text("Cancel", color = palette.textMuted, fontSize = 10.5.sp)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (origDraft.isNotBlank() && replDraft.isNotBlank()) {
+                                                val activeEditId = editingRuleId
+                                                if (activeEditId != null) {
+                                                    onEditRule(
+                                                        activeEditId,
+                                                        origDraft.trim(),
+                                                        replDraft.trim(),
+                                                        caseSensitive,
+                                                        wholeWord,
+                                                        isGlobal
+                                                    )
+                                                    editingRuleId = null
+                                                } else {
+                                                    onAddRule(
+                                                        origDraft.trim(),
+                                                        replDraft.trim(),
+                                                        caseSensitive,
+                                                        wholeWord,
+                                                        isGlobal
+                                                    )
+                                                }
+                                                origDraft = ""
+                                                replDraft = ""
+                                            }
+                                        },
+                                        enabled = origDraft.isNotBlank() && replDraft.isNotBlank(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            if (editingRuleId != null) "Save" else "+ Add",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val scoped = remember(rules, bookId) {
+                        rules.filter { it.bookId == null || it.bookId == bookId }
+                    }
+                    if (scoped.isEmpty()) {
+                        Text(
+                            "No glossary rules yet. Add character/place name replacements above.",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(scoped, key = { it.id }) { rule ->
+                                val isBeingEdited = editingRuleId == rule.id
+                                Surface(
+                                    color = if (isBeingEdited) palette.primarySoft else palette.surfaceCard,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, if (isBeingEdited) palette.primaryBorder else palette.border),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "${rule.originalTerm}  ->  ${rule.replacementTerm}",
+                                                color = if (rule.enabled) palette.text else palette.textMuted,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                (if (rule.bookId == null) "Global" else "This Book") +
+                                                    (if (rule.wholeWord) " · Whole Word" else " · Substring") +
+                                                    (if (rule.caseSensitive) " · Case-Sensitive" else ""),
+                                                color = palette.textMuted,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            AppToggleSwitch(checked = rule.enabled, onCheckedChange = { onToggleRule(rule.id) }, palette = palette)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        editingRuleId = rule.id
+                                                        origDraft = rule.originalTerm
+                                                        replDraft = rule.replacementTerm
+                                                        caseSensitive = rule.caseSensitive
+                                                        wholeWord = rule.wholeWord
+                                                        isGlobal = rule.bookId == null
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                BfNoteIcon(tint = palette.textMuted, size = 14.dp)
+                                            }
+                                            Box(
+                                                modifier = Modifier.size(28.dp).clip(CircleShape).clickable {
+                                                    if (editingRuleId == rule.id) editingRuleId = null
+                                                    onDeleteRule(rule.id)
+                                                },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (onExportModifiedEpub != null && bookId != null) {
+                        HorizontalDivider(color = palette.border)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Creates a modified EPUB copy. Original stays untouched.",
+                                color = palette.textMuted,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Button(
+                                onClick = onExportModifiedEpub,
+                                enabled = scoped.any { it.enabled },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary,
+                                    contentColor = palette.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                BfUploadIcon(tint = palette.onPrimary, size = 14.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export EPUB Copy", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

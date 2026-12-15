@@ -21,18 +21,18 @@ function isWordChar(ch: string): boolean {
   return Boolean(ch) && /[\p{L}\p{N}_]/u.test(ch);
 }
 
-/**
- * Longest-match-first, global non-overlapping glossary replacement splitter.
- * Respects `wholeWord` (default true) and `caseSensitive` (default false) per rule.
- */
-export function splitTextWithGlossary(
-  text: string,
-  rules: RuntimeGlossaryRule[]
-): ReplacementSegment[] {
-  if (!text || !Array.isArray(rules) || rules.length === 0) {
-    return [{ text, ruleId: null, originalText: null }];
-  }
+export interface CompiledGlossaryEntry {
+  rule: RuntimeGlossaryRule;
+  wholeWord: boolean;
+  startsWord: boolean;
+  endsWord: boolean;
+  regex: RegExp;
+}
 
+export type CompiledGlossaryMatcher = CompiledGlossaryEntry[];
+
+export function compileGlossaryMatcher(rules: RuntimeGlossaryRule[]): CompiledGlossaryMatcher {
+  if (!Array.isArray(rules) || rules.length === 0) return [];
   const active = rules
     .map((r, index) => ({ rule: r, index }))
     .filter(({ rule }) => Boolean(rule && rule.enabled !== false && rule.originalTerm && rule.originalTerm.length > 0))
@@ -41,17 +41,33 @@ export function splitTextWithGlossary(
       return lenDiff !== 0 ? lenDiff : a.index - b.index;
     });
 
-  if (active.length === 0) {
-    return [{ text, ruleId: null, originalText: null }];
-  }
-
-  const compiled = active.map(({ rule }) => ({
+  return active.map(({ rule }) => ({
     rule,
     wholeWord: rule.wholeWord !== false,
     startsWord: isWordChar(rule.originalTerm[0]),
     endsWord: isWordChar(rule.originalTerm[rule.originalTerm.length - 1]),
     regex: new RegExp(escapeRegExp(rule.originalTerm), rule.caseSensitive ? 'g' : 'gi'),
   }));
+}
+
+interface CachedRuleHit {
+  start: number; // -2 means exhausted for remainder of string
+  end: number;
+  matchedText: string;
+}
+
+export function splitTextWithCompiledGlossary(
+  text: string,
+  compiled: CompiledGlossaryMatcher
+): ReplacementSegment[] {
+  if (!text || compiled.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+
+  const hits: CachedRuleHit[] = new Array(compiled.length);
+  for (let i = 0; i < compiled.length; i++) {
+    hits[i] = { start: -1, end: -1, matchedText: '' };
+  }
 
   const segments: ReplacementSegment[] = [];
   let cursor = 0;
@@ -62,36 +78,55 @@ export function splitTextWithGlossary(
     let bestRule: RuntimeGlossaryRule | null = null;
     let bestMatchedText = '';
 
-    for (const entry of compiled) {
-      entry.regex.lastIndex = cursor;
-      let match = entry.regex.exec(text);
-      while (match) {
-        const start = match.index;
-        const end = start + match[0].length;
-        if (entry.wholeWord) {
-          const prevOk = !entry.startsWord || start === 0 || !isWordChar(text[start - 1]);
-          const nextOk = !entry.endsWord || end >= text.length || !isWordChar(text[end]);
-          if (!prevOk || !nextOk) {
-            entry.regex.lastIndex = start + 1;
-            match = entry.regex.exec(text);
-            continue;
+    for (let i = 0; i < compiled.length; i++) {
+      const hit = hits[i];
+      if (hit.start === -2) continue;
+
+      const entry = compiled[i];
+      if (hit.start < cursor) {
+        entry.regex.lastIndex = cursor;
+        let match = entry.regex.exec(text);
+        let found = false;
+        while (match) {
+          const start = match.index;
+          const end = start + match[0].length;
+          if (entry.wholeWord) {
+            const prevOk = !entry.startsWord || start === 0 || !isWordChar(text[start - 1]);
+            const nextOk = !entry.endsWord || end >= text.length || !isWordChar(text[end]);
+            if (!prevOk || !nextOk) {
+              entry.regex.lastIndex = start + 1;
+              match = entry.regex.exec(text);
+              continue;
+            }
           }
+          hit.start = start;
+          hit.end = end;
+          hit.matchedText = match[0];
+          found = true;
+          break;
         }
-        if (
-          bestStart === -1 ||
-          start < bestStart ||
-          (start === bestStart && end - start > bestEnd - bestStart)
-        ) {
-          bestStart = start;
-          bestEnd = end;
-          bestRule = entry.rule;
-          bestMatchedText = match[0];
+        if (!found) {
+          hit.start = -2;
+          continue;
         }
-        break;
+      }
+
+      if (
+        bestStart === -1 ||
+        hit.start < bestStart ||
+        (hit.start === bestStart && hit.end - hit.start > bestEnd - bestStart)
+      ) {
+        bestStart = hit.start;
+        bestEnd = hit.end;
+        bestRule = entry.rule;
+        bestMatchedText = hit.matchedText;
       }
     }
 
     if (bestRule === null || bestStart === -1) {
+      if (cursor === 0) {
+        return [{ text, ruleId: null, originalText: null }];
+      }
       segments.push({ text: text.slice(cursor), ruleId: null, originalText: null });
       break;
     }
@@ -108,6 +143,24 @@ export function splitTextWithGlossary(
   }
 
   return segments.length > 0 ? segments : [{ text, ruleId: null, originalText: null }];
+}
+
+/**
+ * Longest-match-first, global non-overlapping glossary replacement splitter.
+ * Respects `wholeWord` (default true) and `caseSensitive` (default false) per rule.
+ */
+export function splitTextWithGlossary(
+  text: string,
+  rules: RuntimeGlossaryRule[]
+): ReplacementSegment[] {
+  if (!text || !Array.isArray(rules) || rules.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+  const compiled = compileGlossaryMatcher(rules);
+  if (compiled.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+  return splitTextWithCompiledGlossary(text, compiled);
 }
 
 export function applyGlossaryToPlainText(

@@ -1,6 +1,5 @@
 package app.bookflow.reader.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,7 +60,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1148,12 +1146,11 @@ fun BookCoverArt(
             null
         } else {
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val file = File(path)
-                    if (!file.isFile) return@runCatching null
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
-                    BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
-                }.getOrNull()
+                BookFlowBitmapCache.decodeSampledFile(
+                    path = path,
+                    maxDimensionPx = 480,
+                    preferRgb565 = true
+                )
             }
         }
     }

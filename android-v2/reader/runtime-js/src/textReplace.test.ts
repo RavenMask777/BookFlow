@@ -4,10 +4,12 @@ import {
   applyGlossaryToPlainText,
   buildFontSmoothingCssRules,
   buildTextShadowCssRules,
+  compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
   detectShadowInCssText,
   normalizeDetectedAlign,
+  splitTextWithCompiledGlossary,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
 } from './textReplace';
@@ -191,4 +193,45 @@ test('glossary replacement benchmark processes 10,000-word chapter within strict
 
   assert.ok(result.includes('Replacement0'));
   assert.ok(elapsedMs < 150, `Expected 10k-word replacement < 150ms, took ${elapsedMs.toFixed(2)}ms`);
+});
+
+test('compileGlossaryMatcher reuses compiled rules identically across many DOM chunks under stress', () => {
+  const rules: RuntimeGlossaryRule[] = Array.from({ length: 25 }, (_, idx) => ({
+    id: `dom-rule-${idx}`,
+    originalTerm: idx === 0 ? 'Dark Lord' : `Hero${idx}`,
+    replacementTerm: idx === 0 ? 'Sovereign' : `Champion${idx}`,
+    wholeWord: true,
+    caseSensitive: idx % 2 === 0,
+  }));
+
+  const matcher = compileGlossaryMatcher(rules);
+  assert.ok(matcher !== null);
+
+  const chunks: string[] = [];
+  for (let i = 0; i < 500; i++) {
+    chunks.push(
+      `Paragraph ${i}: The Dark Lord met Hero${(i % 24) + 1} while hero${(i % 24) + 1} and ordinary words passed by without Heroic overlap.`
+    );
+  }
+
+  // Verify exact equivalence against one-shot splitTextWithGlossary on diverse sample chunks
+  for (const sample of [chunks[0], chunks[1], chunks[7]]) {
+    assert.deepEqual(
+      splitTextWithCompiledGlossary(sample, matcher!),
+      splitTextWithGlossary(sample, rules)
+    );
+  }
+
+  const t0 = performance.now();
+  let matchedChunks = 0;
+  for (const chunk of chunks) {
+    const segments = splitTextWithCompiledGlossary(chunk, matcher!);
+    if (segments.some((seg) => seg.ruleId !== null)) {
+      matchedChunks++;
+    }
+  }
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(matchedChunks, 500);
+  assert.ok(elapsedMs < 80, `Expected 500 compiled DOM-chunk scans < 80ms, took ${elapsedMs.toFixed(2)}ms`);
 });

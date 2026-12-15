@@ -158,12 +158,18 @@ fun ReaderScreen(
     var readerBoxHeightPx by remember { mutableFloatStateOf(1600f) }
 
     LaunchedEffect(prefs.statusBar.use12Hour, prefs.statusBar.showBatteryTime) {
-        if (!prefs.statusBar.showBatteryTime) return@LaunchedEffect
+        if (!prefs.statusBar.showBatteryTime) {
+            clockText = ""
+            return@LaunchedEffect
+        }
+        val locale = Locale.getDefault()
+        val formatter = SimpleDateFormat(if (prefs.statusBar.use12Hour) "hh:mm a" else "HH:mm", locale)
         while (true) {
-            val fmt = if (prefs.statusBar.use12Hour) "hh:mm a" else "HH:mm"
-            val formatted = SimpleDateFormat(fmt, Locale.getDefault()).format(Date())
-            clockText = if (prefs.statusBar.use12Hour) formatted.lowercase(Locale.getDefault()) else formatted
-            delay(15_000L)
+            val nowMs = System.currentTimeMillis()
+            val formatted = formatter.format(Date(nowMs))
+            clockText = if (prefs.statusBar.use12Hour) formatted.lowercase(locale) else formatted
+            val delayToNextMinute = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
+            delay(delayToNextMinute)
         }
     }
 

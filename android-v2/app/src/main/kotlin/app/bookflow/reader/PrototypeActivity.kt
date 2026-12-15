@@ -2,24 +2,14 @@ package app.bookflow.reader
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
-import android.provider.MediaStore
-import android.provider.OpenableColumns
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
+import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
 import android.view.WindowManager
@@ -29,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -44,18 +35,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.bookflow.core.common.AppDispatchers
-import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.TermReplacementSpec
+import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageHint
@@ -95,6 +87,7 @@ import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.data.resolveStartupBookTarget
 import app.bookflow.reader.style.BundledFontCatalog
 import app.bookflow.reader.ui.AppThemeModal
+import app.bookflow.reader.ui.BookFlowBitmapCache
 import app.bookflow.reader.ui.BookInfoModal
 import app.bookflow.reader.ui.BookshelfScreen
 import app.bookflow.reader.ui.ColorSlotTarget
@@ -119,6 +112,7 @@ import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -164,6 +158,8 @@ class PrototypeActivity : ComponentActivity() {
 
     private var lastBarVisibility = SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false)
     private var lastLightStatusIcons = false
+    private var onActivityPauseFlush: (() -> Unit)? = null
+    private var onActivityResumeClock: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -225,118 +221,6 @@ class PrototypeActivity : ComponentActivity() {
             d?.refreshRate ?: 60f
         }.getOrDefault(60f)
 
-    private fun readBatteryPercent(): Int =
-        runCatching {
-            val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-            bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
-        }.getOrDefault(100)
-
-    private fun queryDisplayName(uri: Uri, fallback: String): String {
-        runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) {
-                        val name = cursor.getString(idx)
-                        if (!name.isNullOrBlank()) return name
-                    }
-                }
-            }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
-    }
-
-    private fun savePngOrImageBytes(fileName: String, mimeType: String, bytes: ByteArray): String {
-        val cleanName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "bookflow_image.png" }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val cv = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, cleanName)
-                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BookFlow")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-            if (uri != null) {
-                contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                contentResolver.update(uri, cv, null, null)
-                return "Pictures/BookFlow/$cleanName"
-            }
-        }
-        val outDir = File(filesDir, "saved_media").apply { mkdirs() }
-        val target = File(outDir, cleanName)
-        FileOutputStream(target).use { it.write(bytes) }
-        return target.absolutePath
-    }
-
-    private fun renderQuoteCardPngBytes(
-        quote: String,
-        bookTitle: String,
-        author: String,
-        chapterTitle: String,
-        bgHex: String,
-        textHex: String,
-        accentHex: String
-    ): ByteArray {
-        val width = 1080
-        val height = 1350
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val bgColor = parseHexColorInt(bgHex, 0xFF10141E.toInt())
-        val fgColor = parseHexColorInt(textHex, 0xFFE2E8F0.toInt())
-        val accColor = parseHexColorInt(accentHex, 0xFF38BDF8.toInt())
-
-        canvas.drawColor(bgColor)
-
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accColor
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(88f, 110f, 180f, 120f, 5f, 5f, accentPaint)
-
-        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = fgColor
-            textSize = 44f
-        }
-        val bodyWidth = width - 176
-        val displayQuote = "\"${quote.trim().take(520)}\""
-        val quoteLayout = StaticLayout.Builder.obtain(displayQuote, 0, displayQuote.length, quotePaint, bodyWidth)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setLineSpacing(14f, 1.15f)
-            .build()
-
-        canvas.save()
-        canvas.translate(88f, 180f)
-        quoteLayout.draw(canvas)
-        canvas.restore()
-
-        val divY = (height - 230f).coerceAtLeast(220f + quoteLayout.height + 40f)
-        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (accColor and 0x00FFFFFF) or 0x55000000
-            strokeWidth = 2f
-        }
-        canvas.drawLine(88f, divY, (width - 88f), divY, divPaint)
-
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accColor
-            textSize = 34f
-            isFakeBoldText = true
-        }
-        canvas.drawText(bookTitle.take(42), 88f, divY + 58f, titlePaint)
-
-        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (fgColor and 0x00FFFFFF) or 0xAA000000.toInt()
-            textSize = 27f
-        }
-        canvas.drawText("$author · $chapterTitle".take(54), 88f, divY + 104f, metaPaint)
-
-        val out = java.io.ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 96, out)
-        bitmap.recycle()
-        return out.toByteArray()
-    }
-
     private fun launchExternalDictionaryLookup(term: String, preferred: PreferredLookupApp): Boolean {
         val cleaned = term.trim()
         if (cleaned.isEmpty()) return false
@@ -392,10 +276,17 @@ class PrototypeActivity : ComponentActivity() {
         super.onResume()
         perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
         applySystemBars(lastBarVisibility, lastLightStatusIcons)
+        onActivityResumeClock?.invoke()
+    }
+
+    override fun onPause() {
+        onActivityPauseFlush?.invoke()
+        super.onPause()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        BookFlowBitmapCache.trimMemory(level)
         @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
             activeWebViewOwner?.onTrimMemory()
@@ -442,13 +333,14 @@ class PrototypeActivity : ComponentActivity() {
     @Composable
     private fun BookFlowAppRoot() {
         val scope = rememberCoroutineScope()
-        val fontManifest = remember { BundledFontCatalog.loadManifestFromAssets(this@PrototypeActivity) }
+        var isHydratingInitialState by remember { mutableStateOf(true) }
+        var fontManifest by remember { mutableStateOf<List<BundledFontFamily>>(BundledFontCatalog.bundledFamilies) }
 
-        var prefs by remember { mutableStateOf(repository.loadPrefs()) }
-        var books by remember { mutableStateOf(repository.loadBooks()) }
-        var bookmarks by remember { mutableStateOf(repository.loadBookmarks()) }
-        var annotations by remember { mutableStateOf(repository.loadAnnotations()) }
-        var glossary by remember { mutableStateOf(repository.loadGlossary()) }
+        var prefs by remember { mutableStateOf(AppReaderPrefs()) }
+        var books by remember { mutableStateOf<List<LocalBookRecord>>(emptyList()) }
+        var bookmarks by remember { mutableStateOf<List<BookmarkRecord>>(emptyList()) }
+        var annotations by remember { mutableStateOf<List<AnnotationRecord>>(emptyList()) }
+        var glossary by remember { mutableStateOf<List<GlossaryRuleRecord>>(emptyList()) }
         var activeBook by remember { mutableStateOf<LocalBookRecord?>(null) }
         var detectedEpubCss by remember { mutableStateOf<DetectedEpubCss?>(null) }
 
@@ -495,7 +387,7 @@ class PrototypeActivity : ComponentActivity() {
         var edgeHudText by remember { mutableStateOf<String?>(null) }
         var autoScrollEnabled by remember { mutableStateOf(false) }
         var autoScrollPaused by remember { mutableStateOf(false) }
-        var batteryPercent by remember { mutableIntStateOf(readBatteryPercent()) }
+        var batteryPercent by remember { mutableIntStateOf(100) }
 
         var searchMatches by remember { mutableStateOf<List<InBookSearchMatch>>(emptyList()) }
         var isSearching by remember { mutableStateOf(false) }
@@ -505,7 +397,6 @@ class PrototypeActivity : ComponentActivity() {
         var isBenchmarkRunning by remember { mutableStateOf(false) }
 
         val uiPalette = remember(prefs.uiTheme) { resolveUiPalette(prefs.uiTheme) }
-        val customFontsCss = remember(prefs.customFonts) { buildCustomFontsCss(prefs.customFonts) }
 
         val uiRefs = remember {
             object {
@@ -516,7 +407,26 @@ class PrototypeActivity : ComponentActivity() {
                 var styleDebounceJob: Job? = null
                 var searchJob: Job? = null
                 var lastSeenPerfRevision: Long = -1L
+                var cachedCustomFontsList: List<CustomFontRecord> = emptyList()
+                var cachedCustomFontsCss: String = ""
+                var sessionBookId: String? = null
+                var sessionSegmentStartMs: Long = 0L
+                var pendingReadingSeconds: Long = 0L
+                val pendingDailySeconds = linkedMapOf<String, Long>()
+                var dirtyProgress: Boolean = false
             }
+        }
+
+        LaunchedEffect(prefs.customFonts) {
+            val targetFonts = prefs.customFonts
+            if (targetFonts == uiRefs.cachedCustomFontsList &&
+                (targetFonts.isEmpty() || uiRefs.cachedCustomFontsCss.isNotEmpty())
+            ) {
+                return@LaunchedEffect
+            }
+            val css = withContext(dispatchers.io) { buildCustomFontsCss(targetFonts) }
+            uiRefs.cachedCustomFontsList = targetFonts
+            uiRefs.cachedCustomFontsCss = css
         }
 
         val inReader = activeBook != null
@@ -560,11 +470,11 @@ class PrototypeActivity : ComponentActivity() {
             applySystemBars(barVis, lightIcons)
         }
 
-        // Poll Battery % periodically inside Reader
-        LaunchedEffect(inReader) {
-            if (!inReader) return@LaunchedEffect
+        // Poll Battery % periodically only when Reader status bar displays battery/time
+        LaunchedEffect(inReader, prefs.statusBar.visible, prefs.statusBar.showBatteryTime) {
+            if (!inReader || !prefs.statusBar.visible || !prefs.statusBar.showBatteryTime) return@LaunchedEffect
             while (true) {
-                batteryPercent = readBatteryPercent()
+                batteryPercent = readDeviceBatteryPercent(this@PrototypeActivity)
                 delay(60_000L)
             }
         }
@@ -608,8 +518,13 @@ class PrototypeActivity : ComponentActivity() {
                             .put("enabled", rule.enabled)
                     )
                 }
+            val resolvedFontsCss = if (p.customFonts == uiRefs.cachedCustomFontsList) {
+                uiRefs.cachedCustomFontsCss
+            } else {
+                ""
+            }
             return p.toEngineSettings(
-                customFontsCss = buildCustomFontsCss(p.customFonts),
+                customFontsCss = resolvedFontsCss,
                 annotationsJson = annArr.toString(),
                 glossaryJson = glossArr.toString(),
                 systemFontScale = resources.configuration.fontScale
@@ -635,8 +550,13 @@ class PrototypeActivity : ComponentActivity() {
             preserveAnchor: Boolean = true,
             debounceMs: Long = 0L
         ) {
+            val prev = prefs
             persistPrefs(next)
+            if (next.brightnessFraction != prev.brightnessFraction) {
+                applyWindowBrightness(next.brightnessFraction)
+            }
             val book = activeBook ?: return
+            if (!next.hasWebViewStyleChangeFrom(prev)) return
             styleVersion += 1
             val ver = styleVersion
             val engineSettings = buildEngineSettingsForChapter(next, book.id, currentChapterIdx)
@@ -659,21 +579,76 @@ class PrototypeActivity : ComponentActivity() {
             uiRefs.owner?.applyStyle(engineSettings, styleVersion, currentPage, scrollToEnd = false)
         }
 
-        fun syncActiveBookProgress(persistToDisk: Boolean = false) {
+        fun accumulateElapsedReadingTime(pauseClock: Boolean) {
+            val start = uiRefs.sessionSegmentStartMs
+            if (uiRefs.sessionBookId != null && start > 0L) {
+                val now = SystemClock.elapsedRealtime()
+                val elapsedSec = ((now - start) / 1000L).coerceAtLeast(0L)
+                if (elapsedSec > 0L) {
+                    uiRefs.sessionSegmentStartMs = if (pauseClock) 0L else (start + elapsedSec * 1000L)
+                    uiRefs.pendingReadingSeconds += elapsedSec
+                    val todayKey = LocalDate.now().toString()
+                    uiRefs.pendingDailySeconds[todayKey] =
+                        (uiRefs.pendingDailySeconds[todayKey] ?: 0L) + elapsedSec
+                } else if (pauseClock) {
+                    uiRefs.sessionSegmentStartMs = 0L
+                }
+            } else if (pauseClock) {
+                uiRefs.sessionSegmentStartMs = 0L
+            }
+        }
+
+        fun flushActiveBookSession(
+            persistToDisk: Boolean,
+            pauseClock: Boolean = false,
+            touchTimestamp: Boolean = true
+        ) {
+            accumulateElapsedReadingTime(pauseClock)
             val cur = activeBook ?: return
+            val hasTimeDelta = uiRefs.pendingReadingSeconds > 0L
+            val hasProgressDelta = uiRefs.dirtyProgress ||
+                cur.lastChapterIndex != currentChapterIdx ||
+                cur.lastPageIndex != currentPage ||
+                cur.lastTotalPagesInChapter != totalPages
+            if (!hasTimeDelta && !hasProgressDelta && !persistToDisk) return
+
+            val extraSec = uiRefs.pendingReadingSeconds
+            val nextDaily = if (uiRefs.pendingDailySeconds.isNotEmpty()) {
+                cur.dailySeconds.toMutableMap().apply {
+                    uiRefs.pendingDailySeconds.forEach { (day, sec) ->
+                        this[day] = (this[day] ?: 0L) + sec
+                    }
+                }
+            } else {
+                cur.dailySeconds
+            }
             val pct = computeOverallPercent(currentChapterIdx, chapterCount, currentPage, totalPages)
             val updated = cur.copy(
                 lastChapterIndex = currentChapterIdx,
                 lastPageIndex = currentPage,
                 lastTotalPagesInChapter = totalPages,
                 overallPercent = pct,
-                lastReadAtMs = System.currentTimeMillis()
+                lastReadAtMs = if (touchTimestamp || hasProgressDelta) System.currentTimeMillis() else cur.lastReadAtMs,
+                readingSeconds = cur.readingSeconds + extraSec,
+                dailySeconds = nextDaily
             )
-            activeBook = updated
+            uiRefs.pendingReadingSeconds = 0L
+            uiRefs.pendingDailySeconds.clear()
+            uiRefs.dirtyProgress = false
+
             val nextList = books.map { if (it.id == updated.id) updated else it }
+            activeBook = updated
             books = nextList
             if (persistToDisk) {
                 scope.launch(dispatchers.io) { repository.saveBooks(nextList) }
+            }
+        }
+
+        fun syncActiveBookProgress(persistToDisk: Boolean = false) {
+            if (activeBook == null) return
+            uiRefs.dirtyProgress = true
+            if (persistToDisk) {
+                flushActiveBookSession(persistToDisk = true, pauseClock = false)
             }
         }
 
@@ -830,6 +805,9 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         fun openBookRecord(record: LocalBookRecord, isStartupAutoResume: Boolean = false) {
+            if (activeBook != null && activeBook?.id != record.id) {
+                flushActiveBookSession(persistToDisk = true, pauseClock = true)
+            }
             uiRefs.benchJob?.cancel()
             isBenchmarkRunning = false
             autoScrollEnabled = false
@@ -837,12 +815,10 @@ class PrototypeActivity : ComponentActivity() {
             uiRefs.openBookJob?.cancel()
             uiRefs.openBookJob = scope.launch {
                 runCatching {
-                    withContext(dispatchers.io) {
-                        runCatching { File(filesDir, "pending_open_book_id.txt").writeText(record.id) }
-                    }
                     val file = File(record.filePath)
-                    if (!file.isFile) error("EPUB file not found on device.")
                     val loaded = withContext(dispatchers.io) {
+                        runCatching { File(filesDir, "pending_open_book_id.txt").writeText(record.id) }
+                        if (!file.isFile) error("EPUB file not found on device.")
                         EpubStreamingParser.openSession(
                             epubFile = file,
                             bookId = record.id,
@@ -857,7 +833,14 @@ class PrototypeActivity : ComponentActivity() {
                         chapterCount = loaded.manifest.spine.size.coerceAtLeast(1),
                         lastReadAtMs = System.currentTimeMillis()
                     )
+                    uiRefs.sessionBookId = updatedRecord.id
+                    uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
+                    uiRefs.pendingReadingSeconds = 0L
+                    uiRefs.pendingDailySeconds.clear()
+                    uiRefs.dirtyProgress = false
+
                     activeBook = updatedRecord
+                    isHydratingInitialState = false
                     detectedEpubCss = null
                     chromeVisible = false
                     settingsSheetOpen = false
@@ -899,9 +882,10 @@ class PrototypeActivity : ComponentActivity() {
                     owner?.loadChapter(targetCh)
 
                     // Enumerate all embedded image paths lazily (no artificial count or 3MB cap)
-                    bookImagePaths = loaded.listImagePaths()
+                    bookImagePaths = withContext(dispatchers.io) { loaded.listImagePaths() }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
+                    isHydratingInitialState = false
                     runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
                     if (isStartupAutoResume) {
                         activeBook = null
@@ -919,7 +903,12 @@ class PrototypeActivity : ComponentActivity() {
             autoScrollEnabled = false
             autoScrollPaused = false
             runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
-            syncActiveBookProgress(persistToDisk = true)
+            flushActiveBookSession(persistToDisk = true, pauseClock = true)
+            uiRefs.sessionBookId = null
+            uiRefs.sessionSegmentStartMs = 0L
+            uiRefs.pendingReadingSeconds = 0L
+            uiRefs.pendingDailySeconds.clear()
+            uiRefs.dirtyProgress = false
             chromeVisible = false
             settingsSheetOpen = false
             tocDrawerOpen = false
@@ -1100,7 +1089,7 @@ class PrototypeActivity : ComponentActivity() {
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
                 runCatching {
-                    val fileName = queryDisplayName(uri, "CustomFont.ttf")
+                    val fileName = queryUriDisplayName(this@PrototypeActivity, uri, "CustomFont.ttf")
                     val bytes = withContext(dispatchers.io) {
                         contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: error("Unable to read font file")
@@ -1127,9 +1116,13 @@ class PrototypeActivity : ComponentActivity() {
                         mimeType = mime,
                         addedAtMs = System.currentTimeMillis()
                     )
+                    val nextFonts = prefs.customFonts + newRecord
+                    val rebuiltCss = withContext(dispatchers.io) { buildCustomFontsCss(nextFonts) }
+                    uiRefs.cachedCustomFontsList = nextFonts
+                    uiRefs.cachedCustomFontsCss = rebuiltCss
                     updateAndApplyPrefs(
                         prefs.copy(
-                            customFonts = prefs.customFonts + newRecord,
+                            customFonts = nextFonts,
                             fontId = fontId,
                             usePublisherStyles = false,
                             followEpubCss = false
@@ -1150,7 +1143,7 @@ class PrototypeActivity : ComponentActivity() {
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
                 runCatching {
-                    val fileName = queryDisplayName(uri, "texture.jpg")
+                    val fileName = queryUriDisplayName(this@PrototypeActivity, uri, "texture.jpg")
                     val bytes = withContext(dispatchers.io) {
                         contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: error("Unable to read image")
@@ -1340,20 +1333,24 @@ class PrototypeActivity : ComponentActivity() {
             uiRefs.searchJob = scope.launch {
                 isSearching = true
                 val matches = withContext(dispatchers.io) {
-                    val tagStripper = Regex("<[^>]+>")
-                    val wsCollapse = Regex("\\s+")
+                    val compiledReplacer = if (activeSpecs.isEmpty()) {
+                        null
+                    } else {
+                        EpubTermExportEngine.compileTermReplacer(activeSpecs)
+                    }
                     val qLower = query.lowercase()
                     val found = mutableListOf<InBookSearchMatch>()
                     for (item in archive.manifest.spine) {
+                        ensureActive()
                         val rawBytes = archive.readEntryBytes(item.href) ?: continue
                         val rawPlain = String(rawBytes, Charsets.UTF_8)
-                            .replace(tagStripper, " ")
-                            .replace(wsCollapse, " ")
+                            .replace(TAG_STRIPPER_REGEX, " ")
+                            .replace(WS_COLLAPSE_REGEX, " ")
                             .trim()
-                        val plain = if (activeSpecs.isEmpty()) {
+                        val plain = if (compiledReplacer == null) {
                             rawPlain
                         } else {
-                            EpubTermExportEngine.splitAndReplacePlainText(rawPlain, activeSpecs).first
+                            compiledReplacer.replacePlainText(rawPlain).first
                         }
                         val plainLower = plain.lowercase()
                         val idx = plainLower.indexOf(qLower)
@@ -1389,80 +1386,123 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
-            val crashFile = File(filesDir, "last_crash.txt")
-            if (crashFile.exists()) {
-                fatalErrorText = runCatching { crashFile.readText() }.getOrNull()
-                runCatching { crashFile.delete() }
-            }
-            val pendingFile = File(filesDir, "pending_open_book_id.txt")
-            val crashedBookId = if (pendingFile.isFile) {
-                runCatching { pendingFile.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull().also {
-                    runCatching { pendingFile.delete() }
-                }
-            } else null
-
-            // Run idempotent, read-only v1.6.0 IndexedDB migration if not yet committed
             val migrator = LegacyBookFlowMigrator(this@PrototypeActivity, filesDir)
-            val migrationState = runCatching { migrator.runIfNeeded() }.getOrNull()
-            if (migrationState?.phase == MigrationPhase.COMMITTED) {
-                val (p, b, bm, ann, gl) = withContext(dispatchers.io) {
-                    listOf(
-                        repository.loadPrefs(),
-                        repository.loadBooks(),
-                        repository.loadBookmarks(),
-                        repository.loadAnnotations(),
-                        repository.loadGlossary()
-                    )
+            val initialBundle = withContext(dispatchers.io) {
+                val crashFile = File(filesDir, "last_crash.txt")
+                val crashText = if (crashFile.exists()) {
+                    runCatching { crashFile.readText() }.getOrNull().also { runCatching { crashFile.delete() } }
+                } else null
+                val pendingFile = File(filesDir, "pending_open_book_id.txt")
+                val crashedId = if (pendingFile.isFile) {
+                    runCatching { pendingFile.readText().trim().takeIf { it.isNotEmpty() } }.getOrNull()
+                        .also { runCatching { pendingFile.delete() } }
+                } else null
+                val fonts = BundledFontCatalog.loadManifestFromAssets(this@PrototypeActivity)
+                val loadedPrefs = repository.loadPrefs()
+                val loadedFontsCss = buildCustomFontsCss(loadedPrefs.customFonts)
+                val loadedBooks = repository.loadBooks()
+                val loadedBookmarks = repository.loadBookmarks()
+                val loadedAnnotations = repository.loadAnnotations()
+                val loadedGlossary = repository.loadGlossary()
+                val preMigPhase = migrator.currentState().phase
+                listOf(
+                    crashText,
+                    crashedId,
+                    fonts,
+                    loadedPrefs,
+                    loadedFontsCss,
+                    loadedBooks,
+                    loadedBookmarks,
+                    loadedAnnotations,
+                    loadedGlossary,
+                    preMigPhase
+                )
+            }
+
+            val crashText = initialBundle[0] as String?
+            val crashedBookId = initialBundle[1] as String?
+            @Suppress("UNCHECKED_CAST")
+            fontManifest = initialBundle[2] as List<BundledFontFamily>
+            val hydratedPrefs = initialBundle[3] as AppReaderPrefs
+            uiRefs.cachedCustomFontsList = hydratedPrefs.customFonts
+            uiRefs.cachedCustomFontsCss = initialBundle[4] as String
+            prefs = hydratedPrefs
+            @Suppress("UNCHECKED_CAST")
+            var resolvedBooks = initialBundle[5] as List<LocalBookRecord>
+            books = resolvedBooks
+            @Suppress("UNCHECKED_CAST")
+            bookmarks = initialBundle[6] as List<BookmarkRecord>
+            @Suppress("UNCHECKED_CAST")
+            annotations = initialBundle[7] as List<AnnotationRecord>
+            @Suppress("UNCHECKED_CAST")
+            glossary = initialBundle[8] as List<GlossaryRuleRecord>
+            val preMigPhase = initialBundle[9] as MigrationPhase
+            if (crashText != null) fatalErrorText = crashText
+
+            // Run idempotent, read-only v1.6.0 IndexedDB migration only if not yet settled
+            if (preMigPhase != MigrationPhase.COMMITTED && preMigPhase != MigrationPhase.NO_LEGACY_DATA) {
+                val migrationState = runCatching { migrator.runIfNeeded() }.getOrNull()
+                if (migrationState?.phase == MigrationPhase.COMMITTED) {
+                    val migratedBundle = withContext(dispatchers.io) {
+                        val migPrefs = repository.loadPrefs()
+                        listOf(
+                            migPrefs,
+                            buildCustomFontsCss(migPrefs.customFonts),
+                            repository.loadBooks(),
+                            repository.loadBookmarks(),
+                            repository.loadAnnotations(),
+                            repository.loadGlossary()
+                        )
+                    }
+                    val migPrefs = migratedBundle[0] as AppReaderPrefs
+                    uiRefs.cachedCustomFontsList = migPrefs.customFonts
+                    uiRefs.cachedCustomFontsCss = migratedBundle[1] as String
+                    prefs = migPrefs
+                    @Suppress("UNCHECKED_CAST")
+                    resolvedBooks = migratedBundle[2] as List<LocalBookRecord>
+                    books = resolvedBooks
+                    @Suppress("UNCHECKED_CAST")
+                    bookmarks = migratedBundle[3] as List<BookmarkRecord>
+                    @Suppress("UNCHECKED_CAST")
+                    annotations = migratedBundle[4] as List<AnnotationRecord>
+                    @Suppress("UNCHECKED_CAST")
+                    glossary = migratedBundle[5] as List<GlossaryRuleRecord>
                 }
-                @Suppress("UNCHECKED_CAST")
-                prefs = p as AppReaderPrefs
-                @Suppress("UNCHECKED_CAST")
-                books = b as List<LocalBookRecord>
-                @Suppress("UNCHECKED_CAST")
-                bookmarks = bm as List<BookmarkRecord>
-                @Suppress("UNCHECKED_CAST")
-                annotations = ann as List<AnnotationRecord>
-                @Suppress("UNCHECKED_CAST")
-                glossary = gl as List<GlossaryRuleRecord>
             }
 
             // Reopen last read book via v1.6.0 resolveStartupBookTarget parity (graceful fallback to Bookshelf)
-            val currentBooks = withContext(dispatchers.io) { repository.loadBooks() }
-            if (currentBooks.isNotEmpty()) {
-                books = currentBooks
-                val target = resolveStartupBookTarget(
-                    books = currentBooks,
-                    explicitBookId = intent?.getStringExtra("openBookId"),
-                    openLibraryOnly = intent?.getBooleanExtra("openLibraryOnly", false) == true,
-                    skipBookId = crashedBookId,
-                    isBookReadable = { File(it.filePath).isFile }
-                )
-                if (target != null && activeBook == null) {
-                    openBookRecord(target, isStartupAutoResume = true)
+            val target = if (resolvedBooks.isNotEmpty() && activeBook == null) {
+                withContext(dispatchers.io) {
+                    resolveStartupBookTarget(
+                        books = resolvedBooks,
+                        explicitBookId = intent?.getStringExtra("openBookId"),
+                        openLibraryOnly = intent?.getBooleanExtra("openLibraryOnly", false) == true,
+                        skipBookId = crashedBookId,
+                        isBookReadable = { File(it.filePath).isFile }
+                    )
                 }
+            } else null
+
+            if (target != null && activeBook == null) {
+                openBookRecord(target, isStartupAutoResume = true)
+            } else {
+                isHydratingInitialState = false
             }
         }
 
         LaunchedEffect(activeBook?.id) {
             val currentId = activeBook?.id ?: return@LaunchedEffect
-            var ticks = 0
+            if (uiRefs.sessionBookId != currentId) {
+                uiRefs.sessionBookId = currentId
+                uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
+                uiRefs.pendingReadingSeconds = 0L
+                uiRefs.pendingDailySeconds.clear()
+            } else if (uiRefs.sessionSegmentStartMs == 0L) {
+                uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
+            }
             while (activeBook?.id == currentId) {
-                delay(5_000L)
-                val todayKey = LocalDate.now().toString()
-                val cur = activeBook ?: break
-                val nextDaily = cur.dailySeconds.toMutableMap()
-                nextDaily[todayKey] = (nextDaily[todayKey] ?: 0L) + 5L
-                val updated = cur.copy(
-                    readingSeconds = cur.readingSeconds + 5L,
-                    dailySeconds = nextDaily
-                )
-                activeBook = updated
-                val nextList = books.map { if (it.id == updated.id) updated else it }
-                books = nextList
-                ticks++
-                if (ticks % 3 == 0) {
-                    withContext(dispatchers.io) { repository.saveBooks(nextList) }
-                }
+                delay(30_000L)
+                flushActiveBookSession(persistToDisk = true, pauseClock = false, touchTimestamp = false)
             }
         }
 
@@ -1487,7 +1527,15 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         DisposableEffect(Unit) {
+            onActivityPauseFlush = { flushActiveBookSession(persistToDisk = true, pauseClock = true) }
+            onActivityResumeClock = {
+                if (uiRefs.sessionBookId != null && uiRefs.sessionSegmentStartMs == 0L) {
+                    uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
+                }
+            }
             onDispose {
+                onActivityPauseFlush = null
+                onActivityResumeClock = null
                 uiRefs.benchJob?.cancel()
                 uiRefs.openBookJob?.cancel()
                 uiRefs.styleDebounceJob?.cancel()
@@ -1522,7 +1570,13 @@ class PrototypeActivity : ComponentActivity() {
         MaterialTheme(colorScheme = if (uiPalette.isLight) lightColorScheme() else darkColorScheme()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 val bookOpen = activeBook
-                if (bookOpen == null) {
+                if (isHydratingInitialState) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(parseHexColorInt(uiPalette.colors.background)))
+                    )
+                } else if (bookOpen == null) {
                     BookshelfScreen(
                         books = books,
                         prefs = prefs,
@@ -1535,6 +1589,7 @@ class PrototypeActivity : ComponentActivity() {
                             epubImportLauncher.launch(arrayOf("application/epub+zip", "*/*"))
                         },
                         onExportBackupClick = {
+                            flushActiveBookSession(persistToDisk = false)
                             val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                             exportBackupLauncher.launch("bookflow-backup-$dateStamp.json")
                         },
@@ -1548,9 +1603,15 @@ class PrototypeActivity : ComponentActivity() {
                             books = nextBooks
                             scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
                         },
-                        onOpenBookInfo = { infoModalBook = it },
+                        onOpenBookInfo = {
+                            flushActiveBookSession(persistToDisk = false)
+                            infoModalBook = it
+                        },
                         onRequestRemoveBook = { removeConfirmBook = it },
-                        onOpenCalendar = { showCalendarModal = true },
+                        onOpenCalendar = {
+                            flushActiveBookSession(persistToDisk = false)
+                            showCalendarModal = true
+                        },
                         onOpenAppTheme = { showAppThemeModal = true },
                         onOpenFontLicenses = { showFontLicenses = true },
                         onToggleDeveloperHud = { enabled ->
@@ -2013,7 +2074,10 @@ class PrototypeActivity : ComponentActivity() {
                         },
                         onRunSearch = { q -> runInBookSearch(q) },
                         onClearSearch = { searchMatches = emptyList() },
-                        onOpenBookInfo = { infoModalBook = bookOpen },
+                        onOpenBookInfo = {
+                            flushActiveBookSession(persistToDisk = false)
+                            infoModalBook = bookOpen
+                        },
                         onOpenFontLicenses = { showFontLicenses = true },
                         onUpdatePrefs = { next, preserve, debounce ->
                             updateAndApplyPrefs(next, preserve, debounce)
@@ -2030,16 +2094,21 @@ class PrototypeActivity : ComponentActivity() {
                         onDeleteCustomFont = { fontId ->
                             val victim = prefs.customFonts.firstOrNull { it.id == fontId }
                             if (victim != null) {
-                                scope.launch(dispatchers.io) {
-                                    repository.deleteCustomFontFile(victim.localPath)
+                                scope.launch {
+                                    val nextFonts = prefs.customFonts.filterNot { it.id == fontId }
+                                    val rebuiltCss = withContext(dispatchers.io) {
+                                        repository.deleteCustomFontFile(victim.localPath)
+                                        buildCustomFontsCss(nextFonts)
+                                    }
+                                    uiRefs.cachedCustomFontsList = nextFonts
+                                    uiRefs.cachedCustomFontsCss = rebuiltCss
+                                    val nextFontId = if (prefs.fontId == fontId) "epub-default" else prefs.fontId
+                                    updateAndApplyPrefs(
+                                        prefs.copy(customFonts = nextFonts, fontId = nextFontId),
+                                        preserveAnchor = true,
+                                        debounceMs = 0L
+                                    )
                                 }
-                                val nextFonts = prefs.customFonts.filterNot { it.id == fontId }
-                                val nextFontId = if (prefs.fontId == fontId) "epub-default" else prefs.fontId
-                                updateAndApplyPrefs(
-                                    prefs.copy(customFonts = nextFonts, fontId = nextFontId),
-                                    preserveAnchor = true,
-                                    debounceMs = 0L
-                                )
                             }
                         },
                         onPickCustomTextureClick = {
@@ -2364,7 +2433,12 @@ class PrototypeActivity : ComponentActivity() {
                                         }
                                         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                                         val saved = withContext(dispatchers.io) {
-                                            savePngOrImageBytes("BookFlow_Quote_$stamp.png", "image/png", png)
+                                            saveImageBytesToMediaStoreOrPrivate(
+                                                this@PrototypeActivity,
+                                                "BookFlow_Quote_$stamp.png",
+                                                "image/png",
+                                                png
+                                            )
                                         }
                                         quoteShareText = null
                                         statusMessage = "Saved quote card to $saved"
@@ -2464,7 +2538,7 @@ class PrototypeActivity : ComponentActivity() {
                                 ?.let { activeArchive?.readEntryBytes(it.href) }
                             if (bytes == null) 0
                             else {
-                                val plain = String(bytes, Charsets.UTF_8).replace(Regex("<[^>]+>"), " ")
+                                val plain = String(bytes, Charsets.UTF_8).replace(TAG_STRIPPER_REGEX, " ")
                                 Regex(Regex.escape(term), RegexOption.IGNORE_CASE).findAll(plain).count()
                             }
                         }
@@ -2643,35 +2717,8 @@ class PrototypeActivity : ComponentActivity() {
         }
     }
 
-    private fun buildBenchmarkReportJson(
-        snap: FrameLatencySnapshot,
-        turnPercentiles: Triple<Double, Double, Double>,
-        settings: ReaderSettings,
-        webViewVersion: String,
-        bookTitle: String
-    ): String {
-        val obj = JSONObject()
-        obj.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
-        obj.put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        obj.put("webView", webViewVersion)
-        obj.put("refreshRateHz", snap.activeRefreshRateHz)
-        obj.put("paginationMode", settings.paginationMode.wireName)
-        obj.put("transitionMode", settings.transitionMode.name)
-        obj.put("fontId", settings.fontId)
-        obj.put("fontSizePx", settings.fontSizePx)
-        obj.put("book", bookTitle)
-        obj.put("frameSamples", snap.sampleCount)
-        obj.put("frameP50Ms", snap.p50FrameMs)
-        obj.put("frameP90Ms", snap.p90FrameMs)
-        obj.put("frameP99Ms", snap.p99FrameMs)
-        obj.put("frameMaxMs", snap.maxFrameMs)
-        obj.put("jankOver16Ms", snap.jankFramesOver16Ms)
-        obj.put("jankOverActiveBudget", snap.jankFramesOverFrameBudget)
-        obj.put("pageTurnP50Ms", turnPercentiles.first)
-        obj.put("pageTurnP90Ms", turnPercentiles.second)
-        obj.put("pageTurnP99Ms", turnPercentiles.third)
-        obj.put("lastMeasureMs", snap.lastMeasureMs)
-        obj.put("blockedRemoteRequests", snap.blockedRemoteCount)
-        return obj.toString(2)
+    companion object {
+        private val TAG_STRIPPER_REGEX = Regex("<[^>]+>")
+        private val WS_COLLAPSE_REGEX = Regex("\\s+")
     }
 }

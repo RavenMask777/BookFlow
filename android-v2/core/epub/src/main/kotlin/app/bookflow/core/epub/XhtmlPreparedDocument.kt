@@ -23,6 +23,22 @@ object XhtmlPreparedDocument {
             "base-uri 'self'; " +
             "form-action 'none';"
 
+    private fun hasInlineEventCandidate(doc: String): Boolean {
+        val len = doc.length
+        var idx = 1
+        while (idx < len - 2) {
+            val c0 = doc[idx]
+            if ((c0 == 'o' || c0 == 'O') && (doc[idx + 1] == 'n' || doc[idx + 1] == 'N')) {
+                val prev = doc[idx - 1]
+                if ((prev == '/' || prev.isWhitespace()) && doc[idx + 2].isLetter()) {
+                    return true
+                }
+            }
+            idx++
+        }
+        return false
+    }
+
     fun sanitizeAndPrepare(
         rawXhtml: String,
         sessionId: String,
@@ -30,15 +46,30 @@ object XhtmlPreparedDocument {
         chapterBaseUrl: String,
         bundledFontsCss: String
     ): String {
-        var doc = rawXhtml
-            .removePrefix("\uFEFF")
-            .replace(SCRIPT_TAG_REGEX, "")
-            .replace(SELF_CLOSING_SCRIPT_REGEX, "")
-            .replace(EMBED_FRAME_REGEX, "")
-            .replace(META_HTTP_EQUIV_REGEX, "")
-            .replace(META_VIEWPORT_REGEX, "")
-            .replace(INLINE_EVENT_REGEX, "")
-            .replace(JS_URI_REGEX, "$1=$2#$2")
+        var doc = rawXhtml.removePrefix("\uFEFF")
+        if (doc.contains("<script", ignoreCase = true)) {
+            doc = doc.replace(SCRIPT_TAG_REGEX, "").replace(SELF_CLOSING_SCRIPT_REGEX, "")
+        }
+        if (doc.contains("<iframe", ignoreCase = true) ||
+            doc.contains("<object", ignoreCase = true) ||
+            doc.contains("<embed", ignoreCase = true) ||
+            doc.contains("<applet", ignoreCase = true) ||
+            doc.contains("<base", ignoreCase = true)
+        ) {
+            doc = doc.replace(EMBED_FRAME_REGEX, "")
+        }
+        if (doc.contains("http-equiv", ignoreCase = true)) {
+            doc = doc.replace(META_HTTP_EQUIV_REGEX, "")
+        }
+        if (doc.contains("viewport", ignoreCase = true)) {
+            doc = doc.replace(META_VIEWPORT_REGEX, "")
+        }
+        if (hasInlineEventCandidate(doc)) {
+            doc = doc.replace(INLINE_EVENT_REGEX, "")
+        }
+        if (doc.contains("javascript:", ignoreCase = true) || doc.contains("vbscript:", ignoreCase = true)) {
+            doc = doc.replace(JS_URI_REGEX, "$1=$2#$2")
+        }
 
         // Expose sessionId only via documentElement attribute (readable by our nonce-verified runtime)
         val htmlMatch = HTML_TAG_REGEX.find(doc)

@@ -1,0 +1,419 @@
+package app.bookflow.reader.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private fun formatImageByteCount(bytes: Int): String {
+    if (bytes <= 0) return "0 B"
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+    return String.format(Locale.US, "%.2f MB", kb / 1024.0)
+}
+
+@Composable
+fun ImageGalleryModal(
+    bookTitle: String,
+    imagePaths: List<String>,
+    initialIndex: Int,
+    palette: ResolvedUiPalette,
+    readImageBytes: suspend (String) -> ByteArray?,
+    onSaveImage: (fileName: String, bytes: ByteArray) -> Unit,
+    onShareImage: (fileName: String, bytes: ByteArray) -> Unit,
+    onExportAllImages: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val pageSize = 16
+    val totalPages = ((imagePaths.size - 1).coerceAtLeast(0) / pageSize) + 1
+    var selectedIndex by remember(initialIndex, imagePaths.size) {
+        mutableStateOf(if (initialIndex in imagePaths.indices) initialIndex else null)
+    }
+    var page by remember(initialIndex) {
+        mutableIntStateOf(if (initialIndex in imagePaths.indices) initialIndex / pageSize else 0)
+    }
+    val clampedPage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+    val visibleStart = clampedPage * pageSize
+    val visiblePaths = remember(imagePaths, clampedPage) {
+        imagePaths.drop(visibleStart).take(pageSize)
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 700.dp)
+        ) {
+            val activeIdx = selectedIndex
+            if (activeIdx == null) {
+                // Paginated 16/page Grid View (v1.6.0 parity)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("EPUB Illustration Gallery", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "$bookTitle · ${imagePaths.size} extracted visual assets",
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (imagePaths.isNotEmpty()) {
+                                Button(
+                                    onClick = onExportAllImages,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    BfImportIcon(tint = palette.onPrimary, size = 14.dp)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Export All", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                                Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                    BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = palette.border)
+
+                    if (imagePaths.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                            Text("No embedded images found in this EPUB.", color = palette.textMuted, fontSize = 13.sp)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(visiblePaths.indices.toList().chunked(2)) { pairOffsets ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pairOffsets.forEach { offset ->
+                                        val globalIdx = visibleStart + offset
+                                        val path = visiblePaths[offset]
+                                        val fileName = path.substringAfterLast('/')
+                                        Surface(
+                                            onClick = { selectedIndex = globalIdx },
+                                            color = palette.surfaceCard,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                EpubLazyThumbnail(
+                                                    path = path,
+                                                    cacheScope = bookTitle,
+                                                    readImageBytes = readImageBytes,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(118.dp)
+                                                        .clip(RoundedCornerShape(7.dp))
+                                                        .background(palette.surfaceInput)
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        fileName,
+                                                        color = palette.text,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                scope.launch {
+                                                                    val bytes = withContext(Dispatchers.IO) { readImageBytes(path) }
+                                                                    if (bytes != null && bytes.isNotEmpty()) {
+                                                                        onSaveImage(fileName, bytes)
+                                                                    }
+                                                                }
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        BfImportIcon(tint = palette.primary, size = 13.dp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pairOffsets.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        if (totalPages > 1) {
+                            HorizontalDivider(color = palette.border)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { if (clampedPage > 0) page = clampedPage - 1 },
+                                    enabled = clampedPage > 0,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    BfChevronLeftIcon(tint = palette.text, size = 14.dp)
+                                    Text("Prev", color = palette.text, fontSize = 11.sp)
+                                }
+                                Text(
+                                    "Page ${clampedPage + 1} / $totalPages",
+                                    color = palette.textMuted,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = { if (clampedPage + 1 < totalPages) page = clampedPage + 1 },
+                                    enabled = clampedPage + 1 < totalPages,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text("Next", color = palette.text, fontSize = 11.sp)
+                                    BfChevronRightIcon(tint = palette.text, size = 14.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Fullscreen Lightbox View with Metadata, Share & Lossless Save
+                val path = imagePaths[activeIdx]
+                val fileName = path.substringAfterLast('/')
+                val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
+                val assetState = produceState<Triple<ByteArray?, ImageBitmap?, Pair<Int, Int>>?>(
+                    initialValue = null,
+                    bookTitle,
+                    path
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        val bytes = readImageBytes(path) ?: return@withContext Triple(null, null, 0 to 0)
+                        if (isSvg || bytes.isEmpty()) {
+                            return@withContext Triple(bytes, null, 0 to 0)
+                        }
+                        val cacheKey = "full:$bookTitle:$path"
+                        val (bmp, dims) = BookFlowBitmapCache.decodeSampledBytes(
+                            cacheKey = cacheKey,
+                            bytes = bytes,
+                            maxDimensionPx = 2048,
+                            preferRgb565 = false
+                        )
+                        Triple(bytes, bmp, dims)
+                    }
+                }
+                val bytes = assetState.value?.first
+                val bmp = assetState.value?.second
+                val dims = assetState.value?.third ?: (0 to 0)
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = {
+                                    page = activeIdx / pageSize
+                                    selectedIndex = null
+                                },
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    BfGridIcon(tint = palette.text, size = 14.dp)
+                                    Text("Grid", color = palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Text(
+                                "Image ${activeIdx + 1} of ${imagePaths.size}",
+                                color = palette.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = palette.border)
+
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(340.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surfaceInput),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                assetState.value == null -> Text("Loading image...", color = palette.textMuted, fontSize = 12.sp)
+                                isSvg -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("SVG Vector Graphic", color = palette.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("Tap Save or Share to export lossless SVG", color = palette.textMuted, fontSize = 11.sp)
+                                }
+                                bmp != null -> Image(
+                                    bitmap = bmp,
+                                    contentDescription = path,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize().padding(6.dp)
+                                )
+                                else -> Text("Unable to decode image", color = palette.textMuted, fontSize = 12.sp)
+                            }
+                        }
+
+                        // Image metadata (dimensions, file size, archive path)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(fileName, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val dimStr = when {
+                                isSvg -> "Vector SVG"
+                                dims.first > 0 && dims.second > 0 -> "${dims.first} × ${dims.second} px"
+                                else -> "Image"
+                            }
+                            val sizeStr = formatImageByteCount(bytes?.size ?: 0)
+                            Text(
+                                "$dimStr · $sizeStr · $path",
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { if (activeIdx > 0) selectedIndex = activeIdx - 1 },
+                                enabled = activeIdx > 0,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                BfChevronLeftIcon(tint = palette.text, size = 15.dp)
+                            }
+                            OutlinedButton(
+                                onClick = { if (bytes != null && bytes.isNotEmpty()) onShareImage(fileName, bytes) },
+                                enabled = bytes != null && bytes.isNotEmpty(),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                BfShareIcon(tint = palette.text, size = 14.dp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Share", color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Button(
+                                onClick = { if (bytes != null && bytes.isNotEmpty()) onSaveImage(fileName, bytes) },
+                                enabled = bytes != null && bytes.isNotEmpty(),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                BfImportIcon(tint = palette.onPrimary, size = 14.dp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = { if (activeIdx + 1 < imagePaths.size) selectedIndex = activeIdx + 1 },
+                                enabled = activeIdx + 1 < imagePaths.size,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                BfChevronRightIcon(tint = palette.text, size = 15.dp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

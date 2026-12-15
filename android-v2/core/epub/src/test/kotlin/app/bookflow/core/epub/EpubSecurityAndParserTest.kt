@@ -297,4 +297,31 @@ class EpubSecurityAndParserTest {
             assertFalse(tocTitles.contains("1"))
         }
     }
+
+    @Test
+    fun fastPathSanitizerGuardsPreserveCleanChaptersAndCatchEdgeVectors() {
+        val edgeHtml = "\uFEFF<html><body>" +
+            "<BASE href=\"https://evil.invalid/\">" +
+            "<meta\nhttp-equiv=\"refresh\" content=\"0;url=http://bad\">" +
+            "<SCRIPT>evil()</SCRIPT>" +
+            "<img\nonload=\"hack()\" src=\"cover.png\"/>" +
+            "<svg/onload=hack2()><a href='vbscript:msgbox(1)'>bad</a></svg>" +
+            "<p onclick=bad3()>Prose stays safe.</p>" +
+            "</body></html>"
+
+        val cleaned = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = edgeHtml,
+            sessionId = "s-edge",
+            nonce = "n-edge",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-edge/",
+            bundledFontsCss = ""
+        )
+        assertFalse(cleaned.contains("https://evil.invalid"))
+        assertFalse(cleaned.contains("http-equiv=\"refresh\"", ignoreCase = true))
+        assertFalse(cleaned.contains("evil()"))
+        assertFalse(cleaned.contains("onload=", ignoreCase = true))
+        assertFalse(cleaned.contains("onclick=", ignoreCase = true))
+        assertFalse(cleaned.contains("vbscript:", ignoreCase = true))
+        assertTrue(cleaned.contains("Prose stays safe."))
+    }
 }
