@@ -1,0 +1,705 @@
+package app.bookflow.reader.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.reader.data.HighlightStyle
+import app.bookflow.reader.data.LocalBookRecord
+import app.bookflow.reader.data.hexToHsv
+import app.bookflow.reader.data.hsvToHex
+import app.bookflow.reader.data.normalizeHex
+import app.bookflow.reader.data.parseHexColorInt
+import app.bookflow.reader.style.BundledFontCatalog
+
+@Composable
+fun HsvColorPickerDialog(
+    title: String,
+    initialHex: String,
+    palette: ResolvedUiPalette,
+    onApplyHex: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialHsv = remember(initialHex) { hexToHsv(initialHex) }
+    var hue by remember(initialHex) { mutableFloatStateOf(initialHsv.first) }
+    var sat by remember(initialHex) { mutableFloatStateOf(initialHsv.second) }
+    var value by remember(initialHex) { mutableFloatStateOf(initialHsv.third) }
+    var hexDraft by remember(initialHex) { mutableStateOf(normalizeHex(initialHex, "#38BDF8")) }
+
+    val currentHex = hsvToHex(hue, sat, value)
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.92f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(title, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(parseHexColorInt(currentHex)))
+                        )
+                        Text(currentHex, color = palette.primary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+
+                // 2D Saturation / Value Canvas
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                sat = (pos.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                value = (1f - pos.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                hexDraft = hsvToHex(hue, sat, value)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                sat = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                value = (1f - change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                                hexDraft = hsvToHex(hue, sat, value)
+                            }
+                        }
+                ) {
+                    val pureHueColor = Color(parseHexColorInt(hsvToHex(hue, 1f, 1f)))
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.White, pureHueColor)
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black)
+                        )
+                    )
+                    val cx = sat * size.width
+                    val cy = (1f - value) * size.height
+                    drawCircle(
+                        color = Color.White,
+                        radius = 8.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.5.dp.toPx())
+                    )
+                }
+
+                // Hue Spectrum Bar
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { pos ->
+                                hue = ((pos.x / size.width.toFloat()) * 360f).coerceIn(0f, 360f)
+                                hexDraft = hsvToHex(hue, sat, value)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                hue = ((change.position.x / size.width.toFloat()) * 360f).coerceIn(0f, 360f)
+                                hexDraft = hsvToHex(hue, sat, value)
+                            }
+                        }
+                ) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFFF0000),
+                                Color(0xFFFFFF00),
+                                Color(0xFF00FF00),
+                                Color(0xFF00FFFF),
+                                Color(0xFF0000FF),
+                                Color(0xFFFF00FF),
+                                Color(0xFFFF0000)
+                            )
+                        )
+                    )
+                    val hx = (hue / 360f) * size.width
+                    drawRect(
+                        color = Color.White,
+                        topLeft = Offset((hx - 2.dp.toPx()).coerceAtLeast(0f), 0f),
+                        size = Size(4.dp.toPx(), size.height)
+                    )
+                }
+
+                // Hex input row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Hex Code", color = palette.textMuted, fontSize = 12.sp)
+                    Surface(
+                        color = palette.surfaceInput,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        BasicTextField(
+                            value = hexDraft,
+                            onValueChange = { raw ->
+                                hexDraft = raw.take(7)
+                                val parsed = normalizeHex(raw, "")
+                                if (parsed.isNotEmpty()) {
+                                    val hsv = hexToHsv(parsed)
+                                    hue = hsv.first
+                                    sat = hsv.second
+                                    value = hsv.third
+                                }
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.width(100.dp).padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = palette.textMuted)
+                    }
+                    Button(
+                        onClick = { onApplyHex(currentHex) },
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Apply Color", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NoteEditorDialog(
+    initialQuote: String,
+    initialNote: String,
+    initialColorHex: String,
+    initialStyle: HighlightStyle,
+    isExisting: Boolean,
+    palette: ResolvedUiPalette,
+    onSave: (colorHex: String, style: HighlightStyle, note: String) -> Unit,
+    onDelete: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    var noteText by remember(initialNote) { mutableStateOf(initialNote) }
+    var colorHex by remember(initialColorHex) { mutableStateOf(initialColorHex) }
+    var style by remember(initialStyle) { mutableStateOf(initialStyle) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.92f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (isExisting) "Edit Highlight & Note" else "Add Note & Highlight", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    color = palette.surfaceCard,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(parseHexColorInt(colorHex)).copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "\"$initialQuote\"",
+                        color = palette.text,
+                        fontSize = 12.sp,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("#FACC15", "#38BDF8", "#34D399", "#FB7185", "#C084FC", "#FB923C").forEach { sw ->
+                        val sel = colorHex.equals(sw, ignoreCase = true)
+                        Surface(
+                            onClick = { colorHex = sw },
+                            color = Color(parseHexColorInt(sw)),
+                            shape = CircleShape,
+                            border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) palette.text else palette.border),
+                            modifier = Modifier.size(24.dp)
+                        ) {}
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HighlightStyle.entries.forEach { st ->
+                        val sel = style == st
+                        Surface(
+                            onClick = { style = st },
+                            color = if (sel) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (sel) palette.primaryBorder else palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(st.label, color = if (sel) palette.primary else palette.textMuted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                    }
+                }
+
+                Surface(
+                    color = palette.surfaceInput,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp, max = 140.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+                        if (noteText.isEmpty()) {
+                            Text("Write your thoughts or study note (optional)...", color = palette.textMuted, fontSize = 12.sp)
+                        }
+                        BasicTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            textStyle = TextStyle(color = palette.text, fontSize = 12.5.sp),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onDelete != null) {
+                        OutlinedButton(
+                            onClick = onDelete,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.5f))
+                        ) {
+                            Text("Delete", color = Color(0xFFF87171), fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { onSave(colorHex, style, noteText.trim()) },
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuoteShareModal(
+    quote: String,
+    bookTitle: String,
+    author: String,
+    chapterTitle: String,
+    bgHex: String,
+    textHex: String,
+    accentHex: String,
+    palette: ResolvedUiPalette,
+    onSaveQuoteCard: () -> Unit,
+    onShareText: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cardBg = Color(parseHexColorInt(bgHex))
+    val cardFg = Color(parseHexColorInt(textHex))
+    val cardAcc = Color(parseHexColorInt(accentHex))
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.92f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Share Reading Quote", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+
+                // Styled Quote Card Preview
+                Surface(
+                    color = cardBg,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, cardAcc.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(modifier = Modifier.width(32.dp).height(3.dp).background(cardAcc))
+                        Text(
+                            text = "\"$quote\"",
+                            color = cardFg,
+                            fontSize = 15.sp,
+                            lineHeight = 23.sp
+                        )
+                        HorizontalDivider(color = cardAcc.copy(alpha = 0.3f))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(bookTitle, color = cardAcc, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$author · $chapterTitle", color = cardFg.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onSaveQuoteCard,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        BfImageIcon(tint = palette.text, size = 15.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Card PNG", color = palette.text, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onShareText,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        BfShareIcon(tint = palette.onPrimary, size = 15.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Share Text", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FootnotePopupModal(
+    label: String,
+    bodyText: String,
+    palette: ResolvedUiPalette,
+    onJumpToSource: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        titleContentColor = palette.text,
+        textContentColor = palette.text,
+        title = { Text("Footnote · $label", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                text = bodyText.ifBlank { "No inline preview available for this reference." },
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = palette.textMuted)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onJumpToSource) {
+                Text("Jump to Note", color = palette.primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+fun DictionaryLookupDialog(
+    term: String,
+    chapterOccurrences: Int,
+    preferredAppLabel: String,
+    palette: ResolvedUiPalette,
+    onSearchInBook: () -> Unit,
+    onAddGlossary: () -> Unit,
+    onLaunchExternal: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cleaned = term.trim()
+    val wordCount = cleaned.split(Regex("\\s+")).count { it.isNotBlank() }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.90f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BfDictionaryIcon(tint = palette.primary, size = 18.dp)
+                        Text("Offline Term Lookup", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 14.dp)
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+                Text("\"$cleaned\"", color = palette.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "$wordCount ${if (wordCount == 1) "word" else "words"} · ${cleaned.length} chars · $chapterOccurrences match${if (chapterOccurrences == 1) "" else "es"} in current chapter",
+                    color = palette.textMuted,
+                    fontSize = 12.sp
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSearchInBook,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BfSearchIcon(tint = palette.onPrimary, size = 15.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Find All Occurrences in Book", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = onAddGlossary,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Replace Term via Glossary", color = palette.text, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onLaunchExternal,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Send to $preferredAppLabel", color = palette.primary, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FontLicensesDialog(
+    fontManifest: List<BundledFontFamily>,
+    palette: ResolvedUiPalette,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var selectedFamily by remember { mutableStateOf<BundledFontFamily?>(null) }
+
+    if (selectedFamily != null) {
+        val fam = selectedFamily!!
+        val text = remember(fam.id) { BundledFontCatalog.readLicenseText(ctx, fam) }
+        AlertDialog(
+            onDismissRequest = { selectedFamily = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.text,
+            textContentColor = palette.textMuted,
+            title = { Text("${fam.familyName} (${fam.licenseId})") },
+            text = {
+                Text(
+                    text = text,
+                    fontSize = 11.sp,
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedFamily = null }) {
+                    Text("Back", color = palette.primary)
+                }
+            }
+        )
+        return
+    }
+
+    val totalKb = fontManifest.sumOf { fam -> fam.woff2Files.sumOf { it.bytes } } / 1024
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        titleContentColor = palette.text,
+        textContentColor = palette.textMuted,
+        title = { Text("Bundled Offline Fonts (${fontManifest.size} OFL-1.1 · $totalKb KB)") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(fontManifest) { fam ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedFamily = fam }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(fam.familyName, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("${fam.category} · ${fam.sourcePackage}", color = palette.textMuted, fontSize = 11.sp)
+                        }
+                        Text("OFL-1.1", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider(color = palette.border)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = palette.primary)
+            }
+        }
+    )
+}
+
+@Composable
+fun RemoveBookConfirmDialog(
+    book: LocalBookRecord,
+    palette: ResolvedUiPalette,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        titleContentColor = palette.text,
+        textContentColor = palette.textMuted,
+        title = { Text("Remove from Library?") },
+        text = {
+            Text(
+                "Remove \"${book.title}\" from your library?${if (book.isBuiltInCorpus) " You can reload built-in test books anytime from the drawer." else " The imported EPUB copy in app storage will also be removed."}",
+                fontSize = 13.sp
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = palette.textMuted)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White)
+            ) {
+                Text("Remove")
+            }
+        }
+    )
+}
+
+@Composable
+fun ErrorDetailDialog(
+    title: String,
+    details: String,
+    palette: ResolvedUiPalette,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        titleContentColor = palette.text,
+        textContentColor = palette.textMuted,
+        title = { Text(title) },
+        text = {
+            Text(
+                text = details,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = palette.primary)
+            }
+        }
+    )
+}

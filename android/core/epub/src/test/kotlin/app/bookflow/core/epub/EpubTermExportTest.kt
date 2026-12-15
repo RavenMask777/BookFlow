@@ -1,0 +1,221 @@
+package app.bookflow.core.epub
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+class EpubTermExportTest {
+
+    private fun sha256(file: File): ByteArray {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest()
+    }
+
+    @Test
+    fun splitAndReplacePlainTextRespectsLongestMatchWholeWordAndNoCascade() {
+        val rules = listOf(
+            TermReplacementSpec("Hero", "Champion", caseSensitive = true, wholeWord = true),
+            TermReplacementSpec("Heroic Sword", "Blade of Champion", caseSensitive = false, wholeWord = true),
+            TermReplacementSpec("Champion", "Victor", caseSensitive = false, wholeWord = true),
+            TermReplacementSpec("Disabled", "Ignored", enabled = false)
+        )
+        val (out, count) = EpubTermExportEngine.splitAndReplacePlainText(
+            "Hero lifted the heroic sword while hero and Disabled watched.",
+            rules
+        )
+        assertEquals(2, count)
+        assertEquals("Champion lifted the Blade of Champion while hero and Disabled watched.", out)
+    }
+
+    @Test
+    fun replaceVisibleProseInXhtmlProtectsMarkupAttributesHeadScriptsStylesAndSvg() {
+        val xhtml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!DOCTYPE html>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head>
+              <title>Hero Chronicle</title>
+              <style>.Hero { color: #111; }</style>
+              <script>var Hero = "Hero";</script>
+            </head>
+            <body>
+              <!-- Hero comment untouched -->
+              <svg viewBox="0 0 10 10"><text>Hero</text></svg>
+              <p id="Hero" class="Hero-line"><a href="Hero.xhtml">The Hero&rsquo;s sword</a> met Hero.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val rules = listOf(
+            TermReplacementSpec("Hero", "Alden", caseSensitive = false, wholeWord = true)
+        )
+        val (out, count) = EpubTermExportEngine.replaceVisibleProseInXhtml(xhtml, rules)
+
+        assertEquals(2, count)
+        assertTrue(out.contains("<title>Hero Chronicle</title>"))
+        assertTrue(out.contains("<style>.Hero { color: #111; }</style>"))
+        assertTrue(out.contains("var Hero = \"Hero\";"))
+        assertTrue(out.contains("<!-- Hero comment untouched -->"))
+        assertTrue(out.contains("<svg viewBox=\"0 0 10 10\"><text>Hero</text></svg>"))
+        assertTrue(out.contains("<p id=\"Hero\" class=\"Hero-line\"><a href=\"Hero.xhtml\">"))
+        assertTrue(out.contains("The Alden\u2019s sword"))
+        assertTrue(out.contains("met Alden."))
+        assertFalse(out.contains("met Hero."))
+    }
+
+    @Test
+    fun exportModifiedEpubWritesOcfCompliantCopyAndLeavesSourceByteIdentical() {
+        val src = File.createTempFile("bf-src", ".epub")
+        val dst = File.createTempFile("bf-dst", ".epub")
+        src.deleteOnExit()
+        dst.deleteOnExit()
+
+        val fakePng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02)
+        val svgContent = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4"/></svg>"""
+        val cssContent = "body { font-family: serif; }"
+
+        ZipOutputStream(FileOutputStream(src)).use { zos ->
+            fun add(name: String, data: ByteArray) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(data)
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip".toByteArray(Charsets.US_ASCII))
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""".toByteArray()
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Glossary Test</dc:title><dc:creator>Author</dc:creator></metadata><manifest><item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="Styles/style.css" media-type="text/css"/><item id="svg" href="Images/diagram.svg" media-type="image/svg+xml"/><item id="png" href="Images/cover.png" media-type="image/png"/></manifest><spine><itemref idref="ch1"/></spine></package>""".toByteArray()
+            )
+            add(
+                "OEBPS/Text/ch1.xhtml",
+                """<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Hero Title</title></head><body><p>Hero spoke to Hero.</p></body></html>""".toByteArray()
+            )
+            add("OEBPS/Styles/style.css", cssContent.toByteArray())
+            add("OEBPS/Images/diagram.svg", svgContent.toByteArray())
+            add("OEBPS/Images/cover.png", fakePng)
+        }
+
+        val sourceHashBefore = sha256(src)
+        val rules = listOf(TermReplacementSpec("Hero", "Kael", caseSensitive = true, wholeWord = true))
+
+        val preview = EpubTermExportEngine.previewReplacementSummary(src, rules)
+        assertEquals(1, preview.modifiedEntryCount)
+        assertEquals(2, preview.totalReplacements)
+
+        val exportRes = FileOutputStream(dst).use { out ->
+            EpubTermExportEngine.exportModifiedEpub(src, out, rules)
+        }
+        assertEquals(1, exportRes.modifiedEntryCount)
+        assertEquals(2, exportRes.totalReplacements)
+        assertTrue(exportRes.outputBytesWritten > 0L)
+
+        // Original EPUB MUST remain untouched & byte-for-byte identical
+        assertArrayEquals(sourceHashBefore, sha256(src))
+
+        // Verify mimetype is FIRST and STORED uncompressed per EPUB OCF spec
+        ZipFile(dst).use { zip ->
+            val entries = zip.entries().toList()
+            assertEquals("mimetype", entries.first().name)
+            assertEquals(ZipEntry.STORED, entries.first().method)
+            assertEquals("application/epub+zip", String(zip.getInputStream(entries.first()).readBytes(), Charsets.US_ASCII))
+            val ch1Out = String(zip.getInputStream(zip.getEntry("OEBPS/Text/ch1.xhtml")).readBytes(), Charsets.UTF_8)
+            assertTrue(ch1Out.contains("<title>Hero Title</title>"))
+            assertTrue(ch1Out.contains("<p>Kael spoke to Kael.</p>"))
+            assertArrayEquals(fakePng, zip.getInputStream(zip.getEntry("OEBPS/Images/cover.png")).readBytes())
+            assertEquals(cssContent, String(zip.getInputStream(zip.getEntry("OEBPS/Styles/style.css")).readBytes(), Charsets.UTF_8))
+        }
+
+        // Verify exported EPUB parses cleanly and lists SVG + PNG in image gallery
+        EpubStreamingParser.openSession(dst, "exported-copy").use { session ->
+            val images = session.listImagePaths()
+            assertTrue(images.contains("OEBPS/Images/cover.png"))
+            assertTrue(images.contains("OEBPS/Images/diagram.svg"))
+
+            val imgZipOut = ByteArrayOutputStream()
+            val zippedCount = EpubTermExportEngine.exportArchiveImagesAsZip(session, images, imgZipOut)
+            assertEquals(2, zippedCount)
+            assertTrue(imgZipOut.size() > 0)
+        }
+    }
+
+    @Test
+    fun benchmarkLargeChapterGlossaryXhtmlRewriteCompletesQuickly() {
+        val sb = StringBuilder(400_000)
+        sb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>")
+        for (i in 0 until 5000) {
+            sb.append("<p data-idx=\"").append(i).append("\">Hero").append(i % 25)
+                .append(" walked across the courtyard with quiet resolve.</p>")
+        }
+        sb.append("</body></html>")
+
+        val rules = (0 until 25).map { idx ->
+            TermReplacementSpec("Hero$idx", "Champion$idx", caseSensitive = true, wholeWord = true)
+        }
+
+        val t0 = System.nanoTime()
+        val (out, count) = EpubTermExportEngine.replaceVisibleProseInXhtml(sb.toString(), rules)
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+
+        assertEquals(5000, count)
+        assertTrue(out.contains("Champion0"))
+        assertTrue("Expected 5000-paragraph XHTML glossary rewrite < 2000ms, took ${elapsedMs}ms", elapsedMs < 2000.0)
+    }
+
+    @Test
+    fun compiledTermReplacerMatchesOneShotAndRunsMultiChapterStress() {
+        val rules = (0 until 25).map { idx ->
+            TermReplacementSpec(
+                originalTerm = "Knight$idx",
+                replacementTerm = "Paladin$idx",
+                caseSensitive = idx % 2 == 0,
+                wholeWord = true
+            )
+        }
+        val compiled = EpubTermExportEngine.compileTermReplacer(rules)
+        assertTrue(compiled != null)
+
+        val chapterBody = StringBuilder(16_000).apply {
+            append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Knight0</title></head><body>")
+            for (p in 0 until 40) {
+                append("<p data-i=\"").append(p).append("\">Knight").append(p % 25)
+                    .append(" and Knight").append((p + 7) % 25)
+                    .append(" crossed the valley cleanly.</p>")
+            }
+            append("</body></html>")
+        }.toString()
+
+        val oneShot = EpubTermExportEngine.replaceVisibleProseInXhtml(chapterBody, rules)
+        val reused = compiled!!.replaceVisibleProseInXhtml(chapterBody)
+        assertEquals(oneShot.second, reused.second)
+        assertEquals(oneShot.first, reused.first)
+
+        val t0 = System.nanoTime()
+        var totalHits = 0
+        for (ch in 0 until 50) {
+            totalHits += compiled.replaceVisibleProseInXhtml(chapterBody).second
+        }
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertEquals(50 * 80, totalHits)
+        assertTrue("Expected 50-chapter compiled XHTML replacement < 1500ms, took ${elapsedMs}ms", elapsedMs < 1500.0)
+    }
+}

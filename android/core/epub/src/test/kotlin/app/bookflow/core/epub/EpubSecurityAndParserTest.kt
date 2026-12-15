@@ -1,0 +1,327 @@
+package app.bookflow.core.epub
+
+import app.bookflow.core.model.FontObfuscationAlgorithm
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class EpubSecurityAndParserTest {
+
+    @Test(expected = UnsafeArchivePathException::class)
+    fun rejectsTraversalOutsideArchiveRoot() {
+        ArchivePathGuard.normalize("../../../etc/passwd", "OEBPS/Text")
+    }
+
+    @Test(expected = UnsafeArchivePathException::class)
+    fun rejectsNullBytesAndAbsolutePaths() {
+        ArchivePathGuard.normalize("chapters/ch1.xhtml%00.png")
+    }
+
+    @Test
+    fun normalizesBackslashesAndRelativeSegmentsSafely() {
+        val normalized = ArchivePathGuard.normalize("..\\Images\\cover%2001.jpg#top", "OEBPS/Text")
+        assertEquals("OEBPS/Images/cover 01.jpg", normalized)
+        val withinRoot = ArchivePathGuard.normalize("../../META-INF/container.xml", "OEBPS/Text")
+        assertEquals("META-INF/container.xml", withinRoot)
+    }
+
+    @Test(expected = ZipBombException::class)
+    fun rejectsOversizedDecompressionStream() {
+        val data = ByteArray(1024 * 128)
+        ArchivePathGuard.readBoundedStream(ByteArrayInputStream(data), maxBytes = 64 * 1024)
+    }
+
+    @Test
+    fun idpfAndAdobeDeobfuscationRoundTripsCleanly() {
+        val original = "wOF2-TEST-FONT-HEADER".encodeToByteArray() + ByteArray(1200) { (it % 127).toByte() }
+        val uid = "urn:uuid:12345678-1234-5678-1234-567812345678"
+
+        val idpfObf = FontDeobfuscator.deobfuscate(original, FontObfuscationAlgorithm.IDPF, uid)
+        assertFalse(idpfObf.contentEquals(original))
+        assertArrayEquals(original, FontDeobfuscator.deobfuscate(idpfObf, FontObfuscationAlgorithm.IDPF, uid))
+
+        val adobeObf = FontDeobfuscator.deobfuscate(original, FontObfuscationAlgorithm.ADOBE, uid)
+        assertFalse(adobeObf.contentEquals(original))
+        assertArrayEquals(original, FontDeobfuscator.deobfuscate(adobeObf, FontObfuscationAlgorithm.ADOBE, uid))
+    }
+
+    @Test
+    fun parsesStreamingEpubAndStripsUnsafeScripts() {
+        val tmp = File.createTempFile("bookflow-test", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test Book</dc:title><dc:creator>Test Author</dc:creator><dc:identifier id="uid">urn:uuid:12345678-1234-5678-1234-567812345678</dc:identifier></metadata><manifest><item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add(
+                "OEBPS/Text/ch1.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch1</title></head><body><p onclick="evil()">Hello</p><script>alert(1)</script></body></html>"""
+            )
+        }
+
+        EpubStreamingParser.openSession(tmp, "b1").use { session ->
+            assertEquals("Test Book", session.manifest.title)
+            assertEquals("Test Author", session.manifest.author)
+            assertEquals(1, session.manifest.spine.size)
+            val raw = session.readEntryBytes(session.manifest.spine[0].href)!!.decodeToString()
+            val prepared = XhtmlPreparedDocument.sanitizeAndPrepare(
+                rawXhtml = raw,
+                sessionId = "s-1",
+                nonce = "nonce123",
+                chapterBaseUrl = "https://reader.bookflow.invalid/book/s-1/OEBPS/Text/",
+                bundledFontsCss = ""
+            )
+            assertFalse(prepared.contains("alert(1)"))
+            assertFalse(prepared.contains("onclick="))
+            assertTrue(prepared.contains("nonce=\"nonce123\""))
+            assertTrue(prepared.contains("data-bf-session=\"s-1\""))
+            assertTrue(prepared.contains("base-uri 'self'"))
+        }
+    }
+
+    @Test
+    fun recoversFromUnescapedAmpersandsAndHtmlEntitiesInOpf() {
+        val tmp = File.createTempFile("bookflow-dirty-xml", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Tales & Legends&nbsp;&mdash;&nbsp;Vol 1</dc:title><dc:creator>Smith & Co</dc:creator></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Ok</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-dirty").use { session ->
+            assertEquals("Tales & Legends\u00A0\u2014\u00A0Vol 1", session.manifest.title)
+            assertEquals("Smith & Co", session.manifest.author)
+            assertEquals(1, session.manifest.spine.size)
+        }
+    }
+
+    @Test
+    fun recoversFromEuropeanEntitiesAndUnknownAmpersandExpressionsInOpf() {
+        val tmp = File.createTempFile("bookflow-intl-xml", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Caf&eacute; R&D; &uuml;ber &szlig;</dc:title><dc:creator>A &amp; B</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="cover-image&#9;nav"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><nav><ol><li><a href="ch1.xhtml#s1">Intro &amp; End</a></li></ol></nav></body></html>""")
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="s1">Ok</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-intl").use { session ->
+            assertEquals("Caf\u00E9 R&D; \u00FCber \u00DF", session.manifest.title)
+            val tocHref = session.manifest.toc.first().href
+            assertEquals("OEBPS/ch1.xhtml#s1", tocHref)
+            assertEquals(session.manifest.spine.first().href, tocHref.substringBefore('#'))
+        }
+    }
+
+    @Test
+    fun sanitizerHandlesBomMissingHeadSlashEventsMetaRefreshAndLargeChapterUnderStress() {
+        val maliciousNoHead = "\uFEFF<!DOCTYPE html><html><body>" +
+            "<meta http-equiv=\"refresh\" content=\"0;url=https://evil.example\">" +
+            "<img/onload=alert(1) src=\"cover.jpg\"/>" +
+            "<p onclick='evil()'>Safe text</p>" +
+            "</body></html>"
+        val prepared = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = maliciousNoHead,
+            sessionId = "s-sec",
+            nonce = "n-1",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-sec/",
+            bundledFontsCss = ""
+        )
+        assertFalse(prepared.startsWith("\uFEFF"))
+        assertFalse(prepared.contains("http-equiv=\"refresh\"", ignoreCase = true))
+        assertFalse(prepared.contains("onload=", ignoreCase = true))
+        assertFalse(prepared.contains("onclick=", ignoreCase = true))
+        val htmlIdx = prepared.indexOf("<html", ignoreCase = true)
+        val headIdx = prepared.indexOf("<head>", ignoreCase = true)
+        assertTrue("Injected <head> must sit inside <html>", headIdx > htmlIdx)
+
+        // ~1 MiB chapter stress test (8,000 paragraphs)
+        val bigSb = StringBuilder(1024 * 1024)
+        bigSb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head/><body>")
+        for (i in 0 until 8000) {
+            bigSb.append("<p>Paragraph ").append(i).append(" — Latin-Ext ąćęłńóśźż testing stress throughput cleanly.</p>")
+        }
+        bigSb.append("</body></html>")
+        val t0 = System.nanoTime()
+        val bigOut = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = bigSb.toString(),
+            sessionId = "s-big",
+            nonce = "n-big",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-big/",
+            bundledFontsCss = "@font-face{font-family:'Literata';}"
+        )
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+        assertTrue(bigOut.contains("Content-Security-Policy"))
+        assertFalse(bigOut.contains("<head/>"))
+        assertTrue("1 MiB sanitize should complete rapidly, took ${elapsedMs}ms", elapsedMs < 3000.0)
+    }
+
+    @Test
+    fun archiveSessionSupportsConcurrentReadsAndSafeCloseWithoutThrowing() {
+        val tmp = File.createTempFile("bookflow-concurrent", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Concurrent</dc:title><dc:creator>Stress</dc:creator></metadata><manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+            )
+            add("OEBPS/style.css", "body { line-height: 1.5; }".repeat(500))
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body>${"<p>Line</p>".repeat(500)}</body></html>""")
+        }
+
+        val session = EpubStreamingParser.openSession(tmp, "b-conc")
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val threads = (0 until 8).map { tid ->
+            Thread {
+                try {
+                    for (i in 0 until 150) {
+                        val target = if ((i + tid) % 2 == 0) "OEBPS/ch1.xhtml" else "OEBPS/style.css"
+                        val data = session.readEntryBytes(target)
+                        if (data != null && data.isEmpty()) {
+                            errors.add(IllegalStateException("Unexpected empty byte array"))
+                        }
+                    }
+                } catch (t: Throwable) {
+                    errors.add(t)
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        Thread.sleep(5)
+        // Close concurrently while Chromium IO worker threads are reading
+        session.close()
+        threads.forEach { it.join(5000) }
+        assertTrue("Expected zero exceptions under concurrent read+close, got: $errors", errors.isEmpty())
+        assertEquals(null, session.readEntryBytes("OEBPS/ch1.xhtml"))
+    }
+
+    @Test
+    fun ignoresLandmarksAndPageListNavsAndPrefersPrimaryTocChapterTitle() {
+        val tmp = File.createTempFile("bookflow-nav-landmarks", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Book</dc:title><dc:creator>Author</dc:creator></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>"""
+            )
+            add(
+                "OEBPS/nav.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+                    <nav epub:type="toc" id="toc"><ol>
+                        <li><a href="ch1.xhtml">Chapter 1</a></li>
+                        <li><a href="ch1.xhtml#sub1">Part B</a></li>
+                        <li><a href="ch2.xhtml">Chapter 2</a></li>
+                    </ol></nav>
+                    <nav epub:type="landmarks"><ol>
+                        <li><a epub:type="bodymatter" href="ch1.xhtml">Start of Story</a></li>
+                    </ol></nav>
+                    <nav epub:type="page-list"><ol>
+                        <li><a href="ch1.xhtml#p1">1</a></li>
+                    </ol></nav>
+                </body></html>"""
+            )
+            add("OEBPS/ch1.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="sub1">Hi</p></body></html>""")
+            add("OEBPS/ch2.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Next</p></body></html>""")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-nav").use { session ->
+            assertEquals("Chapter 1", session.manifest.spine[0].title)
+            assertEquals("Chapter 2", session.manifest.spine[1].title)
+            val tocTitles = session.manifest.toc.map { it.title }
+            assertEquals(listOf("Chapter 1", "Part B", "Chapter 2"), tocTitles)
+            assertFalse(tocTitles.contains("Start of Story"))
+            assertFalse(tocTitles.contains("1"))
+        }
+    }
+
+    @Test
+    fun fastPathSanitizerGuardsPreserveCleanChaptersAndCatchEdgeVectors() {
+        val edgeHtml = "\uFEFF<html><body>" +
+            "<BASE href=\"https://evil.invalid/\">" +
+            "<meta\nhttp-equiv=\"refresh\" content=\"0;url=http://bad\">" +
+            "<SCRIPT>evil()</SCRIPT>" +
+            "<img\nonload=\"hack()\" src=\"cover.png\"/>" +
+            "<svg/onload=hack2()><a href='vbscript:msgbox(1)'>bad</a></svg>" +
+            "<p onclick=bad3()>Prose stays safe.</p>" +
+            "</body></html>"
+
+        val cleaned = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = edgeHtml,
+            sessionId = "s-edge",
+            nonce = "n-edge",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-edge/",
+            bundledFontsCss = ""
+        )
+        assertFalse(cleaned.contains("https://evil.invalid"))
+        assertFalse(cleaned.contains("http-equiv=\"refresh\"", ignoreCase = true))
+        assertFalse(cleaned.contains("evil()"))
+        assertFalse(cleaned.contains("onload=", ignoreCase = true))
+        assertFalse(cleaned.contains("onclick=", ignoreCase = true))
+        assertFalse(cleaned.contains("vbscript:", ignoreCase = true))
+        assertTrue(cleaned.contains("Prose stays safe."))
+    }
+}

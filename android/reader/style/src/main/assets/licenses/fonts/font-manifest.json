@@ -1,0 +1,679 @@
+{
+  "totalFamilies": 11,
+  "totalFiles": 54,
+  "totalBytes": 2541996,
+  "families": [
+    {
+      "id": "literata",
+      "family": "Literata",
+      "category": "serif",
+      "sourcePackage": "@fontsource-variable/literata@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/literata-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 192136,
+      "files": [
+        {
+          "file": "literata-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 52496,
+          "sha256": "9adbeac5b167fe5ad6c49d9e29aa0c76e2f1bb3b46bf4ebf12a9eca7d3525384",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/literata-OFL-1.1.txt"
+        },
+        {
+          "file": "literata-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 42656,
+          "sha256": "46792f7cd10b28fb512161caeaaa11b049feb2221ccaa72bb4d4ccc286199155",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/literata-OFL-1.1.txt"
+        },
+        {
+          "file": "literata-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 53728,
+          "sha256": "ab198d6616c7cc966f26a4a5b28a3977dc47439640f09d9b3361226bd465c404",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/literata-OFL-1.1.txt"
+        },
+        {
+          "file": "literata-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 43256,
+          "sha256": "ba0e6a12e2f0a1f5d455c23c47068b71f9898c571dcb92dab385294ebdae3e74",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/literata-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "source-serif-4",
+      "family": "Source Serif 4",
+      "category": "serif",
+      "sourcePackage": "@fontsource-variable/source-serif-4@5.3.2",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/source-serif-4-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 189144,
+      "files": [
+        {
+          "file": "source-serif-4-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 50936,
+          "sha256": "382475f38242c52d42a3e5ff8dc69b5d73f10d0d21e4550b5fe232984688779a",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/source-serif-4-OFL-1.1.txt"
+        },
+        {
+          "file": "source-serif-4-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 42212,
+          "sha256": "d10ccbbd0dc4ebae2938958dc1f622a53460fe297e9c958564742dd684309c3f",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/source-serif-4-OFL-1.1.txt"
+        },
+        {
+          "file": "source-serif-4-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 51576,
+          "sha256": "b4f56ddc9873487f1c9a3ad5bbce31982fe89b951f57e4604f62b4c8a540fb19",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/source-serif-4-OFL-1.1.txt"
+        },
+        {
+          "file": "source-serif-4-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 44420,
+          "sha256": "14e38c2d6a4ea6effcddde38f0262c03af252cbf82dbc68037f2d6c9112f2097",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/source-serif-4-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "eb-garamond",
+      "family": "EB Garamond",
+      "category": "serif",
+      "sourcePackage": "@fontsource-variable/eb-garamond@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/eb-garamond-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 294780,
+      "files": [
+        {
+          "file": "eb-garamond-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 44336,
+          "sha256": "88603384163d301aebd5bd769832a8bfe3c9004ec24178417b9817f0ad32c63b",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/eb-garamond-OFL-1.1.txt"
+        },
+        {
+          "file": "eb-garamond-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 113928,
+          "sha256": "f8d3fa06e20989a938972165406a1b731cdc7fe33ff2b0b6798c75aa63709901",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/eb-garamond-OFL-1.1.txt"
+        },
+        {
+          "file": "eb-garamond-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 47940,
+          "sha256": "c664773f7e1d42d36326aa457becf7674236168c74cf7d74e87e5778ef7640f9",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/eb-garamond-OFL-1.1.txt"
+        },
+        {
+          "file": "eb-garamond-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 88576,
+          "sha256": "fa866520f8b7fb646ebc730fd0d3cbf8945db74d92f25fdd6fee486808652fdf",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/eb-garamond-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "lora",
+      "family": "Lora",
+      "category": "serif",
+      "sourcePackage": "@fontsource-variable/lora@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/lora-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 119776,
+      "files": [
+        {
+          "file": "lora-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 37788,
+          "sha256": "ddb8c66035104e233fc024669183aad3738b6daa16deee2ebb1241bd0f98ace1",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/lora-OFL-1.1.txt"
+        },
+        {
+          "file": "lora-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 20088,
+          "sha256": "2a2d9c22c9863086a23f5013fede1428585321812b25f2662542c39d02967c5e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/lora-OFL-1.1.txt"
+        },
+        {
+          "file": "lora-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 40772,
+          "sha256": "d824d807d4d832d12c87932d0b8ec1314dcfd502157a56dee6bb04cf8a3768ae",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/lora-OFL-1.1.txt"
+        },
+        {
+          "file": "lora-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 21128,
+          "sha256": "45f989df83f3a9f40007d2ecdea98bff248c8767a1a0bbe60e94fb37b605ecee",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/lora-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "inter",
+      "family": "Inter",
+      "category": "sans",
+      "sourcePackage": "@fontsource-variable/inter@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/inter-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 277056,
+      "files": [
+        {
+          "file": "inter-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 48256,
+          "sha256": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/inter-OFL-1.1.txt"
+        },
+        {
+          "file": "inter-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 85068,
+          "sha256": "34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/inter-OFL-1.1.txt"
+        },
+        {
+          "file": "inter-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 51832,
+          "sha256": "7291b5970da2237441273c03b424a504b70b18f09791473fab99687dcc314720",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/inter-OFL-1.1.txt"
+        },
+        {
+          "file": "inter-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 91900,
+          "sha256": "71254244ccb1ec21e14db3480fef6f6826d1136dc4aca1c7d3ca7ce31294fcce",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/inter-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "noto-sans",
+      "family": "Noto Sans",
+      "category": "sans",
+      "sourcePackage": "@fontsource-variable/noto-sans@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/noto-sans-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 432672,
+      "files": [
+        {
+          "file": "noto-sans-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 35820,
+          "sha256": "51ca196f49a33e79e7870ff88ebd2829a3f627a51e7d690986618f0e7ad2b52d",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
+        },
+        {
+          "file": "noto-sans-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 167960,
+          "sha256": "6d5a79315528df191b9d86f97b0c4272a8b588fcb166773fe6588ac795de0613",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
+        },
+        {
+          "file": "noto-sans-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 39520,
+          "sha256": "b21ff49befe2af5b88a3b622b3446e83199229f15ea7571a9313b15ed706298b",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
+        },
+        {
+          "file": "noto-sans-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 189372,
+          "sha256": "7eccdb25aca0edb020461eff7ce779debc787c08b1e7d2abbd7d1c4ee18ff816",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "roboto",
+      "family": "Roboto",
+      "category": "sans",
+      "sourcePackage": "@fontsource/roboto@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/roboto-OFL-1.1.txt",
+      "variable": false,
+      "totalBytes": 191832,
+      "files": [
+        {
+          "file": "roboto-latin-400-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 21884,
+          "sha256": "425c0713a8176f92273d378599c7eac57de7fafabd4bd0ed457b70eb8f80d371",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-ext-400-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 15040,
+          "sha256": "5725eacca97303d8bce26f76cfcaee4393295bbf93c1eb6c3e5e4f260b2da189",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-400-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 23672,
+          "sha256": "5d0e978b6560631da2504e1612e91ee1ff959c04adae245eb320ac90cad2ba2f",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-ext-400-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 16068,
+          "sha256": "ad66d13b1a82df14c8937a7c547809471a3a42e67b0fc06c0aa7955f37b6ece9",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-500-normal.woff2",
+          "subset": "latin",
+          "weight": 500,
+          "style": "normal",
+          "bytes": 22200,
+          "sha256": "5bcc3aa180e7f26f643cd5b2621cd7c2de193d0661d913a94afd3d4881a7a34b",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-ext-500-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 500,
+          "style": "normal",
+          "bytes": 15160,
+          "sha256": "1e597a6e3b163200475089698be3427ab1bb01553493d5b7d53694429948d8ec",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-700-normal.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "normal",
+          "bytes": 22240,
+          "sha256": "b9d66d1708156f765ada51939bc24ed259dafa69eb631b36e443680fe9e15879",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-ext-700-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 700,
+          "style": "normal",
+          "bytes": 15196,
+          "sha256": "7673803a2d402018b1f726dded5bf2dbf2be4307039e8718f4bea654d6eca249",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-700-italic.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "italic",
+          "bytes": 23988,
+          "sha256": "cc04783263e416f8ee2a218fde6ffd532d6b81636d3187d30e39e4ad05736d5e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        },
+        {
+          "file": "roboto-latin-ext-700-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 700,
+          "style": "italic",
+          "bytes": 16384,
+          "sha256": "575c2a3fc4c2a726821a49bff46bd19e916bb24e485e3f8e433895ef1073f37f",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/roboto-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "atkinson-hyperlegible",
+      "family": "Atkinson Hyperlegible",
+      "category": "sans",
+      "sourcePackage": "@fontsource/atkinson-hyperlegible@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt",
+      "variable": false,
+      "totalBytes": 109980,
+      "files": [
+        {
+          "file": "atkinson-hyperlegible-latin-400-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 17208,
+          "sha256": "d64ba838ef5472bba248620ec4fd8b5aa7cf0db2908e0bb230600caf279ba7bc",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-ext-400-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 9384,
+          "sha256": "61eeb0eb8b881a84d069e67be1723f5b353b0b9b866ad8e7ad9dba66cdc4dabd",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-400-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 18292,
+          "sha256": "bc8825fd435d4aa8e31449937826d583a7daaae15a83832c91b38375131ebf08",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-ext-400-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 9796,
+          "sha256": "90d887d541fe6e912d15f826aae6ca1190efcf172b65401704472475ed771049",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-700-normal.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "normal",
+          "bytes": 17524,
+          "sha256": "140e2bd25a7315c8a062508391426b0d8c3297400c947b8d847be28f73a199f0",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-ext-700-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 700,
+          "style": "normal",
+          "bytes": 9372,
+          "sha256": "840ced16f975d8abc2594b436d0206649e0c2a7327e36750ff849d3d37c3c02e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-700-italic.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "italic",
+          "bytes": 18484,
+          "sha256": "73e0c9e1e284128dda599558f7c15bd5f3c056442c31dfae950528a16b3835cf",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        },
+        {
+          "file": "atkinson-hyperlegible-latin-ext-700-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 700,
+          "style": "italic",
+          "bytes": 9920,
+          "sha256": "43471ea6265ba9619c8c12d3f9f53c9e1741fa3af69f6b658100a841b09398c8",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "nunito",
+      "family": "Nunito",
+      "category": "rounded",
+      "sourcePackage": "@fontsource-variable/nunito@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/nunito-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 155548,
+      "files": [
+        {
+          "file": "nunito-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 39128,
+          "sha256": "ba344451eab25b217a165363b1982048a5e5830a0daf36577973955a04cac793",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/nunito-OFL-1.1.txt"
+        },
+        {
+          "file": "nunito-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 35588,
+          "sha256": "2c8d792869818ecb253a46bc3c63c7013df7aac2f69291c3c85e5cdc94160960",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/nunito-OFL-1.1.txt"
+        },
+        {
+          "file": "nunito-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 41760,
+          "sha256": "6cfcc3786d5ba3b5c3a41797f95272e57f4290ccbd283a4bfd0033a3d857e64c",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/nunito-OFL-1.1.txt"
+        },
+        {
+          "file": "nunito-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 39072,
+          "sha256": "1bb48a49c837d76a727223515b78eb2a14eaab783563be84b0718f338c56c846",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/nunito-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "jetbrains-mono",
+      "family": "JetBrains Mono",
+      "category": "mono",
+      "sourcePackage": "@fontsource-variable/jetbrains-mono@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/jetbrains-mono-OFL-1.1.txt",
+      "variable": true,
+      "totalBytes": 115084,
+      "files": [
+        {
+          "file": "jetbrains-mono-latin-wght-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 40404,
+          "sha256": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/jetbrains-mono-OFL-1.1.txt"
+        },
+        {
+          "file": "jetbrains-mono-latin-ext-wght-normal.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 15196,
+          "sha256": "79bfdab9ba467e26eea4122e6f2567e188dd8a09a8c730d501fc487c4ab99c6e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/jetbrains-mono-OFL-1.1.txt"
+        },
+        {
+          "file": "jetbrains-mono-latin-wght-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 42964,
+          "sha256": "a8afa085e9ca5e53434e2ee918ba6b65c7dd4dda56509976b36591478c99d62e",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/jetbrains-mono-OFL-1.1.txt"
+        },
+        {
+          "file": "jetbrains-mono-latin-ext-wght-italic.woff2",
+          "subset": "latin-ext",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 16520,
+          "sha256": "60652c78382d7e5021ce4c3ed8985fc41d8f3d1b1a3bedcec2a44ed8979fe5eb",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/jetbrains-mono-OFL-1.1.txt"
+        }
+      ]
+    },
+    {
+      "id": "opendyslexic",
+      "family": "OpenDyslexic",
+      "category": "dyslexia",
+      "sourcePackage": "@fontsource/opendyslexic@5.3.1",
+      "license": "OFL-1.1",
+      "licenseFile": "licenses/fonts/opendyslexic-OFL-1.1.txt",
+      "variable": false,
+      "totalBytes": 463988,
+      "files": [
+        {
+          "file": "opendyslexic-latin-400-normal.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "normal",
+          "bytes": 115280,
+          "sha256": "f007004af3cda5d8076e57c943f8cc8d00a0da25988b1ae1048683d60e7cac1a",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
+        },
+        {
+          "file": "opendyslexic-latin-400-italic.woff2",
+          "subset": "latin",
+          "weight": 400,
+          "style": "italic",
+          "bytes": 112360,
+          "sha256": "eb6a1bacf7e7c87a08116af4cd00a82064fbe61647b9a0d4d70a339890268f88",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
+        },
+        {
+          "file": "opendyslexic-latin-700-normal.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "normal",
+          "bytes": 120356,
+          "sha256": "dd9fa9c7991113b0dddefe9506a30ad26b48e302b7a8fb91719a4726e8fde85b",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
+        },
+        {
+          "file": "opendyslexic-latin-700-italic.woff2",
+          "subset": "latin",
+          "weight": 700,
+          "style": "italic",
+          "bytes": 115992,
+          "sha256": "a20d82c2a1a0a6ab74796529aca31bfbae93e3e58f5a7360cba854dd98a15214",
+          "license": "OFL-1.1",
+          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
+        }
+      ]
+    }
+  ]
+}

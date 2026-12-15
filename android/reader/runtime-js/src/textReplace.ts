@@ -1,0 +1,369 @@
+export interface RuntimeGlossaryRule {
+  id: string;
+  originalTerm: string;
+  replacementTerm: string;
+  caseSensitive?: boolean;
+  wholeWord?: boolean;
+  enabled?: boolean;
+}
+
+export interface ReplacementSegment {
+  text: string;
+  ruleId: string | null;
+  originalText: string | null;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isWordChar(ch: string): boolean {
+  return Boolean(ch) && /[\p{L}\p{N}_]/u.test(ch);
+}
+
+export interface CompiledGlossaryEntry {
+  rule: RuntimeGlossaryRule;
+  wholeWord: boolean;
+  startsWord: boolean;
+  endsWord: boolean;
+  regex: RegExp;
+}
+
+export type CompiledGlossaryMatcher = CompiledGlossaryEntry[];
+
+export function compileGlossaryMatcher(rules: RuntimeGlossaryRule[]): CompiledGlossaryMatcher {
+  if (!Array.isArray(rules) || rules.length === 0) return [];
+  const active = rules
+    .map((r, index) => ({ rule: r, index }))
+    .filter(({ rule }) => Boolean(rule && rule.enabled !== false && rule.originalTerm && rule.originalTerm.length > 0))
+    .sort((a, b) => {
+      const lenDiff = b.rule.originalTerm.length - a.rule.originalTerm.length;
+      return lenDiff !== 0 ? lenDiff : a.index - b.index;
+    });
+
+  return active.map(({ rule }) => ({
+    rule,
+    wholeWord: rule.wholeWord !== false,
+    startsWord: isWordChar(rule.originalTerm[0]),
+    endsWord: isWordChar(rule.originalTerm[rule.originalTerm.length - 1]),
+    regex: new RegExp(escapeRegExp(rule.originalTerm), rule.caseSensitive ? 'g' : 'gi'),
+  }));
+}
+
+interface CachedRuleHit {
+  start: number; // -2 means exhausted for remainder of string
+  end: number;
+  matchedText: string;
+}
+
+export function splitTextWithCompiledGlossary(
+  text: string,
+  compiled: CompiledGlossaryMatcher
+): ReplacementSegment[] {
+  if (!text || compiled.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+
+  const hits: CachedRuleHit[] = new Array(compiled.length);
+  for (let i = 0; i < compiled.length; i++) {
+    hits[i] = { start: -1, end: -1, matchedText: '' };
+  }
+
+  const segments: ReplacementSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    let bestStart = -1;
+    let bestEnd = -1;
+    let bestRule: RuntimeGlossaryRule | null = null;
+    let bestMatchedText = '';
+
+    for (let i = 0; i < compiled.length; i++) {
+      const hit = hits[i];
+      if (hit.start === -2) continue;
+
+      const entry = compiled[i];
+      if (hit.start < cursor) {
+        entry.regex.lastIndex = cursor;
+        let match = entry.regex.exec(text);
+        let found = false;
+        while (match) {
+          const start = match.index;
+          const end = start + match[0].length;
+          if (entry.wholeWord) {
+            const prevOk = !entry.startsWord || start === 0 || !isWordChar(text[start - 1]);
+            const nextOk = !entry.endsWord || end >= text.length || !isWordChar(text[end]);
+            if (!prevOk || !nextOk) {
+              entry.regex.lastIndex = start + 1;
+              match = entry.regex.exec(text);
+              continue;
+            }
+          }
+          hit.start = start;
+          hit.end = end;
+          hit.matchedText = match[0];
+          found = true;
+          break;
+        }
+        if (!found) {
+          hit.start = -2;
+          continue;
+        }
+      }
+
+      if (
+        bestStart === -1 ||
+        hit.start < bestStart ||
+        (hit.start === bestStart && hit.end - hit.start > bestEnd - bestStart)
+      ) {
+        bestStart = hit.start;
+        bestEnd = hit.end;
+        bestRule = entry.rule;
+        bestMatchedText = hit.matchedText;
+      }
+    }
+
+    if (bestRule === null || bestStart === -1) {
+      if (cursor === 0) {
+        return [{ text, ruleId: null, originalText: null }];
+      }
+      segments.push({ text: text.slice(cursor), ruleId: null, originalText: null });
+      break;
+    }
+
+    if (bestStart > cursor) {
+      segments.push({ text: text.slice(cursor, bestStart), ruleId: null, originalText: null });
+    }
+    segments.push({
+      text: bestRule.replacementTerm ?? '',
+      ruleId: bestRule.id,
+      originalText: bestMatchedText,
+    });
+    cursor = Math.max(bestEnd, bestStart + 1);
+  }
+
+  return segments.length > 0 ? segments : [{ text, ruleId: null, originalText: null }];
+}
+
+/**
+ * Longest-match-first, global non-overlapping glossary replacement splitter.
+ * Respects `wholeWord` (default true) and `caseSensitive` (default false) per rule.
+ */
+export function splitTextWithGlossary(
+  text: string,
+  rules: RuntimeGlossaryRule[]
+): ReplacementSegment[] {
+  if (!text || !Array.isArray(rules) || rules.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+  const compiled = compileGlossaryMatcher(rules);
+  if (compiled.length === 0) {
+    return [{ text, ruleId: null, originalText: null }];
+  }
+  return splitTextWithCompiledGlossary(text, compiled);
+}
+
+export function applyGlossaryToPlainText(
+  text: string,
+  rules: RuntimeGlossaryRule[]
+): string {
+  return splitTextWithGlossary(text, rules)
+    .map((seg) => seg.text)
+    .join('');
+}
+
+export function computeEffectiveFontSizePx(
+  baseFontSizePx: number,
+  fontScale: number,
+  systemFontScale = 1.0,
+  measuredZoomScale = 1.0
+): number {
+  const safeBase = Math.max(10, Math.min(36, Number.isFinite(baseFontSizePx) ? baseFontSizePx : 18));
+  const safeScale = Math.max(0.7, Math.min(2.0, Number.isFinite(fontScale) ? fontScale : 1.0));
+  const safeSys = Math.max(0.75, Math.min(1.35, Number.isFinite(systemFontScale) ? systemFontScale : 1.0));
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(measuredZoomScale) ? measuredZoomScale : 1.0));
+  const sysCorrection = Math.abs(safeSys - safeZoom) > 0.03 ? safeSys / safeZoom : 1.0;
+  return Math.round(safeBase * safeScale * sysCorrection * 10) / 10;
+}
+
+export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean): string {
+  if (enabled) {
+    const tone = isDarkTheme ? '0 1px 2px rgba(0, 0, 0, 0.42)' : '0 1px 1px rgba(0, 0, 0, 0.08)';
+    return `#bf-reader-content { text-shadow: ${tone}; }`;
+  }
+  return '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }';
+}
+
+export function buildFontSmoothingCssRules(enabled: boolean): string {
+  if (enabled) {
+    return '-webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-kerning: normal;';
+  }
+  return '-webkit-font-smoothing: auto; text-rendering: optimizeSpeed; font-kerning: none;';
+}
+
+export function detectShadowInCssText(cssText: string): boolean {
+  if (!cssText) return false;
+  const regex = /text-shadow\s*:\s*([^;!}]+)/gi;
+  let match: RegExpExecArray | null = regex.exec(cssText);
+  while (match) {
+    const val = match[1].trim().toLowerCase();
+    if (val && val !== 'none' && val !== 'initial' && val !== 'inherit' && val !== 'unset') {
+      return true;
+    }
+    match = regex.exec(cssText);
+  }
+  return false;
+}
+
+export function normalizeDetectedAlign(rawAlign: string | null | undefined): string {
+  const clean = (rawAlign || '').trim().toLowerCase();
+  switch (clean) {
+    case 'justify':
+      return 'justify';
+    case 'center':
+      return 'center';
+    case 'right':
+    case 'end':
+      return 'right';
+    case 'left':
+    case 'start':
+      return 'left';
+    default:
+      return 'epub-default';
+  }
+}
+
+export interface EpubCssSampleInput {
+  chars: number;
+  fontSizePx: number;
+  fontWeight: number;
+  isItalic: boolean;
+  isUnderline: boolean;
+  lineHeightPx: number | null;
+  marginBottomPx: number;
+  letterSpacingPx: number;
+  textAlign: string;
+  hyphenAuto: boolean;
+}
+
+export interface InspectedEpubCssResult {
+  hasProse: boolean;
+  fontSizePx: number;
+  fontWeight: number;
+  fontItalic: boolean;
+  fontUnderline: boolean;
+  textShadow: boolean;
+  lineHeight: number;
+  paragraphSpacingEm: number;
+  letterSpacingEm: number;
+  textAlign: string;
+  hyphenation: boolean;
+}
+
+function weightedMedian(items: Array<{ value: number; weight: number }>): number {
+  if (items.length === 0) return 0;
+  const sorted = [...items].sort((a, b) => a.value - b.value);
+  const totalWeight = sorted.reduce((acc, it) => acc + Math.max(1, it.weight), 0);
+  let cumulative = 0;
+  for (const item of sorted) {
+    cumulative += Math.max(1, item.weight);
+    if (cumulative >= totalWeight / 2) return item.value;
+  }
+  return sorted[sorted.length - 1].value;
+}
+
+export function computeDominantEpubTypography(
+  samples: EpubCssSampleInput[],
+  zoomScale = 1.0,
+  hasCssShadow = false
+): InspectedEpubCssResult {
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(zoomScale) ? zoomScale : 1.0));
+  const totalChars = samples.reduce((sum, s) => sum + Math.max(0, s.chars), 0);
+  if (samples.length === 0 || totalChars < 40) {
+    return {
+      hasProse: false,
+      fontSizePx: 18,
+      fontWeight: 400,
+      fontItalic: false,
+      fontUnderline: false,
+      textShadow: hasCssShadow,
+      lineHeight: 1.7,
+      paragraphSpacingEm: 1.15,
+      letterSpacingEm: 0,
+      textAlign: 'epub-default',
+      hyphenation: false,
+    };
+  }
+
+  const sizeEntries = samples
+    .filter((s) => Number.isFinite(s.fontSizePx) && s.fontSizePx > 0)
+    .map((s) => ({ value: s.fontSizePx / safeZoom, weight: Math.max(1, s.chars) }));
+  const rawSize = sizeEntries.length > 0 ? weightedMedian(sizeEntries) : 18;
+  const fontSizePx = Math.max(10, Math.min(36, Math.round(rawSize)));
+
+  const weightEntries = samples
+    .filter((s) => Number.isFinite(s.fontWeight) && s.fontWeight > 0)
+    .map((s) => ({ value: s.fontWeight, weight: Math.max(1, s.chars) }));
+  const rawWeight = weightEntries.length > 0 ? weightedMedian(weightEntries) : 400;
+  const fontWeight = Math.max(300, Math.min(800, Math.round(rawWeight / 100) * 100));
+
+  let italicChars = 0;
+  let underlineChars = 0;
+  let hyphenChars = 0;
+  const alignWeights: Record<string, number> = {};
+  const lhEntries: Array<{ value: number; weight: number }> = [];
+  const gapEntries: Array<{ value: number; weight: number }> = [];
+  const lsEntries: Array<{ value: number; weight: number }> = [];
+
+  for (const s of samples) {
+    const w = Math.max(1, s.chars);
+    if (s.isItalic) italicChars += w;
+    if (s.isUnderline) underlineChars += w;
+    if (s.hyphenAuto) hyphenChars += w;
+    const alignKey = normalizeDetectedAlign(s.textAlign);
+    alignWeights[alignKey] = (alignWeights[alignKey] ?? 0) + w;
+
+    const unitPx = Math.max(8, s.fontSizePx);
+    if (s.lineHeightPx !== null && Number.isFinite(s.lineHeightPx) && s.lineHeightPx > 0) {
+      lhEntries.push({ value: s.lineHeightPx / unitPx, weight: w });
+    } else {
+      lhEntries.push({ value: 1.5, weight: w });
+    }
+    if (Number.isFinite(s.marginBottomPx) && s.marginBottomPx >= 0) {
+      gapEntries.push({ value: s.marginBottomPx / unitPx, weight: w });
+    }
+    if (Number.isFinite(s.letterSpacingPx)) {
+      lsEntries.push({ value: s.letterSpacingPx / unitPx, weight: w });
+    }
+  }
+
+  const rawLh = lhEntries.length > 0 ? weightedMedian(lhEntries) : 1.7;
+  const lineHeight = Math.max(1.1, Math.min(2.6, Math.round(rawLh * 20) / 20));
+  const rawGap = gapEntries.length > 0 ? weightedMedian(gapEntries) : 1.15;
+  const paragraphSpacingEm = Math.max(0, Math.min(2.2, Math.round(rawGap * 20) / 20));
+  const rawLs = lsEntries.length > 0 ? weightedMedian(lsEntries) : 0;
+  const letterSpacingEm = Math.max(-0.04, Math.min(0.24, Math.round(rawLs * 100) / 100));
+
+  let bestAlign = 'epub-default';
+  let bestAlignW = 0;
+  for (const [k, v] of Object.entries(alignWeights)) {
+    if (v > bestAlignW) {
+      bestAlign = k;
+      bestAlignW = v;
+    }
+  }
+
+  return {
+    hasProse: true,
+    fontSizePx,
+    fontWeight,
+    fontItalic: italicChars > totalChars * 0.6,
+    fontUnderline: underlineChars > totalChars * 0.6,
+    textShadow: hasCssShadow,
+    lineHeight,
+    paragraphSpacingEm,
+    letterSpacingEm,
+    textAlign: bestAlign,
+    hyphenation: hyphenChars > totalChars * 0.5,
+  };
+}

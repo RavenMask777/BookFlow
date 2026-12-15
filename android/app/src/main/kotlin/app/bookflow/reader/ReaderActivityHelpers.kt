@@ -1,0 +1,177 @@
+package app.bookflow.reader
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import app.bookflow.core.common.FrameLatencySnapshot
+import app.bookflow.core.model.ReaderSettings
+import app.bookflow.reader.data.parseHexColorInt
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+private val FILENAME_SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
+
+internal fun readDeviceBatteryPercent(context: Context): Int =
+    runCatching {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
+    }.getOrDefault(100)
+
+internal fun queryUriDisplayName(context: Context, uri: Uri, fallback: String): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
+}
+
+internal fun saveImageBytesToMediaStoreOrPrivate(
+    context: Context,
+    fileName: String,
+    mimeType: String,
+    bytes: ByteArray
+): String {
+    val cleanName = fileName.replace(FILENAME_SANITIZE_REGEX, "_").ifBlank { "bookflow_image.png" }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val cv = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, cleanName)
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BookFlow")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+        if (uri != null) {
+            context.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            context.contentResolver.update(uri, cv, null, null)
+            return "Pictures/BookFlow/$cleanName"
+        }
+    }
+    val outDir = File(context.filesDir, "saved_media").apply { mkdirs() }
+    val target = File(outDir, cleanName)
+    FileOutputStream(target).use { it.write(bytes) }
+    return target.absolutePath
+}
+
+internal fun renderQuoteCardPngBytes(
+    quote: String,
+    bookTitle: String,
+    author: String,
+    chapterTitle: String,
+    bgHex: String,
+    textHex: String,
+    accentHex: String
+): ByteArray {
+    val width = 1080
+    val height = 1350
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    try {
+        val canvas = Canvas(bitmap)
+        val bgColor = parseHexColorInt(bgHex, 0xFF10141E.toInt())
+        val fgColor = parseHexColorInt(textHex, 0xFFE2E8F0.toInt())
+        val accColor = parseHexColorInt(accentHex, 0xFF38BDF8.toInt())
+
+        canvas.drawColor(bgColor)
+
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accColor
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(88f, 110f, 180f, 120f, 5f, 5f, accentPaint)
+
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fgColor
+            textSize = 44f
+        }
+        val bodyWidth = width - 176
+        val displayQuote = "\"${quote.trim().take(520)}\""
+        val quoteLayout = StaticLayout.Builder.obtain(displayQuote, 0, displayQuote.length, quotePaint, bodyWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(14f, 1.15f)
+            .build()
+
+        canvas.save()
+        canvas.translate(88f, 180f)
+        quoteLayout.draw(canvas)
+        canvas.restore()
+
+        val divY = (height - 230f).coerceAtLeast(220f + quoteLayout.height + 40f)
+        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = (accColor and 0x00FFFFFF) or 0x55000000
+            strokeWidth = 2f
+        }
+        canvas.drawLine(88f, divY, (width - 88f), divY, divPaint)
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accColor
+            textSize = 34f
+            isFakeBoldText = true
+        }
+        canvas.drawText(bookTitle.take(42), 88f, divY + 58f, titlePaint)
+
+        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = (fgColor and 0x00FFFFFF) or 0xAA000000.toInt()
+            textSize = 27f
+        }
+        canvas.drawText("$author · $chapterTitle".take(54), 88f, divY + 104f, metaPaint)
+
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 96, out)
+        return out.toByteArray()
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+internal fun buildBenchmarkReportJson(
+    snap: FrameLatencySnapshot,
+    turnPercentiles: Triple<Double, Double, Double>,
+    settings: ReaderSettings,
+    webViewVersion: String,
+    bookTitle: String
+): String {
+    val obj = JSONObject()
+    obj.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
+    obj.put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    obj.put("webView", webViewVersion)
+    obj.put("refreshRateHz", snap.activeRefreshRateHz)
+    obj.put("paginationMode", settings.paginationMode.wireName)
+    obj.put("transitionMode", settings.transitionMode.name)
+    obj.put("fontId", settings.fontId)
+    obj.put("fontSizePx", settings.fontSizePx)
+    obj.put("book", bookTitle)
+    obj.put("frameSamples", snap.sampleCount)
+    obj.put("frameP50Ms", snap.p50FrameMs)
+    obj.put("frameP90Ms", snap.p90FrameMs)
+    obj.put("frameP99Ms", snap.p99FrameMs)
+    obj.put("frameMaxMs", snap.maxFrameMs)
+    obj.put("jankOver16Ms", snap.jankFramesOver16Ms)
+    obj.put("jankOverActiveBudget", snap.jankFramesOverFrameBudget)
+    obj.put("pageTurnP50Ms", turnPercentiles.first)
+    obj.put("pageTurnP90Ms", turnPercentiles.second)
+    obj.put("pageTurnP99Ms", turnPercentiles.third)
+    obj.put("lastMeasureMs", snap.lastMeasureMs)
+    obj.put("blockedRemoteRequests", snap.blockedRemoteCount)
+    return obj.toString(2)
+}
