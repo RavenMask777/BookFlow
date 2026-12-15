@@ -714,7 +714,7 @@ class UiAndLibraryModelTest {
             // Verify redundant identical save skips disk rewrite, while external rewrite + load restores state
             val stablePrefs = AppReaderPrefs(fontSizePx = 21, themePresetId = "warm-sepia")
             repo.savePrefs(stablePrefs)
-            val prefsFile = File(tempDir, "reader_prefs.json")
+            val prefsFile = File(tempDir, "reader_prefs_v2.json")
             assertTrue(prefsFile.isFile)
             val snapshotJson = prefsFile.readText()
             // Overwrite externally with different value; duplicate in-memory save is intentionally skipped,
