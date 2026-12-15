@@ -1,6 +1,6 @@
 {
   "name": "BookFlow",
-  "description": "Minimalist offline-first EPUB reader PWA with gesture navigation, pull-to-load chapters, custom selection annotations, term replacement glossaries, and EPUB image gallery.",
+  "description": "Offline-first native Kotlin and Jetpack Compose EPUB reader for Android with 11 bundled fonts, custom page-turn animations, selection annotations, and zero network permissions.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

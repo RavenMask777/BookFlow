@@ -35,7 +35,7 @@ jobs:
         run: bun run lint
 
       - name: Run unit tests
-        run: bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
+        run: bun x tsx --test android/reader/runtime-js/src/*.test.ts
 
       - name: Resolve GitHub Pages base path
         id: pages-base
@@ -47,7 +47,7 @@ jobs:
             echo "base_path=/${REPO_NAME}/" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build production PWA bundle
+      - name: Build production GitHub Pages site
         env:
           VITE_BASE_PATH: ${{ steps.pages-base.outputs.base_path }}
         run: |

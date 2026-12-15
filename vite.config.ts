@@ -1,6 +1,5 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
@@ -25,13 +24,17 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'screenshots/library-dark.png',
+          'screenshots/library-light.png',
+          'screenshots/reader-view.png',
+          'screenshots/visual-options.png',
         ],
         manifest: {
           id: basePath,
-          name: 'BookFlow — Offline EPUB Reader',
+          name: 'BookFlow — Native Offline EPUB Reader',
           short_name: 'BookFlow',
           description:
-            'Minimalist offline-first EPUB reader with gesture navigation, pull-to-load chapters, custom annotations, term replacement, and image gallery.',
+            'Offline-first native Kotlin and Jetpack Compose EPUB reader for Android with 11 bundled fonts, custom page-turn animations, selection annotations, and zero network permissions.',
           theme_color: '#0b0c10',
           background_color: '#0b0c10',
           display: 'standalone',
@@ -63,63 +66,11 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
           globIgnores: ['assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          runtimeCaching: [
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 64,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 200,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-          ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so sample book covers & illustrations resolve
-      // in production builds, while stripping large workspace attachment media from dist/.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(ROOT_DIR, 'dist');
-          const distAttachments = path.resolve(distDir, 'assets/aistudio');
-          if (fs.existsSync(distAttachments)) {
-            fs.rmSync(distAttachments, { recursive: true, force: true });
-          }
-          const srcAssets = path.resolve(ROOT_DIR, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
-          }
-        },
-      },
     ],
     build: {
       rollupOptions: {
@@ -127,9 +78,6 @@ export default defineConfig(() => {
           manualChunks(id) {
             if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
               return 'vendor-react';
-            }
-            if (id.includes('node_modules/jszip/')) {
-              return 'vendor-epub';
             }
             if (id.includes('node_modules/lucide-react/')) {
               return 'vendor-icons';

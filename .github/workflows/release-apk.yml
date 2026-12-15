@@ -3,11 +3,11 @@ name: Build & Release Android APK
 on:
   push:
     tags:
-      - 'v1.*'
+      - 'v*'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g., v1.6.0). Defaults to v<package.json version>.'
+        description: 'Release tag (e.g., v2.0.0). Defaults to v<package.json version>.'
         required: false
         default: ''
 
@@ -60,13 +60,13 @@ jobs:
 
           VERSION_NAME="${TAG#v}"
           VERSION_CODE=$(node -e '
-            const raw = (process.argv[1] || "1.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "1.0.0";
+            const raw = (process.argv[1] || "2.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "2.0.0";
             const parts = raw.split(".").map((p) => Math.max(0, parseInt(p, 10) || 0));
             console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
           ' "$VERSION_NAME")
 
           if [[ "$SHOULD_RELEASE" == "true" ]]; then
-            PREV_TAG=$(gh release list --limit 20 --json tagName --jq '[.[] | .tagName | select(startswith("v") and . != "'"$TAG"'")] | .[0] // ""' 2>/dev/null || true)
+            PREV_TAG=$(gh release list --limit 25 --json tagName,isPrerelease --jq '[.[] | select((.isPrerelease | not) and (.tagName | startswith("v")) and .tagName != "'"$TAG"'")] | .[0].tagName // ""' 2>/dev/null || true)
             if [[ -n "$PREV_TAG" ]]; then
               PREV_CODE=$(node -e '
                 const raw = (process.argv[1] || "1.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "1.0.0";
@@ -74,7 +74,7 @@ jobs:
                 console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
               ' "$PREV_TAG")
               if (( VERSION_CODE <= PREV_CODE )); then
-                echo "::error title=Non-Monotonic versionCode::Target ${TAG} computes versionCode=${VERSION_CODE}, which is not higher than previous release ${PREV_TAG} (versionCode=${PREV_CODE}). Bump package.json version before releasing."
+                echo "::error title=Non-Monotonic versionCode::Target ${TAG} computes versionCode=${VERSION_CODE}, which is not higher than previous public release ${PREV_TAG} (versionCode=${PREV_CODE}). Bump package.json version before releasing."
                 exit 1
               fi
             fi
@@ -101,18 +101,11 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Install project dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck & run unit tests
+      - name: Install JS tooling, verify & build reader runtime
         run: |
-          bun run lint
-          bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
-
-      - name: Build offline web bundle
-        env:
-          VITE_BASE_PATH: /
-        run: bun run build
+          bun install --frozen-lockfile
+          bun x tsx --test android/reader/runtime-js/src/*.test.ts
+          node android/reader/runtime-js/build.mjs
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -123,19 +116,10 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Capacitor CLI & Android platform
-        run: bun add @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem @capacitor/share
-
-      - name: Initialize Android project & sync web bundle
-        run: |
-          npx cap add android
-          npx cap sync android
-
-      - name: Configure BookFlow Android project, versioning & permanent signing
-        env:
-          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
-          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
-        run: bun x tsx scripts/configure-android-project.ts
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
 
       - name: Prepare & validate permanent release signing keystore
         id: signing-prep
@@ -169,10 +153,12 @@ jobs:
           echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${KEYSTORE_SHA256}" >> "$GITHUB_OUTPUT"
 
-      - name: Build signed release Android APK
+      - name: Run Kotlin unit tests & build signed release Android APK
         id: gradle-build
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          BOOKFLOW_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BOOKFLOW_VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
           ANDROID_KEYSTORE_PATH: ${{ steps.signing-prep.outputs.keystore_path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -180,26 +166,25 @@ jobs:
         run: |
           set -euo pipefail
           set +x
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-          if [[ -f app/build/outputs/apk/release/app-release-unsigned.apk ]]; then
+          gradle -p android testDebugUnitTest assembleRelease --no-daemon --stacktrace --console=plain
+          RELEASE_DIR="android/app/build/outputs/apk/release"
+          if [[ -f "${RELEASE_DIR}/app-release-unsigned.apk" ]]; then
             echo "::error title=Unsigned Release APK Detected::Build emitted app-release-unsigned.apk instead of a signed release APK."
             exit 1
           fi
-          if [[ ! -f app/build/outputs/apk/release/app-release.apk ]]; then
-            echo "::error title=Missing Release APK::Expected app/build/outputs/apk/release/app-release.apk was not created."
+          if [[ ! -f "${RELEASE_DIR}/app-release.apk" ]]; then
+            echo "::error title=Missing Release APK::Expected ${RELEASE_DIR}/app-release.apk was not created."
             exit 1
           fi
           shopt -s nullglob
-          RELEASE_APKS=(app/build/outputs/apk/release/*.apk)
+          RELEASE_APKS=("${RELEASE_DIR}"/*.apk)
           if [[ "${#RELEASE_APKS[@]}" -ne 1 ]]; then
-            echo "::error title=Unexpected APK Count::Expected exactly 1 universal release APK in app/build/outputs/apk/release, found ${#RELEASE_APKS[@]}: ${RELEASE_APKS[*]}"
+            echo "::error title=Unexpected APK Count::Expected exactly 1 universal release APK in ${RELEASE_DIR}, found ${#RELEASE_APKS[@]}: ${RELEASE_APKS[*]}"
             exit 1
           fi
-          cp app/build/outputs/apk/release/app-release.apk "../BookFlow-${TAG}-universal.apk"
+          cp "${RELEASE_DIR}/app-release.apk" "BookFlow-${TAG}-universal.apk"
 
-      - name: Verify signed universal APK certificate, identity, ABI packaging & reader-only manifest
+      - name: Verify signed universal APK certificate, identity, ABI packaging & offline manifest
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           EXPECTED_VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
@@ -254,8 +239,8 @@ jobs:
             exit 1
           fi
 
-          if printf '%s\n' "$BADGING_ALL" | grep -qE 'FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK'; then
-            echo "::error title=Obsolete Permission Detected::Found removed TTS/media permissions in APK manifest."
+          if printf '%s\n' "$BADGING_ALL" | grep -qE "name='android\.permission\.(INTERNET|FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK)'"; then
+            echo "::error title=Forbidden Permission Detected::Found network or background permission in offline APK manifest."
             exit 1
           fi
           if "$AAPT2" dump xmltree "$APK_FILE" --file AndroidManifest.xml | grep -qiE 'BookFlowTts|android\.appwidget\.provider'; then
@@ -270,9 +255,10 @@ jobs:
             printf 'Packaged native libraries:\n%s\n' "$NATIVE_LIBS"
           fi
 
+          WOFF2_BYTES=$(unzip -l "$APK_FILE" | awk '$4 ~ /\.woff2$/ { sum += $1 } END { print sum + 0 }')
           APK_BYTES=$(stat -c '%s' "$APK_FILE")
           APK_FILE_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
-          echo "Verified artifact ${APK_FILE}: ${APK_BYTES} bytes, SHA-256 ${APK_FILE_SHA256}"
+          echo "Verified artifact ${APK_FILE}: ${APK_BYTES} bytes, WOFF2 ${WOFF2_BYTES} bytes, SHA-256 ${APK_FILE_SHA256}"
 
       - name: Clean up temporary keystore from runner
         if: always()
@@ -299,6 +285,8 @@ jobs:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: BookFlow ${{ needs.prepare.outputs.tag }}
+          prerelease: false
+          make_latest: true
           body_path: RELEASE_NOTES.md
           generate_release_notes: true
           files: BookFlow-${{ needs.prepare.outputs.tag }}-universal.apk

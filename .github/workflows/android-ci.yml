@@ -1,0 +1,100 @@
+name: Android CI & Runtime Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-ci.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install JS build tooling & verify TS reader runtime
+        run: |
+          bun install --frozen-lockfile
+          bun x tsx --test android/reader/runtime-js/src/*.test.ts
+          node android/reader/runtime-js/build.mjs
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run Kotlin unit tests and build debug APK
+        run: gradle -p android testDebugUnitTest assembleDebug --no-daemon --stacktrace --console=plain
+
+      - name: Verify debug APK version, bundled fonts & strict offline manifest
+        run: |
+          set -euo pipefail
+          APK_IN="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [[ ! -f "$APK_IN" ]]; then
+            APK_IN=$(find android/app/build/outputs/apk/debug -name '*.apk' | head -n 1 || true)
+          fi
+          if [[ -z "$APK_IN" || ! -f "$APK_IN" ]]; then
+            echo "::error::Could not locate built debug APK under android/app/build/outputs/apk/debug."
+            exit 1
+          fi
+
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
+          if [[ -z "$AAPT2" || ! -x "$AAPT2" ]]; then
+            echo "::error::Could not locate aapt2 inside $ANDROID_HOME/build-tools."
+            exit 1
+          fi
+          BADGING=$("$AAPT2" dump badging "$APK_IN")
+          printf '%s\n' "$BADGING" | grep -E '^(package|sdkVersion|targetSdkVersion|application-label):' || true
+
+          if [[ "$BADGING" != *"name='app.bookflow.reader.debug'"* ]]; then
+            echo "::error::Expected debug applicationId app.bookflow.reader.debug."
+            exit 1
+          fi
+          if printf '%s\n' "$BADGING" | grep -qE "name='android\.permission\.(INTERNET|FOREGROUND_SERVICE|POST_NOTIFICATIONS|READ_PHONE_STATE|WAKE_LOCK)'"; then
+            echo "::error::Unexpected network or background permission detected in debug APK."
+            exit 1
+          fi
+
+          WOFF2_BYTES=$(unzip -l "$APK_IN" | awk '$4 ~ /\.woff2$/ { sum += $1 } END { print sum + 0 }')
+          APK_BYTES=$(stat -c '%s' "$APK_IN")
+          APK_MIB=$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          WOFF2_MIB=$(awk -v b="$WOFF2_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          echo "Verified Debug APK: ${APK_BYTES} bytes (${APK_MIB} MiB), WOFF2 payload: ${WOFF2_BYTES} bytes (${WOFF2_MIB} MiB)"
+
+      - name: Upload Debug CI APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: BookFlow-debug-ci-apk
+          path: android/app/build/outputs/apk/debug/*.apk

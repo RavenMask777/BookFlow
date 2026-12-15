@@ -1,19 +1,19 @@
 # Phase 1 Device Verification Protocol — Xiaomi Redmi Note 10T 5G
 
 - **Primary Device:** Xiaomi Redmi Note 10T 5G (Android 13, 60 Hz & 90 Hz display modes).
-- **Variant:** Side-by-side `.beta` APK (`app.bookflow.reader.beta`, debug-signed).
-- **Always record:** Active display refresh rate (`60 Hz` or `90 Hz`), WebView provider/version (shown in prototype Benchmark JSON), corpus book, pagination mode, and transition mode.
+- **Variant:** Side-by-side `.debug` APK (`app.bookflow.reader.debug`) or signed release (`app.bookflow.reader`).
+- **Always record:** Active display refresh rate (`60 Hz` or `90 Hz`), WebView provider/version (shown in Benchmark JSON), corpus book, pagination mode, and transition mode.
 
-## 1. Automated Prototype Benchmark Capture
+## 1. Automated Benchmark Capture
 
-1. Install `BookFlow-2.0-prototype-beta.apk` (built by `.github/workflows/build-beta-prototype.yml`).
+1. Install the debug or release APK built from `android/` (via `.github/workflows/android-ci.yml` or `.github/workflows/release-apk.yml`).
 2. Open Corpus II (`02-stress-long-chapter.epub`) or a real large `.epub` via **Open EPUB (SAF)**.
 3. Set Redmi Note 10T 5G display refresh rate to **60 Hz** in Android Display Settings.
 4. For each mode (`Proto A · Native Scroll`, `Proto A · JS Scroll`, `Proto B · Controlled`):
-   - Open Prototype Controls → **Run 25-Turn Bench**
-   - Open Prototype Controls → **Copy Bench JSON**
+   - Open Controls → **Run 25-Turn Bench**
+   - Open Controls → **Copy Bench JSON**
 5. Switch display refresh rate to **90 Hz** and repeat step 4.
-6. Run `adb shell dumpsys gfxinfo app.bookflow.reader.beta reset` before a manual 20-turn tap/swipe pass, then capture `adb shell dumpsys gfxinfo app.bookflow.reader.beta framestats`.
+6. Run `adb shell dumpsys gfxinfo app.bookflow.reader reset` before a manual 20-turn tap/swipe pass, then capture `adb shell dumpsys gfxinfo app.bookflow.reader framestats`.
 
 ## 2. D-Pad & Hardware Key Emulation (No Physical Hardware)
 

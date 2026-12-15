@@ -2,6 +2,24 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.0]
+
+### Changed & Migrated (Major Native Rewrite — Successor to v1.6.0)
+- **Promoted BookFlow 2.0 to Primary Public Release Channel** (`android/`, `package.json`, `.github/workflows/release-apk.yml`, `.github/workflows/android-ci.yml`):
+  - Promoted the native Kotlin + Jetpack Compose implementation (`android-v2/` -> `android/`) as BookFlow's main codebase (`app.bookflow.reader`, `versionName = "2.0.0"`, `versionCode = 20000`).
+  - Retired the beta prototype pre-release workflow (`build-beta-prototype.yml`) and switched `Build & Release Android APK` (`release-apk.yml`) to build, R8-minify, sign with the permanent release keystore, verify via `apksigner` + `aapt2`, and publish universal v2.x APKs on the public GitHub Releases channel.
+  - Archived the legacy v1.0.0–v1.6.0 React + Capacitor Android codebase into `old-bookflow/` and updated GitHub Pages (`src/`, `deploy-pages.yml`) to showcase BookFlow 2.0.
+
+### Added
+- **Native Multi-Module Kotlin/Compose Engine** (`android/`):
+  - `:core:common`, `:core:model`, `:core:epub` (streaming EPUB parser, archive path guard, font deobfuscation, precompiled term search & modified EPUB export).
+  - `:reader:style`, `:reader:webview`, `:reader:runtime-js`, `:reader:controller` (11 bundled OFL-1.1 WOFF2 fonts, virtual-origin CSP sandbox, Canvas 3D Curl / Slide / Cover / Shift / Fade transitions, 9-zone tap grid, edge gestures).
+  - `:migration` (`LegacyBookFlowMigrator`): read-only IndexedDB streaming migration from v1.6.0 (`https://localhost` `bookflow_offline_db`) preserving imported books, progress, bookmarks, annotations, glossaries, custom fonts, and settings on in-place upgrades.
+
+### Optimized & Hardened
+- **Memory, IO & Rendering Optimization** (`LibraryRepository.kt`, `BookFlowBitmapCache.kt`, `PageTransitionCoordinator.kt`, `readerRuntime.ts`, `proguard-rules.pro`):
+  - Per-file locks, unchanged-write skipping, off-main-thread startup hydration, memoized custom font Base64 CSS, bounded LRU sampled bitmap cache with `onTrimMemory`, single-pass annotation/glossary DOM updates, and release R8/resource shrinking.
+
 ## [1.6.0]
 
 ### Fixed

@@ -2,16 +2,16 @@
 
 <img src="public/pwa-512x512.png" width="116" alt="BookFlow minimalist origami boat line-art icon" />
 
-# BookFlow
+# BookFlow 2.0
 
-**Offline-first EPUB reader for Android & the Web — built for crisp typography, fluid page turns, and total visual control.**
+**Native offline-first EPUB reader for Android — rewritten in Kotlin & Jetpack Compose as the major successor to v1.6.0, with zero network permissions and automatic in-place library migration.**
 
-[![Version](https://img.shields.io/badge/version-v1.6.0-0ea5e9?style=flat-square)](#download--install-android-apk)
-[![Platform](https://img.shields.io/badge/platform-Android%20APK%20%7C%20PWA-14b8a6?style=flat-square)](#download--install-android-apk)
-[![Stack](https://img.shields.io/badge/built%20with-React%2019%20%C2%B7%20TypeScript%20%C2%B7%20Capacitor%20Android%20(Java%20%2B%20Gradle)-6366f1?style=flat-square)](#local-development)
-[![Storage](https://img.shields.io/badge/privacy-100%25%20Local%20IndexedDB-334155?style=flat-square)](#standout-features)
+[![Version](https://img.shields.io/badge/version-v2.0.0-0ea5e9?style=flat-square)](#download--install-android-apk)
+[![Platform](https://img.shields.io/badge/platform-Android%208.0%2B%20APK-14b8a6?style=flat-square)](#download--install-android-apk)
+[![Stack](https://img.shields.io/badge/built%20with-Kotlin%20%C2%B7%20Jetpack%20Compose%20%C2%B7%20WebView%20Sandbox-6366f1?style=flat-square)](#architecture--local-development)
+[![Storage](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#standout-features)
 
-[Screenshots](#screenshots) · [Standout Features](#standout-features) · [Download & Update APK](#download--install-android-apk) · [Typography & Controls](#typography--control-highlights) · [Local Development](#local-development) · [Troubleshooting](#troubleshooting)
+[Project Website](https://ravenmask777.github.io/BookFlow/) · [Screenshots](#screenshots) · [What's New in 2.0](#standout-features) · [Download & Upgrade from v1.6.0](#download--install-android-apk) · [Architecture & Build](#architecture--local-development) · [Legacy v1.x Archive](old-bookflow/README.md)
 
 </div>
 
@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-> Captures from **BookFlow**, featuring the minimalist origami-boat line-art mark that adapts dynamically to every light, dark, and custom Material You palette (currently at **v1.6.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
+> Captures from **BookFlow** (`app.bookflow.reader`), featuring the adaptive origami-boat emblem and native reading surfaces (currently at **v2.0.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
 
 <table>
   <tr>
@@ -36,12 +36,12 @@
     <td align="center" width="25%">
       <img src="docs/screenshots/reader-view.png" alt="BookFlow Immersive EPUB Reader View" width="210" />
       <br />
-      <sub><strong>Immersive Reader</strong><br />Balanced 26px/36px margins &amp; customizable mini status bar</sub>
+      <sub><strong>Immersive Reader</strong><br />Zero-clutter typography &amp; customizable bottom status bar</sub>
     </td>
     <td align="center" width="25%">
       <img src="docs/screenshots/visual-options.png" alt="BookFlow Visual Options Bottom Sheet" width="210" />
       <br />
-      <sub><strong>Visual Typography Studio</strong><br />Scroll wheel, Font Weight &amp; Scale, Bold &amp; Spacing cards</sub>
+      <sub><strong>Visual Typography Studio</strong><br />EPUB CSS alignment, bundled fonts, weight &amp; smoothing controls</sub>
     </td>
   </tr>
 </table>
@@ -50,147 +50,94 @@
 
 ## Standout Features
 
-### Fluid EPUB Reading & Resume
-- **Resilient EPUB Parsing & Rendering**: Handles standard EPUB 2/3 archives, XML namespace prefixes (`<opf:...>`, `<xhtml:...>`), self-closing XHTML `<script/>` tags, backslash archive paths, scoped publisher CSS & `@font-face` fonts, CSS trap neutralization, and inline theme color adaptation.
-- **Instant Resume on Launch**: Automatically reopens your most recently read EPUB directly at its saved chapter and vertical scroll or paged page position (with **Back to library** and `?view=library` when you want the shelf).
-- **Two Reading Modes**: Switch seamlessly between **Paged** mode (with finger-following **3D Page Curl**, Slide, Cover, Shift, Fade, or Instant transitions) and **Vertical Scroll** mode with circular pull-to-load next/previous chapters.
-- **Immersive Full-Screen Reading**: Edge-to-edge Android Capacitor `SystemBars` integration and clean auto-hiding top/bottom reader chrome with an interactive chapter scrubber.
-- **Multi-Column Wide View**: Optional two-column book layout on tablets and desktop viewports.
+### Native Kotlin & Jetpack Compose Architecture (v2.0.0)
+- **Complete Rewrite from Capacitor to Native Android**: Replaced the v1.6.0 WebView wrapper (`old-bookflow/`) with a modular Kotlin + Jetpack Compose shell (`android/`), streaming ZIP/OPF EPUB parser (`:core:epub`), and isolated virtual-origin document sandbox (`https://reader.bookflow.invalid/`).
+- **Zero Network & Background Permissions**: Clean `AndroidManifest.xml` with zero `INTERNET`, background service, notification, or telemetry permissions—verified automatically on every release build via `aapt2`.
+- **Automatic Read-Only Migration from v1.6.0**: Upgrading in-place from `v1.6.0` (`app.bookflow.reader`) automatically detects legacy `bookflow_offline_db` IndexedDB storage (`android/migration`), reconstructs EPUB 3.0 archives, and imports books, reading positions, bookmarks, highlights/notes, glossary rules, and typography preferences without modifying or deleting legacy data.
+
+### Fluid EPUB Reading & Page Transitions
+- **Hardware-Smooth Page Turns**: Supports **Paged** mode with native Canvas-rendered **3D Curl**, Slide, Cover, Shift, Fade, and Instant transitions, plus **Vertical Scroll** mode with circular pull-to-load chapter boundaries.
+- **Instant Resume on Launch**: Automatically reopens your most recently read EPUB directly at its saved chapter and exact durable anchor/page position.
+- **9-Zone Tap Grid & Edge Gestures**: Configurable tap zones for Paged and Vertical modes, left-edge brightness and right-edge font-size gestures, auto-scroll, and hardware volume/page key turns.
 
 ### Precision Typography Studio
-- **27 Curated Reading Fonts & Live Preview**: Browse categorized **Sans-serif** (`12`, with **Helvetica** as the automatic default for EPUBs without embedded font files), **Serif** (`10`), and **Rounded** (`5`) typefaces rendered with real font previews and a shared comparison paragraph.
-- **Interactive Font Size Wheel**: Scrollable drum-wheel size selector (`10px–36px`) paired with live split-screen text preview.
-- **Dedicated Font Weight & Scale Card**: Fine-tune stroke thickness (`300 Light` to `800 Extra Bold`) and scale (`70%–200%`), synced cleanly with one-tap **Bold**, **Italic**, **Underline**, **Shadow**, **Hyphenation**, and **Justified** formatting toggles.
-- **Independent Spacing & Margins**: Separate control cards for line height, paragraph spacing, letter spacing, and per-edge margins (defaulting to balanced `26px` left/right and `36px` top/bottom).
-- **Custom Fonts & Original Reset**: Import `.ttf`, `.otf`, `.woff`, or `.woff2` font files (validated locally), browse device/publisher fonts, or restore **EPUB Original Default** formatting in one tap without losing your color theme.
+- **11 Bundled OFL-1.1 WOFF2 Fonts + Custom Font Imports**: Ships crisp offline-first serif, sans-serif, and monospace WOFF2 families directly inside the APK alongside `.ttf`/`.otf`/`.woff`/`.woff2` user font imports and publisher font detection.
+- **EPUB-Aware Style Controls**: Inspects each EPUB's CSS defaults so toggles (font size, weight, scale, bold, italic, underline, text shadow, smooth font anti-aliasing, hyphenation, justification, margins, and spacing) align accurately with book styling.
+- **7 Reader Themes & Material You UI Customization**: Adaptive dark and light UI themes, 8 customizable UI color tokens, paper/cosmic background textures, bluelight filter, screen dimmer, and dark-mode illustration inversion.
 
-### Adaptive Themes & Eye Care
-- **Material You UI Theming**: Pick from **3 UI geometries** (`Material You`, `Tonal M3`, `Crisp Compact`), **8 curated Dark & Light presets**, or customize **8 individual UI color tokens** with an HSV/RGB color wheel.
-- **Theme-Adaptive Identity**: The origami paper boat line-art emblem (`AppLogoMark` and `icon.svg`) inherits active theme colors across dark, light, and custom color schemes.
-- **Reader Canvas & Image Magic**: Choose from **7 reader themes**, custom reading paper textures, background opacity/blur controls, automatic dark-mode illustration inversion, transparent text-image background processing, **Bluelight Filter**, and **Screen Dimmer**.
-
-### Study & Focus Tools
-- **Redesigned Selection Context Menu**: Instant-opening floating toolbar with 1-tap highlight swatches & 4 styles (`Solid Fill`, `Underline`, `Strikethrough`, `Squiggly`), draggable teardrop handles with a magnifying loupe, a frequency-ordered 5-action primary bar, and a customizable **More** drawer for *Reading & Tools*, *Reference & Language*, and external lookup links.
-- **Smart Footnotes & Replacement Glossaries**: Instant **Footnote Popups** for inline/endnote links, plus live find-and-replace rules (case-sensitive or whole-word) across chapters—ideal for character aliases and translated terms.
-- **Focus Aids & Gestures**: **Bionic Reading**, 4-style customizable **Reading Ruler**, first-line indentation, blank-line trimming, **9-zone tap grid**, edge-swipe brightness & font resizing, and auto-scroll.
-- **EPUB Image Gallery & Quote Cards**: Browse every extracted illustration in a zoomable lightbox with working web & Android APK downloads, or export styled **Quote Cards** as PNG images.
-- **Reading Calendar & 100% Local Backups**: Track daily reading streaks, annual stats, WPM, and time remaining per book—stored privately in IndexedDB with full **JSON Backup & Restore**.
-
----
-
-## Typography & Control Highlights
-
-| Area | Controls & Ranges |
-| :--- | :--- |
-| **Visual Typography** | Font size wheel (`10–36px`), Font Weight (`300–800`), Font Scale (`70%–200%`), Bold / Italic / Underline / Shadow / Hyphenation / Justify toggles, Original / Left / Center / Right alignment |
-| **Spacing & Margins** | Line height (`1.1–2.4`), Paragraph spacing (`0.4–2.2em`), Letter spacing (`-0.04–0.15em`), Margins (`8–64px` H · default `26px`, `8–72px` V · default `36px`) |
-| **Page & Motion** | Paged vs. Vertical Scroll, 6 turn animations (`Curl`, `Slide`, `Cover`, `Shift`, `Fade`, `Instant`), Animation speed (`120–650ms`) |
-| **Status Bar & Control** | Configurable mini status bar (battery, clock, chapter name, chapter/total pages, `%` progress), 9 customizable tap zones, edge gestures, custom search/translate/AI lookup targets |
+### Study, Annotations & Privacy Backups
+- **Rich Selection & Footnote Engine**: Highlight fills, underlines, strikethroughs, and squiggly annotations; attached study notes; inline footnote popups; in-book chapter search; and live term-replacement glossaries (with modified EPUB export).
+- **EPUB Image Gallery, Quote Cards & Reading Calendar**: Inspect high-resolution book illustrations with bounded LRU bitmap caching, export styled PNG quote cards, track daily reading time/streaks, and export/import portable JSON backups.
 
 ---
 
 ## Download & Install Android APK
 
 ### Download
-- **Latest Stable Releases**: **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)**
+- **Latest Public Releases**: **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)**
+- **GitHub Pages Info & Release Hub**: **[ravenmask777.github.io/BookFlow](https://ravenmask777.github.io/BookFlow/)**
 - **Package ID**: `app.bookflow.reader`
-- **Current Release**: `v1.6.0` (`versionCode 10600`)
+- **Current Release**: `v2.0.0` (`versionCode 20000`)
 
 ### Fresh Installation
-1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on your Android device and download the latest `BookFlow-v*-universal.apk`.
-2. Open the downloaded `.apk` file and approve **Install unknown apps** for your browser or file manager if prompted by Android.
-3. Launch **BookFlow** and import any `.epub` file from your device storage.
+1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on Android (`8.0+`) and download **`BookFlow-v2.0.0-universal.apk`**.
+2. Open the `.apk` and allow **Install unknown apps** if prompted.
+3. Launch **BookFlow** and import any `.epub` file from device storage.
 
-### Updating an Existing Installation
-- **Install directly over your previous BookFlow version without uninstalling.**
-- Because every official release uses the same package ID (`app.bookflow.reader`), a higher monotonic `versionCode`, and the same permanent release signing certificate, Android performs an in-place update while keeping your imported EPUBs, saved chapters/positions, notes, highlights, glossaries, and themes intact.
-- **Important**: Never uninstall BookFlow before updating unless you intend to wipe local IndexedDB storage (or first export a **JSON Backup** from the Library drawer).
-
-### Deploy Offline PWA to GitHub Pages
-1. On GitHub, open **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
-2. Push to `main` (`.github/workflows/deploy-pages.yml` automatically runs `bun run lint`, unit tests, and publishes the installable offline PWA).
+### Upgrading from BookFlow v1.6.0 (Important)
+- **Install `BookFlow-v2.0.0-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
+- BookFlow v2.0.0 keeps the exact same package ID (`app.bookflow.reader`), higher monotonic `versionCode` (`20000 > 10600`), and the same permanent release signing certificate.
+- On first launch after upgrading, BookFlow automatically migrates your v1.6.0 IndexedDB library, progress, bookmarks, annotations, glossaries, and settings in read-only mode.
+- *(Optional precaution: export a `.json` backup inside v1.6.0 before updating.)*
 
 ---
 
-## Local Development
+## Architecture & Local Development
 
 ### Prerequisites
-- [Bun](https://bun.sh/) (or Node.js 24+ / TypeScript) for web development, linting, and unit tests.
-- **Java 21 + Android SDK + Capacitor CLI** (for local Android APK builds).
+- **Java 21 + Android SDK (API 35/36) + Gradle 8.11.1** for native Android builds (`android/`).
+- **[Bun](https://bun.sh/)** or **Node.js 24+** for rebuilding the TypeScript WebView reader runtime (`android/reader/runtime-js`) and the GitHub Pages site (`src/`).
 
-### Web & Unit Testing
-
-```bash
-bun install       # Install dependencies
-bun run dev       # Start dev server at http://localhost:3000
-bun run lint      # Run TypeScript check (tsc --noEmit)
-bun run build     # Build offline production PWA into dist/
-```
-
-Run the full unit, parser, and release-config test suite:
+### Android Native App (`android/`)
 
 ```bash
-bun x tsx --test src/utils/*.test.ts QA/scripts/qa-exhaustive.test.ts
+bun install                          # Install JS tooling for reader runtime & Pages site
+bun run runtime:test                 # Run TypeScript reader runtime unit & stress tests
+bun run runtime:build                # Bundle reader_runtime.js into android/reader/webview assets
+
+gradle -p android testDebugUnitTest  # Run Kotlin unit, EPUB parser, export & UI model tests
+gradle -p android assembleDebug      # Build side-by-side .debug APK (app.bookflow.reader.debug)
+gradle -p android assembleRelease    # Build R8-minified signed release APK (requires keystore env vars)
 ```
 
-### Building Android APKs Locally
+### GitHub Pages Showcase (`src/`)
 
-1. Configure signing credentials (never commit real passwords or `.jks` files):
-   ```bash
-   cp keystore.properties.example keystore.properties
-   # Edit keystore.properties with your local storeFile path, keyAlias, and passwords
-   ```
-2. Build the web bundle and initialize/sync Capacitor Android:
-   ```bash
-   bun run build
-   npx cap add android        # First time only (android/ is git-ignored)
-   npx cap sync android
-   bun run android:configure  # Copies native-android Java/XML, icons, signing & version
-   ```
-3. Build a debug or signed release APK:
-   ```bash
-   cd android
-   ./gradlew assembleDebug    # Debug APK
-   ./gradlew assembleRelease  # Signed Release APK -> android/app/build/outputs/apk/release/app-release.apk
-   ```
+```bash
+bun run dev      # Preview the BookFlow 2.0 GitHub Pages site at http://localhost:3000
+bun run lint     # Typecheck active Pages & reader runtime TypeScript code
+bun run build    # Build production GitHub Pages bundle into dist/
+```
 
 ### Release & Signing Infrastructure (GitHub Actions)
-
-BookFlow's `.github/workflows/release-apk.yml` automatically builds, signs, verifies (`apksigner` certificate SHA-256 + `aapt2` badging), and publishes one universal **`BookFlow-v<version>-universal.apk`** to **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** exclusively on pushes of `v*` release tags (validated to match `package.json`) or manual `workflow_dispatch`, avoiding duplicate workflow runs:
-
-- Reads release credentials exclusively from GitHub Actions secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and cleans up the temporary runner keystore immediately after Gradle finishes.
-- Enforces monotonic `versionCode` increases (`major * 10000 + minor * 100 + patch`, e.g., `1.4.0 -> 10400`, `1.4.1 -> 10401`, `1.5.0 -> 10500`, `1.6.0 -> 10600`) and `applicationId = app.bookflow.reader`.
+- **`.github/workflows/release-apk.yml`**: Triggered on `v*` tags matching `package.json` or manual `workflow_dispatch`. Tests the TypeScript runtime and Kotlin modules, builds R8-minified `assembleRelease` from `android/`, signs with permanent repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), verifies `apksigner` SHA-256 + `aapt2` badging (`app.bookflow.reader`, monotonic `versionCode`, zero network/background permissions), and publishes **`BookFlow-v<version>-universal.apk`** to GitHub Releases.
+- **`.github/workflows/android-ci.yml`**: Runs runtime tests, Kotlin unit tests, and debug APK manifest checks on pushes/PRs touching `android/`.
+- **`.github/workflows/deploy-pages.yml`**: Builds and publishes the BookFlow 2.0 GitHub Pages portal from `main`.
 
 ---
 
-## Troubleshooting
-
-- **APK Update Blocked ("App not installed as package conflicts / signature mismatch")**: Ensure both the installed APK and the new APK came from official signed **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (do not mix debug builds with permanent release-signed APKs). Do not uninstall first—export a JSON backup if needed.
-- **Want the Library Shelf Instead of Auto-Resuming Last Book**: Tap the top-left **Back to library** arrow in reader chrome, or open with `?view=library` in the browser.
-- **Bug Reports**: Open an issue at **[GitHub Issues](https://github.com/RavenMask777/BookFlow/issues)**.
-
----
-
-<details>
-<summary>Repository Structure</summary>
+## Repository Structure
 
 ```text
-├── .github/workflows/      # Release APK build/sign/publish & GitHub Pages deploy workflows
-├── native-android/         # Minimal MainActivity & permanent signing.gradle(.kts)
-├── scripts/                # Capacitor Android project configurator & local keystore bootstrapper
-├── public/                 # Minimalist adaptive SVG icon & monochrome PWA/APK launcher PNGs
-├── docs/
-│   ├── screenshots/        # BookFlow UI screenshots featured in this README
-│   └── qa/                 # Historical QA plans, bug reports, feature inventory, and test matrix
-├── QA/scripts/             # Exhaustive automated unit & EPUB stress tests executed in CI
-├── src/
-│   ├── components/         # Bookshelf, Reader, Paged Curl, Settings Sheet & Modals
-│   ├── hooks/              # SystemBars, fullscreen, image hydration & PWA install hooks
-│   ├── utils/              # EPUB parser/CSS, pagination, themes, footnotes, glossary, IndexedDB
-│   └── types/              # TypeScript interfaces for books, settings & reader state
-├── CHANGELOG.md            # Versioned change history
-├── RELEASE_NOTES.md        # Release notes attached to GitHub Releases
-└── keystore.properties.example
+├── android/                # Main BookFlow 2.0 native Kotlin + Jetpack Compose Android project
+│   ├── app/                # Compose UI, LibraryRepository, bitmap cache, R8 config & tests
+│   ├── core/               # :core:common, :core:model, :core:epub (streaming parser & term export)
+│   ├── reader/             # :reader:style (11 WOFF2 fonts), :reader:webview, :reader:runtime-js, :reader:controller
+│   └── migration/          # Read-only v1.6.0 IndexedDB -> v2.0.0 streaming migrator
+├── old-bookflow/           # Archived BookFlow v1.0.0–v1.6.0 React + Capacitor Android codebase
+├── src/                    # BookFlow 2.0 GitHub Pages ("About" & release portal) web source
+├── docs/                   # WebView security reference, device test protocol & UI screenshots
+├── scripts/                # Local release keystore helper (init-release-keystore.mjs)
+├── .github/workflows/      # Android CI, signed release APK publishing & GitHub Pages deployment
+├── CHANGELOG.md            # Versioned changelog (v1.4.0 -> v2.0.0)
+└── RELEASE_NOTES.md        # Release notes attached to public GitHub Releases
 ```
-
-</details>

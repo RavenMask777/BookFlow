@@ -1,28 +1,24 @@
-# BookFlow v1.6.0 — Reader-Only Stabilization, Memory Optimization & Universal APK Release
+# BookFlow v2.0.0 — Native Kotlin & Jetpack Compose Rewrite (Public Release)
 
-**BookFlow v1.6.0** (`versionCode 10600`, package `app.bookflow.reader`) is a reader-only stabilization, memory optimization, and maintenance release shipping as a single universal Android APK (**`BookFlow-v1.6.0-universal.apk`**) for Android 8.0+ (`minSdk 26`, `targetSdk 37`).
+**BookFlow v2.0.0** (`versionCode 20000`, package `app.bookflow.reader`) is the next major update succeeding `v1.6.0`, migrating BookFlow from a Capacitor web wrapper to a 100% native **Kotlin + Jetpack Compose** Android application with a hardened offline WebView EPUB sandbox (**`BookFlow-v2.0.0-universal.apk`**).
 
-> **Updating from v1.4.0 / v1.4.1 / v1.5.0:** Install **`BookFlow-v1.6.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`10600`), and permanent release signing certificate so your offline library, reading progress, bookmarks, annotations, glossaries, and themes remain intact.
+> **Upgrading from v1.6.0:** Install **`BookFlow-v2.0.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20000 > 10600`), and the same permanent release signing certificate. On first launch, BookFlow automatically runs a read-only IndexedDB migrator to move your books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences into v2.0.0 safely.
 
 ---
 
-## What's Improved & Fixed in v1.6.0
+## What's New in v2.0.0
 
-### Reader-Only Architecture & Universal Packaging
-- **Complete TTS Removal in Official Build**: Removes all Text-to-Speech UI, playback services (`BookFlowTtsService`), home-screen widget (`BookFlowTtsWidgetProvider`), and media/notification permissions (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, `WAKE_LOCK`) that were still packaged in the published `v1.5.0` APK.
-- **Single Universal APK (`BookFlow-v1.6.0-universal.apk`)**: Packaged without ABI splits and containing pure DEX/WebView assets (no ABI-specific `.so` native libraries), supporting Android `8.0+` (`minSdk 26`, `targetSdk 37`).
+### Native Kotlin & Jetpack Compose Architecture
+- **100% Native Android UI & Storage (`android/`)**: Rebuilt Bookshelf, Reader Chrome, Typography Settings Studio, Selection Toolbar, Reading Calendar, App Theme Picker, and JSON Backup/Restore in native Kotlin + Material 3 Jetpack Compose backed by thread-safe atomic file persistence (`LibraryRepository`).
+- **Streaming EPUB Engine (`:core:epub`)**: Streams large EPUB 2/3 archives directly from disk without loading entire ZIP archives into JS heap, with path-traversal protection (`ArchivePathGuard`), font deobfuscation (`FontDeobfuscator`), and fast precompiled chapter search & modified EPUB export (`EpubTermExportEngine`).
+- **Virtual-Origin WebView Sandbox (`:reader:webview` + `:reader:runtime-js`)**: Serves chapters locally from `https://reader.bookflow.invalid/` under a strict nonce-verified CSP with zero network permissions (`INTERNET` absent from `AndroidManifest.xml`).
 
-### Memory, Pagination & Processing Efficiency
-- **Leaner Paged DOM Measurement**: Removed the duplicate hidden chapter DOM copy (`measureProseRef`) in horizontal paged mode and gated adjacent previous-chapter measurement strictly to page `0`, cutting large-EPUB headless Chromium JS heap usage from **18.88 MB** down to **10.16 MB (-46.2%)** while keeping chapter page counts and backward chapter turns consistent.
-- **Pre-Compiled Glossary Rules & Faster Chapter Search**: Compiled active glossary `RegExp` matchers once per search/HTML pass (`compileGlossaryRules`), improving 220-chapter Node search latency by **63.0%** without glossary and **32.0%** with 10 active glossary rules.
-- **Bounded LRU Processed Image Cache & Gesture Coalescing**: Added an entry count (`24`) and character budget (`12 MB`) cap with LRU recency refresh in `imageProcessor.ts`, gated `crossOrigin = 'anonymous'` strictly to HTTP/HTTPS sources, and unified vertical/paged edge-swipe brightness/font adjustments (`requestAnimationFrame`-coalesced).
+### Performance, Responsiveness & Memory Engineering
+- **Bounded LRU Bitmap & Cover Cache (`BookFlowBitmapCache`)**: Subsampled cover and gallery decoding (`RGB_565` for opaque JPEG art, dynamic 4–24 MiB budget) wired to Android `onTrimMemory`.
+- **Single-Pass Runtime DOM & Style Diffing**: Memoizes Base64 custom font CSS, skips unchanged style/glossary/annotation pushes, compiles cursor-cached glossary matchers, and renders page-turn transitions (`3D Curl`, `Slide`, `Cover`, `Shift`, `Fade`) in pure Canvas/View coordinators without layout reallocations.
+- **R8 Shrinking & Resource Optimization**: Release APKs ship with R8 code shrinking (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`).
 
-### Reliability, Concurrency & Data Integrity
-- **Clean Open-Book Deletion**: Prevented unmount progress/stats flushes from recreating IndexedDB entries after deleting an active book (`0` orphaned records verified across all object stores).
-- **Concurrent Book Open Ordering & Import Rollback**: Added monotonic request sequence tracking for rapid book selection and rolled back partial failed brand-new EPUB imports cleanly.
-- **EPUB Font Archive & Promise Guards**: Normalized Windows backslash archive paths during un-manifested font discovery and guarded async chapter image processing promises against unhandled rejections.
-
-### Repository & Release Hygiene
-- **Unused Dependencies Removed**: Removed unused packages (`@google/genai`, `dotenv`, `express`, `motion`, `@types/express`) from `package.json` and `bun.lock`.
-- **Single Release Workflow Trigger**: Configured `.github/workflows/release-apk.yml` to build **`BookFlow-v1.6.0-universal.apk`** exclusively on `v*` tags (matching `package.json`) and manual `workflow_dispatch`, preventing duplicate workflow runs.
-- **Updated Reader-Only Documentation**: Refreshed `README.md`, `CHANGELOG.md`, and `docs/qa/` so all active documentation accurately reflects the reader-only architecture (`React 19`, `TypeScript`, and `Capacitor Android` with Java `MainActivity` + Gradle).
+### Typography, EPUB CSS Alignment & Reading Bar Polish
+- **Accurate EPUB CSS Inspection & Smooth Anti-Aliasing**: Aligns visual option toggles (font size, weight, shadow, italic, underline, smooth anti-aliasing) with each chapter's detected publisher CSS and supports 11 bundled OFL-1.1 WOFF2 fonts plus custom `.ttf`/`.otf`/`.woff`/`.woff2` imports.
+- **Refined Bottom Reading Bar**: Displays accurate chapter titles alongside balanced left/center/right chapter/book progress indicators.
+- **Legacy v1.x Archived**: Historical v1.0.0–v1.6.0 React + Capacitor code has been preserved in `old-bookflow/`.

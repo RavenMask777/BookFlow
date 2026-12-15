@@ -1,12 +1,15 @@
 node_modules/
 build/
+**/build/
 dist/
 dev-dist/
 coverage/
-android/
 .gradle/
+**/.gradle/
 .idea/
 *.iml
+local.properties
+android/local.properties
 android-signing/
 keystore.properties
 .playwright-cli/

@@ -1,0 +1,701 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --ui-primary: #38BDF8;
+  --ui-on-primary: #06131F;
+  --ui-primary-soft: rgba(56, 189, 248, 0.16);
+  --ui-primary-border: rgba(56, 189, 248, 0.65);
+  --ui-bg: #0B0C10;
+  --ui-header-bg: rgba(11, 12, 16, 0.88);
+  --ui-surface: #14171F;
+  --ui-sheet-bg: rgba(20, 23, 31, 0.96);
+  --ui-surface-card: #181C26;
+  --ui-surface-input: #11141C;
+  --ui-text: #F1F5F9;
+  --ui-text-muted: #94A3B8;
+  --ui-border: #262B38;
+  --ui-hover: #212634;
+  --ui-radius-card: 18px;
+  --ui-radius-btn: 14px;
+  --ui-radius-pill: 9999px;
+  --ui-elevation: 0 14px 36px -12px rgba(0, 0, 0, 0.62);
+
+  /* System-bar safe area. The browser reports it through env(); inside the APK
+     Capacitor's built-in SystemBars plugin pads the WebView, so env() is 0 there
+     and nothing is added twice. */
+  --bf-safe-top: env(safe-area-inset-top, 0px);
+  --bf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --bf-safe-left: env(safe-area-inset-left, 0px);
+  --bf-safe-right: env(safe-area-inset-right, 0px);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--ui-bg);
+    color: var(--ui-text);
+  }
+
+  input[type="range"] {
+    accent-color: var(--ui-primary);
+  }
+
+  button,
+  [role="button"],
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus:not(:focus-visible),
+  [role="button"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+/* Global App UI Theme semantic chrome classes */
+.bf-ui-bg {
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.bf-ui-header {
+  background-color: var(--ui-header-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.bf-ui-surface {
+  background-color: var(--ui-surface);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: var(--ui-elevation);
+}
+
+.bf-ui-sheet {
+  background-color: var(--ui-sheet-bg);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  box-shadow: var(--ui-elevation);
+}
+
+.bf-ui-card {
+  background-color: var(--ui-surface-card);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-card);
+}
+
+.bf-ui-input {
+  background-color: var(--ui-surface-input);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  border-radius: var(--ui-radius-btn);
+}
+
+.bf-ui-input::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.bf-ui-input:focus {
+  border-color: var(--ui-primary);
+}
+
+.bf-ui-primary-btn {
+  background-color: var(--ui-primary);
+  color: var(--ui-on-primary);
+  border-radius: var(--ui-radius-btn);
+}
+
+.bf-ui-option-active {
+  border-color: var(--ui-primary);
+  background-color: var(--ui-primary-soft);
+  color: var(--ui-text);
+  box-shadow: inset 0 0 0 1px var(--ui-primary);
+}
+
+.bf-ui-option {
+  border-color: var(--ui-border);
+  background-color: var(--ui-surface-input);
+  color: var(--ui-text-muted);
+  box-shadow: none;
+}
+
+.bf-ui-text {
+  color: var(--ui-text);
+}
+
+.bf-ui-muted {
+  color: var(--ui-text-muted);
+}
+
+.bf-ui-accent {
+  color: var(--ui-primary);
+}
+
+.bf-ui-accent-bg {
+  background-color: var(--ui-primary);
+}
+
+.bf-ui-border {
+  border-color: var(--ui-border);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bf-ui-primary-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  .bf-ui-option:hover {
+    border-color: var(--ui-text-muted);
+  }
+
+  .bf-ui-hover:hover {
+    background-color: var(--ui-hover);
+  }
+}
+
+/* Material 3 Toggle Switch driven by --ui-primary */
+.bf-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  border-radius: var(--ui-radius-pill);
+  background-color: var(--ui-surface-input);
+  border: 1.5px solid var(--ui-border);
+  transition:
+    background-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.bf-switch-track[data-checked="true"] {
+  background-color: var(--ui-primary);
+  border-color: var(--ui-primary);
+}
+
+.bf-switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--ui-text-muted);
+  transform: translate3d(3px, 0, 0);
+  will-change: transform, background-color;
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.32, 0.64, 1),
+    background-color 180ms ease;
+}
+
+.bf-switch-track[data-checked="true"] .bf-switch-thumb {
+  background-color: var(--ui-on-primary);
+  transform: translate3d(22px, 0, 0);
+}
+
+.bf-switch-track:active .bf-switch-thumb {
+  transform: translate3d(3px, 0, 0) scale(1.08);
+}
+
+.bf-switch-track[data-checked="true"]:active .bf-switch-thumb {
+  transform: translate3d(22px, 0, 0) scale(1.08);
+}
+
+/* Smooth Moon+ Style Range Slider */
+.bf-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.bf-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--ui-border);
+}
+
+.bf-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background-color: var(--ui-primary);
+  border: 2px solid var(--ui-surface-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.bf-slider:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 5px var(--ui-primary-soft);
+}
+
+.bf-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--ui-border);
+}
+
+.bf-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--ui-primary);
+  border: 2px solid var(--ui-surface-card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms ease;
+}
+
+/* Suppress native OS / Android contextmenu & touch callout inside reading canvas */
+.bookflow-reader-prose {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: text;
+  user-select: text;
+  overscroll-behavior-y: contain;
+  font-family: 'Helvetica Neue', Helvetica, 'Liberation Sans', 'Nimbus Sans', Arial, 'Noto Sans', sans-serif;
+  font-size: var(--bf-font-size, 18px) !important;
+  line-height: var(--bf-line-height, 1.7) !important;
+  letter-spacing: var(--bf-letter-spacing, 0em) !important;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
+
+.bookflow-reader-prose.bf-vertical-prose {
+  box-sizing: border-box !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-left: var(--bf-page-pl, 24px) !important;
+  padding-right: var(--bf-page-pr, 24px) !important;
+  padding-top: var(--bf-page-pt, 32px) !important;
+  padding-bottom: var(--bf-page-pb, 32px) !important;
+  position: static !important;
+}
+
+.bookflow-reader-prose.bf-paged-columns {
+  box-sizing: border-box !important;
+  width: var(--bf-page-width, 390px) !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 var(--bf-page-pr, 24px) 0 var(--bf-page-pl, 24px) !important;
+  column-width: var(--bf-col-width, 342px) !important;
+  column-gap: var(--bf-col-gap, 48px) !important;
+  column-fill: auto !important;
+  position: static !important;
+  overflow-wrap: anywhere;
+}
+
+.bookflow-reader-prose.bf-paged-columns :is(div, section, article, aside, figure, table, pre, p, blockquote) {
+  max-width: 100% !important;
+  box-sizing: border-box;
+}
+
+.bookflow-reader-prose.bf-paged-columns pre {
+  white-space: pre-wrap !important;
+}
+
+.bookflow-reader-prose :is(p, li, dd, dt, blockquote, td, th, div:not(.bf-cover-page)) {
+  font-size: var(--bf-font-size, 18px) !important;
+  line-height: var(--bf-line-height, 1.7) !important;
+  letter-spacing: var(--bf-letter-spacing, 0em) !important;
+}
+
+.bookflow-reader-prose sup,
+.bookflow-reader-prose sub,
+.bookflow-reader-prose small {
+  font-size: 0.78em !important;
+}
+
+.bookflow-reader-prose [align="center"],
+.bookflow-reader-prose center {
+  text-align: center;
+}
+
+.bookflow-reader-prose.bf-align-override,
+.bookflow-reader-prose.bf-align-override :is(p, div, h1, h2, h3, h4, h5, h6, li, figcaption, blockquote, center, [align]) {
+  text-align: var(--bf-align-override) !important;
+}
+
+.bookflow-reader-prose.bf-force-font,
+.bookflow-reader-prose.bf-force-font :is(p, div, span, h1, h2, h3, h4, h5, h6, blockquote, li, a, em, strong, b, i) {
+  font-family: var(--bf-forced-font, inherit) !important;
+}
+
+.bookflow-reader-prose.bf-custom-weight,
+.bookflow-reader-prose.bf-custom-weight :is(p, div, span, li, blockquote, a) {
+  font-weight: var(--bf-font-weight, 400) !important;
+}
+
+.bookflow-reader-prose.bf-custom-weight :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--bf-heading-weight, 600) !important;
+}
+
+.bookflow-reader-prose.bf-no-synth-weight {
+  font-synthesis-weight: none;
+}
+
+.bookflow-reader-prose.bf-bold,
+.bookflow-reader-prose.bf-bold :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  font-weight: var(--bf-font-weight, 700) !important;
+}
+
+.bookflow-reader-prose.bf-italic,
+.bookflow-reader-prose.bf-italic :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  font-style: italic !important;
+}
+
+.bookflow-reader-prose.bf-underline,
+.bookflow-reader-prose.bf-underline :is(p, div, span:not(.bf-anno-span), li, blockquote, a) {
+  text-decoration: underline !important;
+}
+
+.bookflow-reader-prose.bf-text-shadow,
+.bookflow-reader-prose.bf-text-shadow :is(p, div, span, li, blockquote, h1, h2, h3, h4, h5, h6, a) {
+  text-shadow: 0 1px 2px var(--bf-text-shadow-color, rgba(0, 0, 0, 0.45)) !important;
+}
+
+.bookflow-reader-prose.bf-hyphenate,
+.bookflow-reader-prose.bf-hyphenate :is(p, div, li, blockquote) {
+  -webkit-hyphens: auto !important;
+  hyphens: auto !important;
+}
+
+.bookflow-reader-prose img,
+.bookflow-reader-prose svg {
+  -webkit-touch-callout: none !important;
+  user-select: none;
+  border-radius: 6px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 1.25rem auto;
+}
+
+.bookflow-reader-prose.bf-paged-columns img,
+.bookflow-reader-prose.bf-paged-columns svg,
+.bookflow-reader-prose.bf-paged-columns figure {
+  max-width: 100% !important;
+  max-height: calc(var(--bf-page-inner-height, 560px) - 2rem) !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: contain;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.bookflow-reader-prose img[data-bf-invert="true"] {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+
+.bookflow-reader-prose img[data-bf-processed="transparent"] {
+  border-radius: 0;
+  background: transparent !important;
+}
+
+.bookflow-reader-prose .bf-cover-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+}
+
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page {
+  min-height: 100%;
+  height: 100%;
+}
+
+.bookflow-reader-prose .bf-cover-page img,
+.bookflow-reader-prose .bf-cover-page svg {
+  max-height: 78vh;
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 8px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+}
+
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page img,
+.bookflow-reader-prose.bf-paged-columns .bf-cover-page svg {
+  max-height: calc(var(--bf-page-inner-height, 560px) - 1rem) !important;
+}
+
+.bookflow-reader-prose a[data-epub-href] {
+  cursor: pointer;
+}
+
+.bookflow-reader-prose p {
+  margin-top: 0 !important;
+  margin-bottom: var(--bf-para-spacing, 1.15em) !important;
+  text-indent: var(--bf-para-indent, 0em) !important;
+}
+
+.bookflow-reader-prose h1,
+.bookflow-reader-prose h2,
+.bookflow-reader-prose h3 {
+  text-wrap: balance;
+  font-weight: 600;
+  line-height: 1.3 !important;
+  margin-top: 1.4em;
+  margin-bottom: 0.7em;
+}
+
+.bookflow-reader-prose h1 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.55) !important;
+}
+
+.bookflow-reader-prose h2 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.32) !important;
+}
+
+.bookflow-reader-prose h3 {
+  font-size: calc(var(--bf-font-size, 18px) * 1.16) !important;
+}
+
+.bookflow-reader-prose blockquote {
+  margin: 1.25em 0;
+  padding: 0.75em 1.25em;
+  border-radius: 8px;
+  background-color: rgba(128, 128, 128, 0.08);
+  font-style: italic;
+}
+
+.bookflow-reader-prose hr {
+  border: 0;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.16;
+  margin: 2rem auto;
+  width: 48%;
+}
+
+/* Bionic Reading & Focus Word */
+.bf-bionic-head {
+  font-weight: 700;
+  opacity: 1;
+}
+
+.bf-first-word {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-primary-border);
+  text-underline-offset: 3px;
+}
+
+/* Moon+ Starry Night subtle cosmic grain texture */
+.bf-texture-starry {
+  background-image:
+    radial-gradient(1px 1px at 18px 24px, rgba(255, 255, 255, 0.28), transparent),
+    radial-gradient(1px 1px at 74px 62px, rgba(255, 255, 255, 0.18), transparent),
+    radial-gradient(1.2px 1.2px at 132px 118px, rgba(226, 232, 240, 0.24), transparent),
+    radial-gradient(1px 1px at 210px 44px, rgba(255, 255, 255, 0.16), transparent),
+    radial-gradient(1.5px 1.5px at 286px 156px, rgba(203, 213, 225, 0.22), transparent),
+    radial-gradient(1px 1px at 340px 88px, rgba(255, 255, 255, 0.22), transparent),
+    radial-gradient(1px 1px at 96px 198px, rgba(255, 255, 255, 0.14), transparent),
+    radial-gradient(1.2px 1.2px at 245px 228px, rgba(255, 255, 255, 0.2), transparent);
+  background-size: 360px 260px;
+}
+
+.bf-texture-paper {
+  background-image:
+    radial-gradient(rgba(120, 100, 70, 0.05) 1px, transparent 0),
+    radial-gradient(rgba(120, 100, 70, 0.035) 1px, transparent 0);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+
+/* Hide scrollbars cleanly in immersive reading mode */
+.bf-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.bf-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Annotation visual styles */
+.bf-anno-span {
+  cursor: pointer;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: filter 140ms ease;
+}
+.bf-anno-span:hover {
+  filter: brightness(1.12);
+}
+
+/* Page turn transitions (Apple Real Curl, Book Slide, Cover, Fade, Shift) */
+@keyframes bfSlideNext {
+  from {
+    opacity: 0.55;
+    transform: translate3d(42px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bfSlidePrev {
+  from {
+    opacity: 0.55;
+    transform: translate3d(-42px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bfCoverNext {
+  from {
+    transform: translate3d(68%, 0, 0);
+    box-shadow: -18px 0 36px rgba(0, 0, 0, 0.45);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    box-shadow: none;
+  }
+}
+
+@keyframes bfCoverPrev {
+  from {
+    transform: translate3d(-68%, 0, 0);
+    box-shadow: 18px 0 36px rgba(0, 0, 0, 0.45);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    box-shadow: none;
+  }
+}
+
+@keyframes bfCurlNext {
+  0% {
+    opacity: 0.6;
+    transform: perspective(1400px) rotateY(-18deg) skewY(1.5deg) translate3d(28px, 0, 0);
+    transform-origin: left center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) skewY(0deg) translate3d(0, 0, 0);
+    transform-origin: left center;
+  }
+}
+
+@keyframes bfCurlPrev {
+  0% {
+    opacity: 0.6;
+    transform: perspective(1400px) rotateY(18deg) skewY(-1.5deg) translate3d(-28px, 0, 0);
+    transform-origin: right center;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) skewY(0deg) translate3d(0, 0, 0);
+    transform-origin: right center;
+  }
+}
+
+@keyframes bfShiftNext {
+  from {
+    opacity: 0.3;
+    transform: scale(0.97) translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bfShiftPrev {
+  from {
+    opacity: 0.3;
+    transform: scale(0.97) translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bfFadeTurn {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bfPagePeelOverlay {
+  0% {
+    clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%);
+    opacity: 0.95;
+  }
+  45% {
+    clip-path: polygon(52% 0, 100% 0, 100% 100%, 34% 100%);
+    opacity: 0.92;
+  }
+  100% {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+    opacity: 0;
+  }
+}
+
+.bf-anim-slide-next {
+  animation: bfSlideNext var(--bf-anim-ms, 260ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-slide-prev {
+  animation: bfSlidePrev var(--bf-anim-ms, 260ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-cover-next {
+  animation: bfCoverNext var(--bf-anim-ms, 280ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-cover-prev {
+  animation: bfCoverPrev var(--bf-anim-ms, 280ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-curl-next {
+  animation: bfCurlNext var(--bf-anim-ms, 340ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-curl-prev {
+  animation: bfCurlPrev var(--bf-anim-ms, 340ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-shift-next {
+  animation: bfShiftNext var(--bf-anim-ms, 260ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-shift-prev {
+  animation: bfShiftPrev var(--bf-anim-ms, 260ms) cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bf-anim-fade {
+  animation: bfFadeTurn var(--bf-anim-ms, 220ms) ease-out;
+}
+.bf-curl-peel-leaf {
+  animation: bfPagePeelOverlay var(--bf-anim-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes bfChapterEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.bf-chapter-enter {
+  animation: bfChapterEnter 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
