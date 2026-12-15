@@ -630,20 +630,19 @@ class UiAndLibraryModelTest {
             bluelightFilter = 35,
             screenDimmer = 20,
             readingRuler = true,
-            readingRulerStyle = ReadingRulerStyle.BAR,
+            readingRulerStyle = ReadingRulerStyle.UNDERLINE,
             readingRulerHeightPx = 90,
             readingRulerOpacity = 0.55f,
             transitionMode = PageTransitionMode.COVER,
             animationSpeedMs = 450,
-            hideNotificationPanel = true,
-            backgroundTexture = BackgroundTexturePreset.LINEN,
+            hideNotificationPanel = false,
             backgroundTextureOpacity = 0.42f,
             backgroundTextureBlurDp = 8,
-            statusBar = base.statusBar.copy(showClock = false, visible = false),
+            statusBar = base.statusBar.copy(showBatteryTime = false, visible = false),
             tapZoneCustomPerMode = true,
-            autoScrollSpeed = 2.4f,
+            autoScrollSpeed = 5,
             developerBenchmarkMode = true,
-            uiTheme = base.uiTheme.copy(style = UiStyleMode.CLASSIC)
+            uiTheme = base.uiTheme.copy(style = UiStyleMode.CRISP)
         )
         assertFalse(uiOnlyChanged.hasWebViewStyleChangeFrom(base))
 
@@ -669,7 +668,8 @@ class UiAndLibraryModelTest {
             base.copy(trimBlankLines = !base.trimBlankLines),
             base.copy(twoColumnOnWide = !base.twoColumnOnWide),
             base.copy(paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL),
-            base.copy(themePresetId = "warm-sepia")
+            base.copy(themePresetId = "warm-sepia"),
+            base.copy(backgroundTexture = BackgroundTexturePreset.LINEN)
         )
         webViewDiffCases.forEach { mutated ->
             assertTrue("Expected WebView style diff for $mutated", mutated.hasWebViewStyleChangeFrom(base))

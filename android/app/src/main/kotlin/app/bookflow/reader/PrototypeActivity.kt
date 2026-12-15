@@ -1574,7 +1574,7 @@ class PrototypeActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color(parseHexColorInt(uiPalette.colors.background)))
+                            .background(uiPalette.background)
                     )
                 } else if (bookOpen == null) {
                     BookshelfScreen(
