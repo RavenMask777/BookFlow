@@ -106,6 +106,30 @@ object BookFlowBitmapCache {
         return decoded to (origW to origH)
     }
 
+    fun getOrCreateProceduralBitmap(
+        cacheKey: String,
+        width: Int,
+        height: Int,
+        generator: (Bitmap) -> Unit
+    ): ImageBitmap {
+        synchronized(lock) {
+            cache.get(cacheKey)?.let { return it.image }
+        }
+        val bmp = Bitmap.createBitmap(width.coerceAtLeast(64), height.coerceAtLeast(64), Bitmap.Config.ARGB_8888)
+        generator(bmp)
+        val img = bmp.asImageBitmap()
+        val entry = CachedEntry(
+            image = img,
+            originalWidth = img.width,
+            originalHeight = img.height,
+            approxKb = estimateBitmapKb(img, Bitmap.Config.ARGB_8888)
+        )
+        synchronized(lock) {
+            cache.put(cacheKey, entry)
+        }
+        return img
+    }
+
     fun trimMemory(level: Int) {
         synchronized(lock) {
             @Suppress("DEPRECATION")

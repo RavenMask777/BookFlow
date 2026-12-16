@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +104,39 @@ fun TocAndBookmarksDrawer(
     }
     val displayToc = remember(toc, reverseOrder) {
         if (reverseOrder) toc.reversed() else toc
+    }
+    val activeChapterHref = remember(spine, currentChapterIndex) {
+        spine.getOrNull(currentChapterIndex)?.href?.substringBefore('#')?.trim().orEmpty()
+    }
+    val activeTocIndex = remember(displayToc, activeChapterHref) {
+        if (activeChapterHref.isBlank()) {
+            -1
+        } else {
+            val exact = displayToc.indexOfFirst {
+                it.href.substringBefore('#').equals(activeChapterHref, ignoreCase = true)
+            }
+            if (exact >= 0) {
+                exact
+            } else {
+                val activeFile = activeChapterHref.substringAfterLast('/')
+                displayToc.indexOfFirst {
+                    it.href.substringBefore('#').substringAfterLast('/').equals(activeFile, ignoreCase = true)
+                }
+            }
+        }
+    }
+    val activeSpineDisplayIndex = remember(displaySpine, currentChapterIndex) {
+        displaySpine.indexOfFirst { it.index == currentChapterIndex }
+    }
+    val tocListState = rememberLazyListState()
+
+    LaunchedEffect(activeTab, activeTocIndex, activeSpineDisplayIndex, reverseOrder) {
+        if (activeTab == 0) {
+            val targetIdx = if (displayToc.isNotEmpty()) activeTocIndex else activeSpineDisplayIndex
+            if (targetIdx >= 0) {
+                tocListState.scrollToItem((targetIdx - 2).coerceAtLeast(0))
+            }
+        }
     }
 
     Box(
@@ -220,14 +256,14 @@ fun TocAndBookmarksDrawer(
                 when (activeTab) {
                     0 -> {
                         LazyColumn(
+                            state = tocListState,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             if (displayToc.isNotEmpty()) {
-                                items(displayToc) { entry ->
-                                    val pathOnly = entry.href.substringBefore('#')
-                                    val isCurrent = spine.getOrNull(currentChapterIndex)?.href.equals(pathOnly, ignoreCase = true)
+                                itemsIndexed(displayToc) { idx, entry ->
+                                    val isCurrent = idx == activeTocIndex
                                     Surface(
                                         onClick = {
                                             onSelectTocHref(entry.href)

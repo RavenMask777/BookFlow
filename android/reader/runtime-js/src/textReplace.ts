@@ -367,3 +367,71 @@ export function computeDominantEpubTypography(
     hyphenation: hyphenChars > totalChars * 0.5,
   };
 }
+
+export const SAFE_COVER_NOT_SELECTOR =
+  ':not(.bf-cover-page):not(.bf-cover):not([class^="cover"]):not([class*=" cover"]):not([id^="cover"])';
+
+const LEAF_PROSE_DIV_SELECTOR =
+  `:root #bf-page-frame #bf-reader-content div${SAFE_COVER_NOT_SELECTOR}:not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img))`;
+
+export function buildUnifiedInitialProseFontCss(hasProse: boolean): string {
+  if (!hasProse) return '';
+  return `
+      :root #bf-page-frame #bf-reader-content p,
+      ${LEAF_PROSE_DIV_SELECTOR},
+      :root #bf-page-frame #bf-reader-content li,
+      :root #bf-page-frame #bf-reader-content dd,
+      :root #bf-page-frame #bf-reader-content dt,
+      :root #bf-page-frame #bf-reader-content td,
+      :root #bf-page-frame #bf-reader-content th,
+      :root #bf-page-frame #bf-reader-content blockquote {
+        font-size: var(--bf-font-size) !important;
+      }
+      :root #bf-page-frame #bf-reader-content p :is(span, em, strong, i, b, u, s, a, font),
+      :root #bf-page-frame #bf-reader-content li :is(span, em, strong, i, b, u, s, a, font),
+      :root #bf-page-frame #bf-reader-content blockquote :is(span, em, strong, i, b, u, s, a, font),
+      ${LEAF_PROSE_DIV_SELECTOR} :is(span, em, strong, i, b, u, s, a, font) {
+        font-size: inherit !important;
+      }
+      :root #bf-page-frame #bf-reader-content small,
+      :root #bf-page-frame #bf-reader-content sub,
+      :root #bf-page-frame #bf-reader-content sup {
+        font-size: 0.78em !important;
+        line-height: 1 !important;
+      }
+      :root #bf-page-frame #bf-reader-content :is(sub, sup, small) a {
+        font-size: inherit !important;
+      }`;
+}
+
+export function buildOverrideParagraphSpacingCss(
+  fontFamilyRule: string,
+  italicInlineRule: string,
+  fontUnderline: boolean
+): string {
+  return `
+      :root #bf-page-frame #bf-reader-content :is(p, blockquote) {
+        margin-top: 0 !important;
+        margin-bottom: var(--bf-para-gap) !important;
+      }
+      ${LEAF_PROSE_DIV_SELECTOR} {
+        margin-top: 0 !important;
+        margin-bottom: var(--bf-para-gap) !important;
+      }
+      :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]), em, strong, i, b, u, s, a, font) {
+        ${fontFamilyRule}
+        font-size: inherit !important;
+        line-height: inherit !important;
+        letter-spacing: inherit !important;
+        ${italicInlineRule}
+        ${fontUnderline ? 'text-decoration: underline !important;' : ''}
+      }`;
+}
+
+export function buildChapterEnterAnimationName(mode: string, forward: boolean): string {
+  if (mode === 'VERTICAL_SCROLL') {
+    return forward ? 'bfChapterEnterVerticalNext' : 'bfChapterEnterVerticalPrev';
+  }
+  return forward ? 'bfChapterEnterNext' : 'bfChapterEnterPrev';
+}
+

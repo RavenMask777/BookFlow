@@ -6,7 +6,7 @@
 
 **Native offline-first EPUB reader for Android — rewritten in Kotlin & Jetpack Compose as the major successor to v1.6.0, with zero network permissions and automatic in-place library migration.**
 
-[![Version](https://img.shields.io/badge/version-v2.0.0-0ea5e9?style=flat-square)](#download--install-android-apk)
+[![Version](https://img.shields.io/badge/version-v2.0.2-0ea5e9?style=flat-square)](#download--install-android-apk)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B%20APK-14b8a6?style=flat-square)](#download--install-android-apk)
 [![Stack](https://img.shields.io/badge/built%20with-Kotlin%20%C2%B7%20Jetpack%20Compose%20%C2%B7%20WebView%20Sandbox-6366f1?style=flat-square)](#architecture--local-development)
 [![Storage](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#standout-features)
@@ -19,7 +19,7 @@
 
 ## Screenshots
 
-> Captures from **BookFlow** (`app.bookflow.reader`), featuring the adaptive origami-boat emblem and native reading surfaces (currently at **v2.0.0** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
+> Captures from **BookFlow** (`app.bookflow.reader`), featuring the adaptive origami-boat emblem and native reading surfaces (currently at **v2.0.2** — see [`RELEASE_NOTES.md`](RELEASE_NOTES.md) and [`CHANGELOG.md`](CHANGELOG.md)).
 
 <table>
   <tr>
@@ -50,7 +50,7 @@
 
 ## Standout Features
 
-### Native Kotlin & Jetpack Compose Architecture (v2.0.0)
+### Native Kotlin & Jetpack Compose Architecture (v2.0.2)
 - **Complete Rewrite from Capacitor to Native Android**: Replaced the v1.6.0 WebView wrapper (`old-bookflow/`) with a modular Kotlin + Jetpack Compose shell (`android/`), streaming ZIP/OPF EPUB parser (`:core:epub`), and isolated virtual-origin document sandbox (`https://reader.bookflow.invalid/`).
 - **Zero Network & Background Permissions**: Clean `AndroidManifest.xml` with zero `INTERNET`, background service, notification, or telemetry permissions—verified automatically on every release build via `aapt2`.
 - **Automatic Read-Only Migration from v1.6.0**: Upgrading in-place from `v1.6.0` (`app.bookflow.reader`) automatically detects legacy `bookflow_offline_db` IndexedDB storage (`android/migration`), reconstructs EPUB 3.0 archives, and imports books, reading positions, bookmarks, highlights/notes, glossary rules, and typography preferences without modifying or deleting legacy data.
@@ -77,16 +77,16 @@
 - **Latest Public Releases**: **[GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)**
 - **GitHub Pages Info & Release Hub**: **[ravenmask777.github.io/BookFlow](https://ravenmask777.github.io/BookFlow/)**
 - **Package ID**: `app.bookflow.reader`
-- **Current Release**: `v2.0.0` (`versionCode 20000`)
+- **Current Release**: `v2.0.2` (`versionCode 20002`)
 
 ### Fresh Installation
-1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on Android (`8.0+`) and download **`BookFlow-v2.0.0-universal.apk`**.
+1. Open **[BookFlow Releases](https://github.com/RavenMask777/BookFlow/releases)** on Android (`8.0+`) and download **`BookFlow-v2.0.2-universal.apk`**.
 2. Open the `.apk` and allow **Install unknown apps** if prompted.
 3. Launch **BookFlow** and import any `.epub` file from device storage.
 
 ### Upgrading from BookFlow v1.6.0 (Important)
-- **Install `BookFlow-v2.0.0-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
-- BookFlow v2.0.0 keeps the exact same package ID (`app.bookflow.reader`), higher monotonic `versionCode` (`20000 > 10600`), and the same permanent release signing certificate.
+- **Install `BookFlow-v2.0.2-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
+- BookFlow v2.0.2 keeps the exact same package ID (`app.bookflow.reader`), higher monotonic `versionCode` (`20002 > 10600`), and the same permanent release signing certificate.
 - On first launch after upgrading, BookFlow automatically migrates your v1.6.0 IndexedDB library, progress, bookmarks, annotations, glossaries, and settings in read-only mode.
 - *(Optional precaution: export a `.json` backup inside v1.6.0 before updating.)*
 
@@ -138,6 +138,6 @@ bun run build    # Build production GitHub Pages bundle into dist/
 ├── docs/                   # WebView security reference, device test protocol & UI screenshots
 ├── scripts/                # Local release keystore helper (init-release-keystore.mjs)
 ├── .github/workflows/      # Android CI, signed release APK publishing & GitHub Pages deployment
-├── CHANGELOG.md            # Versioned changelog (v1.4.0 -> v2.0.0)
+├── CHANGELOG.md            # Versioned changelog (v1.4.0 -> v2.0.2)
 └── RELEASE_NOTES.md        # Release notes attached to public GitHub Releases
 ```

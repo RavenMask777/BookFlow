@@ -190,6 +190,7 @@ fun ReaderScreen(
         // Textured reading paper / starry / linen / custom background spanning behind cutouts seamlessly
         ReaderBackgroundTextureLayer(
             prefs = prefs,
+            isDarkSurface = prefs.isDarkReaderTheme(),
             modifier = Modifier.fillMaxSize()
         )
 

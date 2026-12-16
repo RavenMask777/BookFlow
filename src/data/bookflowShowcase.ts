@@ -34,7 +34,7 @@ export const GITHUB_URLS = {
 };
 
 export const RELEASE_METRICS = [
-  { label: 'Public Release', value: 'v2.0.0', detail: 'versionCode 20000' },
+  { label: 'Public Release', value: 'v2.0.2', detail: 'versionCode 20002' },
   { label: 'Package Identity', value: 'app.bookflow.reader', detail: 'Same cert as v1.6.0' },
   { label: 'Network Permissions', value: '0', detail: 'Verified by aapt2 CI' },
   { label: 'Bundled Typefaces', value: '11 OFL', detail: 'Embedded WOFF2 fonts' },
@@ -137,7 +137,7 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
 export const CHANNEL_TABLE: ReleaseChannelRow[] = [
   {
     label: 'Public Release APK',
-    value: 'app.bookflow.reader · v2.0.0 (20000)',
+    value: 'app.bookflow.reader · v2.0.2 (20002)',
     note: 'R8-minified universal APK signed with the permanent release certificate; upgrades directly over v1.6.0.',
   },
   {

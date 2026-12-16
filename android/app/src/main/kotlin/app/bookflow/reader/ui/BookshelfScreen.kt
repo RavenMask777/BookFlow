@@ -151,13 +151,14 @@ fun BookshelfScreen(
         if (prefs.applyBgToLibrary) {
             ReaderBackgroundTextureLayer(
                 prefs = prefs,
+                isDarkSurface = !palette.isLight,
                 modifier = Modifier.fillMaxSize()
             )
         }
         Column(modifier = Modifier.fillMaxSize()) {
             // Sticky Header matching v1.6.0 (fills cleanly behind status bar / cutout)
             Surface(
-                color = if (prefs.applyBgToLibrary) palette.surface.copy(alpha = 0.92f) else palette.surface,
+                color = if (prefs.applyBgToLibrary) palette.surface.copy(alpha = 0.88f) else palette.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -736,7 +737,7 @@ fun BookshelfScreen(
                                 BfInfoIcon(tint = palette.primary, size = 18.dp)
                                 Column {
                                     Text("About", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("BookFlow v2.0.0 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
+                                    Text("BookFlow v2.0.2 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
                                 }
                             }
                         }

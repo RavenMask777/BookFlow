@@ -359,6 +359,7 @@ fun SmallStepButton(
 @Composable
 fun ReaderBackgroundTextureLayer(
     prefs: AppReaderPrefs,
+    isDarkSurface: Boolean = prefs.isDarkReaderTheme(),
     modifier: Modifier = Modifier
 ) {
     val preset = prefs.backgroundTexture
@@ -387,96 +388,306 @@ fun ReaderBackgroundTextureLayer(
                 bitmap = bmp!!,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = blurMod.alpha(opacity)
+                modifier = blurMod.fillMaxSize().alpha(opacity)
             )
         }
         return
     }
 
-    val isDark = prefs.isDarkReaderTheme()
-    val tint = if (isDark) Color.White else Color(0xFF4A3728)
-
-    Canvas(modifier = blurMod.fillMaxSize()) {
-        when (preset) {
-            BackgroundTexturePreset.STARRY -> {
-                for (i in 0 until 72) {
-                    val rx = ((i * 193 + 37) % 1000) / 1000f
-                    val ry = ((i * 317 + 71) % 1000) / 1000f
-                    val radius = if (i % 7 == 0) 2.2.dp.toPx() else if (i % 3 == 0) 1.4.dp.toPx() else 0.9.dp.toPx()
-                    val starAlpha = opacity * (0.28f + (i % 5) * 0.14f)
-                    drawCircle(
-                        color = Color(0xFFE2E8F0).copy(alpha = starAlpha.coerceIn(0.04f, 0.9f)),
-                        radius = radius,
-                        center = Offset(rx * size.width, ry * size.height)
-                    )
-                }
+    val textureBmp by produceState<ImageBitmap?>(initialValue = null, preset, isDarkSurface) {
+        value = withContext(Dispatchers.Default) {
+            val cacheKey = "preset_tex_v2:${preset.wireId}:${if (isDarkSurface) "dark" else "light"}"
+            BookFlowBitmapCache.getOrCreateProceduralBitmap(cacheKey, 540, 960) { bitmap ->
+                renderPresetTextureBitmap(bitmap, preset, isDarkSurface)
             }
-            BackgroundTexturePreset.PAPER -> {
-                val step = 18.dp.toPx()
-                var y = 0f
-                var row = 0
-                while (y < size.height) {
-                    val lineAlpha = opacity * if (row % 2 == 0) 0.16f else 0.08f
-                    drawLine(
-                        color = tint.copy(alpha = lineAlpha.coerceIn(0.02f, 0.45f)),
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 1f
-                    )
-                    y += step
-                    row++
-                }
-                for (i in 0 until 90) {
-                    val rx = ((i * 257 + 19) % 1000) / 1000f
-                    val ry = ((i * 421 + 53) % 1000) / 1000f
-                    drawCircle(
-                        color = tint.copy(alpha = (opacity * 0.18f).coerceIn(0.02f, 0.35f)),
-                        radius = 1.dp.toPx(),
-                        center = Offset(rx * size.width, ry * size.height)
-                    )
-                }
-            }
-            BackgroundTexturePreset.LINEN -> {
-                val gap = 14.dp.toPx()
-                val weaveAlpha = (opacity * 0.22f).coerceIn(0.03f, 0.45f)
-                var x = 0f
-                while (x < size.width) {
-                    drawLine(tint.copy(alpha = weaveAlpha), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                    x += gap
-                }
-                var y = 0f
-                while (y < size.height) {
-                    drawLine(tint.copy(alpha = weaveAlpha * 0.8f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                    y += gap
-                }
-            }
-            BackgroundTexturePreset.PARCHMENT_GRAIN -> {
-                val warm = if (isDark) Color(0xFFD6B98C) else Color(0xFF8C6239)
-                for (i in 0 until 85) {
-                    val rx = ((i * 149 + 41) % 1000) / 1000f
-                    val ry = ((i * 283 + 89) % 1000) / 1000f
-                    val radius = (2f + (i % 6) * 2.5f).dp.toPx()
-                    drawCircle(
-                        color = warm.copy(alpha = (opacity * 0.14f).coerceIn(0.02f, 0.35f)),
-                        radius = radius,
-                        center = Offset(rx * size.width, ry * size.height)
-                    )
-                }
-            }
-            BackgroundTexturePreset.SLATE_MIST -> {
-                val mist = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-                val bandCount = 6
-                val bandH = size.height / bandCount
-                for (i in 0 until bandCount) {
-                    drawRect(
-                        color = mist.copy(alpha = (opacity * (0.06f + (i % 3) * 0.04f)).coerceIn(0.02f, 0.3f)),
-                        topLeft = Offset(0f, i * bandH),
-                        size = Size(size.width, bandH * 0.65f)
-                    )
-                }
-            }
-            BackgroundTexturePreset.NONE,
-            BackgroundTexturePreset.CUSTOM -> Unit
         }
     }
+
+    if (textureBmp != null) {
+        Image(
+            bitmap = textureBmp!!,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = blurMod
+                .fillMaxSize()
+                .alpha((opacity * 1.15f).coerceIn(0.08f, 0.96f))
+        )
+    }
 }
+
+private fun renderPresetTextureBitmap(
+    bitmap: android.graphics.Bitmap,
+    preset: BackgroundTexturePreset,
+    isDark: Boolean
+) {
+    val w = bitmap.width.toFloat()
+    val h = bitmap.height.toFloat()
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val rng = java.util.Random(preset.ordinal * 9973L + if (isDark) 31L else 17L)
+
+    when (preset) {
+        BackgroundTexturePreset.STARRY -> {
+            // Deep twilight gradient sky wash (works distinctly over dark themes and light paper themes)
+            paint.shader = android.graphics.LinearGradient(
+                0f, 0f, w, h,
+                if (isDark) intArrayOf(0xFF0A1228.toInt(), 0xFF172554.toInt(), 0xFF090D1A.toInt())
+                else intArrayOf(0xFF94A3B8.toInt(), 0xFFCBD5E1.toInt(), 0xFF64748B.toInt()),
+                floatArrayOf(0f, 0.52f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+
+            // Soft diagonal cosmic nebula ribbons
+            val nebulaCenters = listOf(
+                Triple(w * 0.28f, h * 0.26f, w * 0.55f),
+                Triple(w * 0.72f, h * 0.58f, w * 0.62f),
+                Triple(w * 0.35f, h * 0.82f, w * 0.45f)
+            )
+            nebulaCenters.forEachIndexed { idx, (cx, cy, rad) ->
+                val col = when {
+                    isDark && idx == 0 -> 0x6638BDF8
+                    isDark && idx == 1 -> 0x55818CF8
+                    isDark -> 0x44A855F7
+                    idx == 0 -> 0x441E3A8A
+                    idx == 1 -> 0x3D4338CA
+                    else -> 0x380369A1
+                }
+                paint.shader = android.graphics.RadialGradient(
+                    cx, cy, rad,
+                    intArrayOf(col, 0x00000000),
+                    null,
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, rad, paint)
+            }
+            paint.shader = null
+
+            // Subtle celestial constellation lines & star chart arcs
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 1.4f
+            paint.color = if (isDark) 0x447DD3FC else 0x441E293B
+            canvas.drawCircle(w * 0.76f, h * 0.18f, w * 0.24f, paint)
+            canvas.drawCircle(w * 0.76f, h * 0.18f, w * 0.36f, paint)
+
+            val starAnchors = ArrayList<Pair<Float, Float>>(12)
+            paint.style = android.graphics.Paint.Style.FILL
+            for (i in 0 until 150) {
+                val sx = rng.nextFloat() * w
+                val sy = rng.nextFloat() * h
+                if (i < 12) starAnchors.add(sx to sy)
+                val r = when {
+                    i % 13 == 0 -> 3.0f
+                    i % 4 == 0 -> 1.8f
+                    else -> 1.0f
+                }
+                if (i % 13 == 0) {
+                    paint.color = if (isDark) 0x55BAE6FD else 0x551E3A8A
+                    canvas.drawCircle(sx, sy, r * 3.2f, paint)
+                }
+                paint.color = if (isDark) {
+                    if (i % 9 == 0) 0xFFE0F2FE.toInt() else 0xCCFFFFFF.toInt()
+                } else {
+                    if (i % 9 == 0) 0xFFB45309.toInt() else 0xCC0F172A.toInt()
+                }
+                canvas.drawCircle(sx, sy, r, paint)
+            }
+
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 1.2f
+            paint.color = if (isDark) 0x4D93C5FD else 0x4D1E293B
+            for (i in 0 until starAnchors.size - 1 step 2) {
+                val a = starAnchors[i]
+                val b = starAnchors[i + 1]
+                canvas.drawLine(a.first, a.second, b.first, b.second, paint)
+            }
+        }
+
+        BackgroundTexturePreset.PAPER -> {
+            // Warm tactile archival book leaf with edge vignette, laid ribs & fine fibers
+            paint.shader = android.graphics.RadialGradient(
+                w * 0.5f, h * 0.48f, h * 0.68f,
+                if (isDark) intArrayOf(0xFF332920.toInt(), 0xFF1F1812.toInt(), 0xFF0E0B08.toInt())
+                else intArrayOf(0xFFFAF2E4.toInt(), 0xFFE8D8BE.toInt(), 0xFFD2BC98.toInt()),
+                floatArrayOf(0f, 0.68f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+
+            // Laid paper watermark lines (horizontal + spaced chain lines)
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 1.2f
+            val hStep = 14f
+            var y = 0f
+            var row = 0
+            while (y < h) {
+                paint.color = if (isDark) {
+                    if (row % 2 == 0) 0x33D6B98C else 0x1AD6B98C
+                } else {
+                    if (row % 2 == 0) 0x337C5832 else 0x1A7C5832
+                }
+                canvas.drawLine(0f, y, w, y, paint)
+                y += hStep
+                row++
+            }
+            paint.color = if (isDark) 0x22C4A272 else 0x247C5832
+            var x = 36f
+            while (x < w) {
+                canvas.drawLine(x, 0f, x, h, paint)
+                x += 72f
+            }
+
+            // Organic cellulose micro-fibers
+            paint.strokeWidth = 1.1f
+            for (i in 0 until 2400) {
+                val fx = rng.nextFloat() * w
+                val fy = rng.nextFloat() * h
+                val len = 2f + rng.nextFloat() * 5f
+                val angle = rng.nextFloat() * Math.PI.toFloat() * 2f
+                val dx = kotlin.math.cos(angle) * len
+                val dy = kotlin.math.sin(angle) * len
+                paint.color = if (isDark) {
+                    if (i % 3 == 0) 0x2EEAD8BC else 0x26090705
+                } else {
+                    if (i % 3 == 0) 0x366B4423 else 0x26FFFFFF
+                }
+                canvas.drawLine(fx, fy, fx + dx, fy + dy, paint)
+            }
+        }
+
+        BackgroundTexturePreset.LINEN -> {
+            // Woven cloth texture with soft radial falloff & crisp alternating warp/weft threads
+            paint.shader = android.graphics.RadialGradient(
+                w * 0.5f, h * 0.5f, h * 0.72f,
+                if (isDark) intArrayOf(0xFF2B3442.toInt(), 0xFF19202B.toInt())
+                else intArrayOf(0xFFEAE3D7.toInt(), 0xFFC7BCA9.toInt()),
+                null,
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+
+            paint.style = android.graphics.Paint.Style.STROKE
+            val step = 6f
+            var pos = 0f
+            var idx = 0
+            while (pos < w) {
+                paint.strokeWidth = if (idx % 2 == 0) 1.5f else 1.0f
+                paint.color = if (isDark) {
+                    if (idx % 2 == 0) 0x3A94A3B8 else 0x26090D14
+                } else {
+                    if (idx % 2 == 0) 0x4057493A else 0x2BFFFFFF
+                }
+                canvas.drawLine(pos, 0f, pos, h, paint)
+                pos += step
+                idx++
+            }
+            pos = 0f
+            idx = 0
+            while (pos < h) {
+                paint.strokeWidth = if (idx % 2 == 0) 1.5f else 1.0f
+                paint.color = if (isDark) {
+                    if (idx % 2 == 0) 0x33CBD5E1 else 0x24090D14
+                } else {
+                    if (idx % 2 == 0) 0x3B57493A else 0x26FFFFFF
+                }
+                canvas.drawLine(0f, pos, w, pos, paint)
+                pos += step
+                idx++
+            }
+        }
+
+        BackgroundTexturePreset.PARCHMENT_GRAIN -> {
+            // Aged vellum marbling + warm deckle border glow + organic blotches
+            paint.shader = android.graphics.RadialGradient(
+                w * 0.5f, h * 0.45f, h * 0.65f,
+                if (isDark) intArrayOf(0xFF3E2D1C.toInt(), 0xFF23180E.toInt(), 0xFF120C06.toInt())
+                else intArrayOf(0xFFF6E7C8.toInt(), 0xFFDFC18E.toInt(), 0xFFB88B52.toInt()),
+                floatArrayOf(0f, 0.65f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+
+            // Soft layered vellum wash clouds
+            for (i in 0 until 28) {
+                val cx = rng.nextFloat() * w
+                val cy = rng.nextFloat() * h
+                val rad = 70f + rng.nextFloat() * 140f
+                val blotch = if (isDark) {
+                    if (i % 2 == 0) 0x33C89B62 else 0x2E140B04
+                } else {
+                    if (i % 2 == 0) 0x3B8C5A2B else 0x33F9EED7
+                }
+                paint.shader = android.graphics.RadialGradient(
+                    cx, cy, rad,
+                    intArrayOf(blotch, 0x00000000),
+                    null,
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(cx, cy, rad, paint)
+            }
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.FILL
+            for (i in 0 until 1200) {
+                val fx = rng.nextFloat() * w
+                val fy = rng.nextFloat() * h
+                val r = 0.8f + rng.nextFloat() * 1.8f
+                paint.color = if (isDark) 0x33E3C396 else 0x3D6E4720
+                canvas.drawCircle(fx, fy, r, paint)
+            }
+        }
+
+        BackgroundTexturePreset.SLATE_MIST -> {
+            // Atmospheric layered ridge & aurora mist waves
+            paint.shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, h,
+                if (isDark) intArrayOf(0xFF0F172A.toInt(), 0xFF1E293B.toInt(), 0xFF0B1324.toInt())
+                else intArrayOf(0xFFE2E8F0.toInt(), 0xFFCBD5E1.toInt(), 0xFF94A3B8.toInt()),
+                floatArrayOf(0f, 0.55f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+
+            val path = android.graphics.Path()
+            for (layer in 0 until 5) {
+                path.reset()
+                val baseY = h * (0.22f + layer * 0.16f)
+                path.moveTo(0f, h)
+                path.lineTo(0f, baseY)
+                val stepX = w / 6f
+                for (k in 0..6) {
+                    val px = k * stepX
+                    val py = baseY + kotlin.math.sin((k + layer * 1.4f).toDouble()).toFloat() * (28f + layer * 8f)
+                    path.lineTo(px, py)
+                }
+                path.lineTo(w, h)
+                path.close()
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = if (isDark) {
+                    when (layer) {
+                        0 -> 0x3838BDF8
+                        1 -> 0x306366F1
+                        2 -> 0x36475569
+                        3 -> 0x3D1E293B
+                        else -> 0x4D0F172A
+                    }
+                } else {
+                    when (layer) {
+                        0 -> 0x2E3B82F6
+                        1 -> 0x3364748B
+                        2 -> 0x3B475569
+                        3 -> 0x45334155
+                        else -> 0x4D1E293B
+                    }
+                }
+                canvas.drawPath(path, paint)
+            }
+        }
+
+        BackgroundTexturePreset.NONE,
+        BackgroundTexturePreset.CUSTOM -> Unit
+    }
+}
+

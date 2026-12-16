@@ -2,6 +2,23 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.2]
+
+### Fixed & Improved
+- **Uniform Initial Font Sizing & Paragraph Spacing** (`textReplace.ts`, `readerRuntime.ts`, `reader_runtime.js`):
+  - Enforced uniform prose font sizing on first chapter load and unified paragraph spacing (`margin-top: 0`, `margin-bottom: var(--bf-para-gap)`) across `<p>`, `<blockquote>`, and leaf prose `<div>` containers.
+  - Cleared/restored overriding inline typography styles (`font-size`, `line-height`, `margin`, `margin-top`, `margin-bottom`) and inherited inline tag sizing when overriding EPUB defaults, fixing Line Spacing and Paragraph Gap responsiveness on edited/exported EPUBs too.
+- **Vertical Chapter Transition Animation** (`textReplace.ts`, `readerRuntime.ts`, `PrototypeActivity.kt`):
+  - Switched `VERTICAL_SCROLL` chapter entry transitions to bottom-to-top (`bfChapterEnterVerticalNext`) and top-to-bottom (`bfChapterEnterVerticalPrev`), active even when paged transitions are set to Instant.
+- **Navigation, Drawer, Controls & Notes UX** (`AppStateModels.kt`, `BookDrawers.kt`, `ReaderSettingsSheet.kt`, `ModalsAndDrawers.kt`, `PrototypeActivity.kt`):
+  - Auto-scrolled the **Contents** drawer tab to the active chapter on open.
+  - Swapped top corner defaults so top-left opens **Contents** and top-right triggers **Bookmark**.
+  - Added automatic smooth scroll down to the zone action picker when selecting a cell in **Reader Options -> Control**.
+  - Added `NotePopupModal` preview on highlighted note tap (matching Footnotes) with **Delete**, **Close**, and **Edit Note** actions.
+- **Adaptive Built-In Textures & Gallery Background Picker** (`BookFlowBitmapCache.kt`, `UiTheme.kt`, `ReaderScreen.kt`, `BookshelfScreen.kt`, `PrototypeActivity.kt`):
+  - Replaced faint canvas texture overlays with cached procedural offscreen bitmaps clearly visible in both Light and Dark modes.
+  - Switched custom background selection to Android's Gallery / Photo Picker (`PickVisualMedia`) and immediately updated WebView transparency via `updateAndApplyPrefs`.
+
 ## [2.0.0]
 
 ### Changed & Migrated (Major Native Rewrite — Successor to v1.6.0)

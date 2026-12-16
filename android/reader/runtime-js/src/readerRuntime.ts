@@ -11,14 +11,18 @@ import {
 } from './paginationMath';
 import { processInlineImagesInContainer } from './imageTransform';
 import {
+  buildChapterEnterAnimationName,
   buildFontSmoothingCssRules,
+  buildOverrideParagraphSpacingCss,
   buildTextShadowCssRules,
+  buildUnifiedInitialProseFontCss,
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
   detectShadowInCssText,
   EpubCssSampleInput,
   RuntimeGlossaryRule,
+  SAFE_COVER_NOT_SELECTOR,
   splitTextWithCompiledGlossary,
 } from './textReplace';
 
@@ -139,6 +143,20 @@ declare global {
   let lastReadingTransformKey = 'false:false';
   let lastImageTransformKey = 'false:false:false';
   let hasAppliedImageTransforms = false;
+  let chapterHasProse = true;
+  let lastPreservePubTypography: boolean | null = null;
+  const savedInlineTypography = new WeakMap<
+    HTMLElement,
+    {
+      fontSize: string;
+      lineHeight: string;
+      marginTop: string;
+      marginBottom: string;
+      marginLeft: string;
+      marginRight: string;
+      margin: string;
+    }
+  >();
   const publisherStyleBackup: Array<{ el: HTMLElement; text: string }> = [];
 
   function getExactViewport(): { vw: number; vh: number } {
@@ -223,9 +241,7 @@ declare global {
     }
 
     if (sampledEls.length < 24) {
-      const divCandidates = wrapper.querySelectorAll(
-        'div:not(.bf-cover-page):not(.bf-cover):not([class*="cover"])'
-      );
+      const divCandidates = wrapper.querySelectorAll(`div${SAFE_COVER_NOT_SELECTOR}`);
       for (let i = 0; i < divCandidates.length && sampledEls.length < 24; i++) {
         const el = divCandidates[i];
         if (el.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table')) continue;
@@ -263,6 +279,7 @@ declare global {
     });
 
     const inspected = computeDominantEpubTypography(samples, zoomScale, hasCssShadow);
+    chapterHasProse = inspected.hasProse;
     sendToKotlin('epubCss', {
       hasProse: inspected.hasProse,
       fontSizePx: inspected.fontSizePx,
@@ -597,6 +614,62 @@ declare global {
     });
   }
 
+  function syncInlineTypographyOverrides(wrapper: HTMLElement, preservePubTypography: boolean) {
+    const proseInlineEls = wrapper.querySelectorAll(
+      'p[style], div[style], li[style], dd[style], dt[style], blockquote[style], span[style], em[style], strong[style], i[style], b[style], u[style], s[style], a[style], font[style]'
+    );
+    proseInlineEls.forEach((node) => {
+      const hEl = node as HTMLElement;
+      if (
+        hEl.hasAttribute('data-bf-ann') ||
+        hEl.hasAttribute('data-bf-bionic') ||
+        hEl.hasAttribute('data-bf-firstword')
+      ) {
+        return;
+      }
+      if (hEl.closest('.bf-cover-page, .bf-cover, [class^="cover"], [class*=" cover"], [id^="cover"], pre, code')) {
+        return;
+      }
+      if (!preservePubTypography) {
+        if (!savedInlineTypography.has(hEl)) {
+          savedInlineTypography.set(hEl, {
+            fontSize: hEl.style.getPropertyValue('font-size'),
+            lineHeight: hEl.style.getPropertyValue('line-height'),
+            marginTop: hEl.style.getPropertyValue('margin-top'),
+            marginBottom: hEl.style.getPropertyValue('margin-bottom'),
+            marginLeft: hEl.style.getPropertyValue('margin-left'),
+            marginRight: hEl.style.getPropertyValue('margin-right'),
+            margin: hEl.style.getPropertyValue('margin'),
+          });
+        }
+        hEl.style.removeProperty('font-size');
+        hEl.style.removeProperty('line-height');
+        if (hEl.style.getPropertyValue('margin')) {
+          const ml = hEl.style.getPropertyValue('margin-left');
+          const mr = hEl.style.getPropertyValue('margin-right');
+          hEl.style.removeProperty('margin');
+          if (ml) hEl.style.setProperty('margin-left', ml);
+          if (mr) hEl.style.setProperty('margin-right', mr);
+        }
+        hEl.style.removeProperty('margin-top');
+        hEl.style.removeProperty('margin-bottom');
+      } else {
+        const saved = savedInlineTypography.get(hEl);
+        if (saved) {
+          if (saved.margin) {
+            hEl.style.setProperty('margin', saved.margin);
+          } else {
+            if (saved.marginTop) hEl.style.setProperty('margin-top', saved.marginTop);
+            if (saved.marginBottom) hEl.style.setProperty('margin-bottom', saved.marginBottom);
+          }
+          if (saved.fontSize) hEl.style.setProperty('font-size', saved.fontSize);
+          if (saved.lineHeight) hEl.style.setProperty('line-height', saved.lineHeight);
+          savedInlineTypography.delete(hEl);
+        }
+      }
+    });
+  }
+
   function applyStyleVariables(style: Partial<StylePayload>) {
     const savedPayload: Partial<StylePayload> = { ...style };
     delete savedPayload.targetPage;
@@ -816,6 +889,13 @@ declare global {
       ? `font-size: ${(sysFontScale / zoomScale * 100).toFixed(2)}%;`
       : '';
 
+    const unifiedInitialProseCss = buildUnifiedInitialProseFontCss(chapterHasProse);
+    const overrideSpacingCss = buildOverrideParagraphSpacingCss(
+      fontFamilyRule,
+      italicInlineRule,
+      fontUnderline
+    );
+
     const typographyCssBlock = preservePubTypography
       ? `
       html {
@@ -834,6 +914,7 @@ declare global {
         ${smoothingDecls}
         ${alignRule}
       }
+      ${unifiedInitialProseCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
         ${alignRule}
@@ -867,7 +948,7 @@ declare global {
         ${underlineRule}
       }
       #bf-reader-content p,
-      #bf-reader-content div:not(.bf-cover-page):not(.bf-cover):not([class*="cover"]),
+      #bf-reader-content div${SAFE_COVER_NOT_SELECTOR},
       #bf-reader-content li,
       #bf-reader-content dd,
       #bf-reader-content dt,
@@ -883,14 +964,7 @@ declare global {
         ${italicBlockRule}
         ${underlineRule}
       }
-      #bf-reader-content span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]) {
-        ${fontFamilyRule}
-        ${italicInlineRule}
-        ${fontUnderline ? 'text-decoration: underline !important;' : ''}
-      }
-      #bf-reader-content p, #bf-reader-content blockquote {
-        margin-bottom: var(--bf-para-gap) !important;
-      }
+      ${overrideSpacingCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
         ${fontFamilyRule}
@@ -977,6 +1051,14 @@ declare global {
         from { opacity: 0; transform: translate3d(-20px, 0, 0); }
         to { opacity: 1; transform: translate3d(0, 0, 0); }
       }
+      @keyframes bfChapterEnterVerticalNext {
+        from { opacity: 0.25; transform: translate3d(0, 44px, 0); }
+        to { opacity: 1; transform: translate3d(0, 0, 0); }
+      }
+      @keyframes bfChapterEnterVerticalPrev {
+        from { opacity: 0.25; transform: translate3d(0, -44px, 0); }
+        to { opacity: 1; transform: translate3d(0, 0, 0); }
+      }
       ${colorRule}
     `;
 
@@ -984,6 +1066,10 @@ declare global {
     if (sanitizeKey !== lastSanitizeKey) {
       sanitizeInlineColorsForTheme(wrapper, isDarkTheme, overrideColors);
       lastSanitizeKey = sanitizeKey;
+    }
+    if (lastPreservePubTypography !== preservePubTypography) {
+      syncInlineTypographyOverrides(wrapper, preservePubTypography);
+      lastPreservePubTypography = preservePubTypography;
     }
 
     const nextGlossaryJson = style.glossaryJson || '[]';
@@ -1442,7 +1528,7 @@ declare global {
         case 'chapterEnter': {
           const wrapper = ensureContentWrapper();
           const dur = Math.max(120, Math.min(650, Number(data.payload?.durationMs ?? 240)));
-          const anim = data.payload?.forward === false ? 'bfChapterEnterPrev' : 'bfChapterEnterNext';
+          const anim = buildChapterEnterAnimationName(currentMode, data.payload?.forward !== false);
           wrapper.style.animation = 'none';
           void wrapper.offsetWidth;
           wrapper.style.animation = `${anim} ${dur}ms cubic-bezier(0.22, 1, 0.36, 1)`;

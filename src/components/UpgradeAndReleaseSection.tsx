@@ -41,7 +41,7 @@ export function UpgradeAndReleaseSection() {
                   Public Release Transition
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                  Upgrade seamlessly from v1.6.0 to v2.0.0.
+                  Upgrade seamlessly from v1.6.0 to v2.0.2.
                 </h2>
               </div>
 
@@ -91,7 +91,7 @@ export function UpgradeAndReleaseSection() {
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 Package ID <span className="font-mono-code text-slate-700 dark:text-slate-200">app.bookflow.reader</span>{' '}
-                · Version <span className="font-mono-code text-slate-700 dark:text-slate-200">2.0.0 (20000)</span>
+                · Version <span className="font-mono-code text-slate-700 dark:text-slate-200">2.0.2 (20002)</span>
               </div>
               <a
                 href={GITHUB_URLS.releases}
@@ -138,7 +138,7 @@ export function UpgradeAndReleaseSection() {
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0C10] p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Build v2.0.0 Locally
+                  Build v2.0.2 Locally
                 </span>
                 <button
                   type="button"

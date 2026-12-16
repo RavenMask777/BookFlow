@@ -408,8 +408,10 @@ fun swapTapZonesLeftRightGrid(zones: List<TapZoneChoice>): List<TapZoneChoice> {
 
 fun resolveEffectiveTapZoneChoice(choice: TapZoneChoice, cellIndex: Int): TapZoneChoice {
     if (choice != TapZoneChoice.DEFAULT) return choice
-    val col = cellIndex.coerceIn(0, 8) % 3
-    return when (col) {
+    val clamped = cellIndex.coerceIn(0, 8)
+    if (clamped == 0) return TapZoneChoice.TOC
+    if (clamped == 2) return TapZoneChoice.BOOKMARKS
+    return when (clamped % 3) {
         0 -> TapZoneChoice.PREV_PAGE
         1 -> TapZoneChoice.TOGGLE_CHROME
         else -> TapZoneChoice.NEXT_PAGE
@@ -637,7 +639,7 @@ data class StatusBarConfig(
     val align: String = "center", // "left" | "center" | "right"
     val fontSizeSp: Int = 11,
     val marginDp: Int = 12,
-    val tapLeftAction: StatusBarTapAction = StatusBarTapAction.BOOK_INFO,
+    val tapLeftAction: StatusBarTapAction = StatusBarTapAction.TOC,
     val tapRightAction: StatusBarTapAction = StatusBarTapAction.BOOKMARKS
 ) {
     fun toJson(): JSONObject = JSONObject()
@@ -672,7 +674,7 @@ data class StatusBarConfig(
                 align = align,
                 fontSizeSp = obj.optInt("fontSizeSp", 11).coerceIn(8, 18),
                 marginDp = obj.optInt("marginDp", 12).coerceIn(0, 48),
-                tapLeftAction = StatusBarTapAction.fromWire(obj.optString("tapLeftAction", "bookInfo")),
+                tapLeftAction = StatusBarTapAction.fromWire(obj.optString("tapLeftAction", "toc")),
                 tapRightAction = StatusBarTapAction.fromWire(obj.optString("tapRightAction", "bookmarks"))
             )
         }

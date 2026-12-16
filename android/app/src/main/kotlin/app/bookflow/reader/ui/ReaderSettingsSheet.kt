@@ -82,6 +82,7 @@ import app.bookflow.reader.data.snapStep
 import app.bookflow.reader.data.swapTapZonesLeftRightGrid
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 enum class SettingsTabId(val label: String) {
     VISUAL("Visual"),
@@ -124,6 +125,14 @@ fun ReaderSettingsSheet(
     var showFontList by remember { mutableStateOf(false) }
     var editingTapZoneIndex by remember { mutableIntStateOf(-1) }
     var showDeveloperSection by remember { mutableStateOf(prefs.developerBenchmarkMode) }
+    val bodyScrollState = rememberScrollState()
+
+    LaunchedEffect(activeTab, editingTapZoneIndex) {
+        if (activeTab == SettingsTabId.CONTROL && editingTapZoneIndex in 0..8) {
+            delay(50L)
+            bodyScrollState.animateScrollTo(bodyScrollState.maxValue)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Upper live preview scrim (~25% height) so prose stays visible while tapping outside closes sheet
@@ -258,7 +267,7 @@ fun ReaderSettingsSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(bodyScrollState)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -2224,7 +2233,7 @@ private fun ControlSettingsTab(
     }
 
     Text(
-        "Tap any zone to customize (Default: Left = Prev, Center = Menu, Right = Next).",
+        "Tap any zone to customize (Default: Top-Left = Contents, Top-Right = Bookmark, Left = Prev, Center = Menu, Right = Next).",
         color = palette.textMuted,
         fontSize = 10.5.sp
     )

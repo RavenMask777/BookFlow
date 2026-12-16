@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.ExternalTargetCategory
@@ -456,6 +457,136 @@ fun QuoteShareModal(
                         BfShareIcon(tint = palette.onPrimary, size = 15.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Share Text", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotePopupModal(
+    annotation: AnnotationRecord,
+    palette: ResolvedUiPalette,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val swatchColor = Color(parseHexColorInt(annotation.colorHex))
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.90f)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                        )
+                        Column {
+                            Text(
+                                text = "Highlight & Note",
+                                color = palette.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${annotation.chapterTitle} · p.${annotation.pageIndex + 1}",
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 14.dp)
+                        }
+                    }
+                }
+
+                Surface(
+                    color = palette.surfaceCard,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, swatchColor.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "\"${annotation.quoteExact}\"",
+                        color = palette.text,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                if (annotation.note.isNotBlank()) {
+                    Surface(
+                        color = palette.surfaceInput,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                    ) {
+                        Text(
+                            text = annotation.note,
+                            color = palette.text,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No written note yet. Tap Edit Note to add your thoughts.",
+                        color = palette.textMuted,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onDelete,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.5f))
+                    ) {
+                        Text("Delete", color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Close", color = palette.textMuted, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onEdit,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Edit Note", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package app.bookflow.reader
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -102,6 +104,7 @@ import app.bookflow.reader.ui.HsvColorPickerDialog
 import app.bookflow.reader.ui.ImageGalleryModal
 import app.bookflow.reader.ui.LibrarySettingsModal
 import app.bookflow.reader.ui.NoteEditorDialog
+import app.bookflow.reader.ui.NotePopupModal
 import app.bookflow.reader.ui.QuoteShareModal
 import app.bookflow.reader.ui.ReaderScreen
 import app.bookflow.reader.ui.ReadingCalendarModal
@@ -367,6 +370,7 @@ class PrototypeActivity : ComponentActivity() {
         var statusMessage by remember { mutableStateOf<String?>(null) }
 
         var activeColorPickerTarget by remember { mutableStateOf<ColorSlotTarget?>(null) }
+        var activeAnnotationPreview by remember { mutableStateOf<AnnotationRecord?>(null) }
         var noteDraftState by remember { mutableStateOf<NoteDraftState?>(null) }
         var showGlossaryDrawer by remember { mutableStateOf(false) }
         var glossaryPrefill by remember { mutableStateOf("") }
@@ -445,6 +449,7 @@ class PrototypeActivity : ComponentActivity() {
             imageGalleryIndex != null ||
             quoteShareText != null ||
             shareTextCandidate != null ||
+            activeAnnotationPreview != null ||
             noteDraftState != null ||
             activeFootnote != null ||
             lookupTerm != null ||
@@ -683,6 +688,7 @@ class PrototypeActivity : ComponentActivity() {
             selectedText = ""
             selectionBounds = null
             shareTextCandidate = null
+            activeAnnotationPreview = null
             pullState = PullStateUpdate()
             pendingFragment = fragment?.ifBlank { null }
             pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
@@ -865,6 +871,7 @@ class PrototypeActivity : ComponentActivity() {
                     imageGalleryIndex = null
                     quoteShareText = null
                     shareTextCandidate = null
+                    activeAnnotationPreview = null
                     noteDraftState = null
                     selectedText = ""
                     selectionBounds = null
@@ -934,6 +941,7 @@ class PrototypeActivity : ComponentActivity() {
             imageGalleryIndex = null
             quoteShareText = null
             shareTextCandidate = null
+            activeAnnotationPreview = null
             noteDraftState = null
             activeFootnote = null
             lookupTerm = null
@@ -1157,31 +1165,44 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        val customTextureLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument()
-        ) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                runCatching {
-                    val fileName = queryUriDisplayName(this@PrototypeActivity, uri, "texture.jpg")
-                    val bytes = withContext(dispatchers.io) {
-                        contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: error("Unable to read image")
-                    }
-                    val savedFile = withContext(dispatchers.io) {
-                        repository.saveCustomTextureFile(fileName, bytes)
-                    }
-                    persistPrefs(
-                        prefs.copy(
-                            backgroundTexture = BackgroundTexturePreset.CUSTOM,
-                            customTextureImagePath = savedFile.absolutePath
+        val handleCustomTextureUri: (Uri?) -> Unit = { uri ->
+            if (uri != null) {
+                scope.launch {
+                    runCatching {
+                        val fileName = queryUriDisplayName(this@PrototypeActivity, uri, "texture.jpg")
+                        val bytes = withContext(dispatchers.io) {
+                            contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                ?: error("Unable to read image")
+                        }
+                        val savedFile = withContext(dispatchers.io) {
+                            repository.saveCustomTextureFile(fileName, bytes)
+                        }
+                        updateAndApplyPrefs(
+                            prefs.copy(
+                                backgroundTexture = BackgroundTexturePreset.CUSTOM,
+                                customTextureImagePath = savedFile.absolutePath
+                            ),
+                            preserveAnchor = false,
+                            debounceMs = 0L
                         )
-                    )
-                    statusMessage = "Custom texture applied"
-                }.onFailure { err ->
-                    statusMessage = "Texture import failed: ${err.message}"
+                        statusMessage = "Custom texture applied"
+                    }.onFailure { err ->
+                        statusMessage = "Texture import failed: ${err.message}"
+                    }
                 }
             }
+        }
+
+        val customTextureLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri: Uri? ->
+            handleCustomTextureUri(uri)
+        }
+
+        val fallbackTextureLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.GetContent()
+        ) { uri: Uri? ->
+            handleCustomTextureUri(uri)
         }
 
         val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -1571,6 +1592,7 @@ class PrototypeActivity : ComponentActivity() {
                 activeColorPickerTarget != null -> activeColorPickerTarget = null
                 activeFootnote != null -> activeFootnote = null
                 lookupTerm != null -> lookupTerm = null
+                activeAnnotationPreview != null -> activeAnnotationPreview = null
                 noteDraftState != null -> noteDraftState = null
                 quoteShareText != null -> quoteShareText = null
                 shareTextCandidate != null -> shareTextCandidate = null
@@ -1803,7 +1825,7 @@ class PrototypeActivity : ComponentActivity() {
 
                                             val enterDir = pendingEnterAnimForward
                                             pendingEnterAnimForward = null
-                                            if (enterDir != null && owner != null && prefs.transitionMode != PageTransitionMode.INSTANT) {
+                                            if (enterDir != null && owner != null && (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL || prefs.transitionMode != PageTransitionMode.INSTANT)) {
                                                 owner.triggerChapterReveal(enterDir, prefs.animationSpeedMs)
                                             }
 
@@ -1846,17 +1868,7 @@ class PrototypeActivity : ComponentActivity() {
 
                                         override fun onAnnotationTapped(annotationId: String) {
                                             val match = annotations.firstOrNull { it.id == annotationId } ?: return
-                                            noteDraftState = NoteDraftState(
-                                                existingId = match.id,
-                                                quoteExact = match.quoteExact,
-                                                chapterIndex = match.chapterIndex,
-                                                chapterTitle = match.chapterTitle,
-                                                pageIndex = match.pageIndex,
-                                                elementPath = match.elementPath,
-                                                initialColorHex = match.colorHex,
-                                                initialStyle = match.style,
-                                                initialNote = match.note
-                                            )
+                                            activeAnnotationPreview = match
                                         }
 
                                         override fun onFootnoteLinkTapped(
@@ -2137,7 +2149,13 @@ class PrototypeActivity : ComponentActivity() {
                             }
                         },
                         onPickCustomTextureClick = {
-                            customTextureLauncher.launch(arrayOf("image/*"))
+                            try {
+                                customTextureLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                fallbackTextureLauncher.launch("image/*")
+                            }
                         },
                         onOpenColorPicker = { target ->
                             activeColorPickerTarget = target
@@ -2493,6 +2511,36 @@ class PrototypeActivity : ComponentActivity() {
                                 quoteShareText = null
                             },
                             onDismiss = { quoteShareText = null }
+                        )
+                    }
+
+                    activeAnnotationPreview?.let { ann ->
+                        NotePopupModal(
+                            annotation = ann,
+                            palette = uiPalette,
+                            onEdit = {
+                                activeAnnotationPreview = null
+                                noteDraftState = NoteDraftState(
+                                    existingId = ann.id,
+                                    quoteExact = ann.quoteExact,
+                                    chapterIndex = ann.chapterIndex,
+                                    chapterTitle = ann.chapterTitle,
+                                    pageIndex = ann.pageIndex,
+                                    elementPath = ann.elementPath,
+                                    initialColorHex = ann.colorHex,
+                                    initialStyle = ann.style,
+                                    initialNote = ann.note
+                                )
+                            },
+                            onDelete = {
+                                val nextList = annotations.filterNot { it.id == ann.id }
+                                annotations = nextList
+                                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                                activeAnnotationPreview = null
+                                reapplyCurrentChapterDecorations()
+                                statusMessage = "Highlight deleted"
+                            },
+                            onDismiss = { activeAnnotationPreview = null }
                         )
                     }
 

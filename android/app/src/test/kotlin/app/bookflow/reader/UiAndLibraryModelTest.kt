@@ -214,7 +214,9 @@ class UiAndLibraryModelTest {
 
     @Test
     fun defaultTapZonesResolveColumnsCleanly() {
-        assertEquals(TapZoneChoice.PREV_PAGE, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 0))
+        assertEquals(TapZoneChoice.TOC, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 0))
+        assertEquals(TapZoneChoice.BOOKMARKS, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 2))
+        assertEquals(TapZoneChoice.PREV_PAGE, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 3))
         assertEquals(TapZoneChoice.TOGGLE_CHROME, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 4))
         assertEquals(TapZoneChoice.NEXT_PAGE, resolveEffectiveTapZoneChoice(TapZoneChoice.DEFAULT, 8))
 
@@ -225,7 +227,9 @@ class UiAndLibraryModelTest {
                 TapZoneChoice.BOOKMARKS, TapZoneChoice.DEFAULT, TapZoneChoice.NONE
             )
         )
-        assertEquals(NineZoneAction.PREV_PAGE, grid.actionAt(0, 0))
+        assertEquals(NineZoneAction.TOC, grid.actionAt(0, 0))
+        assertEquals(NineZoneAction.BOOKMARK, grid.actionAt(2, 0))
+        assertEquals(NineZoneAction.PREV_PAGE, grid.actionAt(0, 1))
         assertEquals(NineZoneAction.TOGGLE_MENU, grid.actionAt(1, 1))
         assertEquals(NineZoneAction.BOOKMARK, grid.actionAt(0, 2))
         assertEquals(NineZoneAction.NONE, grid.actionAt(2, 2))

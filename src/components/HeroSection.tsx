@@ -79,7 +79,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
                   className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
                 >
                   <ArrowDownToLine className="w-4 h-4" />
-                  Download v2.0.0 APK
+                  Download v2.0.2 APK
                 </a>
                 <a
                   href={GITHUB_URLS.nativeSource}

@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyGlossaryToPlainText,
+  buildChapterEnterAnimationName,
   buildFontSmoothingCssRules,
+  buildOverrideParagraphSpacingCss,
   buildTextShadowCssRules,
+  buildUnifiedInitialProseFontCss,
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
@@ -235,3 +238,28 @@ test('compileGlossaryMatcher reuses compiled rules identically across many DOM c
   assert.equal(matchedChunks, 500);
   assert.ok(elapsedMs < 80, `Expected 500 compiled DOM-chunk scans < 80ms, took ${elapsedMs.toFixed(2)}ms`);
 });
+
+test('buildUnifiedInitialProseFontCss enforces uniform prose size while leaving headings/subscripts intact', () => {
+  assert.equal(buildUnifiedInitialProseFontCss(false), '');
+  const css = buildUnifiedInitialProseFontCss(true);
+  assert.ok(css.includes('font-size: var(--bf-font-size) !important;'));
+  assert.ok(css.includes('font-size: inherit !important;'));
+  assert.ok(css.includes('font-size: 0.78em !important;'));
+  assert.ok(!css.includes('[class*="cover"]'));
+});
+
+test('buildOverrideParagraphSpacingCss resets margin-top and enforces inherit line-height on inline tags', () => {
+  const css = buildOverrideParagraphSpacingCss('font-family: var(--bf-font-family) !important;', '', false);
+  assert.ok(css.includes('margin-top: 0 !important;'));
+  assert.ok(css.includes('margin-bottom: var(--bf-para-gap) !important;'));
+  assert.ok(css.includes('line-height: inherit !important;'));
+  assert.ok(css.includes('font-size: inherit !important;'));
+});
+
+test('buildChapterEnterAnimationName uses vertical bottom-to-top in VERTICAL_SCROLL mode', () => {
+  assert.equal(buildChapterEnterAnimationName('VERTICAL_SCROLL', true), 'bfChapterEnterVerticalNext');
+  assert.equal(buildChapterEnterAnimationName('VERTICAL_SCROLL', false), 'bfChapterEnterVerticalPrev');
+  assert.equal(buildChapterEnterAnimationName('PROTO_A_NATIVE_SCROLL', true), 'bfChapterEnterNext');
+  assert.equal(buildChapterEnterAnimationName('PROTO_B_CONTROLLED_LAYOUT', false), 'bfChapterEnterPrev');
+});
+
