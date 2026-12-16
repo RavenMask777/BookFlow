@@ -1,26 +1,31 @@
-export interface CapabilityModule {
+import { PreviewTermRule } from '../utils/epubEditPreview';
+
+export interface ReaderFeatureItem {
   id: string;
   number: string;
   title: string;
-  modulePath: string;
+  tag: string;
   headline: string;
   description: string;
-  details: string[];
-  metricLabel: string;
-  metricValue: string;
+  highlights: string[];
+  badgeLabel: string;
+  badgeValue: string;
 }
 
 export interface ScreenshotEntry {
   id: string;
   title: string;
+  subtitle: string;
   caption: string;
+  highlights: string[];
   fileName: string;
 }
 
-export interface ReleaseChannelRow {
-  label: string;
-  value: string;
-  note: string;
+export interface LegalNoticeItem {
+  title: string;
+  summary: string;
+  href: string;
+  linkLabel: string;
 }
 
 export const GITHUB_URLS = {
@@ -31,123 +36,180 @@ export const GITHUB_URLS = {
   legacyArchive: 'https://github.com/RavenMask777/BookFlow/tree/main/old-bookflow',
   nativeSource: 'https://github.com/RavenMask777/BookFlow/tree/main/android',
   changelog: 'https://github.com/RavenMask777/BookFlow/blob/main/CHANGELOG.md',
+  license: 'https://github.com/RavenMask777/BookFlow/blob/main/LICENSE',
+  thirdPartyLicenses: 'https://github.com/RavenMask777/BookFlow/blob/main/THIRD_PARTY_LICENSES.md',
+  disclaimer: 'https://github.com/RavenMask777/BookFlow/blob/main/DISCLAIMER.md',
 };
 
 export const RELEASE_METRICS = [
-  { label: 'Public Release', value: 'v2.0.2', detail: 'versionCode 20002' },
-  { label: 'Package Identity', value: 'app.bookflow.reader', detail: 'Same cert as v1.6.0' },
-  { label: 'Network Permissions', value: '0', detail: 'Verified by aapt2 CI' },
-  { label: 'Bundled Typefaces', value: '11 OFL', detail: 'Embedded WOFF2 fonts' },
+  { label: 'Signature Tool', value: 'Edit & Export EPUB', detail: 'Non-destructive .epub copy' },
+  { label: 'Offline Guarantee', value: '0 Permissions', detail: 'No internet or tracking' },
+  { label: 'Bundled Typography', value: '11 OFL Fonts', detail: 'Plus custom .ttf / .woff2' },
+  { label: 'Current Release', value: 'v2.0.2', detail: 'Updates in-place over v1.6.0' },
 ];
 
-export const CAPABILITY_MODULES: CapabilityModule[] = [
+export const DEFAULT_EPUB_EDIT_PARAGRAPHS = [
+  'At dawn, Captain Kaelen checked the brass compass beside the chart table and steered past the harbor shoals of Archenland.',
+  'Every log entry from Archenland reminded Kaelen why careful readers annotate margins before the tide turns.',
+];
+
+export const DEFAULT_EPUB_EDIT_RULES: PreviewTermRule[] = [
   {
-    id: 'epub-core',
+    id: 'rule-place',
+    original: 'Archenland',
+    replacement: 'Solisvale',
+    wholeWord: true,
+    caseSensitive: false,
+    enabled: true,
+  },
+  {
+    id: 'rule-name',
+    original: 'Kaelen',
+    replacement: 'Rowan',
+    wholeWord: true,
+    caseSensitive: false,
+    enabled: true,
+  },
+];
+
+export const READER_FEATURES: ReaderFeatureItem[] = [
+  {
+    id: 'edit-export',
     number: '01',
-    title: 'Streaming EPUB Core',
-    modulePath: 'android/core/epub',
-    headline: 'Direct streaming archive parser with zero heap bloat.',
+    title: 'Edit & Export Modified EPUBs',
+    tag: 'Flagship Feature',
+    headline: 'Fix character names, translations, or typos across an entire book—then export a clean EPUB.',
     description:
-      'Streams chapters, stylesheets, fonts, and high-resolution images directly from ZIP entries on disk without unpacking entire multi-hundred-megabyte books into WebView memory.',
-    details: [
-      'Guards archive paths against directory traversal and strips publisher scripts plus hidden CSS layout traps.',
-      'Supports Adobe & IDPF font deobfuscation, XML namespace prefixes, and Windows backslash normalization.',
-      'Precompiles term-replacement rules for millisecond multi-chapter search and modified EPUB export.',
+      'Create per-book or global find-and-replace rules inside BookFlow while you read. Preview changes live on the page without touching your original file, or export a standalone edited .epub copy with covers, fonts, CSS, and artwork preserved.',
+    highlights: [
+      'Supports whole-word, case-sensitive, and multi-rule longest-match replacements across every chapter.',
+      'Replaces prose text safely without breaking XML tags, chapter headings, stylesheets, or embedded illustrations.',
+      'Exports a ready-to-share modified .epub file that opens cleanly in BookFlow or any standard e-reader.',
     ],
-    metricLabel: 'Heap Strategy',
-    metricValue: 'On-Demand Disk Stream',
+    badgeLabel: 'Export Mode',
+    badgeValue: 'Non-Destructive Copy',
   },
   {
-    id: 'typography',
+    id: 'typography-themes',
     number: '02',
-    title: 'Typography & CSS Alignment',
-    modulePath: 'android/reader/style',
-    headline: 'Respects book CSS defaults while giving exact manual override control.',
+    title: 'Typography, Themes & Textures',
+    tag: 'Visual Studio',
+    headline: 'Consistent chapter typography, 11 bundled OFL fonts, and crisp light/dark paper textures.',
     description:
-      'Inspects chapter prose CSS before applying overrides so font size, stroke weight, italic, underline, text shadow, smooth anti-aliasing, and margins match what renders on screen.',
-    details: [
-      '11 bundled OFL-1.1 WOFF2 reading families (Serif, Sans-Serif, Monospace) packaged offline with zero web fonts.',
-      'Custom .ttf, .otf, .woff, and .woff2 font importer with memoized Base64 stylesheet caching.',
-      'Independent sliders and switches for line height, paragraph spacing, letter spacing, margins, and justification.',
+      'BookFlow inspects your book’s CSS first so font size, line height, paragraph spacing, and margins behave predictably from the first page—even in edited EPUB exports—while letting you customize every visual detail.',
+    highlights: [
+      '11 bundled OFL-1.1 WOFF2 fonts (Literata, Source Serif 4, EB Garamond, Lora, OpenDyslexic, and more) plus custom .ttf/.otf/.woff2 imports.',
+      '7 reader presets (Starry Night, Warm Sepia, Parchment, Crisp Daylight, Forest Sage) and custom color pickers.',
+      'Adaptive Starry, Paper, Linen, Parchment, and Slate Mist backgrounds plus Gallery Photo Picker custom images.',
     ],
-    metricLabel: 'Bundled Fonts',
-    metricValue: '11 OFL-1.1 WOFF2',
+    badgeLabel: 'Bundled Fonts',
+    badgeValue: '11 OFL-1.1 Families',
   },
   {
-    id: 'transitions',
+    id: 'page-turns',
     number: '03',
-    title: 'Hardware Page Transitions',
-    modulePath: 'android/reader/controller',
-    headline: 'Canvas-accelerated page curls and durable anchors at 60/90 Hz.',
+    title: 'Natural Page Turns & Controls',
+    tag: 'Reading Comfort',
+    headline: '3D page curls, bottom-to-top vertical chapter slides, and a customizable 9-zone tap grid.',
     description:
-      'Separates smooth finger-following Canvas transitions from an isolated WebView document sandbox, preserving exact paragraph anchors across rotations, font resizes, and mode switches.',
-    details: [
-      'Supports Paged mode (3D Curl, Slide, Cover, Shift, Fade, Instant) and Vertical Scroll with pull-to-load boundaries.',
-      '9-zone customizable tap grid, left-edge screen brightness, right-edge font scale gestures, and hardware key turns.',
-      'Pre-allocated transition buffers and sampled LRU bitmap cache wired to Android onTrimMemory.',
+      'Switch smoothly between Horizontal Paged mode (3D Curl, Slide, Cover, Shift, Fade) and Vertical Scroll with bottom-to-top chapter transitions, keeping your exact paragraph position across rotations and font resizes.',
+    highlights: [
+      'Top-left opens Contents (auto-centered on your active chapter) and top-right toggles Bookmarks.',
+      'Left-edge brightness swipe, right-edge font-size swipe, auto-scroll timer, and hardware volume-key turns.',
+      'Separate custom 9-zone tap layouts for Paged and Vertical Scroll modes.',
     ],
-    metricLabel: 'Min Android SDK',
-    metricValue: 'API 26 (Android 8.0+)',
+    badgeLabel: 'Reading Modes',
+    badgeValue: 'Paged + Vertical Scroll',
   },
   {
-    id: 'migration',
+    id: 'notes-privacy',
     number: '04',
-    title: 'Read-Only v1.6.0 Migration',
-    modulePath: 'android/migration',
-    headline: 'Upgrades directly over v1.6.0 without losing a single highlight.',
+    title: 'Notes, Footnotes & Offline Privacy',
+    tag: 'Study & Security',
+    headline: 'Highlight passages, preview notes in popups, track daily reading streaks, and stay 100% offline.',
     description:
-      'When installed over BookFlow v1.6.0, a read-only IndexedDB streamer reads bookflow_offline_db on https://localhost, reconstructs valid EPUB 3.0 files, and imports your entire history.',
-    details: [
-      'Migrates imported books, exact chapter/scroll positions, reading calendar stats, bookmarks, notes, and glossaries.',
-      'Never modifies or deletes the underlying v1.6.0 IndexedDB store and rolls back cleanly on any interruption.',
-      'Legally preserves the legacy React + Capacitor codebase inside old-bookflow/ for reference.',
+      'Select text to highlight in Fill, Underline, Strike, or Wavy styles, view study notes in clean preview popups like footnotes, look up terms in installed dictionary/AI/browser apps, and back up your library locally as JSON.',
+    highlights: [
+      'Full-chapter in-book search, embedded EPUB image gallery with zoom/save, and styled PNG quote cards.',
+      'Reading Calendar tracking daily minutes and book covers read across each month.',
+      'Zero INTERNET, analytics, or background permissions in AndroidManifest.xml.',
     ],
-    metricLabel: 'Upgrade Safety',
-    metricValue: 'Atomic & Read-Only',
+    badgeLabel: 'Network Access',
+    badgeValue: '0 Permissions',
   },
 ];
 
 export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
   {
     id: 'reader-view',
-    title: 'Immersive Reader & Bottom Bar',
-    caption: 'Distraction-free EPUB canvas with balanced chapter title, page counter, and book percentage.',
+    title: 'Distraction-Free Reader',
+    subtitle: 'Clean typography & status bar',
+    caption: 'Crisp serif text, uniform paragraph spacing, and a balanced bottom bar with battery, time, chapter, and progress.',
+    highlights: [
+      'Reads publisher CSS cleanly with live term replacements',
+      'Customizable bottom or top status bar with quick corner taps',
+      'Supports 3D Curl, Slide, and bottom-to-top Vertical Scroll',
+    ],
     fileName: 'screenshots/reader-view.png',
   },
   {
     id: 'visual-options',
-    title: 'Visual Typography Studio',
-    caption: 'EPUB CSS alignment, smooth anti-aliasing, text shadow, weight scale, and offline font picker.',
+    title: 'Typography & Edit Studio',
+    subtitle: 'Instant live page preview',
+    caption: 'Fine-tune font size, weight, line height, paragraph gap, themes, and textures while watching prose update above the sheet.',
+    highlights: [
+      'Consistent initial chapter sizing plus one-tap EPUB Default reset',
+      'Visual, Themes, Status, Focus, and 9-Zone Control tabs',
+      'Auto-scrolls directly to zone actions when customizing taps',
+    ],
     fileName: 'screenshots/visual-options.png',
   },
   {
     id: 'library-dark',
-    title: 'Offline Library (Ocean Dark)',
-    caption: 'Sampled cover cache, progress bars, favorites filter, and adaptive origami boat emblem.',
+    title: 'Offline Library (Dark)',
+    subtitle: 'Fast local bookshelf',
+    caption: 'Browse imported EPUBs in Grid or List view with instant title/author search, progress bars, and reading calendar history.',
+    highlights: [
+      'Filter by All, Reading, Favorites, or Finished books',
+      'Automatically resumes your last chapter and exact scroll anchor',
+      'Includes built-in sample books and portable JSON backups',
+    ],
     fileName: 'screenshots/library-dark.png',
   },
   {
     id: 'library-light',
-    title: 'Adaptive Material Daylight UI',
-    caption: 'Dynamic Material light & dark UI presets with 8 customizable theme color tokens.',
+    title: 'Adaptive Daylight UI',
+    subtitle: 'Material light & dark themes',
+    caption: 'Switch effortlessly between dark and daylight app themes or customize 8 accent, background, and surface color tokens.',
+    highlights: [
+      'Adaptive origami boat emblem and crisp light/dark contrast',
+      'Custom gallery background images and built-in paper textures',
+      'Zero ads, zero sign-in walls, and zero background services',
+    ],
     fileName: 'screenshots/library-light.png',
   },
 ];
 
-export const CHANNEL_TABLE: ReleaseChannelRow[] = [
+export const LEGAL_NOTICES: LegalNoticeItem[] = [
   {
-    label: 'Public Release APK',
-    value: 'app.bookflow.reader · v2.0.2 (20002)',
-    note: 'R8-minified universal APK signed with the permanent release certificate; upgrades directly over v1.6.0.',
+    title: 'Apache License 2.0 (App & Source)',
+    summary:
+      'Covers BookFlow’s native Kotlin/Compose Android app, EPUB engine, and Pages source code for transparent open-source use and auditing.',
+    href: GITHUB_URLS.license,
+    linkLabel: 'LICENSE',
   },
   {
-    label: 'Debug CI Build',
-    value: 'app.bookflow.reader.debug',
-    note: 'Side-by-side developer build compiled on Android CI pushes without touching your public library.',
+    title: 'Third-Party & 11 OFL-1.1 Fonts',
+    summary:
+      'Full attribution for all 11 bundled SIL Open Font License 1.1 reading fonts, AndroidX/Jetpack libraries, and web build tools.',
+    href: GITHUB_URLS.thirdPartyLicenses,
+    linkLabel: 'Font & 3P Notice',
   },
   {
-    label: 'Legacy v1.x Archive',
-    value: 'old-bookflow/ · v1.6.0 (10600)',
-    note: 'Previous React 19 + Capacitor Android codebase preserved cleanly inside the repository archive folder.',
+    title: 'Privacy, Export & Sideload Disclaimer',
+    summary:
+      'Explains BookFlow’s zero-network design, user responsibility for imported/exported books, AS-IS warranty, and Google Play Protect behavior.',
+    href: GITHUB_URLS.disclaimer,
+    linkLabel: 'DISCLAIMER.md',
   },
 ];

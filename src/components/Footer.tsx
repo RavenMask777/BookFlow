@@ -10,12 +10,12 @@ export function Footer() {
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">BookFlow</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              100% offline Android EPUB reader · Zero network permissions
+              Offline Android EPUB Reader · Apache-2.0 License
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-400">
           <a
             href={GITHUB_URLS.releases}
             target="_blank"
@@ -33,12 +33,28 @@ export function Footer() {
             Changelog
           </a>
           <a
-            href={GITHUB_URLS.legacyArchive}
+            href={GITHUB_URLS.license}
             target="_blank"
             rel="noreferrer"
             className="hover:text-slate-900 dark:hover:text-slate-100 hover:underline underline-offset-4 whitespace-nowrap"
           >
-            Legacy v1.x Archive
+            License
+          </a>
+          <a
+            href={GITHUB_URLS.thirdPartyLicenses}
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-slate-900 dark:hover:text-slate-100 hover:underline underline-offset-4 whitespace-nowrap"
+          >
+            Font Licenses
+          </a>
+          <a
+            href={GITHUB_URLS.disclaimer}
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-slate-900 dark:hover:text-slate-100 hover:underline underline-offset-4 whitespace-nowrap"
+          >
+            Disclaimer
           </a>
           <a
             href={GITHUB_URLS.issues}

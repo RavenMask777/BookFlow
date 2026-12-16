@@ -21,8 +21,8 @@ export default function App() {
       <TopNav />
       <main>
         <HeroSection isDark={isDark} onToggleTheme={() => setIsDark((prev) => !prev)} />
-        <CapabilitiesSection />
         <ScreenshotGallery />
+        <CapabilitiesSection />
         <UpgradeAndReleaseSection />
       </main>
       <Footer />

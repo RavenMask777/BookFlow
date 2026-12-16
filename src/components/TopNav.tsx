@@ -16,10 +16,10 @@ export function TopNav() {
           className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
         >
           <a
-            href="#capabilities"
+            href="#edit-export"
             className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
-            Architecture
+            Edit & Export
           </a>
           <a
             href="#gallery"
@@ -28,18 +28,22 @@ export function TopNav() {
             Screenshots
           </a>
           <a
-            href="#upgrade"
+            href="#features"
             className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
-            Upgrade Guide
+            Features
           </a>
           <a
-            href={GITHUB_URLS.repo}
-            target="_blank"
-            rel="noreferrer"
+            href="#install"
             className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
-            GitHub
+            Install
+          </a>
+          <a
+            href="#licenses"
+            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          >
+            Licenses
           </a>
         </nav>
 

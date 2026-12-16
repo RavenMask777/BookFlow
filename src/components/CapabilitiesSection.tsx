@@ -1,39 +1,35 @@
 import { useState } from 'react';
-import { CAPABILITY_MODULES } from '../data/bookflowShowcase';
+import { READER_FEATURES } from '../data/bookflowShowcase';
 
 export function CapabilitiesSection() {
-  const [activeId, setActiveId] = useState<string>(CAPABILITY_MODULES[0].id);
-  const active =
-    CAPABILITY_MODULES.find((module) => module.id === activeId) ?? CAPABILITY_MODULES[0];
+  const [activeId, setActiveId] = useState<string>(READER_FEATURES[0].id);
+  const active = READER_FEATURES.find((item) => item.id === activeId) ?? READER_FEATURES[0];
 
   return (
     <section
-      id="capabilities"
+      id="features"
       className="py-16 sm:py-20 border-b border-slate-200/80 dark:border-slate-800/80"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
         <div className="max-w-2xl space-y-3">
           <p className="text-xs font-semibold tracking-wide text-sky-600 dark:text-sky-400">
-            Native Architecture
+            Core Features
           </p>
           <h2
             className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
             style={{ textWrap: 'balance' }}
           >
-            Built cleanly across modular Kotlin and WebView boundaries.
+            Everything readers expect, without ads or accounts.
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Every core subsystem from EPUB parsing to Canvas transitions lives under the promoted{' '}
-            <code className="font-mono-code text-xs px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
-              android/
-            </code>{' '}
-            project, replacing the legacy v1.6.0 Capacitor stack.
+            Built natively for Android in Kotlin and Jetpack Compose so large books open fast,
+            chapters stay crisp, and every feature works completely offline.
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-5 flex flex-col gap-2.5" role="tablist" aria-label="BookFlow 2.0 modules">
-            {CAPABILITY_MODULES.map((item) => {
+          <div className="lg:col-span-5 flex flex-col gap-2.5" role="tablist" aria-label="BookFlow reader features">
+            {READER_FEATURES.map((item) => {
               const selected = item.id === active.id;
               return (
                 <button
@@ -52,8 +48,8 @@ export function CapabilitiesSection() {
                     <span className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                       {item.number}. {item.title}
                     </span>
-                    <span className="text-xs font-mono-code text-slate-500 dark:text-slate-400 shrink-0">
-                      {item.modulePath}
+                    <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap">
+                      {item.tag}
                     </span>
                   </div>
                 </button>
@@ -66,13 +62,10 @@ export function CapabilitiesSection() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span>
-                    Module {active.number} ·{' '}
-                    <span className="font-mono-code text-slate-700 dark:text-slate-300">
-                      {active.modulePath}
-                    </span>
+                    {active.number} · {active.tag}
                   </span>
                   <span className="font-mono-code">
-                    {active.metricLabel}: {active.metricValue}
+                    {active.badgeLabel}: {active.badgeValue}
                   </span>
                 </div>
 
@@ -85,12 +78,12 @@ export function CapabilitiesSection() {
                 </p>
 
                 <ul className="space-y-2.5 pt-2 text-sm text-slate-700 dark:text-slate-200">
-                  {active.details.map((detail) => (
-                    <li key={detail} className="flex items-start gap-2.5">
+                  {active.highlights.map((highlight) => (
+                    <li key={highlight} className="flex items-start gap-2.5">
                       <span aria-hidden="true" className="text-sky-600 dark:text-sky-400 font-semibold shrink-0">
                         —
                       </span>
-                      <span>{detail}</span>
+                      <span>{highlight}</span>
                     </li>
                   ))}
                 </ul>
