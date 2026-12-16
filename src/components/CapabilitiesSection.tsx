@@ -13,17 +13,16 @@ export function CapabilitiesSection() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
         <div className="max-w-2xl space-y-3">
           <p className="text-xs font-semibold tracking-wide text-sky-600 dark:text-sky-400">
-            Core Features
+            Read Your Way
           </p>
           <h2
             className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
             style={{ textWrap: 'balance' }}
           >
-            Everything readers expect, without ads or accounts.
+            Built so you never trade comfort to get editing power.
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Built natively for Android in Kotlin and Jetpack Compose so large books open fast,
-            chapters stay crisp, and every feature works completely offline.
+            Everything stays offline on your Android device—with no ads, accounts, or internet permissions.
           </p>
         </div>
 

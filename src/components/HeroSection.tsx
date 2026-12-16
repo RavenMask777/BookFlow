@@ -127,16 +127,17 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
 
               <h1
                 className="text-slate-900 dark:text-slate-50 font-bold tracking-tight leading-[1.08]"
-                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', textWrap: 'balance' }}
+                style={{ fontSize: 'clamp(2.35rem, 4.2vw, 3.6rem)', textWrap: 'balance' }}
               >
-                Read quietly. Edit any term, export a clean EPUB.
+                Read it. Fix it. Keep it.
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                BookFlow is a fast, strictly offline EPUB reader for Android. Fix recurring
-                character names, translations, or typos across every chapter as you read, then
-                export a fresh standalone <code className="font-mono-code text-sm">.epub</code> copy
-                with covers, fonts, styles, and artwork intact.
+                BookFlow is an offline EPUB reader for Android that lets you fix a book while
+                you&apos;re reading it. Character name keeps changing? Awkward translated term? Same
+                typo in every chapter? Add a Find &amp; Replace rule, see it live on the page, and
+                export a new <code className="font-mono-code text-sm">.epub</code> copy with your
+                original file untouched.
               </p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-1">

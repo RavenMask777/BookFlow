@@ -10,7 +10,7 @@ export function Footer() {
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">BookFlow</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Offline Android EPUB Reader · Apache-2.0 License
+              Free and open source (Apache 2.0) · Android 8.0+
             </p>
           </div>
         </div>
