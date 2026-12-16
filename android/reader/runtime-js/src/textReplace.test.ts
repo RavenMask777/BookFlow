@@ -10,8 +10,12 @@ import {
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
+  computeFontDeltaPx,
+  computeShiftedFontSizePx,
   detectShadowInCssText,
+  LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
+  shouldUnifyAsProseBlock,
   splitTextWithCompiledGlossary,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
@@ -239,21 +243,113 @@ test('compileGlossaryMatcher reuses compiled rules identically across many DOM c
   assert.ok(elapsedMs < 80, `Expected 500 compiled DOM-chunk scans < 80ms, took ${elapsedMs.toFixed(2)}ms`);
 });
 
-test('buildUnifiedInitialProseFontCss enforces uniform prose size while leaving headings/subscripts intact', () => {
+test('buildUnifiedInitialProseFontCss targets prose and leaf divs cleanly without flattening headings or inline spans', () => {
   assert.equal(buildUnifiedInitialProseFontCss(false), '');
   const css = buildUnifiedInitialProseFontCss(true);
-  assert.ok(css.includes('font-size: var(--bf-font-size) !important;'));
-  assert.ok(css.includes('font-size: inherit !important;'));
-  assert.ok(css.includes('font-size: 0.78em !important;'));
+  assert.ok(css.includes('font-size: var(--bf-font-size);'));
+  assert.ok(css.includes(LEAF_PROSE_DIV_SELECTOR));
+  assert.ok(!css.includes('font-size: var(--bf-font-size) !important;'));
+  assert.ok(!css.includes('font-size: inherit !important;'));
+  assert.ok(!css.includes('font-size: 0.78em !important;'));
   assert.ok(!css.includes('[class*="cover"]'));
 });
 
-test('buildOverrideParagraphSpacingCss resets margin-top and enforces inherit line-height on inline tags', () => {
+test('buildOverrideParagraphSpacingCss resets margin-top and preserves inline custom font sizes', () => {
   const css = buildOverrideParagraphSpacingCss('font-family: var(--bf-font-family) !important;', '', false);
   assert.ok(css.includes('margin-top: 0 !important;'));
   assert.ok(css.includes('margin-bottom: var(--bf-para-gap) !important;'));
+  assert.ok(css.includes(LEAF_PROSE_DIV_SELECTOR));
   assert.ok(css.includes('line-height: inherit !important;'));
-  assert.ok(css.includes('font-size: inherit !important;'));
+  assert.ok(!css.includes('font-size: inherit !important;'));
+});
+
+test('computeFontDeltaPx and computeShiftedFontSizePx shift headings, display numbers, body, and footnotes by exact px delta', () => {
+  // User scenario: heading 22px, body 18px, giant chapter number 48px, label 14px, footnote 13px
+  // User lowers base font from 18px to 16px => deltaPx = -2px for every element
+  const decDelta = computeFontDeltaPx(16, 18);
+  assert.equal(decDelta, -2);
+  assert.equal(computeShiftedFontSizePx(22, decDelta), 20);
+  assert.equal(computeShiftedFontSizePx(18, decDelta), 16);
+  assert.equal(computeShiftedFontSizePx(48, decDelta), 46);
+  assert.equal(computeShiftedFontSizePx(14, decDelta), 12);
+  assert.equal(computeShiftedFontSizePx(13, decDelta), 11);
+
+  // User increases base font from 18px to 21px => deltaPx = +3px
+  const incDelta = computeFontDeltaPx(21, 18);
+  assert.equal(incDelta, 3);
+  assert.equal(computeShiftedFontSizePx(22, incDelta), 25);
+  assert.equal(computeShiftedFontSizePx(18, incDelta), 21);
+  assert.equal(computeShiftedFontSizePx(48, incDelta), 51);
+  assert.equal(computeShiftedFontSizePx(13, incDelta), 16);
+
+  // WebView Blink textZoom mismatch: systemFontScale=0.85 ignored by WebView (zoomScale=1.0)
+  const scaledTarget = computeEffectiveFontSizePx(16, 1.0, 0.85, 1.0);
+  const scaledDelta = computeFontDeltaPx(scaledTarget, 18, 0.85, 1.0);
+  assert.equal(scaledDelta, -1.7);
+  assert.equal(computeShiftedFontSizePx(22, scaledDelta, 0.85, 1.0), 17);
+
+  // Clamps floor safely (8px for footnotes, 9px for prose/headings)
+  assert.equal(computeShiftedFontSizePx(10, -8, 1.0, 1.0, 8, 96), 8);
+  assert.equal(computeShiftedFontSizePx(12, -8, 1.0, 1.0, 9, 96), 9);
+});
+
+test('shouldUnifyAsProseBlock unifies broken long prose while protecting headings, display blocks, and short notes', () => {
+  const baseline = 18;
+  // Headings and non-leaf wrapper divs must never be flattened
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'h2', origCssPx: 14, textLength: 7, hasExplicitInlineFontSize: false, semanticHints: '', isLeafBlock: true },
+      baseline
+    ),
+    false
+  );
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'div', origCssPx: 18, textLength: 400, hasExplicitInlineFontSize: false, semanticHints: '', isLeafBlock: false },
+      baseline
+    ),
+    false
+  );
+  // Giant chapter display number or larger styled paragraph stays preserved
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'p', origCssPx: 44, textLength: 1, hasExplicitInlineFontSize: false, semanticHints: 'calibre3', isLeafBlock: true },
+      baseline
+    ),
+    false
+  );
+  // Short EXTRAS / author footnote with generic calibre class stays preserved
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'p', origCssPx: 14, textLength: 56, hasExplicitInlineFontSize: false, semanticHints: 'calibre5', isLeafBlock: true },
+      baseline
+    ),
+    false
+  );
+  // Semantic footnote/chapter hints stay protected even when longer
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'p', origCssPx: 15, textLength: 310, hasExplicitInlineFontSize: false, semanticHints: 'footnote-body', isLeafBlock: true },
+      baseline
+    ),
+    false
+  );
+  // Long broken narrative paragraph (>= 240 chars, generic class, smaller size) unifies with chapter baseline
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'p', origCssPx: 13, textLength: 280, hasExplicitInlineFontSize: false, semanticHints: 'calibre9', isLeafBlock: true },
+      baseline
+    ),
+    true
+  );
+  // Standard body leaf div and p unify cleanly
+  assert.equal(
+    shouldUnifyAsProseBlock(
+      { tagName: 'div', origCssPx: 18, textLength: 120, hasExplicitInlineFontSize: false, semanticHints: 'calibre1', isLeafBlock: true },
+      baseline
+    ),
+    true
+  );
 });
 
 test('buildChapterEnterAnimationName uses vertical bottom-to-top in VERTICAL_SCROLL mode', () => {
@@ -262,4 +358,5 @@ test('buildChapterEnterAnimationName uses vertical bottom-to-top in VERTICAL_SCR
   assert.equal(buildChapterEnterAnimationName('PROTO_A_NATIVE_SCROLL', true), 'bfChapterEnterNext');
   assert.equal(buildChapterEnterAnimationName('PROTO_B_CONTROLLED_LAYOUT', false), 'bfChapterEnterPrev');
 });
+
 

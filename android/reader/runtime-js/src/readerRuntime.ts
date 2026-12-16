@@ -19,10 +19,14 @@ import {
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
+  computeFontDeltaPx,
+  computeShiftedFontSizePx,
   detectShadowInCssText,
   EpubCssSampleInput,
+  LEAF_PROSE_DIV_SELECTOR,
   RuntimeGlossaryRule,
   SAFE_COVER_NOT_SELECTOR,
+  shouldUnifyAsProseBlock,
   splitTextWithCompiledGlossary,
 } from './textReplace';
 
@@ -144,11 +148,22 @@ declare global {
   let lastImageTransformKey = 'false:false:false';
   let hasAppliedImageTransforms = false;
   let chapterHasProse = true;
+  let chapterBaselineBaseFontPx = 18;
+  let baselineCapturedForUsePub: boolean | null = null;
   let lastPreservePubTypography: boolean | null = null;
+  interface BaselineFontRecord {
+    el: HTMLElement;
+    tagName: string;
+    origCssPx: number;
+    origInlineFontSize: string;
+    origInlinePriority: string;
+    isUnifiedProse: boolean;
+    minPx: number;
+  }
+  let baselineFontRecords: BaselineFontRecord[] = [];
   const savedInlineTypography = new WeakMap<
     HTMLElement,
     {
-      fontSize: string;
       lineHeight: string;
       marginTop: string;
       marginBottom: string;
@@ -214,7 +229,216 @@ declare global {
     }
   }
 
-  function inspectEpubCssDefaults() {
+  const FONT_BASELINE_SELECTOR =
+    'h1, h2, h3, h4, h5, h6, p, div, li, dd, dt, td, th, blockquote, aside, figcaption, pre, code, label, caption, summary, legend, cite, abbr, small, sub, sup, span, em, strong, i, b, u, s, a, font';
+  const BLOCK_FONT_TAGS = new Set([
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'div', 'li', 'dd', 'dt', 'td', 'th',
+    'blockquote', 'aside', 'figcaption', 'pre', 'label', 'caption', 'summary', 'legend',
+  ]);
+  const INLINE_PRESERVED_SEMANTIC_REGEX =
+    /(?:footnote|endnote|noteref|note|aside|chapter|title|heading|header|footer|subhead|subtitle|caption|extra|dropcap|smallcaps)/i;
+
+  function collectSemanticHints(el: HTMLElement, wrapper: HTMLElement): string {
+    const parts: string[] = [];
+    let cur: HTMLElement | null = el;
+    let depth = 0;
+    while (cur && cur !== wrapper && depth < 3) {
+      if (typeof cur.className === 'string' && cur.className) parts.push(cur.className);
+      if (cur.id) parts.push(cur.id);
+      const role = cur.getAttribute('role');
+      if (role) parts.push(role);
+      const epubType = cur.getAttribute('epub:type');
+      if (epubType) parts.push(epubType);
+      cur = cur.parentElement;
+      depth += 1;
+    }
+    return parts.join(' ');
+  }
+
+  function restoreBaselineFontSizes() {
+    for (const rec of baselineFontRecords) {
+      if (!rec.el.isConnected) continue;
+      if (rec.origInlineFontSize) {
+        rec.el.style.setProperty('font-size', rec.origInlineFontSize, rec.origInlinePriority || '');
+      } else {
+        rec.el.style.removeProperty('font-size');
+      }
+      rec.el.removeAttribute('data-bf-fs-shifted');
+    }
+  }
+
+  function captureOriginalElementFontSizes(
+    wrapper: HTMLElement,
+    zoomScale: number,
+    baselineBasePx: number,
+    usePublisherStyles: boolean
+  ) {
+    const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(zoomScale) ? zoomScale : 1.0));
+    const records: BaselineFontRecord[] = [];
+    const capturedOrigMap = new WeakMap<HTMLElement, number>();
+    const els = wrapper.querySelectorAll(FONT_BASELINE_SELECTOR);
+
+    for (let i = 0; i < els.length; i++) {
+      const hEl = els[i] as HTMLElement;
+      if (
+        hEl.hasAttribute('data-bf-glossary') ||
+        hEl.hasAttribute('data-bf-ann') ||
+        hEl.hasAttribute('data-bf-bionic') ||
+        hEl.hasAttribute('data-bf-firstword')
+      ) {
+        continue;
+      }
+      if (hEl.closest('.bf-cover-page, .bf-cover, [class^="cover"], [class*=" cover"], [id^="cover"], svg, script, style')) {
+        continue;
+      }
+
+      const tag = hEl.tagName.toLowerCase();
+      const cs = window.getComputedStyle(hEl);
+      const measuredPx = Number.parseFloat(cs.fontSize || '');
+      if (!Number.isFinite(measuredPx) || measuredPx < 1) continue;
+      const origCssPx = Math.round((measuredPx / safeZoom) * 100) / 100;
+      const origInlineFontSize = hEl.style.getPropertyValue('font-size');
+      const origInlinePriority = hEl.style.getPropertyPriority('font-size');
+      const hasExplicitInlineFontSize = Boolean(origInlineFontSize);
+
+      if (BLOCK_FONT_TAGS.has(tag)) {
+        const isLeafBlock = !hEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img');
+        const textLength = (hEl.textContent || '').replace(/\s+/g, ' ').trim().length;
+        const semanticHints = collectSemanticHints(hEl, wrapper);
+        const isUnifiedProse = shouldUnifyAsProseBlock(
+          {
+            tagName: tag,
+            origCssPx,
+            textLength,
+            hasExplicitInlineFontSize,
+            semanticHints,
+            isLeafBlock,
+          },
+          baselineBasePx
+        );
+        const minPx = !isUnifiedProse && origCssPx < baselineBasePx ? 8 : 9;
+        capturedOrigMap.set(hEl, origCssPx);
+        records.push({
+          el: hEl,
+          tagName: tag,
+          origCssPx,
+          origInlineFontSize,
+          origInlinePriority,
+          isUnifiedProse,
+          minPx,
+        });
+      } else {
+        // Only capture inline elements that intentionally differ from their captured ancestor
+        let parentOrigPx = baselineBasePx;
+        let cur: HTMLElement | null = hEl.parentElement;
+        while (cur && cur !== wrapper) {
+          const found = capturedOrigMap.get(cur);
+          if (found !== undefined) {
+            parentOrigPx = found;
+            break;
+          }
+          cur = cur.parentElement;
+        }
+        const ownHints = `${typeof hEl.className === 'string' ? hEl.className : ''} ${hEl.id || ''} ${hEl.getAttribute('role') || ''} ${hEl.getAttribute('epub:type') || ''}`;
+        const hasSemanticOffset = INLINE_PRESERVED_SEMANTIC_REGEX.test(ownHints);
+        const isSpecialInline = tag === 'small' || tag === 'sub' || tag === 'sup';
+        if (
+          !isSpecialInline &&
+          !hasExplicitInlineFontSize &&
+          !hasSemanticOffset &&
+          Math.abs(origCssPx - parentOrigPx) < 0.75
+        ) {
+          continue;
+        }
+        const minPx = origCssPx < baselineBasePx || isSpecialInline ? 8 : 9;
+        capturedOrigMap.set(hEl, origCssPx);
+        records.push({
+          el: hEl,
+          tagName: tag,
+          origCssPx,
+          origInlineFontSize,
+          origInlinePriority,
+          isUnifiedProse: false,
+          minPx,
+        });
+      }
+    }
+
+    baselineFontRecords = records;
+    baselineCapturedForUsePub = usePublisherStyles;
+  }
+
+  function applyElementFontDelta(
+    targetEffectiveFontPx: number,
+    sysFontScale: number,
+    zoomScale: number,
+    preservePubTypography: boolean
+  ) {
+    const deltaPx = computeFontDeltaPx(
+      targetEffectiveFontPx,
+      chapterBaselineBaseFontPx,
+      sysFontScale,
+      zoomScale
+    );
+    const keepExactPublisher = preservePubTypography && Math.abs(deltaPx) < 0.05;
+
+    for (const rec of baselineFontRecords) {
+      if (!rec.el.isConnected) continue;
+      if (keepExactPublisher) {
+        if (rec.isUnifiedProse && Math.abs(rec.origCssPx - chapterBaselineBaseFontPx) >= 0.4) {
+          const unifiedPx = computeShiftedFontSizePx(
+            chapterBaselineBaseFontPx,
+            0,
+            sysFontScale,
+            zoomScale,
+            rec.minPx,
+            96
+          );
+          rec.el.style.setProperty('font-size', `${unifiedPx}px`, 'important');
+          rec.el.setAttribute('data-bf-fs-shifted', '1');
+        } else if (
+          !rec.isUnifiedProse &&
+          chapterHasProse &&
+          (rec.tagName === 'p' || rec.tagName === 'li' || rec.tagName === 'dd' || rec.tagName === 'dt' || rec.tagName === 'td' || rec.tagName === 'blockquote' || rec.tagName === 'div') &&
+          Math.abs(rec.origCssPx - chapterBaselineBaseFontPx) >= 0.5
+        ) {
+          // Protect non-prose blocks (e.g. short footnotes or headings) from buildUnifiedInitialProseFontCss
+          const preservedPx = computeShiftedFontSizePx(
+            rec.origCssPx,
+            0,
+            sysFontScale,
+            zoomScale,
+            rec.minPx,
+            96
+          );
+          rec.el.style.setProperty('font-size', `${preservedPx}px`, 'important');
+          rec.el.setAttribute('data-bf-fs-shifted', '1');
+        } else if (rec.el.hasAttribute('data-bf-fs-shifted')) {
+          if (rec.origInlineFontSize) {
+            rec.el.style.setProperty('font-size', rec.origInlineFontSize, rec.origInlinePriority || '');
+          } else {
+            rec.el.style.removeProperty('font-size');
+          }
+          rec.el.removeAttribute('data-bf-fs-shifted');
+        }
+        continue;
+      }
+
+      const srcPx = rec.isUnifiedProse ? chapterBaselineBaseFontPx : rec.origCssPx;
+      const shiftedPx = computeShiftedFontSizePx(
+        srcPx,
+        deltaPx,
+        sysFontScale,
+        zoomScale,
+        rec.minPx,
+        96
+      );
+      rec.el.style.setProperty('font-size', `${shiftedPx}px`, 'important');
+      rec.el.setAttribute('data-bf-fs-shifted', '1');
+    }
+  }
+
+  function inspectEpubCssDefaults(emitToKotlin = true, usePublisherStyles = true) {
     const wrapper = ensureContentWrapper();
     snapshotPublisherStyles();
     const zoomScale = measureCssZoomScale();
@@ -280,20 +504,25 @@ declare global {
 
     const inspected = computeDominantEpubTypography(samples, zoomScale, hasCssShadow);
     chapterHasProse = inspected.hasProse;
-    sendToKotlin('epubCss', {
-      hasProse: inspected.hasProse,
-      fontSizePx: inspected.fontSizePx,
-      fontWeight: inspected.fontWeight,
-      fontItalic: inspected.fontItalic,
-      fontUnderline: inspected.fontUnderline,
-      textShadow: inspected.textShadow,
-      lineHeight: inspected.lineHeight,
-      paragraphSpacingEm: inspected.paragraphSpacingEm,
-      letterSpacingEm: inspected.letterSpacingEm,
-      textAlign: inspected.textAlign,
-      hyphenation: inspected.hyphenation,
-      zoomScale,
-    });
+    chapterBaselineBaseFontPx = inspected.fontSizePx;
+    captureOriginalElementFontSizes(wrapper, zoomScale, chapterBaselineBaseFontPx, usePublisherStyles);
+
+    if (emitToKotlin) {
+      sendToKotlin('epubCss', {
+        hasProse: inspected.hasProse,
+        fontSizePx: inspected.fontSizePx,
+        fontWeight: inspected.fontWeight,
+        fontItalic: inspected.fontItalic,
+        fontUnderline: inspected.fontUnderline,
+        textShadow: inspected.textShadow,
+        lineHeight: inspected.lineHeight,
+        paragraphSpacingEm: inspected.paragraphSpacingEm,
+        letterSpacingEm: inspected.letterSpacingEm,
+        textAlign: inspected.textAlign,
+        hyphenation: inspected.hyphenation,
+        zoomScale,
+      });
+    }
   }
 
   function ensureContentWrapper(): HTMLElement {
@@ -633,7 +862,6 @@ declare global {
       if (!preservePubTypography) {
         if (!savedInlineTypography.has(hEl)) {
           savedInlineTypography.set(hEl, {
-            fontSize: hEl.style.getPropertyValue('font-size'),
             lineHeight: hEl.style.getPropertyValue('line-height'),
             marginTop: hEl.style.getPropertyValue('margin-top'),
             marginBottom: hEl.style.getPropertyValue('margin-bottom'),
@@ -642,7 +870,6 @@ declare global {
             margin: hEl.style.getPropertyValue('margin'),
           });
         }
-        hEl.style.removeProperty('font-size');
         hEl.style.removeProperty('line-height');
         if (hEl.style.getPropertyValue('margin')) {
           const ml = hEl.style.getPropertyValue('margin-left');
@@ -662,7 +889,6 @@ declare global {
             if (saved.marginTop) hEl.style.setProperty('margin-top', saved.marginTop);
             if (saved.marginBottom) hEl.style.setProperty('margin-bottom', saved.marginBottom);
           }
-          if (saved.fontSize) hEl.style.setProperty('font-size', saved.fontSize);
           if (saved.lineHeight) hEl.style.setProperty('line-height', saved.lineHeight);
           savedInlineTypography.delete(hEl);
         }
@@ -695,6 +921,12 @@ declare global {
       applyPublisherStyleToggle(usePublisherStyles);
       lastUsePublisherStyles = usePublisherStyles;
       cachedZoomScale = null;
+    }
+    if (baselineCapturedForUsePub !== usePublisherStyles) {
+      restoreBaselineFontSizes();
+      s.textContent = '';
+      cachedZoomScale = null;
+      inspectEpubCssDefaults(false, usePublisherStyles);
     }
 
     const { vw, vh } = getExactViewport();
@@ -927,7 +1159,7 @@ declare global {
         ${rootBgRule}
         color: var(--bf-fg);
         ${fontFamilyRule}
-        font-size: var(--bf-font-size) !important;
+        font-size: var(--bf-font-size);
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
@@ -939,7 +1171,7 @@ declare global {
       ${layoutModeCss}
       #bf-reader-content {
         ${fontFamilyRule}
-        font-size: var(--bf-font-size) !important;
+        font-size: var(--bf-font-size);
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
@@ -948,7 +1180,7 @@ declare global {
         ${underlineRule}
       }
       #bf-reader-content p,
-      #bf-reader-content div${SAFE_COVER_NOT_SELECTOR},
+      ${LEAF_PROSE_DIV_SELECTOR},
       #bf-reader-content li,
       #bf-reader-content dd,
       #bf-reader-content dt,
@@ -956,7 +1188,6 @@ declare global {
       #bf-reader-content th,
       #bf-reader-content blockquote {
         ${fontFamilyRule}
-        font-size: var(--bf-font-size) !important;
         font-weight: var(--bf-font-weight) !important;
         line-height: var(--bf-line-height) !important;
         letter-spacing: var(--bf-letter-spacing) !important;
@@ -972,32 +1203,13 @@ declare global {
         ${italicInlineRule}
         text-wrap: balance;
       }
-      #bf-reader-content h1 {
-        font-size: calc(var(--bf-font-size) * 1.45) !important;
-        line-height: 1.24;
-        font-weight: 700;
-        margin: 0.55em 0 0.35em;
-      }
-      #bf-reader-content h2 {
-        font-size: calc(var(--bf-font-size) * 1.26) !important;
-        line-height: 1.28;
-        font-weight: 700;
-        margin: 0.5em 0 0.32em;
-      }
-      #bf-reader-content h3 {
-        font-size: calc(var(--bf-font-size) * 1.14) !important;
-        line-height: 1.32;
-        font-weight: 600;
-        margin: 0.42em 0 0.28em;
-      }
-      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        font-size: calc(var(--bf-font-size) * 1.04) !important;
-        line-height: 1.36;
-        font-weight: 600;
-        margin: 0.32em 0 0.22em;
-      }
+      ${!usePublisherStyles ? `
+      #bf-reader-content h1 { line-height: 1.24; font-weight: 700; margin: 0.55em 0 0.35em; }
+      #bf-reader-content h2 { line-height: 1.28; font-weight: 700; margin: 0.5em 0 0.32em; }
+      #bf-reader-content h3 { line-height: 1.32; font-weight: 600; margin: 0.42em 0 0.28em; }
+      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 { line-height: 1.36; font-weight: 600; margin: 0.32em 0 0.22em; }
+      ` : ''}
       #bf-reader-content small, #bf-reader-content sub, #bf-reader-content sup {
-        font-size: 0.78em !important;
         line-height: 1;
       }
       ${shadowCssBlock}
@@ -1029,7 +1241,7 @@ declare global {
       }
       #bf-reader-content pre, #bf-reader-content code {
         font-family: 'JetBrains Mono', monospace !important;
-        font-size: 0.88em;
+        ${!usePublisherStyles ? 'font-size: 0.88em;' : ''}
         max-width: ${maxMediaW} !important;
         white-space: pre-wrap !important;
         overflow-wrap: anywhere !important;
@@ -1071,6 +1283,7 @@ declare global {
       syncInlineTypographyOverrides(wrapper, preservePubTypography);
       lastPreservePubTypography = preservePubTypography;
     }
+    applyElementFontDelta(effectiveFontPx, sysFontScale, zoomScale, preservePubTypography);
 
     const nextGlossaryJson = style.glossaryJson || '[]';
     const nextAnnotationsJson = style.annotationsJson || '[]';

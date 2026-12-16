@@ -371,8 +371,70 @@ export function computeDominantEpubTypography(
 export const SAFE_COVER_NOT_SELECTOR =
   ':not(.bf-cover-page):not(.bf-cover):not([class^="cover"]):not([class*=" cover"]):not([id^="cover"])';
 
-const LEAF_PROSE_DIV_SELECTOR =
+export const LEAF_PROSE_DIV_SELECTOR =
   `:root #bf-page-frame #bf-reader-content div${SAFE_COVER_NOT_SELECTOR}:not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img))`;
+
+const PROTECTED_FONT_SEMANTIC_REGEX =
+  /(?:footnote|endnote|noteref|note|aside|chapter|title|heading|header|footer|subhead|subtitle|caption|extra|epigraph|dedication|dropcap|smallcaps|cover)/i;
+
+const PROSE_BLOCK_TAGS = new Set(['p', 'li', 'dd', 'dt', 'td', 'blockquote', 'div']);
+
+export interface ElementFontProfile {
+  tagName: string;
+  origCssPx: number;
+  textLength: number;
+  hasExplicitInlineFontSize: boolean;
+  semanticHints: string;
+  isLeafBlock: boolean;
+}
+
+export function computeFontDeltaPx(
+  targetEffectiveFontPx: number,
+  baselineBodyCssPx: number,
+  sysFontScale = 1.0,
+  zoomScale = 1.0
+): number {
+  const safeBase = Math.max(10, Math.min(36, Number.isFinite(baselineBodyCssPx) ? baselineBodyCssPx : 18));
+  const baselineEffectivePx = computeEffectiveFontSizePx(safeBase, 1.0, sysFontScale, zoomScale);
+  const safeTarget = Number.isFinite(targetEffectiveFontPx) ? targetEffectiveFontPx : baselineEffectivePx;
+  return Math.round((safeTarget - baselineEffectivePx) * 10) / 10;
+}
+
+export function computeShiftedFontSizePx(
+  origCssPx: number,
+  deltaPx: number,
+  sysFontScale = 1.0,
+  zoomScale = 1.0,
+  minPx = 8,
+  maxPx = 96
+): number {
+  const safeOrig = Math.max(4, Math.min(120, Number.isFinite(origCssPx) ? origCssPx : 18));
+  const safeSys = Math.max(0.75, Math.min(1.35, Number.isFinite(sysFontScale) ? sysFontScale : 1.0));
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(zoomScale) ? zoomScale : 1.0));
+  const sysCorrection = Math.abs(safeSys - safeZoom) > 0.03 ? safeSys / safeZoom : 1.0;
+  const safeDelta = Number.isFinite(deltaPx) ? deltaPx : 0;
+  const shifted = Math.max(minPx, Math.min(maxPx, safeOrig * sysCorrection + safeDelta));
+  return Math.round(shifted * 10) / 10;
+}
+
+export function shouldUnifyAsProseBlock(
+  profile: ElementFontProfile,
+  baselineBodyCssPx: number
+): boolean {
+  const tag = (profile.tagName || '').toLowerCase();
+  if (!PROSE_BLOCK_TAGS.has(tag)) return false;
+  if (tag === 'div' && !profile.isLeafBlock) return false;
+  if (profile.hasExplicitInlineFontSize) return false;
+  if (profile.semanticHints && PROTECTED_FONT_SEMANTIC_REGEX.test(profile.semanticHints)) {
+    return false;
+  }
+  const safeBase = Math.max(10, Math.min(36, Number.isFinite(baselineBodyCssPx) ? baselineBodyCssPx : 18));
+  // Preserve larger headings/display paragraphs regardless of tag
+  if (profile.origCssPx >= safeBase + 1.25) return false;
+  // Preserve short footnotes, labels, captions, or author notes styled smaller than prose
+  if (profile.origCssPx <= safeBase - 1.25 && profile.textLength < 240) return false;
+  return true;
+}
 
 export function buildUnifiedInitialProseFontCss(hasProse: boolean): string {
   if (!hasProse) return '';
@@ -383,24 +445,13 @@ export function buildUnifiedInitialProseFontCss(hasProse: boolean): string {
       :root #bf-page-frame #bf-reader-content dd,
       :root #bf-page-frame #bf-reader-content dt,
       :root #bf-page-frame #bf-reader-content td,
-      :root #bf-page-frame #bf-reader-content th,
       :root #bf-page-frame #bf-reader-content blockquote {
-        font-size: var(--bf-font-size) !important;
-      }
-      :root #bf-page-frame #bf-reader-content p :is(span, em, strong, i, b, u, s, a, font),
-      :root #bf-page-frame #bf-reader-content li :is(span, em, strong, i, b, u, s, a, font),
-      :root #bf-page-frame #bf-reader-content blockquote :is(span, em, strong, i, b, u, s, a, font),
-      ${LEAF_PROSE_DIV_SELECTOR} :is(span, em, strong, i, b, u, s, a, font) {
-        font-size: inherit !important;
+        font-size: var(--bf-font-size);
       }
       :root #bf-page-frame #bf-reader-content small,
       :root #bf-page-frame #bf-reader-content sub,
       :root #bf-page-frame #bf-reader-content sup {
-        font-size: 0.78em !important;
         line-height: 1 !important;
-      }
-      :root #bf-page-frame #bf-reader-content :is(sub, sup, small) a {
-        font-size: inherit !important;
       }`;
 }
 
@@ -420,7 +471,6 @@ export function buildOverrideParagraphSpacingCss(
       }
       :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]), em, strong, i, b, u, s, a, font) {
         ${fontFamilyRule}
-        font-size: inherit !important;
         line-height: inherit !important;
         letter-spacing: inherit !important;
         ${italicInlineRule}
