@@ -68,14 +68,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bookflow.reader.data.AppReaderPrefs
-import app.bookflow.reader.data.BUILT_IN_CORPUS
 import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.ShelfFilter
 import app.bookflow.reader.data.formatDurationShort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.math.abs
 
 @Composable
@@ -95,6 +93,8 @@ fun BookshelfScreen(
     onRequestRemoveBook: (LocalBookRecord) -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenAppTheme: () -> Unit,
+    onOpenLibrarySettings: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     onOpenFontLicenses: () -> Unit,
     onToggleDeveloperHud: (Boolean) -> Unit,
     onChangeShelfFilter: (ShelfFilter) -> Unit = {},
@@ -662,31 +662,6 @@ fun BookshelfScreen(
 
                         HorizontalDivider(color = palette.border)
 
-                        SectionLabelText("Quick Access", palette)
-                        DrawerActionItem(
-                            title = mostRecentBook?.let { "Recent: ${it.title}" } ?: "No Recent Book",
-                            subtitle = mostRecentBook?.let { "${it.overallPercent}% complete" } ?: "Import an EPUB to begin",
-                            palette = palette,
-                            enabled = mostRecentBook != null,
-                            onClick = {
-                                showDrawer = false
-                                mostRecentBook?.let(onOpenBook)
-                            }
-                        )
-                        DrawerActionItem(
-                            title = "Open Random Book",
-                            subtitle = if (books.isEmpty()) "Library empty" else "Pick from ${books.size} books",
-                            palette = palette,
-                            enabled = books.isNotEmpty(),
-                            onClick = {
-                                showDrawer = false
-                                if (books.isNotEmpty()) {
-                                    onOpenBook(books.random())
-                                }
-                            }
-                        )
-
-                        SectionLabelText("Appearance", palette)
                         Surface(
                             onClick = {
                                 showDrawer = false
@@ -704,11 +679,12 @@ fun BookshelfScreen(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     BfPaletteIcon(tint = palette.primary, size = 18.dp)
                                     Column {
-                                        Text("App Theme & UI Colors", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Theme", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                         Text("${prefs.uiTheme.style.label} · ${prefs.uiTheme.presetId}", color = palette.textMuted, fontSize = 11.sp)
                                     }
                                 }
@@ -719,111 +695,54 @@ fun BookshelfScreen(
                             }
                         }
 
-                        SectionLabelText("Built-in Test Books", palette)
-                        BUILT_IN_CORPUS.forEach { corpus ->
-                            DrawerActionItem(
-                                title = corpus.label,
-                                subtitle = corpus.subtitle,
-                                palette = palette,
-                                enabled = true,
-                                onClick = {
-                                    showDrawer = false
-                                    onOpenCorpus(corpus)
+                        Surface(
+                            onClick = {
+                                showDrawer = false
+                                onOpenLibrarySettings()
+                            },
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                BfSettingsIcon(tint = palette.primary, size = 18.dp)
+                                Column {
+                                    Text("Settings", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Backup, restore, migration & HUD", color = palette.textMuted, fontSize = 11.sp)
                                 }
-                            )
+                            }
                         }
 
-                        SectionLabelText("Library Data & Fonts", palette)
-                        DrawerActionItem(
-                            title = "Export Reading Backup (.json)",
-                            subtitle = "Save progress, ratings & bookmarks",
-                            palette = palette,
-                            enabled = true,
+                        Surface(
                             onClick = {
                                 showDrawer = false
-                                onExportBackupClick()
+                                onOpenAbout()
+                            },
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                BfInfoIcon(tint = palette.primary, size = 18.dp)
+                                Column {
+                                    Text("About", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("BookFlow v2.0.0 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
+                                }
                             }
-                        )
-                        DrawerActionItem(
-                            title = "Restore Backup (.json)",
-                            subtitle = "Merge saved progress & settings",
-                            palette = palette,
-                            enabled = true,
-                            onClick = {
-                                showDrawer = false
-                                onImportBackupClick()
-                            }
-                        )
-                        DrawerActionItem(
-                            title = "Migrate v1.6.0 Library & Settings",
-                            subtitle = "Re-check legacy IndexedDB without altering v1.6 data",
-                            palette = palette,
-                            enabled = true,
-                            onClick = {
-                                showDrawer = false
-                                onRunLegacyMigration()
-                            }
-                        )
-                        DrawerActionItem(
-                            title = "Offline Bundled Fonts (11 OFL-1.1)",
-                            subtitle = "View typography licenses & sizes",
-                            palette = palette,
-                            enabled = true,
-                            onClick = {
-                                showDrawer = false
-                                onOpenFontLicenses()
-                            }
-                        )
-
-                        SectionLabelText("Advanced", palette)
-                        OpaqueSectionCard(palette = palette) {
-                            SwitchSettingRow(
-                                title = "Developer Benchmark HUD",
-                                subtitle = "Show frame & page-turn telemetry",
-                                checked = prefs.developerBenchmarkMode,
-                                onCheckedChange = onToggleDeveloperHud,
-                                palette = palette
-                            )
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DrawerActionItem(
-    title: String,
-    subtitle: String,
-    palette: ResolvedUiPalette,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        color = palette.surfaceCard,
-        shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = title,
-                color = if (enabled) palette.text else palette.textMuted,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = palette.textMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

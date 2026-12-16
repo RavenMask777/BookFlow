@@ -162,3 +162,45 @@ export function isStaleSession(activeSessionId: string, incomingSessionId?: stri
 export function escapeCssString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
+
+export interface SelectionBoundsRatio {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function normalizeSelectionRect(
+  rect: { left: number; top: number; right: number; bottom: number },
+  viewportWidth: number,
+  viewportHeight: number
+): SelectionBoundsRatio {
+  const safeW = Math.max(1, viewportWidth);
+  const safeH = Math.max(1, viewportHeight);
+  const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+  const left = clamp01(rect.left / safeW);
+  const right = Math.max(left, clamp01(rect.right / safeW));
+  const top = clamp01(rect.top / safeH);
+  const bottom = Math.max(top, clamp01(rect.bottom / safeH));
+  return { left, top, right, bottom };
+}
+
+export function computeRestoredVerticalScrollY(params: {
+  oldScrollY: number;
+  oldMaxScroll: number;
+  newMaxScroll: number;
+  anchorDeltaPx?: number;
+}): number {
+  const safeNewMax = Math.max(0, Number.isFinite(params.newMaxScroll) ? params.newMaxScroll : 0);
+  if (safeNewMax === 0) return 0;
+  const safeOldY = Math.max(0, Number.isFinite(params.oldScrollY) ? params.oldScrollY : 0);
+  if (safeOldY === 0) return 0;
+  if (typeof params.anchorDeltaPx === 'number' && Number.isFinite(params.anchorDeltaPx)) {
+    const adjusted = safeOldY + params.anchorDeltaPx;
+    return Math.min(safeNewMax, Math.max(0, Math.round(adjusted)));
+  }
+  const safeOldMax = Math.max(1, Number.isFinite(params.oldMaxScroll) ? params.oldMaxScroll : 1);
+  const ratio = Math.min(1, Math.max(0, safeOldY / safeOldMax));
+  return Math.min(safeNewMax, Math.max(0, Math.round(ratio * safeNewMax)));
+}
+

@@ -3,8 +3,10 @@ import {
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
+  computeRestoredVerticalScrollY,
   DurableAnchor,
   isStaleSession,
+  normalizeSelectionRect,
   PaginationMode,
 } from './paginationMath';
 import { processInlineImagesInContainer } from './imageTransform';
@@ -122,6 +124,7 @@ declare global {
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
   let lastMarginV = 24;
+  let lastMarginL = 24;
   let lastMarginT = 24;
   let lastMarginB = 24;
   let lastStylePayload: Partial<StylePayload> | null = null;
@@ -629,6 +632,7 @@ declare global {
     const marginT = Math.max(4, Number(style.marginTopPx ?? marginV));
     const marginB = Math.max(4, Number(style.marginBottomPx ?? marginV));
     lastMarginV = Math.round((marginT + marginB) / 2);
+    lastMarginL = marginL;
     lastMarginT = marginT;
     lastMarginB = marginB;
 
@@ -1234,27 +1238,57 @@ declare global {
     return parts.join('/') || 'root';
   }
 
+  const LEAF_ANCHOR_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure, img';
+  const NESTED_BLOCK_CHECK = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure';
+
+  function findFirstVisibleLeafBlock(wrapper: HTMLElement, vw: number, vh: number): Element | null {
+    const blocks = wrapper.querySelectorAll(LEAF_ANCHOR_SELECTOR);
+    const isColumn = currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
+    const minY = Math.max(4, Math.min(vh * 0.4, lastMarginT + 4));
+    const minX = Math.max(4, Math.min(vw * 0.4, lastMarginL + 4));
+
+    for (let i = 0; i < blocks.length; i++) {
+      const el = blocks[i];
+      const tag = el.tagName.toLowerCase();
+      if ((tag === 'blockquote' || tag === 'li') && el.querySelector(NESTED_BLOCK_CHECK)) {
+        continue;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (isColumn) {
+        if (rect.right > minX && rect.left < vw - 4 && rect.bottom > 0 && rect.top < vh) {
+          return el;
+        }
+      } else {
+        if (rect.bottom > minY && rect.top < vh - 4) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
   function findVisibleAnchor(): DurableAnchor {
     const wrapper = ensureContentWrapper();
     const { vw, vh } = getExactViewport();
-    const targetX = Math.min(vw - 24, 48);
-    const targetY = Math.min(vh - 24, lastMarginV + 28);
+    const targetX = Math.min(vw - 24, Math.max(48, lastMarginL + 16));
+    const targetY = Math.min(vh - 24, lastMarginT + 28);
 
     let text = '';
     let elementPath = 'root';
     let elementId: string | undefined;
 
-    const hit = document.elementFromPoint(targetX, targetY);
-    if (hit && wrapper.contains(hit)) {
-      elementPath = buildElementPath(hit);
-      if (hit.id) elementId = hit.id;
-      text = (hit.textContent || '').trim();
+    const leaf = findFirstVisibleLeafBlock(wrapper, vw, vh);
+    if (leaf) {
+      elementPath = buildElementPath(leaf);
+      if ((leaf as HTMLElement).id) elementId = (leaf as HTMLElement).id;
+      text = (leaf.textContent || '').trim();
     } else {
-      const firstP = wrapper.querySelector('p, h1, h2, h3, li');
-      if (firstP) {
-        elementPath = buildElementPath(firstP);
-        if ((firstP as HTMLElement).id) elementId = (firstP as HTMLElement).id;
-        text = (firstP.textContent || '').trim();
+      const hit = document.elementFromPoint(targetX, targetY);
+      if (hit && hit !== wrapper && wrapper.contains(hit)) {
+        elementPath = buildElementPath(hit);
+        if (hit.id) elementId = hit.id;
+        text = (hit.textContent || '').trim();
       }
     }
 
@@ -1331,8 +1365,15 @@ declare global {
       (anchor.elementPath ? resolveElementByPath(anchor.elementPath) : null);
 
     if (!targetEl) {
-      if (typeof anchor.chapterProgress === 'number' && pageCount > 1) {
-        goToPage(Math.round(anchor.chapterProgress * (pageCount - 1)));
+      if (typeof anchor.chapterProgress === 'number') {
+        if (currentMode === 'VERTICAL_SCROLL') {
+          const { vh } = getExactViewport();
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+          window.scrollTo({ top: Math.round(anchor.chapterProgress * maxScroll), left: 0, behavior: 'auto' });
+          reportCurrentLocation();
+        } else if (pageCount > 1) {
+          goToPage(Math.round(anchor.chapterProgress * (pageCount - 1)));
+        }
       }
       return;
     }
@@ -1513,16 +1554,45 @@ declare global {
       resizeTimer = window.setTimeout(() => {
         resizeTimer = null;
         cachedZoomScale = null;
+        const { vw: preVw, vh: preVh } = getExactViewport();
+        const wrapper = ensureContentWrapper();
+        const isVertical = currentMode === 'VERTICAL_SCROLL';
+        const preScrollY = isVertical ? window.scrollY || 0 : 0;
+        const preMaxScroll = isVertical
+          ? Math.max(0, document.documentElement.scrollHeight - preVh)
+          : 0;
+        const preAnchorEl = isVertical && preScrollY > 0
+          ? findFirstVisibleLeafBlock(wrapper, preVw, preVh)
+          : null;
+        const preAnchorTop = preAnchorEl ? preAnchorEl.getBoundingClientRect().top : undefined;
+
         if (lastStylePayload) {
           applyStyleVariables(lastStylePayload);
         }
-        measureAndReportLayout(currentPage, true);
+
+        if (isVertical && preScrollY > 0) {
+          const { vh: postVh } = getExactViewport();
+          const postMaxScroll = Math.max(0, document.documentElement.scrollHeight - postVh);
+          const anchorDeltaPx =
+            preAnchorEl && preAnchorEl.isConnected && preAnchorTop !== undefined
+              ? preAnchorEl.getBoundingClientRect().top - preAnchorTop
+              : undefined;
+          const restoredY = computeRestoredVerticalScrollY({
+            oldScrollY: preScrollY,
+            oldMaxScroll: preMaxScroll,
+            newMaxScroll: postMaxScroll,
+            anchorDeltaPx,
+          });
+          window.scrollTo({ top: restoredY, left: 0, behavior: 'auto' });
+        }
+
+        measureAndReportLayout(isVertical ? undefined : currentPage, true);
       }, 80);
     },
     { passive: true }
   );
 
-  // Selection reporting (debounced, never per-touch-move)
+  // Selection reporting (debounced, normalized [0..1] viewport bounds)
   let selectionTimer: number | null = null;
   document.addEventListener('selectionchange', () => {
     if (selectionTimer !== null) window.clearTimeout(selectionTimer);
@@ -1533,11 +1603,14 @@ declare global {
         sendToKotlin('selection', { active: false, text: '' });
         return;
       }
-      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      const range = sel.getRangeAt(0);
+      const rawRect = range.getBoundingClientRect();
+      const { vw, vh } = getExactViewport();
+      const normRect = normalizeSelectionRect(rawRect, vw, vh);
       sendToKotlin('selection', {
         active: true,
         text: text.slice(0, 1200),
-        rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+        rect: normRect,
       });
     }, 90);
   });

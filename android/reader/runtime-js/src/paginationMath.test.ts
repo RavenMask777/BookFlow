@@ -5,8 +5,10 @@ import {
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
+  computeRestoredVerticalScrollY,
   escapeCssString,
   isStaleSession,
+  normalizeSelectionRect,
 } from './paginationMath';
 
 test('computeColumnPageCount respects sub-pixel tolerance', () => {
@@ -139,3 +141,66 @@ test('computeColumnLayoutSpec forces single column on phones even when twoColumn
   assert.equal(tablet.columnGapPx, 48);
   assert.equal(24 + tablet.columnWidthPx * 2 + tablet.columnGapPx + 24, 800);
 });
+
+test('computeRestoredVerticalScrollY preserves anchor delta and scroll ratio without jumping to top', () => {
+  // Never jumps back to 0 when scrolled down
+  assert.equal(
+    computeRestoredVerticalScrollY({
+      oldScrollY: 2400,
+      oldMaxScroll: 5000,
+      newMaxScroll: 4800,
+      anchorDeltaPx: 36,
+    }),
+    2436
+  );
+
+  // Ratio fallback when anchorDeltaPx is unavailable
+  assert.equal(
+    computeRestoredVerticalScrollY({
+      oldScrollY: 2500,
+      oldMaxScroll: 5000,
+      newMaxScroll: 6000,
+    }),
+    3000
+  );
+
+  // Clamps to valid range cleanly
+  assert.equal(
+    computeRestoredVerticalScrollY({
+      oldScrollY: 0,
+      oldMaxScroll: 5000,
+      newMaxScroll: 4500,
+      anchorDeltaPx: 20,
+    }),
+    0
+  );
+  assert.equal(
+    computeRestoredVerticalScrollY({
+      oldScrollY: 4950,
+      oldMaxScroll: 5000,
+      newMaxScroll: 4200,
+      anchorDeltaPx: 50,
+    }),
+    4200
+  );
+});
+
+test('normalizeSelectionRect clamps coordinates into [0, 1] viewport ratios', () => {
+  const norm = normalizeSelectionRect(
+    { left: 72, top: 320, right: 288, bottom: 384 },
+    360,
+    800
+  );
+  assert.equal(norm.left, 0.2);
+  assert.equal(norm.top, 0.4);
+  assert.equal(norm.right, 0.8);
+  assert.equal(norm.bottom, 0.48);
+
+  const clamped = normalizeSelectionRect(
+    { left: -40, top: 900, right: 500, bottom: 950 },
+    360,
+    800
+  );
+  assert.deepEqual(clamped, { left: 0, top: 1, right: 1, bottom: 1 });
+});
+

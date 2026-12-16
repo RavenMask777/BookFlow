@@ -253,10 +253,14 @@ class UiAndLibraryModelTest {
         val dec = buildReadingCalendarMonth(books, 2026, 12)
         assertEquals(2100L, dec.totalMonthSeconds)
         assertEquals(2, dec.activeDaysCount)
+        assertEquals(2, dec.distinctBooksCount)
         val day3 = dec.cells.firstOrNull { it.dateKey == "2026-12-03" }
         assertNotNull(day3)
         assertEquals(900L, day3!!.seconds)
         assertEquals(2, day3.booksCount)
+        assertEquals("b1", day3.topBook?.id)
+        assertEquals(listOf("b1", "b2"), day3.bookEntries.map { it.book.id })
+        assertEquals(600L, day3.bookEntries[0].seconds)
 
         val year = buildAnnualReadingSummary(books, 2026)
         assertEquals(3000L, year.totalYearSeconds)

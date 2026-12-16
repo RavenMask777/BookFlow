@@ -5,6 +5,9 @@ import android.content.Context
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuInflater
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -13,6 +16,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.PopupMenu
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
@@ -118,6 +122,7 @@ class ReaderWebViewOwner(
     private var replyProxy: JavaScriptReplyProxy? = null
     private var selectionActiveFlag: Boolean = false
     private var documentReadyForSession: Boolean = false
+    private var pendingResetScrollOnCommit: Boolean = false
     private var pendingStyleCommand: PendingStyleCommand? = null
 
     @Volatile
@@ -147,7 +152,7 @@ class ReaderWebViewOwner(
     @SuppressLint("SetJavaScriptEnabled")
     fun createWebView(containerContext: Context): WebView {
         destroy()
-        val wv = WebView(containerContext).apply {
+        val wv = BookFlowWebView(containerContext).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -228,8 +233,8 @@ class ReaderWebViewOwner(
         replyProxy = null
         selectionActiveFlag = false
         documentReadyForSession = false
+        pendingResetScrollOnCommit = true
         pendingStyleCommand = null
-        wv.scrollTo(0, 0)
         wv.loadUrl(VirtualOriginConfig.chapterUrl(activeSessionId, item.href))
     }
 
@@ -368,6 +373,10 @@ class ReaderWebViewOwner(
         when (type) {
             "ready" -> {
                 documentReadyForSession = true
+                if (pendingResetScrollOnCommit) {
+                    pendingResetScrollOnCommit = false
+                    webView?.scrollTo(0, 0)
+                }
                 val buffered = pendingStyleCommand
                 pendingStyleCommand = null
                 callbacks.onDocumentReady(msgSession)
@@ -513,6 +522,14 @@ class ReaderWebViewOwner(
             return true
         }
 
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (pendingResetScrollOnCommit) {
+                pendingResetScrollOnCommit = false
+                view?.scrollTo(0, 0)
+            }
+        }
+
         override fun onRenderProcessGone(
             view: WebView?,
             detail: RenderProcessGoneDetail?
@@ -613,5 +630,66 @@ class ReaderWebViewOwner(
         val bytes = ByteArray(16)
         random.nextBytes(bytes)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    /**
+     * Suppresses Android's native floating WebView text-selection ActionMode bar while preserving
+     * Chromium selection state and drag handles so only BookFlow's anchored context menu is displayed.
+     */
+    private class BookFlowWebView(context: Context) : WebView(context) {
+        override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
+            return startSilentActionMode(callback)
+        }
+
+        override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+            return startSilentActionMode(callback)
+        }
+
+        private fun startSilentActionMode(callback: ActionMode.Callback?): ActionMode? {
+            if (callback == null) return null
+            val silentMenu: Menu = PopupMenu(context, this).menu
+            val mode = object : ActionMode() {
+                private var titleText: CharSequence? = null
+                private var subtitleText: CharSequence? = null
+                private var customViewRef: View? = null
+
+                override fun setTitle(title: CharSequence?) {
+                    titleText = title
+                }
+
+                override fun setTitle(resId: Int) {
+                    titleText = runCatching { context.getText(resId) }.getOrNull()
+                }
+
+                override fun setSubtitle(subtitle: CharSequence?) {
+                    subtitleText = subtitle
+                }
+
+                override fun setSubtitle(resId: Int) {
+                    subtitleText = runCatching { context.getText(resId) }.getOrNull()
+                }
+
+                override fun setCustomView(view: View?) {
+                    customViewRef = view
+                }
+
+                override fun invalidate() {
+                    callback.onPrepareActionMode(this, silentMenu)
+                }
+
+                override fun finish() {
+                    callback.onDestroyActionMode(this)
+                }
+
+                override fun getMenu(): Menu = silentMenu
+                override fun getTitle(): CharSequence? = titleText
+                override fun getSubtitle(): CharSequence? = subtitleText
+                override fun getCustomView(): View? = customViewRef
+                override fun getMenuInflater(): MenuInflater = MenuInflater(context)
+            }
+            if (!callback.onCreateActionMode(mode, silentMenu)) return null
+            callback.onPrepareActionMode(mode, silentMenu)
+            return mode
+        }
     }
 }

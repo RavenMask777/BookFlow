@@ -1424,11 +1424,18 @@ val BUILT_IN_CORPUS: List<CorpusDescriptor> = listOf(
     )
 )
 
+data class DayBookReadingEntry(
+    val book: LocalBookRecord,
+    val seconds: Long
+)
+
 data class CalendarDayCell(
     val dayOfMonth: Int, // 0 for empty leading cells
     val dateKey: String?,
     val seconds: Long,
-    val booksCount: Int
+    val booksCount: Int,
+    val topBook: LocalBookRecord? = null,
+    val bookEntries: List<DayBookReadingEntry> = emptyList()
 )
 
 data class ReadingCalendarMonthData(
@@ -1437,7 +1444,8 @@ data class ReadingCalendarMonthData(
     val monthLabel: String,
     val cells: List<CalendarDayCell>,
     val totalMonthSeconds: Long,
-    val activeDaysCount: Int
+    val activeDaysCount: Int,
+    val distinctBooksCount: Int = 0
 )
 
 data class MonthlyBarData(
@@ -1475,7 +1483,20 @@ fun buildReadingCalendarMonth(
     month: Int
 ): ReadingCalendarMonthData {
     val ym = YearMonth.of(year, month.coerceIn(1, 12))
-    val daily = aggregateDailySeconds(books)
+    val monthPrefix = String.format(Locale.US, "%04d-%02d-", year, ym.monthValue)
+    val perDayEntries = mutableMapOf<String, MutableList<DayBookReadingEntry>>()
+    val distinctMonthBooks = HashSet<String>()
+
+    for (book in books) {
+        for ((dateKey, sec) in book.dailySeconds) {
+            if (sec > 0L && dateKey.startsWith(monthPrefix)) {
+                perDayEntries.getOrPut(dateKey) { mutableListOf() }
+                    .add(DayBookReadingEntry(book = book, seconds = sec))
+                distinctMonthBooks.add(book.id)
+            }
+        }
+    }
+
     val firstDayOfWeek = ym.atDay(1).dayOfWeek // MON=1 .. SUN=7
     val leadingBlanks = if (firstDayOfWeek == DayOfWeek.SUNDAY) 0 else firstDayOfWeek.value
     val cells = mutableListOf<CalendarDayCell>()
@@ -1487,12 +1508,24 @@ fun buildReadingCalendarMonth(
     for (d in 1..ym.lengthOfMonth()) {
         val date = ym.atDay(d)
         val key = date.toString()
-        val (sec, bCount) = daily[key] ?: (0L to 0)
+        val entries = perDayEntries[key]
+            ?.sortedWith(compareByDescending<DayBookReadingEntry> { it.seconds }.thenBy { it.book.title })
+            ?: emptyList()
+        val sec = entries.sumOf { it.seconds }
         if (sec > 0L) {
             monthTotal += sec
             activeDays += 1
         }
-        cells.add(CalendarDayCell(d, key, sec, bCount))
+        cells.add(
+            CalendarDayCell(
+                dayOfMonth = d,
+                dateKey = key,
+                seconds = sec,
+                booksCount = entries.size,
+                topBook = entries.firstOrNull()?.book,
+                bookEntries = entries
+            )
+        )
     }
     val label = "${ym.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} $year"
     return ReadingCalendarMonthData(
@@ -1501,7 +1534,8 @@ fun buildReadingCalendarMonth(
         monthLabel = label,
         cells = cells,
         totalMonthSeconds = monthTotal,
-        activeDaysCount = activeDays
+        activeDaysCount = activeDays,
+        distinctBooksCount = distinctMonthBooks.size
     )
 }
 

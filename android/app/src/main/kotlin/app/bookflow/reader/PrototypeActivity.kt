@@ -68,6 +68,7 @@ import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.DetectedEpubCss
+import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.InBookSearchMatch
@@ -86,6 +87,7 @@ import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.data.resolveStartupBookTarget
 import app.bookflow.reader.style.BundledFontCatalog
+import app.bookflow.reader.ui.AboutBookFlowModal
 import app.bookflow.reader.ui.AppThemeModal
 import app.bookflow.reader.ui.BookFlowBitmapCache
 import app.bookflow.reader.ui.BookInfoModal
@@ -98,12 +100,14 @@ import app.bookflow.reader.ui.FootnotePopupModal
 import app.bookflow.reader.ui.GlossaryDrawer
 import app.bookflow.reader.ui.HsvColorPickerDialog
 import app.bookflow.reader.ui.ImageGalleryModal
+import app.bookflow.reader.ui.LibrarySettingsModal
 import app.bookflow.reader.ui.NoteEditorDialog
 import app.bookflow.reader.ui.QuoteShareModal
 import app.bookflow.reader.ui.ReaderScreen
 import app.bookflow.reader.ui.ReadingCalendarModal
 import app.bookflow.reader.ui.RemoveBookConfirmDialog
 import app.bookflow.reader.ui.SettingsTabId
+import app.bookflow.reader.ui.ShareTextSheetDialog
 import app.bookflow.reader.ui.TocAndBookmarksDrawer
 import app.bookflow.reader.ui.resolveUiPalette
 import app.bookflow.reader.webview.ReaderWebViewCallbacks
@@ -353,6 +357,8 @@ class PrototypeActivity : ComponentActivity() {
         var tocDrawerTab by remember { mutableIntStateOf(0) }
 
         var showAppThemeModal by remember { mutableStateOf(false) }
+        var showLibrarySettingsModal by remember { mutableStateOf(false) }
+        var showAboutModal by remember { mutableStateOf(false) }
         var showCalendarModal by remember { mutableStateOf(false) }
         var showFontLicenses by remember { mutableStateOf(false) }
         var infoModalBook by remember { mutableStateOf<LocalBookRecord?>(null) }
@@ -369,6 +375,7 @@ class PrototypeActivity : ComponentActivity() {
         var pendingExportImage by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
         var pendingModifiedEpubBook by remember { mutableStateOf<LocalBookRecord?>(null) }
         var quoteShareText by remember { mutableStateOf<String?>(null) }
+        var shareTextCandidate by remember { mutableStateOf<String?>(null) }
         var activeFootnote by remember { mutableStateOf<FootnotePopupState?>(null) }
         var lookupTerm by remember { mutableStateOf<String?>(null) }
 
@@ -414,6 +421,7 @@ class PrototypeActivity : ComponentActivity() {
                 var pendingReadingSeconds: Long = 0L
                 val pendingDailySeconds = linkedMapOf<String, Long>()
                 var dirtyProgress: Boolean = false
+                var pendingAnchorRestoreOnLayout: Boolean = false
             }
         }
 
@@ -436,6 +444,7 @@ class PrototypeActivity : ComponentActivity() {
             showGlossaryDrawer ||
             imageGalleryIndex != null ||
             quoteShareText != null ||
+            shareTextCandidate != null ||
             noteDraftState != null ||
             activeFootnote != null ||
             lookupTerm != null ||
@@ -444,6 +453,8 @@ class PrototypeActivity : ComponentActivity() {
             removeConfirmBook != null ||
             showFontLicenses ||
             showAppThemeModal ||
+            showLibrarySettingsModal ||
+            showAboutModal ||
             showCalendarModal ||
             fatalErrorText != null
 
@@ -561,6 +572,7 @@ class PrototypeActivity : ComponentActivity() {
             val ver = styleVersion
             val engineSettings = buildEngineSettingsForChapter(next, book.id, currentChapterIdx)
             val targetPage = if (!preserveAnchor) currentPage else null
+            uiRefs.pendingAnchorRestoreOnLayout = preserveAnchor
             uiRefs.styleDebounceJob?.cancel()
             if (debounceMs <= 0L) {
                 uiRefs.owner?.applyStyle(engineSettings, ver, targetPage, scrollToEnd = false)
@@ -576,7 +588,9 @@ class PrototypeActivity : ComponentActivity() {
             val book = activeBook ?: return
             styleVersion += 1
             val engineSettings = buildEngineSettingsForChapter(prefs, book.id, currentChapterIdx)
-            uiRefs.owner?.applyStyle(engineSettings, styleVersion, currentPage, scrollToEnd = false)
+            val targetPage = if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) null else currentPage
+            uiRefs.pendingAnchorRestoreOnLayout = false
+            uiRefs.owner?.applyStyle(engineSettings, styleVersion, targetPage, scrollToEnd = false)
         }
 
         fun accumulateElapsedReadingTime(pauseClock: Boolean) {
@@ -665,8 +679,10 @@ class PrototypeActivity : ComponentActivity() {
             currentChapterIdx = clamped
             detectedEpubCss = null
             lastAnchor = null
+            uiRefs.pendingAnchorRestoreOnLayout = false
             selectedText = ""
             selectionBounds = null
+            shareTextCandidate = null
             pullState = PullStateUpdate()
             pendingFragment = fragment?.ifBlank { null }
             pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
@@ -848,9 +864,11 @@ class PrototypeActivity : ComponentActivity() {
                     showGlossaryDrawer = false
                     imageGalleryIndex = null
                     quoteShareText = null
+                    shareTextCandidate = null
                     noteDraftState = null
                     selectedText = ""
                     selectionBounds = null
+                    uiRefs.pendingAnchorRestoreOnLayout = false
                     pullState = PullStateUpdate()
                     searchMatches = emptyList()
 
@@ -915,11 +933,13 @@ class PrototypeActivity : ComponentActivity() {
             showGlossaryDrawer = false
             imageGalleryIndex = null
             quoteShareText = null
+            shareTextCandidate = null
             noteDraftState = null
             activeFootnote = null
             lookupTerm = null
             selectedText = ""
             selectionBounds = null
+            uiRefs.pendingAnchorRestoreOnLayout = false
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
             searchMatches = emptyList()
@@ -1553,12 +1573,15 @@ class PrototypeActivity : ComponentActivity() {
                 lookupTerm != null -> lookupTerm = null
                 noteDraftState != null -> noteDraftState = null
                 quoteShareText != null -> quoteShareText = null
+                shareTextCandidate != null -> shareTextCandidate = null
                 imageGalleryIndex != null -> imageGalleryIndex = null
                 showGlossaryDrawer -> showGlossaryDrawer = false
                 removeConfirmBook != null -> removeConfirmBook = null
                 infoModalBook != null -> infoModalBook = null
                 showFontLicenses -> showFontLicenses = false
                 showAppThemeModal -> showAppThemeModal = false
+                showLibrarySettingsModal -> showLibrarySettingsModal = false
+                showAboutModal -> showAboutModal = false
                 showCalendarModal -> showCalendarModal = false
                 tocDrawerOpen -> tocDrawerOpen = false
                 settingsSheetOpen -> settingsSheetOpen = false
@@ -1613,6 +1636,8 @@ class PrototypeActivity : ComponentActivity() {
                             showCalendarModal = true
                         },
                         onOpenAppTheme = { showAppThemeModal = true },
+                        onOpenLibrarySettings = { showLibrarySettingsModal = true },
+                        onOpenAbout = { showAboutModal = true },
                         onOpenFontLicenses = { showFontLicenses = true },
                         onToggleDeveloperHud = { enabled ->
                             persistPrefs(prefs.copy(developerBenchmarkMode = enabled))
@@ -1763,6 +1788,8 @@ class PrototypeActivity : ComponentActivity() {
 
                                             val owner = uiRefs.owner
                                             val container = uiRefs.container
+                                            val shouldRestoreAnchor = uiRefs.pendingAnchorRestoreOnLayout
+                                            uiRefs.pendingAnchorRestoreOnLayout = false
                                             if (fragToApply != null && owner != null) {
                                                 owner.goToAnchor(
                                                     DurableAnchor(elementPath = "root", elementId = fragToApply),
@@ -1770,7 +1797,7 @@ class PrototypeActivity : ComponentActivity() {
                                                 )
                                             } else if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
                                                 owner.scrollToPageNative(targetIdx, container.width)
-                                            } else if (lastAnchor != null && !hadPendingTarget) {
+                                            } else if (shouldRestoreAnchor && lastAnchor != null && !hadPendingTarget) {
                                                 owner?.goToAnchor(lastAnchor!!)
                                             }
 
@@ -1805,14 +1832,12 @@ class PrototypeActivity : ComponentActivity() {
                                             bounds: SelectionBounds?
                                         ) {
                                             val cleaned = if (active) rawSelectedText.trim() else ""
-                                            val density = resources.displayMetrics.density.coerceAtLeast(1f)
-                                            val vhDp = ((uiRefs.owner?.webView?.height ?: 1400).toFloat() / density).coerceAtLeast(200f)
                                             val normBounds = bounds?.let {
                                                 SelectionBounds(
-                                                    left = it.left,
-                                                    top = (it.top / vhDp).coerceIn(0f, 1f),
-                                                    right = it.right,
-                                                    bottom = (it.bottom / vhDp).coerceIn(0f, 1f)
+                                                    left = it.left.coerceIn(0f, 1f),
+                                                    top = it.top.coerceIn(0f, 1f),
+                                                    right = it.right.coerceIn(0f, 1f),
+                                                    bottom = it.bottom.coerceIn(0f, 1f)
                                                 )
                                             }
                                             selectedText = cleaned
@@ -2194,6 +2219,15 @@ class PrototypeActivity : ComponentActivity() {
                             val quote = selectedText.trim()
                             if (quote.isNotBlank()) {
                                 quoteShareText = quote
+                                selectedText = ""
+                                selectionBounds = null
+                                uiRefs.owner?.clearSelection()
+                            }
+                        },
+                        onShareTextSelection = {
+                            val quote = selectedText.trim()
+                            if (quote.isNotBlank()) {
+                                shareTextCandidate = quote
                                 selectedText = ""
                                 selectionBounds = null
                                 uiRefs.owner?.clearSelection()
@@ -2594,9 +2628,37 @@ class PrototypeActivity : ComponentActivity() {
                             onDismiss = { activeColorPickerTarget = null }
                         )
                     }
+                    shareTextCandidate?.let { textToShare ->
+                        ShareTextSheetDialog(
+                            selectedText = textToShare,
+                            palette = uiPalette,
+                            onLaunchTarget = { target ->
+                                val ok = ExternalShareHelper.launchTarget(this@PrototypeActivity, target, textToShare)
+                                shareTextCandidate = null
+                                if (!ok) {
+                                    statusMessage = "Unable to open ${target.appLabel}"
+                                }
+                            },
+                            onOpenQuoteCard = {
+                                shareTextCandidate = null
+                                quoteShareText = textToShare
+                            },
+                            onSystemShare = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, textToShare)
+                                }
+                                runCatching {
+                                    startActivity(Intent.createChooser(intent, "Share text"))
+                                }
+                                shareTextCandidate = null
+                            },
+                            onDismiss = { shareTextCandidate = null }
+                        )
+                    }
                 }
 
-                // Shared Modals (App Theme, Reading Calendar, Book Info, Font Licenses, Remove, Errors)
+                // Shared Modals (App Theme, Library Settings, About, Reading Calendar, Book Info, Font Licenses, Remove, Errors)
                 if (showAppThemeModal) {
                     AppThemeModal(
                         config = prefs.uiTheme,
@@ -2605,6 +2667,54 @@ class PrototypeActivity : ComponentActivity() {
                             persistPrefs(prefs.copy(uiTheme = nextTheme))
                         },
                         onDismiss = { showAppThemeModal = false }
+                    )
+                }
+
+                if (showLibrarySettingsModal) {
+                    LibrarySettingsModal(
+                        prefs = prefs,
+                        palette = uiPalette,
+                        onExportBackupClick = {
+                            flushActiveBookSession(persistToDisk = false)
+                            val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            exportBackupLauncher.launch("bookflow-backup-$dateStamp.json")
+                        },
+                        onImportBackupClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onRunLegacyMigration = {
+                            scope.launch {
+                                statusMessage = "Checking legacy v1.6.0 library..."
+                                val res = runCatching {
+                                    LegacyBookFlowMigrator(this@PrototypeActivity, filesDir).runIfNeeded(forceRetry = true)
+                                }.getOrNull()
+                                if (res?.phase == MigrationPhase.COMMITTED) {
+                                    prefs = withContext(dispatchers.io) { repository.loadPrefs() }
+                                    books = withContext(dispatchers.io) { repository.loadBooks() }
+                                    bookmarks = withContext(dispatchers.io) { repository.loadBookmarks() }
+                                    annotations = withContext(dispatchers.io) { repository.loadAnnotations() }
+                                    glossary = withContext(dispatchers.io) { repository.loadGlossary() }
+                                    statusMessage = "Migrated ${res.migratedCounts["books"] ?: 0} legacy books"
+                                } else if (res?.phase == MigrationPhase.NO_LEGACY_DATA) {
+                                    statusMessage = "No legacy v1.6.0 data found"
+                                } else {
+                                    statusMessage = "Migration status: ${res?.phase?.name ?: "ERROR"}"
+                                }
+                            }
+                        },
+                        onToggleDeveloperHud = { enabled ->
+                            persistPrefs(prefs.copy(developerBenchmarkMode = enabled))
+                        },
+                        onDismiss = { showLibrarySettingsModal = false }
+                    )
+                }
+
+                if (showAboutModal) {
+                    AboutBookFlowModal(
+                        fontCount = fontManifest.size,
+                        palette = uiPalette,
+                        onOpenFontLicenses = { showFontLicenses = true },
+                        onDismiss = { showAboutModal = false }
                     )
                 }
 

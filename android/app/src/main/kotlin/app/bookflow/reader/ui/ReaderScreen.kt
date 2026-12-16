@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -145,6 +148,7 @@ fun ReaderScreen(
     onLookupSelection: () -> Unit,
     onAddGlossarySelection: () -> Unit,
     onShareQuoteSelection: () -> Unit,
+    onShareTextSelection: () -> Unit = {},
     onClearSelection: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
@@ -155,7 +159,9 @@ fun ReaderScreen(
     var overflowExpanded by remember { mutableStateOf(false) }
     var clockText by remember { mutableStateOf("") }
     var rulerY by remember { mutableFloatStateOf(260f) }
+    var readerBoxWidthPx by remember { mutableFloatStateOf(1080f) }
     var readerBoxHeightPx by remember { mutableFloatStateOf(1600f) }
+    val density = LocalDensity.current
 
     LaunchedEffect(prefs.statusBar.use12Hour, prefs.statusBar.showBatteryTime) {
         if (!prefs.statusBar.showBatteryTime) {
@@ -190,6 +196,15 @@ fun ReaderScreen(
         // Full-bleed reading layout: readerBg + texture extend under camera cutout & system bars seamlessly.
         // Only status bar / prose padding clears the cutout and currently visible system bars.
         val hasTexture = prefs.backgroundTexture.wireId != "none"
+        // Keep reading-surface insets independent of transient chrome/system-bar visibility so
+        // toggling the floating reader chrome never resizes the WebView or triggers layout jumps.
+        val steadyTopInsets = if (prefs.hideNotificationPanel) {
+            WindowInsets.displayCutout.only(WindowInsetsSides.Top)
+        } else {
+            WindowInsets.statusBars
+                .union(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Top)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -200,11 +215,7 @@ fun ReaderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (hasTexture) Color.Transparent else readerBg)
-                        .windowInsetsPadding(
-                            WindowInsets.statusBars
-                                .union(WindowInsets.displayCutout)
-                                .only(WindowInsetsSides.Top)
-                        )
+                        .windowInsetsPadding(steadyTopInsets)
                 ) {
                     MiniStatusBar(
                         prefs = prefs,
@@ -240,11 +251,7 @@ fun ReaderScreen(
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.statusBars
-                                .union(WindowInsets.displayCutout)
-                                .only(WindowInsetsSides.Top)
-                        )
+                        .windowInsetsPadding(steadyTopInsets)
                 )
             }
 
@@ -254,6 +261,7 @@ fun ReaderScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .onSizeChanged { sz ->
+                        if (sz.width > 0) readerBoxWidthPx = sz.width.toFloat()
                         if (sz.height > 0) readerBoxHeightPx = sz.height.toFloat()
                     }
             ) {
@@ -332,21 +340,56 @@ fun ReaderScreen(
                     }
                 }
 
-                // Text Selection Context Menu Card (Highlight, Note, Copy, Lookup, Glossary, Quote)
+                // Text Selection Context Menu Card (Highlight, Note, Copy, Lookup, Replace, Quote, Share)
                 if (selectedText.isNotBlank() && !settingsSheetOpen && !tocDrawerOpen) {
-                    val showAbove = selectionBounds == null || selectionBounds.top > 0.45f
+                    var menuWidthPx by remember { mutableIntStateOf(0) }
+                    var menuHeightPx by remember { mutableIntStateOf(0) }
+                    val edgePadPx = with(density) { 10.dp.toPx() }
+                    val aboveGapPx = with(density) { 12.dp.toPx() }
+                    val belowHandleClearancePx = with(density) { 30.dp.toPx() }
+                    val estW = if (menuWidthPx > 0) menuWidthPx.toFloat() else with(density) { 310.dp.toPx() }
+                    val estH = if (menuHeightPx > 0) menuHeightPx.toFloat() else with(density) { 94.dp.toPx() }
+                    val maxLeft = (readerBoxWidthPx - estW - edgePadPx).coerceAtLeast(edgePadPx)
+                    val maxTop = (readerBoxHeightPx - estH - edgePadPx).coerceAtLeast(edgePadPx)
+
+                    val (menuOffsetX, menuOffsetY) = if (selectionBounds != null) {
+                        val selLeftPx = (selectionBounds.left * readerBoxWidthPx).coerceIn(0f, readerBoxWidthPx)
+                        val selRightPx = (selectionBounds.right * readerBoxWidthPx).coerceIn(selLeftPx, readerBoxWidthPx)
+                        val selTopPx = (selectionBounds.top * readerBoxHeightPx).coerceIn(0f, readerBoxHeightPx)
+                        val selBottomPx = (selectionBounds.bottom * readerBoxHeightPx).coerceIn(selTopPx, readerBoxHeightPx)
+
+                        val desiredX = ((selLeftPx + selRightPx) * 0.5f - estW * 0.5f)
+                            .coerceIn(edgePadPx, maxLeft)
+                        val aboveY = selTopPx - aboveGapPx - estH
+                        val belowY = selBottomPx + belowHandleClearancePx
+                        val desiredY = when {
+                            aboveY >= edgePadPx -> aboveY
+                            belowY <= maxTop -> belowY
+                            else -> (readerBoxHeightPx - estH) * 0.5f
+                        }.coerceIn(edgePadPx, maxTop)
+                        desiredX.roundToInt() to desiredY.roundToInt()
+                    } else {
+                        ((readerBoxWidthPx - estW) * 0.5f).coerceIn(edgePadPx, maxLeft).roundToInt() to
+                            (readerBoxHeightPx * 0.65f).coerceIn(edgePadPx, maxTop).roundToInt()
+                    }
+
                     SelectionContextMenuCard(
                         palette = palette,
                         onQuickHighlight = onQuickHighlightSelection,
                         onNote = onAddNoteSelection,
                         onCopy = onCopySelection,
                         onLookup = onLookupSelection,
-                        onGlossary = onAddGlossarySelection,
+                        onReplace = onAddGlossarySelection,
                         onQuote = onShareQuoteSelection,
+                        onShare = onShareTextSelection,
                         onClear = onClearSelection,
                         modifier = Modifier
-                            .align(if (showAbove) Alignment.TopCenter else Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(menuOffsetX, menuOffsetY) }
+                            .onSizeChanged { sz ->
+                                if (sz.width > 0) menuWidthPx = sz.width
+                                if (sz.height > 0) menuHeightPx = sz.height
+                            }
                     )
                 }
 
@@ -406,7 +449,7 @@ fun ReaderScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (hasTexture) Color.Transparent else readerBg)
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
                 ) {
                     MiniStatusBar(
                         prefs = prefs,
@@ -442,7 +485,7 @@ fun ReaderScreen(
                 Spacer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Bottom))
                 )
             }
         }
@@ -1010,8 +1053,9 @@ private fun SelectionContextMenuCard(
     onNote: () -> Unit,
     onCopy: () -> Unit,
     onLookup: () -> Unit,
-    onGlossary: () -> Unit,
+    onReplace: () -> Unit,
     onQuote: () -> Unit,
+    onShare: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1020,14 +1064,13 @@ private fun SelectionContextMenuCard(
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, palette.primaryBorder),
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.widthIn(max = 340.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             // Instant highlight color swatches
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Highlight:", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
@@ -1041,6 +1084,7 @@ private fun SelectionContextMenuCard(
                         ) {}
                     }
                 }
+                Spacer(modifier = Modifier.weight(1f, fill = false))
                 Surface(onClick = onClear, color = palette.surfaceCard, shape = CircleShape) {
                     Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                         BfCloseIcon(tint = palette.textMuted, size = 12.dp)
@@ -1050,15 +1094,14 @@ private fun SelectionContextMenuCard(
 
             // Action chips row
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                SelectionActionChip("Note", palette, onNote)
                 SelectionActionChip("Copy", palette, onCopy)
+                SelectionActionChip("Note", palette, onNote)
+                SelectionActionChip("Replace", palette, onReplace)
+                SelectionActionChip("Share", palette, onShare)
                 SelectionActionChip("Lookup", palette, onLookup)
-                SelectionActionChip("Glossary", palette, onGlossary)
                 SelectionActionChip("Quote", palette, onQuote)
             }
         }

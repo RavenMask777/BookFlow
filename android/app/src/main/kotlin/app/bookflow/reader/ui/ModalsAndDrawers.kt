@@ -2,6 +2,7 @@ package app.bookflow.reader.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -9,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +62,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.reader.data.ExternalAppTarget
+import app.bookflow.reader.data.ExternalShareHelper
+import app.bookflow.reader.data.ExternalTargetCategory
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.hexToHsv
@@ -703,3 +708,239 @@ fun ErrorDetailDialog(
         }
     )
 }
+
+@Composable
+fun ShareTextSheetDialog(
+    selectedText: String,
+    palette: ResolvedUiPalette,
+    onLaunchTarget: (ExternalAppTarget) -> Unit,
+    onOpenQuoteCard: () -> Unit,
+    onSystemShare: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val targets = remember(selectedText) {
+        ExternalShareHelper.discoverTargets(ctx)
+    }
+    val aiTargets = remember(targets) {
+        targets.filter { it.category == ExternalTargetCategory.AI_ASSISTANT }
+    }
+    val browserTargets = remember(targets) {
+        targets.filter { it.category == ExternalTargetCategory.BROWSER }
+    }
+    val otherTargets = remember(targets) {
+        targets.filter { it.category == ExternalTargetCategory.OTHER_SHARE_APP }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 620.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BfShareIcon(tint = palette.primary, size = 18.dp)
+                        Text("Share & Search", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = palette.surfaceCard,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "\"${selectedText.trim()}\"",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onSystemShare,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.onPrimary
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BfShareIcon(tint = palette.onPrimary, size = 14.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("System Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenQuoteCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BfImageIcon(tint = palette.text, size = 14.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Quote Card", color = palette.text, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (aiTargets.isNotEmpty()) {
+                        SectionLabelText("Ask AI", palette)
+                        OpaqueSectionCard(palette = palette) {
+                            Column {
+                                aiTargets.forEachIndexed { idx, target ->
+                                    ShareAppTargetRow(
+                                        target = target,
+                                        subtitle = "Send selection to ${target.appLabel}",
+                                        palette = palette,
+                                        onClick = { onLaunchTarget(target) }
+                                    )
+                                    if (idx < aiTargets.lastIndex) {
+                                        HorizontalDivider(color = palette.border)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (browserTargets.isNotEmpty()) {
+                        SectionLabelText("Search in Browser", palette)
+                        OpaqueSectionCard(palette = palette) {
+                            Column {
+                                browserTargets.forEachIndexed { idx, target ->
+                                    ShareAppTargetRow(
+                                        target = target,
+                                        subtitle = "Open web search in ${target.appLabel}",
+                                        palette = palette,
+                                        onClick = { onLaunchTarget(target) }
+                                    )
+                                    if (idx < browserTargets.lastIndex) {
+                                        HorizontalDivider(color = palette.border)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (otherTargets.isNotEmpty()) {
+                        SectionLabelText("Installed Share Apps", palette)
+                        OpaqueSectionCard(palette = palette) {
+                            Column {
+                                otherTargets.forEachIndexed { idx, target ->
+                                    ShareAppTargetRow(
+                                        target = target,
+                                        subtitle = target.packageName,
+                                        palette = palette,
+                                        onClick = { onLaunchTarget(target) }
+                                    )
+                                    if (idx < otherTargets.lastIndex) {
+                                        HorizontalDivider(color = palette.border)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareAppTargetRow(
+    target: ExternalAppTarget,
+    subtitle: String,
+    palette: ResolvedUiPalette,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (target.iconBitmap != null) {
+            Image(
+                bitmap = target.iconBitmap,
+                contentDescription = target.appLabel,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+            )
+        } else {
+            Surface(
+                color = palette.primarySoft,
+                shape = RoundedCornerShape(7.dp),
+                modifier = Modifier.size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = target.appLabel.take(1).uppercase(),
+                        color = palette.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = target.actionLabel,
+                color = palette.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = palette.textMuted,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
+    }
+}
+
