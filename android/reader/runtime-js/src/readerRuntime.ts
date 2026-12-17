@@ -23,8 +23,11 @@ import {
   computeShiftedFontSizePx,
   detectShadowInCssText,
   EpubCssSampleInput,
+  findMatchingParagraphEdit,
   LEAF_PROSE_DIV_SELECTOR,
+  normalizeParagraphDraftText,
   RuntimeGlossaryRule,
+  RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
   shouldUnifyAsProseBlock,
   splitTextWithCompiledGlossary,
@@ -73,6 +76,7 @@ interface StylePayload {
   hasBackgroundTexture?: boolean;
   annotationsJson?: string;
   glossaryJson?: string;
+  paragraphEditsJson?: string;
   targetPage?: number;
   scrollToEnd?: boolean;
 }
@@ -143,6 +147,7 @@ declare global {
   let cachedZoomScale: number | null = null;
   let lastSanitizeKey = '';
   let lastGlossaryJson = '[]';
+  let lastParagraphEditsJson = '[]';
   let lastAnnotationsJson = '[]';
   let lastReadingTransformKey = 'false:false';
   let lastImageTransformKey = 'false:false:false';
@@ -151,6 +156,7 @@ declare global {
   let chapterBaselineBaseFontPx = 18;
   let baselineCapturedForUsePub: boolean | null = null;
   let lastPreservePubTypography: boolean | null = null;
+  const paraOrigHtmlMap = new WeakMap<HTMLElement, { origHtml: string; origText: string; elementPath: string }>();
   interface BaselineFontRecord {
     el: HTMLElement;
     tagName: string;
@@ -646,6 +652,124 @@ declare global {
         }
       }
       parent.replaceChild(frag, tn);
+    }
+  }
+
+  const PARA_BLOCK_SELECTOR = 'p, blockquote, li, dd, dt, h1, h2, h3, h4, h5, h6, div';
+  const NESTED_PARA_CHILD_SELECTOR = 'p, blockquote, li, dd, dt, h1, h2, h3, h4, h5, h6, div, ul, ol, table, figure';
+
+  function extractParagraphText(root: Element, useGlossaryOrig: boolean): string {
+    const walk = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return (node.nodeValue || '').replace(/\s+/g, ' ');
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const el = node as Element;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style') return '';
+      if (tag === 'br') return '\n';
+      if (useGlossaryOrig && el.hasAttribute('data-bf-glossary')) {
+        return el.getAttribute('data-bf-orig') ?? (el.textContent || '');
+      }
+      let buf = '';
+      for (let i = 0; i < el.childNodes.length; i++) {
+        buf += walk(el.childNodes[i]);
+      }
+      return buf;
+    };
+    return walk(root)
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+      .join('\n')
+      .trim();
+  }
+
+  function collectLeafParagraphBlocks(wrapper: HTMLElement): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const candidates = wrapper.querySelectorAll(PARA_BLOCK_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i] as HTMLElement;
+      if (el === wrapper || el.closest('script, style, svg')) continue;
+      if (el.querySelector(NESTED_PARA_CHILD_SELECTOR)) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  function findSelectionParagraphBlock(wrapper: HTMLElement, node: Node | null): HTMLElement | null {
+    let cur: Node | null = node;
+    while (cur && cur !== wrapper && cur !== document.body && cur !== document.documentElement) {
+      if (cur.nodeType === Node.ELEMENT_NODE) {
+        const el = cur as HTMLElement;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'p' || tag === 'blockquote' || tag === 'li' || tag === 'dd' || tag === 'dt' || /^h[1-6]$/.test(tag)) {
+          if (!el.querySelector(NESTED_PARA_CHILD_SELECTOR)) {
+            return el;
+          }
+        }
+        if (tag === 'div' && !el.querySelector(NESTED_PARA_CHILD_SELECTOR)) {
+          return el;
+        }
+      }
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+
+  function restoreEditedParagraphs(wrapper: HTMLElement) {
+    const edited = wrapper.querySelectorAll('[data-bf-para-edit]');
+    edited.forEach((node) => {
+      const el = node as HTMLElement;
+      const saved = paraOrigHtmlMap.get(el);
+      if (saved) {
+        el.innerHTML = saved.origHtml;
+      }
+      el.removeAttribute('data-bf-para-edit');
+      el.classList.remove('bf-para-edited');
+    });
+  }
+
+  function applyParagraphEdits(wrapper: HTMLElement, rawJson?: string) {
+    restoreEditedParagraphs(wrapper);
+    if (!rawJson || rawJson === '[]') return;
+    let edits: RuntimeParagraphEdit[] = [];
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (Array.isArray(parsed)) edits = parsed;
+    } catch {
+      return;
+    }
+    const activeEdits = edits.filter((e) => Boolean(e && e.enabled !== false && e.originalText));
+    if (activeEdits.length === 0) return;
+
+    const blocks = collectLeafParagraphBlocks(wrapper);
+    const consumedIds = new Set<string>();
+    for (const block of blocks) {
+      let cached = paraOrigHtmlMap.get(block);
+      if (!cached) {
+        cached = {
+          origHtml: block.innerHTML,
+          origText: extractParagraphText(block, true),
+          elementPath: buildElementPath(block),
+        };
+        if (!cached.origText) continue;
+        paraOrigHtmlMap.set(block, cached);
+      }
+      const match = findMatchingParagraphEdit(activeEdits, cached.elementPath, cached.origText, consumedIds);
+      if (!match) continue;
+      consumedIds.add(match.id);
+
+      const normalizedDraft = normalizeParagraphDraftText(match.editedText);
+      const frag = document.createDocumentFragment();
+      const lines = normalizedDraft.split('\n');
+      lines.forEach((line, idx) => {
+        if (idx > 0) frag.appendChild(document.createElement('br'));
+        if (line.length > 0) frag.appendChild(document.createTextNode(line));
+      });
+      block.textContent = '';
+      block.appendChild(frag);
+      block.setAttribute('data-bf-para-edit', match.id);
+      block.classList.add('bf-para-edited');
     }
   }
 
@@ -1255,6 +1379,10 @@ declare global {
       .bf-glossary-term {
         border-bottom: 1px dashed var(--bf-link);
       }
+      .bf-para-edited {
+        border-left: 2px solid var(--bf-link);
+        padding-left: 8px;
+      }
       @keyframes bfChapterEnterNext {
         from { opacity: 0; transform: translate3d(20px, 0, 0); }
         to { opacity: 1; transform: translate3d(0, 0, 0); }
@@ -1285,10 +1413,21 @@ declare global {
     }
     applyElementFontDelta(effectiveFontPx, sysFontScale, zoomScale, preservePubTypography);
 
+    const nextParagraphEditsJson = style.paragraphEditsJson || '[]';
     const nextGlossaryJson = style.glossaryJson || '[]';
     const nextAnnotationsJson = style.annotationsJson || '[]';
     const nextTransformKey = `${Boolean(style.bionicReading)}:${Boolean(style.highlightFirstWord)}`;
-    const glossaryChanged = nextGlossaryJson !== lastGlossaryJson;
+    const paraEditsChanged = nextParagraphEditsJson !== lastParagraphEditsJson;
+    if (paraEditsChanged) {
+      // Restore untouched original DOM before applying or reverting paragraph overrides
+      unwrapSpans(wrapper, 'data-bf-bionic');
+      unwrapSpans(wrapper, 'data-bf-firstword');
+      unwrapSpans(wrapper, 'data-bf-ann');
+      unwrapSpans(wrapper, 'data-bf-glossary');
+      applyParagraphEdits(wrapper, nextParagraphEditsJson);
+      lastParagraphEditsJson = nextParagraphEditsJson;
+    }
+    const glossaryChanged = paraEditsChanged || nextGlossaryJson !== lastGlossaryJson;
     const annotationsChanged = glossaryChanged || nextAnnotationsJson !== lastAnnotationsJson;
     const transformChanged = annotationsChanged || nextTransformKey !== lastReadingTransformKey;
 
@@ -1906,10 +2045,29 @@ declare global {
       const rawRect = range.getBoundingClientRect();
       const { vw, vh } = getExactViewport();
       const normRect = normalizeSelectionRect(rawRect, vw, vh);
+      const wrapper = ensureContentWrapper();
+      const paraBlock = findSelectionParagraphBlock(wrapper, range.commonAncestorContainer);
+      let paragraphPayload: { elementPath: string; originalText: string; currentText: string } | null = null;
+      if (paraBlock) {
+        const cachedOrig = paraOrigHtmlMap.get(paraBlock);
+        const origText = cachedOrig
+          ? cachedOrig.origText
+          : extractParagraphText(paraBlock, true);
+        const curText = extractParagraphText(paraBlock, false);
+        const elPath = cachedOrig ? cachedOrig.elementPath : buildElementPath(paraBlock);
+        if (origText || curText) {
+          paragraphPayload = {
+            elementPath: elPath,
+            originalText: origText.slice(0, 16000),
+            currentText: curText.slice(0, 16000),
+          };
+        }
+      }
       sendToKotlin('selection', {
         active: true,
         text: text.slice(0, 1200),
         rect: normRect,
+        paragraph: paragraphPayload,
       });
     }, 90);
   });

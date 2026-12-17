@@ -51,6 +51,7 @@ import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
+import app.bookflow.core.epub.ParagraphReplacementSpec
 import app.bookflow.core.epub.TermReplacementSpec
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
@@ -70,15 +71,18 @@ import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BUILT_IN_CORPUS
 import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
+import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.DetectedEpubCss
+import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
+import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.migration.LegacyBookFlowMigrator
 import app.bookflow.migration.MigrationPhase
@@ -108,17 +112,20 @@ import app.bookflow.reader.ui.ImageGalleryModal
 import app.bookflow.reader.ui.LibrarySettingsModal
 import app.bookflow.reader.ui.NoteEditorDialog
 import app.bookflow.reader.ui.NotePopupModal
+import app.bookflow.reader.ui.ParagraphEditorDialog
 import app.bookflow.reader.ui.QuoteShareModal
 import app.bookflow.reader.ui.ReaderScreen
 import app.bookflow.reader.ui.ReadingCalendarModal
 import app.bookflow.reader.ui.RemoveBookConfirmDialog
 import app.bookflow.reader.ui.SettingsTabId
+import app.bookflow.reader.ui.ShareSheetMode
 import app.bookflow.reader.ui.ShareTextSheetDialog
 import app.bookflow.reader.ui.TocAndBookmarksDrawer
 import app.bookflow.reader.ui.resolveUiPalette
 import app.bookflow.reader.webview.ReaderWebViewCallbacks
 import app.bookflow.reader.webview.ReaderWebViewOwner
 import app.bookflow.reader.webview.SelectionBounds
+import app.bookflow.reader.webview.SelectionParagraphInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -151,6 +158,17 @@ private data class FootnotePopupState(
     val href: String,
     val label: String,
     val bodyText: String
+)
+
+private data class ParagraphDraftState(
+    val existingId: String? = null,
+    val bookId: String,
+    val chapterIndex: Int,
+    val chapterHref: String,
+    val chapterTitle: String,
+    val elementPath: String,
+    val originalText: String,
+    val initialEditedText: String
 )
 
 class PrototypeActivity : ComponentActivity() {
@@ -406,6 +424,7 @@ class PrototypeActivity : ComponentActivity() {
         var bookmarks by remember { mutableStateOf<List<BookmarkRecord>>(emptyList()) }
         var annotations by remember { mutableStateOf<List<AnnotationRecord>>(emptyList()) }
         var glossary by remember { mutableStateOf<List<GlossaryRuleRecord>>(emptyList()) }
+        var paragraphEdits by remember { mutableStateOf<List<ParagraphEditRecord>>(emptyList()) }
         var activeBook by remember { mutableStateOf<LocalBookRecord?>(null) }
         var detectedEpubCss by remember { mutableStateOf<DetectedEpubCss?>(null) }
 
@@ -430,6 +449,7 @@ class PrototypeActivity : ComponentActivity() {
         var activeColorPickerTarget by remember { mutableStateOf<ColorSlotTarget?>(null) }
         var activeAnnotationPreview by remember { mutableStateOf<AnnotationRecord?>(null) }
         var noteDraftState by remember { mutableStateOf<NoteDraftState?>(null) }
+        var paragraphDraftState by remember { mutableStateOf<ParagraphDraftState?>(null) }
         var showGlossaryDrawer by remember { mutableStateOf(false) }
         var glossaryPrefill by remember { mutableStateOf("") }
         var imageGalleryIndex by remember { mutableStateOf<Int?>(null) }
@@ -438,6 +458,7 @@ class PrototypeActivity : ComponentActivity() {
         var pendingModifiedEpubBook by remember { mutableStateOf<LocalBookRecord?>(null) }
         var quoteShareText by remember { mutableStateOf<String?>(null) }
         var shareTextCandidate by remember { mutableStateOf<String?>(null) }
+        var shareSheetInitialMode by remember { mutableStateOf(ShareSheetMode.SELECTION) }
         var activeFootnote by remember { mutableStateOf<FootnotePopupState?>(null) }
         var lookupTerm by remember { mutableStateOf<String?>(null) }
 
@@ -452,6 +473,7 @@ class PrototypeActivity : ComponentActivity() {
 
         var selectedText by remember { mutableStateOf("") }
         var selectionBounds by remember { mutableStateOf<SelectionBounds?>(null) }
+        var selectionParagraph by remember { mutableStateOf<SelectionParagraphInfo?>(null) }
         var pullState by remember { mutableStateOf(PullStateUpdate()) }
         var edgeHudText by remember { mutableStateOf<String?>(null) }
         var autoScrollEnabled by remember { mutableStateOf(false) }
@@ -510,6 +532,7 @@ class PrototypeActivity : ComponentActivity() {
             shareTextCandidate != null ||
             activeAnnotationPreview != null ||
             noteDraftState != null ||
+            paragraphDraftState != null ||
             activeFootnote != null ||
             lookupTerm != null ||
             activeColorPickerTarget != null ||
@@ -593,6 +616,12 @@ class PrototypeActivity : ComponentActivity() {
                             .put("enabled", rule.enabled)
                     )
                 }
+            val paraArr = JSONArray()
+            if (bookId != null) {
+                paragraphEdits
+                    .filter { it.enabled && it.bookId == bookId && it.chapterIndex == chapterIndex }
+                    .forEach { paraArr.put(it.toRuntimeJson()) }
+            }
             val resolvedFontsCss = if (p.customFonts == uiRefs.cachedCustomFontsList) {
                 uiRefs.cachedCustomFontsCss
             } else {
@@ -602,6 +631,7 @@ class PrototypeActivity : ComponentActivity() {
                 customFontsCss = resolvedFontsCss,
                 annotationsJson = annArr.toString(),
                 glossaryJson = glossArr.toString(),
+                paragraphEditsJson = paraArr.toString(),
                 systemFontScale = resources.configuration.fontScale
             )
         }
@@ -941,8 +971,10 @@ class PrototypeActivity : ComponentActivity() {
                     shareTextCandidate = null
                     activeAnnotationPreview = null
                     noteDraftState = null
+                    paragraphDraftState = null
                     selectedText = ""
                     selectionBounds = null
+                    selectionParagraph = null
                     uiRefs.pendingAnchorRestoreOnLayout = false
                     pullState = PullStateUpdate()
                     searchMatches = emptyList()
@@ -1012,10 +1044,12 @@ class PrototypeActivity : ComponentActivity() {
             shareTextCandidate = null
             activeAnnotationPreview = null
             noteDraftState = null
+            paragraphDraftState = null
             activeFootnote = null
             lookupTerm = null
             selectedText = ""
             selectionBounds = null
+            selectionParagraph = null
             uiRefs.pendingAnchorRestoreOnLayout = false
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
@@ -1282,7 +1316,7 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch {
                 runCatching {
                     val json = withContext(dispatchers.io) {
-                        repository.exportBackupJson(books, bookmarks, prefs, annotations, glossary)
+                        repository.exportBackupJson(books, bookmarks, prefs, annotations, glossary, paragraphEdits)
                     }
                     withContext(dispatchers.io) {
                         contentResolver.openOutputStream(uri)?.use { out ->
@@ -1307,12 +1341,13 @@ class PrototypeActivity : ComponentActivity() {
                             ?: error("Unable to read backup file")
                     }
                     val imported = withContext(dispatchers.io) {
-                        repository.importFullBackupJson(raw, books, bookmarks, annotations, glossary)
+                        repository.importFullBackupJson(raw, books, bookmarks, annotations, glossary, paragraphEdits)
                     }
                     books = imported.books
                     bookmarks = imported.bookmarks
                     annotations = imported.annotations
                     glossary = imported.glossary
+                    paragraphEdits = imported.paragraphEdits
                     if (imported.prefs != null) {
                         persistPrefs(imported.prefs)
                     }
@@ -1321,6 +1356,7 @@ class PrototypeActivity : ComponentActivity() {
                         repository.saveBookmarks(imported.bookmarks)
                         repository.saveAnnotations(imported.annotations)
                         repository.saveGlossary(imported.glossary)
+                        repository.saveParagraphEdits(imported.paragraphEdits)
                     }
                     Toast.makeText(this@PrototypeActivity, "Backup restored cleanly", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
@@ -1386,18 +1422,34 @@ class PrototypeActivity : ComponentActivity() {
                         enabled = it.enabled
                     )
                 }
+            val bookParaEdits = paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
             scope.launch {
                 runCatching {
                     val res = withContext(dispatchers.io) {
+                        val spineHrefByIdx = if (activeBook?.id == targetBook.id && activeArchive != null) {
+                            activeArchive!!.manifest.spine.associate { it.index to it.href }
+                        } else if (bookParaEdits.isNotEmpty()) {
+                            runCatching {
+                                EpubStreamingParser.openSession(File(targetBook.filePath), targetBook.id).use { sess ->
+                                    sess.manifest.spine.associate { it.index to it.href }
+                                }
+                            }.getOrDefault(emptyMap())
+                        } else {
+                            emptyMap()
+                        }
+                        val paraSpecs = bookParaEdits.map { edit ->
+                            edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
+                        }
                         contentResolver.openOutputStream(uri)?.use { out ->
                             EpubTermExportEngine.exportModifiedEpub(
                                 sourceEpub = File(targetBook.filePath),
                                 outputStream = out,
-                                rules = activeSpecs
+                                rules = activeSpecs,
+                                paragraphEdits = paraSpecs
                             )
                         } ?: error("Unable to open destination EPUB stream")
                     }
-                    statusMessage = "Exported EPUB copy (${res.totalReplacements} replacements in ${res.modifiedEntryCount} chapters)"
+                    statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
                 }.onFailure { err ->
                     fatalErrorText = err.stackTraceToString().take(1800)
                 }
@@ -1426,6 +1478,91 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
+        fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) {
+            val archive = activeArchive ?: return
+            val bookOpen = activeBook ?: return
+            val spineItem = archive.manifest.spine.getOrNull(currentChapterIdx) ?: return
+            val chTitle = spineItem.title.ifBlank { "Chapter ${currentChapterIdx + 1}" }
+            val activeSpecs = glossary
+                .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
+                .map {
+                    TermReplacementSpec(
+                        originalTerm = it.originalTerm,
+                        replacementTerm = it.replacementTerm,
+                        caseSensitive = it.caseSensitive,
+                        wholeWord = it.wholeWord,
+                        enabled = it.enabled
+                    )
+                }
+            val chParaSpecs = paragraphEdits
+                .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == currentChapterIdx }
+                .map { it.toExportSpec(spineItem.href) }
+
+            scope.launch {
+                runCatching {
+                    val fileUri = withContext(dispatchers.io) {
+                        val rawBytes = archive.readEntryBytes(spineItem.href)
+                            ?: error("Unable to read chapter bytes")
+                        val rawXhtml = String(rawBytes, Charsets.UTF_8)
+                        val contentText = when (format) {
+                            ChapterShareFormat.TXT -> EpubTermExportEngine.extractChapterPlainText(
+                                xhtml = rawXhtml,
+                                rules = activeSpecs,
+                                paragraphEdits = chParaSpecs,
+                                chapterTitle = chTitle
+                            )
+                            ChapterShareFormat.HTML -> EpubTermExportEngine.prepareChapterHtmlForShare(
+                                rawXhtml = rawXhtml,
+                                rules = activeSpecs,
+                                paragraphEdits = chParaSpecs
+                            )
+                        }
+                        val slug = bookOpen.title
+                            .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                            .trim('_')
+                            .take(40)
+                            .ifBlank { "chapter" }
+                        val dir = File(cacheDir, "shared_chapters").apply { mkdirs() }
+                        val outFile = File(dir, "${slug}_ch${currentChapterIdx + 1}.${format.extension}")
+                        outFile.writeText(contentText, Charsets.UTF_8)
+                        FileProvider.getUriForFile(this@PrototypeActivity, "${packageName}.fileprovider", outFile)
+                    }
+                    val subject = "${bookOpen.title} — $chTitle"
+                    if (directTarget != null) {
+                        val launched = ExternalShareHelper.launchFileTarget(
+                            context = this@PrototypeActivity,
+                            target = directTarget,
+                            fileUri = fileUri,
+                            mimeType = format.mimeType,
+                            subject = subject
+                        )
+                        if (!launched) {
+                            val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = format.mimeType
+                                putExtra(Intent.EXTRA_STREAM, fileUri)
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                clipData = ClipData.newRawUri(subject, fileUri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(fallbackIntent, "Share ${format.label}"))
+                        }
+                    } else {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = format.mimeType
+                            putExtra(Intent.EXTRA_STREAM, fileUri)
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            clipData = ClipData.newRawUri(subject, fileUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(intent, "Share ${format.label}"))
+                    }
+                    shareTextCandidate = null
+                }.onFailure { err ->
+                    statusMessage = "Chapter share failed: ${err.message}"
+                }
+            }
+        }
+
         fun runInBookSearch(query: String) {
             val archive = activeArchive ?: return
             val bookId = activeBook?.id
@@ -1440,6 +1577,11 @@ class PrototypeActivity : ComponentActivity() {
                         enabled = it.enabled
                     )
                 }
+            val bookParaEdits = if (bookId != null) {
+                paragraphEdits.filter { it.enabled && it.bookId == bookId }
+            } else {
+                emptyList()
+            }
             uiRefs.searchJob?.cancel()
             uiRefs.searchJob = scope.launch {
                 isSearching = true
@@ -1454,7 +1596,18 @@ class PrototypeActivity : ComponentActivity() {
                     for (item in archive.manifest.spine) {
                         ensureActive()
                         val rawBytes = archive.readEntryBytes(item.href) ?: continue
-                        val rawPlain = String(rawBytes, Charsets.UTF_8)
+                        val chParaSpecs = bookParaEdits
+                            .filter { it.chapterIndex == item.index }
+                            .map { it.toExportSpec(item.href) }
+                        val xhtmlWithPara = if (chParaSpecs.isEmpty()) {
+                            String(rawBytes, Charsets.UTF_8)
+                        } else {
+                            EpubTermExportEngine.replaceParagraphsInXhtml(
+                                String(rawBytes, Charsets.UTF_8),
+                                chParaSpecs
+                            ).first
+                        }
+                        val rawPlain = xhtmlWithPara
                             .replace(TAG_STRIPPER_REGEX, " ")
                             .replace(WS_COLLAPSE_REGEX, " ")
                             .trim()
@@ -1516,6 +1669,7 @@ class PrototypeActivity : ComponentActivity() {
                 val loadedBookmarks = repository.loadBookmarks()
                 val loadedAnnotations = repository.loadAnnotations()
                 val loadedGlossary = repository.loadGlossary()
+                val loadedParagraphEdits = repository.loadParagraphEdits()
                 val preMigPhase = migrator.currentState().phase
                 listOf(
                     crashText,
@@ -1527,7 +1681,8 @@ class PrototypeActivity : ComponentActivity() {
                     loadedBookmarks,
                     loadedAnnotations,
                     loadedGlossary,
-                    preMigPhase
+                    preMigPhase,
+                    loadedParagraphEdits
                 )
             }
 
@@ -1549,6 +1704,8 @@ class PrototypeActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             glossary = initialBundle[8] as List<GlossaryRuleRecord>
             val preMigPhase = initialBundle[9] as MigrationPhase
+            @Suppress("UNCHECKED_CAST")
+            paragraphEdits = initialBundle[10] as List<ParagraphEditRecord>
             if (crashText != null) fatalErrorText = crashText
 
             // Run idempotent, read-only v1.6.0 IndexedDB migration only if not yet settled
@@ -1563,7 +1720,8 @@ class PrototypeActivity : ComponentActivity() {
                             repository.loadBooks(),
                             repository.loadBookmarks(),
                             repository.loadAnnotations(),
-                            repository.loadGlossary()
+                            repository.loadGlossary(),
+                            repository.loadParagraphEdits()
                         )
                     }
                     val migPrefs = migratedBundle[0] as AppReaderPrefs
@@ -1579,6 +1737,8 @@ class PrototypeActivity : ComponentActivity() {
                     annotations = migratedBundle[4] as List<AnnotationRecord>
                     @Suppress("UNCHECKED_CAST")
                     glossary = migratedBundle[5] as List<GlossaryRuleRecord>
+                    @Suppress("UNCHECKED_CAST")
+                    paragraphEdits = migratedBundle[6] as List<ParagraphEditRecord>
                 }
             }
 
@@ -1674,6 +1834,7 @@ class PrototypeActivity : ComponentActivity() {
                 lookupTerm != null -> lookupTerm = null
                 activeAnnotationPreview != null -> activeAnnotationPreview = null
                 noteDraftState != null -> noteDraftState = null
+                paragraphDraftState != null -> paragraphDraftState = null
                 quoteShareText != null -> quoteShareText = null
                 shareTextCandidate != null -> shareTextCandidate = null
                 imageGalleryIndex != null -> imageGalleryIndex = null
@@ -1932,7 +2093,8 @@ class PrototypeActivity : ComponentActivity() {
                                             sessionId: String,
                                             active: Boolean,
                                             rawSelectedText: String,
-                                            bounds: SelectionBounds?
+                                            bounds: SelectionBounds?,
+                                            paragraph: SelectionParagraphInfo?
                                         ) {
                                             val cleaned = if (active) rawSelectedText.trim() else ""
                                             val normBounds = bounds?.let {
@@ -1945,6 +2107,7 @@ class PrototypeActivity : ComponentActivity() {
                                             }
                                             selectedText = cleaned
                                             selectionBounds = normBounds
+                                            selectionParagraph = if (active) paragraph else null
                                         }
 
                                         override fun onAnnotationTapped(annotationId: String) {
@@ -2319,6 +2482,40 @@ class PrototypeActivity : ComponentActivity() {
                                 showGlossaryDrawer = true
                                 selectedText = ""
                                 selectionBounds = null
+                                selectionParagraph = null
+                                uiRefs.owner?.clearSelection()
+                            }
+                        },
+                        onEditParagraphSelection = {
+                            val paraInfo = selectionParagraph
+                            val fallbackQuote = selectedText.trim()
+                            val rawOrig = paraInfo?.originalText?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackQuote
+                            if (rawOrig.isNotBlank()) {
+                                val elemPath = paraInfo?.elementPath?.takeIf { it.isNotBlank() }
+                                    ?: (lastAnchor?.elementPath ?: "root")
+                                val normOrig = rawOrig.replace(Regex("[\\s\\u00A0]+"), " ").trim()
+                                val existingPara = paragraphEdits.firstOrNull { rec ->
+                                    rec.bookId == bookOpen.id &&
+                                        rec.chapterIndex == currentChapterIdx &&
+                                        ((elemPath != "root" && rec.elementPath == elemPath) ||
+                                            rec.originalText.replace(Regex("[\\s\\u00A0]+"), " ").trim() == normOrig)
+                                }
+                                val chHref = activeArchive?.manifest?.spine?.getOrNull(currentChapterIdx)?.href.orEmpty()
+                                paragraphDraftState = ParagraphDraftState(
+                                    existingId = existingPara?.id,
+                                    bookId = bookOpen.id,
+                                    chapterIndex = currentChapterIdx,
+                                    chapterHref = existingPara?.chapterHref?.ifBlank { chHref } ?: chHref,
+                                    chapterTitle = chapterTitle,
+                                    elementPath = existingPara?.elementPath ?: elemPath,
+                                    originalText = existingPara?.originalText ?: rawOrig,
+                                    initialEditedText = existingPara?.editedText
+                                        ?: paraInfo?.currentText?.takeIf { it.isNotBlank() }
+                                        ?: rawOrig
+                                )
+                                selectedText = ""
+                                selectionBounds = null
+                                selectionParagraph = null
                                 uiRefs.owner?.clearSelection()
                             }
                         },
@@ -2328,21 +2525,33 @@ class PrototypeActivity : ComponentActivity() {
                                 quoteShareText = quote
                                 selectedText = ""
                                 selectionBounds = null
+                                selectionParagraph = null
                                 uiRefs.owner?.clearSelection()
                             }
                         },
                         onShareTextSelection = {
                             val quote = selectedText.trim()
                             if (quote.isNotBlank()) {
+                                shareSheetInitialMode = ShareSheetMode.SELECTION
                                 shareTextCandidate = quote
                                 selectedText = ""
                                 selectionBounds = null
+                                selectionParagraph = null
                                 uiRefs.owner?.clearSelection()
                             }
+                        },
+                        onShareChapterSelection = {
+                            shareSheetInitialMode = ShareSheetMode.CHAPTER_TXT
+                            shareTextCandidate = selectedText.trim().ifBlank { chapterTitle }
+                            selectedText = ""
+                            selectionBounds = null
+                            selectionParagraph = null
+                            uiRefs.owner?.clearSelection()
                         },
                         onClearSelection = {
                             selectedText = ""
                             selectionBounds = null
+                            selectionParagraph = null
                             uiRefs.owner?.clearSelection()
                         },
                         onRunBenchmark = {
@@ -2473,6 +2682,7 @@ class PrototypeActivity : ComponentActivity() {
                             bookId = bookOpen.id,
                             prefillOriginal = glossaryPrefill,
                             rules = glossary,
+                            paragraphEdits = paragraphEdits,
                             palette = uiPalette,
                             onAddRule = { orig, repl, caseSens, wholeW, isGlobal ->
                                 val rule = GlossaryRuleRecord(
@@ -2520,10 +2730,37 @@ class PrototypeActivity : ComponentActivity() {
                                 scope.launch(dispatchers.io) { repository.saveGlossary(next) }
                                 reapplyCurrentChapterDecorations()
                             },
+                            onToggleParagraphEdit = { editId ->
+                                val next = paragraphEdits.map {
+                                    if (it.id == editId) it.copy(enabled = !it.enabled, updatedAtMs = System.currentTimeMillis()) else it
+                                }
+                                paragraphEdits = next
+                                scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
+                            onEditParagraphRecord = { rec ->
+                                showGlossaryDrawer = false
+                                paragraphDraftState = ParagraphDraftState(
+                                    existingId = rec.id,
+                                    bookId = rec.bookId,
+                                    chapterIndex = rec.chapterIndex,
+                                    chapterHref = rec.chapterHref,
+                                    chapterTitle = rec.chapterTitle,
+                                    elementPath = rec.elementPath,
+                                    originalText = rec.originalText,
+                                    initialEditedText = rec.editedText
+                                )
+                            },
+                            onDeleteParagraphEdit = { editId ->
+                                val next = paragraphEdits.filterNot { it.id == editId }
+                                paragraphEdits = next
+                                scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                                reapplyCurrentChapterDecorations()
+                            },
                             onExportModifiedEpub = {
                                 pendingModifiedEpubBook = bookOpen
                                 val slug = bookOpen.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "book" }
-                                exportModifiedEpubLauncher.launch("${slug}_glossary.epub")
+                                exportModifiedEpubLauncher.launch("${slug}_edited.epub")
                             },
                             onDismiss = { showGlossaryDrawer = false }
                         )
@@ -2776,10 +3013,67 @@ class PrototypeActivity : ComponentActivity() {
                             onDismiss = { activeColorPickerTarget = null }
                         )
                     }
+                    paragraphDraftState?.let { draft ->
+                        ParagraphEditorDialog(
+                            bookTitle = bookOpen.title,
+                            chapterTitle = draft.chapterTitle,
+                            originalText = draft.originalText,
+                            initialEditedText = draft.initialEditedText,
+                            isExisting = draft.existingId != null,
+                            palette = uiPalette,
+                            onSave = { updatedText ->
+                                val now = System.currentTimeMillis()
+                                val nextList = if (draft.existingId != null) {
+                                    paragraphEdits.map {
+                                        if (it.id == draft.existingId) {
+                                            it.copy(
+                                                editedText = updatedText,
+                                                enabled = true,
+                                                updatedAtMs = now
+                                            )
+                                        } else it
+                                    }
+                                } else {
+                                    val rec = ParagraphEditRecord(
+                                        id = "pe-$now",
+                                        bookId = draft.bookId,
+                                        chapterIndex = draft.chapterIndex,
+                                        chapterHref = draft.chapterHref,
+                                        chapterTitle = draft.chapterTitle,
+                                        elementPath = draft.elementPath,
+                                        originalText = draft.originalText,
+                                        editedText = updatedText,
+                                        enabled = true,
+                                        updatedAtMs = now
+                                    )
+                                    listOf(rec) + paragraphEdits
+                                }
+                                paragraphEdits = nextList
+                                scope.launch(dispatchers.io) { repository.saveParagraphEdits(nextList) }
+                                paragraphDraftState = null
+                                reapplyCurrentChapterDecorations()
+                                statusMessage = if (draft.existingId != null) "Paragraph edit updated" else "Paragraph edit saved"
+                            },
+                            onDelete = if (draft.existingId != null) {
+                                {
+                                    val nextList = paragraphEdits.filterNot { it.id == draft.existingId }
+                                    paragraphEdits = nextList
+                                    scope.launch(dispatchers.io) { repository.saveParagraphEdits(nextList) }
+                                    paragraphDraftState = null
+                                    reapplyCurrentChapterDecorations()
+                                    statusMessage = "Paragraph reverted to original"
+                                }
+                            } else null,
+                            onDismiss = { paragraphDraftState = null }
+                        )
+                    }
+
                     shareTextCandidate?.let { textToShare ->
                         ShareTextSheetDialog(
                             selectedText = textToShare,
                             palette = uiPalette,
+                            chapterTitle = chapterTitle,
+                            initialMode = shareSheetInitialMode,
                             onLaunchTarget = { target ->
                                 val ok = ExternalShareHelper.launchTarget(this@PrototypeActivity, target, textToShare)
                                 shareTextCandidate = null
@@ -2800,6 +3094,12 @@ class PrototypeActivity : ComponentActivity() {
                                     startActivity(Intent.createChooser(intent, "Share text"))
                                 }
                                 shareTextCandidate = null
+                            },
+                            onLaunchFileTarget = { fmt, target ->
+                                shareCurrentChapterFile(fmt, target)
+                            },
+                            onSystemShareChapterFile = { fmt ->
+                                shareCurrentChapterFile(fmt, null)
                             },
                             onDismiss = { shareTextCandidate = null }
                         )
@@ -2919,7 +3219,7 @@ class PrototypeActivity : ComponentActivity() {
                                 .ifBlank { "bookflow_export" }
                             pendingModifiedEpubBook = fresh
                             infoModalBook = null
-                            exportModifiedEpubLauncher.launch("${slug}_glossary.epub")
+                            exportModifiedEpubLauncher.launch("${slug}_edited.epub")
                         },
                         onRemoveBook = {
                             infoModalBook = null
@@ -2941,14 +3241,17 @@ class PrototypeActivity : ComponentActivity() {
                             val nextBooks = books.filterNot { it.id == target.id }
                             val nextBookmarks = bookmarks.filterNot { it.bookId == target.id }
                             val nextAnnotations = annotations.filterNot { it.bookId == target.id }
+                            val nextParaEdits = paragraphEdits.filterNot { it.bookId == target.id }
                             books = nextBooks
                             bookmarks = nextBookmarks
                             annotations = nextAnnotations
+                            paragraphEdits = nextParaEdits
                             scope.launch(dispatchers.io) {
                                 repository.deleteBookFiles(target)
                                 repository.saveBooks(nextBooks)
                                 repository.saveBookmarks(nextBookmarks)
                                 repository.saveAnnotations(nextAnnotations)
+                                repository.saveParagraphEdits(nextParaEdits)
                             }
                         },
                         onDismiss = { removeConfirmBook = null }

@@ -18,22 +18,36 @@ data class TermReplacementSpec(
     val enabled: Boolean = true
 )
 
+data class ParagraphReplacementSpec(
+    val chapterHref: String? = null,
+    val elementPath: String = "root",
+    val originalText: String,
+    val editedText: String,
+    val enabled: Boolean = true
+)
+
 data class EpubTermExportResult(
     val modifiedEntryCount: Int,
     val totalReplacements: Int,
-    val outputBytesWritten: Long
+    val outputBytesWritten: Long,
+    val replacedParagraphs: Int = 0
 )
 
 /**
- * Non-destructive EPUB term replacement & export engine (v1.6.0 parity).
- * Never alters the source EPUB file; streams a new EPUB copy where active glossary
- * rules are applied strictly to visible prose text nodes while keeping XML structure,
- * tags, attributes, scripts, styles, SVGs, CSS, fonts, and images intact.
+ * Non-destructive EPUB term & paragraph replacement & export engine.
+ * Never alters the source EPUB file; streams a new EPUB copy where active paragraph edits
+ * and glossary rules are applied strictly to visible prose text while keeping XML structure,
+ * tags, classes, attributes, scripts, styles, SVGs, CSS, fonts, and images intact.
  */
 object EpubTermExportEngine {
 
     private val SKIP_TAGS = setOf("head", "title", "script", "style", "svg", "noscript", "template")
+    private val VOID_TAGS = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
+    private val PARAGRAPH_LEAF_TAGS = setOf("p", "blockquote", "li", "dd", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "div", "figcaption")
+    private val BLOCK_TAGS = PARAGRAPH_LEAF_TAGS + setOf("ol", "ul", "dl", "section", "article", "aside", "header", "footer", "main", "nav", "figure", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "pre")
     private val XML_ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);")
+    private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+    private val SCRIPT_BLOCK_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
 
     private val COMMON_ENTITIES = mapOf(
         "amp" to "&",
@@ -61,6 +75,9 @@ object EpubTermExportEngine {
     )
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
+
+    internal fun normalizeParagraphKey(text: String): String =
+        text.replace(MULTI_WS_REGEX, " ").trim()
 
     fun compileActiveRules(rules: List<TermReplacementSpec>): List<TermReplacementSpec> =
         rules
@@ -244,6 +261,195 @@ object EpubTermExportEngine {
         return sb.toString()
     }
 
+    private fun formatEditedParagraphInnerXhtml(editedText: String): String {
+        val normalized = editedText.replace("\r\n", "\n").replace('\r', '\n').trim()
+        val lines = normalized.split('\n')
+        return lines.joinToString("<br/>") { escapeXmlText(it) }
+    }
+
+    private data class OpenElementFrame(
+        val tagName: String,
+        val innerOutStart: Int,
+        var hasNestedBlock: Boolean = false
+    )
+
+    private fun extractTagName(rawTag: String): Pair<Boolean, Pair<String, Boolean>>? {
+        if (rawTag.length < 3) return null
+        val inner = rawTag.substring(1, rawTag.length - 1).trim()
+        if (inner.isEmpty()) return null
+        val isClosing = inner.startsWith('/')
+        val isSelfClosing = !isClosing && inner.endsWith('/')
+        val body = if (isClosing) inner.substring(1).trim() else inner
+        val nameEnd = body.indexOfFirst { it.isWhitespace() || it == '/' }
+        val rawName = if (nameEnd >= 0) body.substring(0, nameEnd) else body
+        val localName = rawName.substringAfter(':').lowercase(Locale.ROOT)
+        if (localName.isEmpty()) return null
+        return isClosing to (localName to isSelfClosing)
+    }
+
+    private fun extractInnerVisibleText(innerRaw: String): String {
+        if (innerRaw.isEmpty()) return ""
+        val sb = StringBuilder(innerRaw.length)
+        val skipStack = ArrayList<String>()
+        var i = 0
+        val n = innerRaw.length
+        while (i < n) {
+            if (innerRaw[i] == '<') {
+                when {
+                    innerRaw.startsWith("<!--", i) -> {
+                        val end = innerRaw.indexOf("-->", i + 4)
+                        i = if (end >= 0) end + 3 else n
+                    }
+                    innerRaw.startsWith("<![CDATA[", i) -> {
+                        val end = innerRaw.indexOf("]]>", i + 9)
+                        i = if (end >= 0) end + 3 else n
+                    }
+                    innerRaw.startsWith("<?", i) -> {
+                        val end = innerRaw.indexOf("?>", i + 2)
+                        i = if (end >= 0) end + 2 else n
+                    }
+                    innerRaw.startsWith("<!", i) -> {
+                        i = findTagEnd(innerRaw, i + 2)
+                    }
+                    else -> {
+                        val end = findTagEnd(innerRaw, i + 1)
+                        val rawTag = innerRaw.substring(i, end)
+                        updateSkipStack(rawTag, skipStack)
+                        val parsed = extractTagName(rawTag)
+                        if (parsed != null && !parsed.first && parsed.second.first == "br") {
+                            sb.append(' ')
+                        }
+                        i = end
+                    }
+                }
+            } else {
+                val nextTag = innerRaw.indexOf('<', i)
+                val stop = if (nextTag >= 0) nextTag else n
+                if (skipStack.isEmpty()) {
+                    sb.append(decodeEntitiesForMatching(innerRaw.substring(i, stop)))
+                }
+                i = stop
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Replaces matching leaf paragraph blocks inside XHTML/HTML documents while preserving the
+     * exact opening and closing tags, classes, styles, attributes, and surrounding CSS layout.
+     */
+    fun replaceParagraphsInXhtml(
+        xhtml: String,
+        edits: List<ParagraphReplacementSpec>
+    ): Pair<String, Int> {
+        if (xhtml.isEmpty()) return xhtml to 0
+        val activeEdits = edits.filter { spec ->
+            spec.enabled &&
+                normalizeParagraphKey(spec.originalText).isNotEmpty() &&
+                spec.editedText.isNotBlank() &&
+                normalizeParagraphKey(spec.originalText) != normalizeParagraphKey(spec.editedText)
+        }
+        if (activeEdits.isEmpty()) return xhtml to 0
+
+        val editsByKey = LinkedHashMap<String, ParagraphReplacementSpec>()
+        for (spec in activeEdits) {
+            editsByKey[normalizeParagraphKey(spec.originalText)] = spec
+        }
+
+        val out = StringBuilder(xhtml.length + 128)
+        val skipStack = ArrayList<String>()
+        val openStack = ArrayList<OpenElementFrame>()
+        var replacedCount = 0
+        var i = 0
+        val n = xhtml.length
+
+        while (i < n) {
+            if (xhtml[i] == '<') {
+                when {
+                    xhtml.startsWith("<!--", i) -> {
+                        val end = xhtml.indexOf("-->", i + 4)
+                        val stop = if (end >= 0) end + 3 else n
+                        out.append(xhtml, i, stop)
+                        i = stop
+                    }
+                    xhtml.startsWith("<![CDATA[", i) -> {
+                        val end = xhtml.indexOf("]]>", i + 9)
+                        val stop = if (end >= 0) end + 3 else n
+                        out.append(xhtml, i, stop)
+                        i = stop
+                    }
+                    xhtml.startsWith("<?", i) -> {
+                        val end = xhtml.indexOf("?>", i + 2)
+                        val stop = if (end >= 0) end + 2 else n
+                        out.append(xhtml, i, stop)
+                        i = stop
+                    }
+                    xhtml.startsWith("<!", i) -> {
+                        val end = findTagEnd(xhtml, i + 2)
+                        out.append(xhtml, i, end)
+                        i = end
+                    }
+                    else -> {
+                        val end = findTagEnd(xhtml, i + 1)
+                        val rawTag = xhtml.substring(i, end)
+                        val wasSkipping = skipStack.isNotEmpty()
+                        updateSkipStack(rawTag, skipStack)
+                        val parsed = extractTagName(rawTag)
+                        if (parsed == null || wasSkipping || skipStack.isNotEmpty()) {
+                            out.append(rawTag)
+                            i = end
+                            continue
+                        }
+
+                        val (isClosing, tagMeta) = parsed
+                        val (localName, isSelfClosing) = tagMeta
+                        if (isClosing) {
+                            val matchIdx = openStack.indexOfLast { it.tagName == localName }
+                            if (matchIdx >= 0) {
+                                val frame = openStack[matchIdx]
+                                while (openStack.size > matchIdx) {
+                                    openStack.removeAt(openStack.lastIndex)
+                                }
+                                if (!frame.hasNestedBlock && localName in PARAGRAPH_LEAF_TAGS) {
+                                    val innerRaw = out.substring(frame.innerOutStart, out.length)
+                                    val normalizedVisible = normalizeParagraphKey(extractInnerVisibleText(innerRaw))
+                                    val matched = editsByKey[normalizedVisible]
+                                    if (matched != null) {
+                                        out.setLength(frame.innerOutStart)
+                                        out.append(formatEditedParagraphInnerXhtml(matched.editedText))
+                                        replacedCount++
+                                    }
+                                }
+                            }
+                            out.append(rawTag)
+                        } else {
+                            if (!isSelfClosing && localName !in VOID_TAGS) {
+                                if (localName in BLOCK_TAGS) {
+                                    for (frame in openStack) {
+                                        frame.hasNestedBlock = true
+                                    }
+                                }
+                                out.append(rawTag)
+                                openStack.add(OpenElementFrame(tagName = localName, innerOutStart = out.length))
+                            } else {
+                                out.append(rawTag)
+                            }
+                        }
+                        i = end
+                    }
+                }
+            } else {
+                val nextTag = xhtml.indexOf('<', i)
+                val stop = if (nextTag >= 0) nextTag else n
+                out.append(xhtml, i, stop)
+                i = stop
+            }
+        }
+
+        if (replacedCount == 0) return xhtml to 0
+        return out.toString() to replacedCount
+    }
+
     /**
      * Replaces visible prose text nodes inside XHTML/HTML/NCX documents while preserving:
      * - XML prolog, DOCTYPE, CDATA, comments
@@ -255,6 +461,133 @@ object EpubTermExportEngine {
         if (xhtml.isEmpty()) return xhtml to 0
         val compiled = compileTermReplacer(rules) ?: return xhtml to 0
         return compiled.replaceVisibleProseInXhtml(xhtml)
+    }
+
+    /**
+     * Prepares clean, editable UTF-8 chapter HTML for sharing with external AI chatbots:
+     * applies active paragraph overrides first, then glossary rules, and strips `<script>` blocks.
+     */
+    fun prepareChapterHtmlForShare(
+        rawXhtml: String,
+        rules: List<TermReplacementSpec> = emptyList(),
+        paragraphEdits: List<ParagraphReplacementSpec> = emptyList()
+    ): String {
+        if (rawXhtml.isEmpty()) return rawXhtml
+        val afterParagraphs = replaceParagraphsInXhtml(rawXhtml, paragraphEdits).first
+        val afterTerms = replaceVisibleProseInXhtml(afterParagraphs, rules).first
+        return SCRIPT_BLOCK_REGEX.replace(afterTerms, "")
+    }
+
+    /**
+     * Extracts clean plain-text chapter prose (paragraphs separated by blank lines, line breaks
+     * preserved) after applying active paragraph edits and glossary rules.
+     */
+    fun extractChapterPlainText(
+        xhtml: String,
+        rules: List<TermReplacementSpec> = emptyList(),
+        paragraphEdits: List<ParagraphReplacementSpec> = emptyList(),
+        chapterTitle: String? = null
+    ): String {
+        if (xhtml.isBlank()) return ""
+        val afterParagraphs = replaceParagraphsInXhtml(xhtml, paragraphEdits).first
+        val effectiveXhtml = replaceVisibleProseInXhtml(afterParagraphs, rules).first
+
+        val sb = StringBuilder(effectiveXhtml.length / 2)
+        val skipStack = ArrayList<String>()
+        var hasBodyTag = false
+        var insideBody = false
+        var i = 0
+        val n = effectiveXhtml.length
+
+        // Detect whether explicit <body> exists so head text outside skip tags doesn't leak
+        hasBodyTag = Regex("<body\\b", RegexOption.IGNORE_CASE).containsMatchIn(effectiveXhtml)
+
+        fun appendParagraphBreak() {
+            val len = sb.length
+            if (len == 0) return
+            val endsWithTwo = len >= 2 && sb[len - 1] == '\n' && sb[len - 2] == '\n'
+            if (!endsWithTwo) {
+                if (sb[len - 1] == '\n') sb.append('\n') else sb.append("\n\n")
+            }
+        }
+
+        while (i < n) {
+            if (effectiveXhtml[i] == '<') {
+                when {
+                    effectiveXhtml.startsWith("<!--", i) -> {
+                        val end = effectiveXhtml.indexOf("-->", i + 4)
+                        i = if (end >= 0) end + 3 else n
+                    }
+                    effectiveXhtml.startsWith("<![CDATA[", i) -> {
+                        val end = effectiveXhtml.indexOf("]]>", i + 9)
+                        i = if (end >= 0) end + 3 else n
+                    }
+                    effectiveXhtml.startsWith("<?", i) -> {
+                        val end = effectiveXhtml.indexOf("?>", i + 2)
+                        i = if (end >= 0) end + 2 else n
+                    }
+                    effectiveXhtml.startsWith("<!", i) -> {
+                        i = findTagEnd(effectiveXhtml, i + 2)
+                    }
+                    else -> {
+                        val end = findTagEnd(effectiveXhtml, i + 1)
+                        val rawTag = effectiveXhtml.substring(i, end)
+                        updateSkipStack(rawTag, skipStack)
+                        val parsed = extractTagName(rawTag)
+                        if (parsed != null) {
+                            val (isClosing, tagMeta) = parsed
+                            val localName = tagMeta.first
+                            if (localName == "body") {
+                                insideBody = !isClosing
+                            } else if ((!hasBodyTag || insideBody) && skipStack.isEmpty()) {
+                                if (localName == "br" && !isClosing) {
+                                    if (sb.isNotEmpty() && sb[sb.length - 1] != '\n') sb.append('\n')
+                                } else if (localName in BLOCK_TAGS) {
+                                    appendParagraphBreak()
+                                }
+                            }
+                        }
+                        i = end
+                    }
+                }
+            } else {
+                val nextTag = effectiveXhtml.indexOf('<', i)
+                val stop = if (nextTag >= 0) nextTag else n
+                if ((!hasBodyTag || insideBody) && skipStack.isEmpty()) {
+                    val decoded = decodeEntitiesForMatching(effectiveXhtml.substring(i, stop))
+                    val cleaned = decoded.replace(MULTI_WS_REGEX, " ")
+                    if (cleaned.isNotEmpty()) {
+                        if (cleaned == " ") {
+                            if (sb.isNotEmpty() && !sb[sb.length - 1].isWhitespace()) {
+                                sb.append(' ')
+                            }
+                        } else {
+                            val startTrimmed = if (sb.isEmpty() || sb[sb.length - 1].isWhitespace()) {
+                                cleaned.trimStart()
+                            } else {
+                                cleaned
+                            }
+                            sb.append(startTrimmed)
+                        }
+                    }
+                }
+                i = stop
+            }
+        }
+
+        val bodyText = sb.toString()
+            .lines()
+            .map { it.trim() }
+            .joinToString("\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+
+        val cleanTitle = chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cleanTitle != null && bodyText.isNotEmpty() && !bodyText.startsWith(cleanTitle)) {
+            "$cleanTitle\n\n$bodyText"
+        } else {
+            bodyText
+        }
     }
 
     private fun findTagEnd(s: String, start: Int): Int {
@@ -305,38 +638,67 @@ object EpubTermExportEngine {
         return ext == "xhtml" || ext == "html" || ext == "htm" || ext == "ncx"
     }
 
+    private fun normalizeArchiveKey(path: String): String =
+        runCatching { ArchivePathGuard.normalize(path) }.getOrDefault(path.replace('\\', '/').trimStart('/'))
+
+    private fun filterParagraphEditsForEntry(
+        entryName: String,
+        activeEdits: List<ParagraphReplacementSpec>
+    ): List<ParagraphReplacementSpec> {
+        if (activeEdits.isEmpty()) return emptyList()
+        val entryKey = normalizeArchiveKey(entryName)
+        return activeEdits.filter { spec ->
+            val targetHref = spec.chapterHref?.takeIf { it.isNotBlank() } ?: return@filter true
+            normalizeArchiveKey(targetHref) == entryKey
+        }
+    }
+
     /**
-     * Scans prose files in [sourceEpub] in read-only mode to estimate how many entries and
-     * occurrences active glossary rules will modify during export.
+     * Scans prose files in [sourceEpub] in read-only mode to estimate how many entries,
+     * occurrences, and paragraphs active glossary rules and paragraph edits will modify during export.
      */
     fun previewReplacementSummary(
         sourceEpub: File,
-        rules: List<TermReplacementSpec>
+        rules: List<TermReplacementSpec>,
+        paragraphEdits: List<ParagraphReplacementSpec> = emptyList()
     ): EpubTermExportResult {
         val compiled = compileTermReplacer(rules)
-        if (compiled == null || !sourceEpub.isFile) {
-            return EpubTermExportResult(modifiedEntryCount = 0, totalReplacements = 0, outputBytesWritten = 0L)
+        val activeParaEdits = paragraphEdits.filter {
+            it.enabled && normalizeParagraphKey(it.originalText).isNotEmpty() && it.editedText.isNotBlank()
+        }
+        if ((compiled == null && activeParaEdits.isEmpty()) || !sourceEpub.isFile) {
+            return EpubTermExportResult(modifiedEntryCount = 0, totalReplacements = 0, outputBytesWritten = 0L, replacedParagraphs = 0)
         }
         var modifiedEntries = 0
         var totalReplacements = 0
+        var totalReplacedParagraphs = 0
         ZipFile(sourceEpub).use { zip ->
             val entries = zip.entries()
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
                 if (entry.isDirectory || !isProseArchiveEntry(entry.name)) continue
                 val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                val text = String(bytes, Charsets.UTF_8)
-                val (_, count) = compiled.replaceVisibleProseInXhtml(text)
-                if (count > 0) {
+                var text = String(bytes, Charsets.UTF_8)
+                val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
+                val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {
+                    replaceParagraphsInXhtml(text, entryEdits)
+                } else {
+                    text to 0
+                }
+                text = afterPara
+                val (_, termCount) = compiled?.replaceVisibleProseInXhtml(text) ?: (text to 0)
+                if (paraCount > 0 || termCount > 0) {
                     modifiedEntries++
-                    totalReplacements += count
+                    totalReplacements += termCount
+                    totalReplacedParagraphs += paraCount
                 }
             }
         }
         return EpubTermExportResult(
             modifiedEntryCount = modifiedEntries,
             totalReplacements = totalReplacements,
-            outputBytesWritten = 0L
+            outputBytesWritten = 0L,
+            replacedParagraphs = totalReplacedParagraphs
         )
     }
 
@@ -345,18 +707,23 @@ object EpubTermExportEngine {
      * Strictly guarantees:
      * - [sourceEpub] is opened read-only and never modified.
      * - `mimetype` entry is written first as uncompressed ZipEntry.STORED per EPUB OCF spec.
-     * - Active glossary rules rewrite only visible prose text nodes in XHTML/HTML/NCX entries.
+     * - Active paragraph overrides and glossary rules rewrite only visible prose text nodes in XHTML/HTML/NCX entries.
      * - Fonts, CSS, images, META-INF, OPF, and unmatched entries are copied byte-for-byte.
      */
     fun exportModifiedEpub(
         sourceEpub: File,
         outputStream: OutputStream,
-        rules: List<TermReplacementSpec>
+        rules: List<TermReplacementSpec>,
+        paragraphEdits: List<ParagraphReplacementSpec> = emptyList()
     ): EpubTermExportResult {
         require(sourceEpub.isFile) { "Source EPUB file does not exist: ${sourceEpub.absolutePath}" }
         val compiled = compileTermReplacer(rules)
+        val activeParaEdits = paragraphEdits.filter {
+            it.enabled && normalizeParagraphKey(it.originalText).isNotEmpty() && it.editedText.isNotBlank()
+        }
         var modifiedEntries = 0
         var totalReplacements = 0
+        var totalReplacedParagraphs = 0
 
         val countingOut = CountingOutputStream(outputStream)
         ZipFile(sourceEpub).use { zip ->
@@ -371,13 +738,20 @@ object EpubTermExportEngine {
                 for (entry in allEntries) {
                     if (entry.name.equals("mimetype", ignoreCase = true)) continue
                     val rawBytes = zip.getInputStream(entry).use { it.readBytes() }
-                    val outBytes = if (compiled != null && isProseArchiveEntry(entry.name)) {
+                    val outBytes = if ((compiled != null || activeParaEdits.isNotEmpty()) && isProseArchiveEntry(entry.name)) {
                         val originalText = String(rawBytes, Charsets.UTF_8)
-                        val (replacedText, count) = compiled.replaceVisibleProseInXhtml(originalText)
-                        if (count > 0) {
+                        val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
+                        val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {
+                            replaceParagraphsInXhtml(originalText, entryEdits)
+                        } else {
+                            originalText to 0
+                        }
+                        val (afterTerms, termCount) = compiled?.replaceVisibleProseInXhtml(afterPara) ?: (afterPara to 0)
+                        if (paraCount > 0 || termCount > 0) {
                             modifiedEntries++
-                            totalReplacements += count
-                            replacedText.toByteArray(Charsets.UTF_8)
+                            totalReplacedParagraphs += paraCount
+                            totalReplacements += termCount
+                            afterTerms.toByteArray(Charsets.UTF_8)
                         } else {
                             rawBytes
                         }
@@ -398,7 +772,8 @@ object EpubTermExportEngine {
         return EpubTermExportResult(
             modifiedEntryCount = modifiedEntries,
             totalReplacements = totalReplacements,
-            outputBytesWritten = countingOut.bytesWritten
+            outputBytesWritten = countingOut.bytesWritten,
+            replacedParagraphs = totalReplacedParagraphs
         )
     }
 

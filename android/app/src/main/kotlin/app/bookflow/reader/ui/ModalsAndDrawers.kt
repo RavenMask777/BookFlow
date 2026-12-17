@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.reader.data.AnnotationRecord
+import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.ExternalTargetCategory
@@ -73,6 +74,10 @@ import app.bookflow.reader.data.hsvToHex
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.style.BundledFontCatalog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
 
 @Composable
 fun HsvColorPickerDialog(
@@ -840,16 +845,29 @@ fun ErrorDetailDialog(
     )
 }
 
+enum class ShareSheetMode {
+    SELECTION,
+    CHAPTER_TXT,
+    CHAPTER_HTML
+}
+
 @Composable
 fun ShareTextSheetDialog(
     selectedText: String,
     palette: ResolvedUiPalette,
+    chapterTitle: String? = null,
+    initialMode: ShareSheetMode = ShareSheetMode.SELECTION,
     onLaunchTarget: (ExternalAppTarget) -> Unit,
     onOpenQuoteCard: () -> Unit,
     onSystemShare: () -> Unit,
+    onLaunchFileTarget: ((ChapterShareFormat, ExternalAppTarget) -> Unit)? = null,
+    onSystemShareChapterFile: ((ChapterShareFormat) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
+    var mode by remember(initialMode) { mutableStateOf(initialMode) }
+    val supportsChapterShare = onLaunchFileTarget != null || onSystemShareChapterFile != null
+
     val targets = remember(selectedText) {
         ExternalShareHelper.discoverTargets(ctx)
     }
@@ -863,6 +881,21 @@ fun ShareTextSheetDialog(
         targets.filter { it.category == ExternalTargetCategory.OTHER_SHARE_APP }
     }
 
+    val activeFormat = when (mode) {
+        ShareSheetMode.CHAPTER_HTML -> ChapterShareFormat.HTML
+        else -> ChapterShareFormat.TXT
+    }
+    val fileTargets = remember(mode) {
+        if (mode == ShareSheetMode.SELECTION) emptyList()
+        else ExternalShareHelper.discoverFileShareTargets(ctx, activeFormat.mimeType)
+    }
+    val fileAiTargets = remember(fileTargets) {
+        fileTargets.filter { it.category == ExternalTargetCategory.AI_ASSISTANT }
+    }
+    val fileOtherTargets = remember(fileTargets) {
+        fileTargets.filter { it.category != ExternalTargetCategory.AI_ASSISTANT }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -873,7 +906,7 @@ fun ShareTextSheetDialog(
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 620.dp)
+                .heightIn(max = 640.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -888,11 +921,49 @@ fun ShareTextSheetDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BfShareIcon(tint = palette.primary, size = 18.dp)
-                        Text("Share & Search", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (mode == ShareSheetMode.SELECTION) "Share & Search" else "Share Chapter File",
+                            color = palette.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
                         Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                             BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+                if (supportsChapterShare) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            ShareSheetMode.SELECTION to "Selection",
+                            ShareSheetMode.CHAPTER_TXT to "Chapter .txt",
+                            ShareSheetMode.CHAPTER_HTML to "Chapter .html"
+                        ).forEach { (tabMode, label) ->
+                            val selected = mode == tabMode
+                            Surface(
+                                onClick = { mode = tabMode },
+                                color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) palette.primary else palette.textMuted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 7.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -905,109 +976,410 @@ fun ShareTextSheetDialog(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        color = palette.surfaceCard,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    if (mode == ShareSheetMode.SELECTION) {
+                        Surface(
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "\"${selectedText.trim()}\"",
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onSystemShare,
+                                shape = RoundedCornerShape(palette.buttonRadius),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary,
+                                    contentColor = palette.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                BfShareIcon(tint = palette.onPrimary, size = 14.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("System Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenQuoteCard,
+                                shape = RoundedCornerShape(palette.buttonRadius),
+                                border = BorderStroke(1.dp, palette.border),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                BfImageIcon(tint = palette.text, size = 14.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Quote Card", color = palette.text, fontSize = 12.sp)
+                            }
+                        }
+
+                        if (aiTargets.isNotEmpty()) {
+                            SectionLabelText("Ask AI", palette)
+                            OpaqueSectionCard(palette = palette) {
+                                Column {
+                                    aiTargets.forEachIndexed { idx, target ->
+                                        ShareAppTargetRow(
+                                            target = target,
+                                            subtitle = "Send selection to ${target.appLabel}",
+                                            palette = palette,
+                                            onClick = { onLaunchTarget(target) }
+                                        )
+                                        if (idx < aiTargets.lastIndex) {
+                                            HorizontalDivider(color = palette.border)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (browserTargets.isNotEmpty()) {
+                            SectionLabelText("Search in Browser", palette)
+                            OpaqueSectionCard(palette = palette) {
+                                Column {
+                                    browserTargets.forEachIndexed { idx, target ->
+                                        ShareAppTargetRow(
+                                            target = target,
+                                            subtitle = "Open web search in ${target.appLabel}",
+                                            palette = palette,
+                                            onClick = { onLaunchTarget(target) }
+                                        )
+                                        if (idx < browserTargets.lastIndex) {
+                                            HorizontalDivider(color = palette.border)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (otherTargets.isNotEmpty()) {
+                            SectionLabelText("Installed Share Apps", palette)
+                            OpaqueSectionCard(palette = palette) {
+                                Column {
+                                    otherTargets.forEachIndexed { idx, target ->
+                                        ShareAppTargetRow(
+                                            target = target,
+                                            subtitle = target.packageName,
+                                            palette = palette,
+                                            onClick = { onLaunchTarget(target) }
+                                        )
+                                        if (idx < otherTargets.lastIndex) {
+                                            HorizontalDivider(color = palette.border)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = chapterTitle?.takeIf { it.isNotBlank() } ?: "Current Chapter",
+                                    color = palette.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Exports the full chapter as a ${activeFormat.label} file (including your saved edits & glossary) so an external AI app can retranslate or fix grammar.",
+                                    color = palette.textMuted,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+
+                        if (onSystemShareChapterFile != null) {
+                            Button(
+                                onClick = { onSystemShareChapterFile(activeFormat) },
+                                shape = RoundedCornerShape(palette.buttonRadius),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primary,
+                                    contentColor = palette.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                BfUploadIcon(tint = palette.onPrimary, size = 15.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    "Share .${activeFormat.extension} via System Sheet",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (fileAiTargets.isNotEmpty() && onLaunchFileTarget != null) {
+                            SectionLabelText("Send Chapter to AI App", palette)
+                            OpaqueSectionCard(palette = palette) {
+                                Column {
+                                    fileAiTargets.forEachIndexed { idx, target ->
+                                        ShareAppTargetRow(
+                                            target = target,
+                                            subtitle = "Attach .${activeFormat.extension} chapter file in ${target.appLabel}",
+                                            palette = palette,
+                                            onClick = { onLaunchFileTarget(activeFormat, target) }
+                                        )
+                                        if (idx < fileAiTargets.lastIndex) {
+                                            HorizontalDivider(color = palette.border)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (fileOtherTargets.isNotEmpty() && onLaunchFileTarget != null) {
+                            SectionLabelText("Other File Share Apps", palette)
+                            OpaqueSectionCard(palette = palette) {
+                                Column {
+                                    fileOtherTargets.forEachIndexed { idx, target ->
+                                        ShareAppTargetRow(
+                                            target = target,
+                                            subtitle = target.packageName,
+                                            palette = palette,
+                                            onClick = { onLaunchFileTarget(activeFormat, target) }
+                                        )
+                                        if (idx < fileOtherTargets.lastIndex) {
+                                            HorizontalDivider(color = palette.border)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ParagraphEditorDialog(
+    bookTitle: String,
+    chapterTitle: String,
+    originalText: String,
+    initialEditedText: String,
+    isExisting: Boolean,
+    palette: ResolvedUiPalette,
+    onSave: (String) -> Unit,
+    onDelete: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var draftText by remember(originalText, initialEditedText) {
+        mutableStateOf(initialEditedText.ifBlank { originalText })
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 660.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "\"${selectedText.trim()}\"",
+                            if (isExisting) "Edit Modified Paragraph" else "Edit Whole Paragraph",
+                            color = palette.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "$bookTitle · $chapterTitle",
                             color = palette.textMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(10.dp)
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // Original paragraph reference box (non-destructive anchor)
+                Surface(
+                    color = palette.surfaceCard,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("ORIGINAL PARAGRAPH (UNTOUCHED)", color = palette.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Surface(
+                                onClick = {
+                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("BookFlow Original Paragraph", originalText))
+                                },
+                                color = palette.surfaceInput,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, palette.border)
+                            ) {
+                                Text(
+                                    "Copy Original",
+                                    color = palette.primary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 105.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = originalText,
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("MODIFIED TEXT", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            onClick = {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clipText = cm.primaryClip?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)?.coerceToText(ctx)?.toString()
+                                if (!clipText.isNullOrBlank()) {
+                                    draftText = clipText.trim()
+                                }
+                            },
+                            color = palette.primarySoft,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, palette.primaryBorder)
+                        ) {
+                            Text(
+                                "Paste",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = { draftText = originalText },
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text(
+                                "Reset",
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = palette.surfaceInput,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.primaryBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 140.dp, max = 250.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
                     ) {
-                        Button(
-                            onClick = onSystemShare,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.primary,
-                                contentColor = palette.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            BfShareIcon(tint = palette.onPrimary, size = 14.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("System Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        if (draftText.isEmpty()) {
+                            Text(
+                                "Paste retranslated text or edit paragraph lines here...",
+                                color = palette.textMuted,
+                                fontSize = 12.5.sp
+                            )
                         }
+                        BasicTextField(
+                            value = draftText,
+                            onValueChange = { draftText = it },
+                            textStyle = TextStyle(color = palette.text, fontSize = 13.sp, lineHeight = 19.sp),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onDelete != null) {
                         OutlinedButton(
-                            onClick = onOpenQuoteCard,
+                            onClick = onDelete,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.border),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.weight(1f)
+                            border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.55f))
                         ) {
-                            BfImageIcon(tint = palette.text, size = 14.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Quote Card", color = palette.text, fontSize = 12.sp)
+                            Text("Revert", color = Color(0xFFF87171), fontSize = 12.sp)
                         }
                     }
-
-                    if (aiTargets.isNotEmpty()) {
-                        SectionLabelText("Ask AI", palette)
-                        OpaqueSectionCard(palette = palette) {
-                            Column {
-                                aiTargets.forEachIndexed { idx, target ->
-                                    ShareAppTargetRow(
-                                        target = target,
-                                        subtitle = "Send selection to ${target.appLabel}",
-                                        palette = palette,
-                                        onClick = { onLaunchTarget(target) }
-                                    )
-                                    if (idx < aiTargets.lastIndex) {
-                                        HorizontalDivider(color = palette.border)
-                                    }
-                                }
-                            }
-                        }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
                     }
-
-                    if (browserTargets.isNotEmpty()) {
-                        SectionLabelText("Search in Browser", palette)
-                        OpaqueSectionCard(palette = palette) {
-                            Column {
-                                browserTargets.forEachIndexed { idx, target ->
-                                    ShareAppTargetRow(
-                                        target = target,
-                                        subtitle = "Open web search in ${target.appLabel}",
-                                        palette = palette,
-                                        onClick = { onLaunchTarget(target) }
-                                    )
-                                    if (idx < browserTargets.lastIndex) {
-                                        HorizontalDivider(color = palette.border)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (otherTargets.isNotEmpty()) {
-                        SectionLabelText("Installed Share Apps", palette)
-                        OpaqueSectionCard(palette = palette) {
-                            Column {
-                                otherTargets.forEachIndexed { idx, target ->
-                                    ShareAppTargetRow(
-                                        target = target,
-                                        subtitle = target.packageName,
-                                        palette = palette,
-                                        onClick = { onLaunchTarget(target) }
-                                    )
-                                    if (idx < otherTargets.lastIndex) {
-                                        HorizontalDivider(color = palette.border)
-                                    }
-                                }
-                            }
-                        }
+                    Button(
+                        onClick = { onSave(draftText.trim()) },
+                        enabled = draftText.isNotBlank(),
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save Edit", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

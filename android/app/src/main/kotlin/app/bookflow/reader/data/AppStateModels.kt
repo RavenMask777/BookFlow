@@ -1,5 +1,6 @@
 package app.bookflow.reader.data
 
+import app.bookflow.core.epub.ParagraphReplacementSpec
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
@@ -630,6 +631,66 @@ data class GlossaryRuleRecord(
     }
 }
 
+enum class ChapterShareFormat(val label: String, val extension: String, val mimeType: String) {
+    TXT("Plain Text (.txt)", "txt", "text/plain"),
+    HTML("Chapter HTML (.html)", "html", "text/html")
+}
+
+data class ParagraphEditRecord(
+    val id: String,
+    val bookId: String,
+    val chapterIndex: Int,
+    val chapterHref: String = "",
+    val chapterTitle: String = "Chapter",
+    val elementPath: String = "root",
+    val originalText: String,
+    val editedText: String,
+    val enabled: Boolean = true,
+    val updatedAtMs: Long = 0L
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("bookId", bookId)
+        .put("chapterIndex", chapterIndex)
+        .put("chapterHref", chapterHref)
+        .put("chapterTitle", chapterTitle)
+        .put("elementPath", elementPath)
+        .put("originalText", originalText)
+        .put("editedText", editedText)
+        .put("enabled", enabled)
+        .put("updatedAtMs", updatedAtMs)
+
+    fun toRuntimeJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("elementPath", elementPath)
+        .put("originalText", originalText)
+        .put("editedText", editedText)
+        .put("enabled", enabled)
+
+    fun toExportSpec(resolvedChapterHref: String? = null): ParagraphReplacementSpec = ParagraphReplacementSpec(
+        chapterHref = resolvedChapterHref?.takeIf { it.isNotBlank() } ?: chapterHref.takeIf { it.isNotBlank() },
+        elementPath = elementPath,
+        originalText = originalText,
+        editedText = editedText,
+        enabled = enabled
+    )
+
+    companion object {
+        fun fromJson(obj: JSONObject): ParagraphEditRecord = ParagraphEditRecord(
+            id = obj.getString("id"),
+            bookId = obj.getString("bookId"),
+            chapterIndex = obj.optInt("chapterIndex", 0).coerceAtLeast(0),
+            chapterHref = obj.optString("chapterHref", ""),
+            chapterTitle = obj.optString("chapterTitle", "Chapter"),
+            elementPath = obj.optString("elementPath", "root"),
+            originalText = obj.optString("originalText", ""),
+            editedText = obj.optString("editedText", ""),
+            enabled = obj.optBoolean("enabled", true),
+            updatedAtMs = obj.optLong("updatedAtMs", 0L)
+        )
+    }
+}
+
 data class StatusBarConfig(
     val visible: Boolean = true,
     val positionTop: Boolean = false,
@@ -869,6 +930,7 @@ data class AppReaderPrefs(
         customFontsCss: String = "",
         annotationsJson: String = "[]",
         glossaryJson: String = "[]",
+        paragraphEditsJson: String = "[]",
         systemFontScale: Float = 1.0f
     ): ReaderSettings {
         val preset = activeThemePreset()
@@ -918,7 +980,8 @@ data class AppReaderPrefs(
             customFontsCss = customFontsCss,
             customFontFamilyCss = customFamilyCss,
             annotationsJson = annotationsJson,
-            glossaryJson = glossaryJson
+            glossaryJson = glossaryJson,
+            paragraphEditsJson = paragraphEditsJson
         )
     }
 

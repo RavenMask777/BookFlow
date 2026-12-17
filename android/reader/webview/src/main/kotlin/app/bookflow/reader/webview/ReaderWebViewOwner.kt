@@ -45,6 +45,12 @@ data class SelectionBounds(
     val bottom: Float
 )
 
+data class SelectionParagraphInfo(
+    val elementPath: String,
+    val originalText: String,
+    val currentText: String
+)
+
 interface ReaderWebViewCallbacks {
     fun onDocumentReady(sessionId: String)
     fun onLayoutMeasured(
@@ -63,7 +69,8 @@ interface ReaderWebViewCallbacks {
         sessionId: String,
         active: Boolean,
         selectedText: String,
-        bounds: SelectionBounds? = null
+        bounds: SelectionBounds? = null,
+        paragraph: SelectionParagraphInfo? = null
     )
     fun onAnnotationTapped(annotationId: String) {}
     fun onFootnoteLinkTapped(href: String, label: String, inlineFootnoteHtml: String?) {}
@@ -362,7 +369,7 @@ class ReaderWebViewOwner(
     }
 
     private fun handleIncomingMessage(rawJson: String) {
-        if (rawJson.length > 262_144) return
+        if (rawJson.length > 1_048_576) return
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
         val msgSession = root.optString("sessionId", "")
         if (msgSession != activeSessionId) return
@@ -444,7 +451,19 @@ class ReaderWebViewOwner(
                         bottom = rectObj.optDouble("bottom", 0.0).toFloat()
                     )
                 } else null
-                callbacks.onSelectionChanged(msgSession, active, payload.optString("text", ""), bounds)
+                val paraObj = payload.optJSONObject("paragraph")
+                val paraInfo = if (active && paraObj != null) {
+                    val orig = paraObj.optString("originalText", "")
+                    val cur = paraObj.optString("currentText", "")
+                    if (orig.isNotBlank() || cur.isNotBlank()) {
+                        SelectionParagraphInfo(
+                            elementPath = paraObj.optString("elementPath", "root").ifBlank { "root" },
+                            originalText = orig,
+                            currentText = cur
+                        )
+                    } else null
+                } else null
+                callbacks.onSelectionChanged(msgSession, active, payload.optString("text", ""), bounds, paraInfo)
             }
             "annotationTapped" -> {
                 val annId = payload.optString("id", "").ifBlank { return }

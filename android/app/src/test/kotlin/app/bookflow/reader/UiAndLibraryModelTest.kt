@@ -15,6 +15,7 @@ import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.MATERIAL_UI_PRESETS
+import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarConfig
@@ -769,4 +770,68 @@ class UiAndLibraryModelTest {
         ).toEngineSettings()
         assertEquals("SLIDE", resolveEffectiveBenchmarkTransitionMode(slideSettings))
     }
+
+    @Test
+    fun paragraphEditRecordsPersistAcrossRepositoryAndEnginePayload() {
+        val tempDir = Files.createTempDirectory("bf-para-repo-test").toFile()
+        try {
+            val epubFile = File(tempDir, "story.epub").apply { writeText("dummy") }
+            val repo = LibraryRepository(tempDir)
+            val book = LocalBookRecord(
+                id = "b-para",
+                title = "Novel",
+                author = "Author",
+                filePath = epubFile.absolutePath,
+                chapterCount = 5
+            )
+            val paraEdit = ParagraphEditRecord(
+                id = "pe-1",
+                bookId = "b-para",
+                chapterIndex = 2,
+                chapterHref = "OEBPS/Text/ch3.xhtml",
+                chapterTitle = "Chapter 3",
+                elementPath = "p[4]",
+                originalText = "Awkward raw line.",
+                editedText = "Polished line one.\nPolished line two.",
+                enabled = true,
+                updatedAtMs = 4200L
+            )
+            repo.saveBooks(listOf(book))
+            repo.saveParagraphEdits(listOf(paraEdit))
+
+            val loaded = repo.loadParagraphEdits()
+            assertEquals(1, loaded.size)
+            assertEquals("OEBPS/Text/ch3.xhtml", loaded[0].chapterHref)
+            assertEquals("Polished line one.\nPolished line two.", loaded[0].editedText)
+
+            val runtimeObj = loaded[0].toRuntimeJson()
+            assertEquals("p[4]", runtimeObj.getString("elementPath"))
+            assertEquals("Awkward raw line.", runtimeObj.getString("originalText"))
+
+            val settings = AppReaderPrefs().toEngineSettings(
+                paragraphEditsJson = org.json.JSONArray(listOf(runtimeObj)).toString()
+            )
+            assertTrue(settings.paragraphEditsJson.contains("Polished line one."))
+
+            val backupJson = repo.exportBackupJson(
+                books = listOf(book),
+                bookmarks = emptyList(),
+                prefs = AppReaderPrefs(),
+                paragraphEdits = loaded
+            )
+            val imported = repo.importFullBackupJson(
+                jsonText = backupJson,
+                currentBooks = listOf(book),
+                currentBookmarks = emptyList(),
+                currentAnnotations = emptyList(),
+                currentGlossary = emptyList(),
+                currentParagraphEdits = emptyList()
+            )
+            assertEquals(1, imported.paragraphEdits.size)
+            assertEquals("Polished line one.\nPolished line two.", imported.paragraphEdits[0].editedText)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
+

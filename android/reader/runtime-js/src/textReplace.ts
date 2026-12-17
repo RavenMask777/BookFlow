@@ -485,3 +485,57 @@ export function buildChapterEnterAnimationName(mode: string, forward: boolean): 
   return forward ? 'bfChapterEnterNext' : 'bfChapterEnterPrev';
 }
 
+export interface RuntimeParagraphEdit {
+  id: string;
+  elementPath?: string;
+  originalText: string;
+  editedText: string;
+  enabled?: boolean;
+}
+
+/**
+ * Collapses all whitespace runs into single spaces so EPUB XML pretty-printing
+ * and HTML newlines match rendered paragraph text deterministically.
+ */
+export function normalizeParagraphMatchKey(text: string): string {
+  return (text || '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Normalizes line endings in edited paragraph drafts while preserving intentional line breaks.
+ */
+export function normalizeParagraphDraftText(text: string): string {
+  return (text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+}
+
+/**
+ * Matches a chapter paragraph element against enabled paragraph edits, preferring an exact
+ * `(elementPath + originalText)` hit before falling back to normalized `originalText`.
+ */
+export function findMatchingParagraphEdit(
+  edits: RuntimeParagraphEdit[],
+  elementPath: string,
+  candidateOriginalText: string,
+  consumedIds?: Set<string>
+): RuntimeParagraphEdit | null {
+  const key = normalizeParagraphMatchKey(candidateOriginalText);
+  if (!key || !Array.isArray(edits) || edits.length === 0) return null;
+
+  let textFallback: RuntimeParagraphEdit | null = null;
+  for (const edit of edits) {
+    if (!edit || edit.enabled === false) continue;
+    if (consumedIds && consumedIds.has(edit.id)) continue;
+    if (normalizeParagraphMatchKey(edit.originalText) !== key) continue;
+    if (edit.elementPath && elementPath && edit.elementPath === elementPath) {
+      return edit;
+    }
+    if (!textFallback) {
+      textFallback = edit;
+    }
+  }
+  return textFallback;
+}
+

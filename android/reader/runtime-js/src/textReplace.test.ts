@@ -13,12 +13,16 @@ import {
   computeFontDeltaPx,
   computeShiftedFontSizePx,
   detectShadowInCssText,
+  findMatchingParagraphEdit,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
+  normalizeParagraphDraftText,
+  normalizeParagraphMatchKey,
   shouldUnifyAsProseBlock,
   splitTextWithCompiledGlossary,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
+  type RuntimeParagraphEdit,
 } from './textReplace';
 
 test('splitTextWithGlossary uses longest-match-first and non-overlapping replacement', () => {
@@ -358,5 +362,50 @@ test('buildChapterEnterAnimationName uses vertical bottom-to-top in VERTICAL_SCR
   assert.equal(buildChapterEnterAnimationName('PROTO_A_NATIVE_SCROLL', true), 'bfChapterEnterNext');
   assert.equal(buildChapterEnterAnimationName('PROTO_B_CONTROLLED_LAYOUT', false), 'bfChapterEnterPrev');
 });
+
+test('paragraph edit match key normalizes EPUB whitespace and prefers structural path before text fallback', () => {
+  assert.equal(
+    normalizeParagraphMatchKey('  The   knight\n    entered   the hall.  '),
+    'The knight entered the hall.'
+  );
+  assert.equal(
+    normalizeParagraphDraftText('Line one  \r\nLine two\r\n  '),
+    'Line one\nLine two'
+  );
+
+  const edits: RuntimeParagraphEdit[] = [
+    {
+      id: 'pe-1',
+      elementPath: 'div[0]/p[2]',
+      originalText: 'Repeated line.',
+      editedText: 'Second occurrence fixed.',
+      enabled: true,
+    },
+    {
+      id: 'pe-2',
+      elementPath: 'div[0]/p[4]',
+      originalText: 'Repeated line.',
+      editedText: 'Fourth occurrence fixed.',
+      enabled: true,
+    },
+    {
+      id: 'pe-disabled',
+      elementPath: 'div[0]/p[5]',
+      originalText: 'Disabled para.',
+      editedText: 'Should be skipped.',
+      enabled: false,
+    },
+  ];
+
+  const exactHit = findMatchingParagraphEdit(edits, 'div[0]/p[4]', '  Repeated   line. ');
+  assert.equal(exactHit?.id, 'pe-2');
+
+  const consumed = new Set(['pe-2']);
+  const fallbackHit = findMatchingParagraphEdit(edits, 'div[0]/p[9]', 'Repeated line.', consumed);
+  assert.equal(fallbackHit?.id, 'pe-1');
+
+  assert.equal(findMatchingParagraphEdit(edits, 'div[0]/p[5]', 'Disabled para.'), null);
+});
+
 
 

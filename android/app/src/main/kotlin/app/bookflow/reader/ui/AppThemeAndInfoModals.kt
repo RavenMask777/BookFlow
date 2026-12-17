@@ -668,7 +668,7 @@ fun BookInfoModal(
                         ) {
                             BfUploadIcon(tint = palette.primary, size = 15.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Export EPUB Copy (Glossary)", color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Export EPUB Copy (Edits)", color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 

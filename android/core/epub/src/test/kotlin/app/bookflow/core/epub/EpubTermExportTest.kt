@@ -218,4 +218,90 @@ class EpubTermExportTest {
         assertEquals(50 * 80, totalHits)
         assertTrue("Expected 50-chapter compiled XHTML replacement < 1500ms, took ${elapsedMs}ms", elapsedMs < 1500.0)
     }
+
+    @Test
+    fun replaceParagraphsInXhtmlPreservesAttributesAndHandlesWhitespaceAndLineBreaks() {
+        val xhtml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head><title>Chapter 1</title></head>
+            <body>
+              <p class="mt-2 indent" data-id="p1">  The <em>ancient</em>
+                blade   hummed quietly in the dark.  </p>
+              <p class="mt-2" data-id="p2">Untouched second paragraph.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val edits = listOf(
+            ParagraphReplacementSpec(
+                chapterHref = "OEBPS/Text/ch1.xhtml",
+                originalText = "The ancient blade hummed quietly in the dark.",
+                editedText = "Line one fixed.\nLine two <clear> & ready."
+            )
+        )
+
+        val (out, count) = EpubTermExportEngine.replaceParagraphsInXhtml(xhtml, edits)
+        assertEquals(1, count)
+        assertTrue(out.contains("""<p class="mt-2 indent" data-id="p1">Line one fixed.<br/>Line two &lt;clear&gt; &amp; ready.</p>"""))
+        assertTrue(out.contains("""<p class="mt-2" data-id="p2">Untouched second paragraph.</p>"""))
+        assertTrue(out.contains("<title>Chapter 1</title>"))
+    }
+
+    @Test
+    fun exportModifiedEpubCombinesParagraphEditsAndGlossaryRulesAndPreparesShareFormats() {
+        val src = File.createTempFile("bf-para-src", ".epub")
+        val dst = File.createTempFile("bf-para-dst", ".epub")
+        src.deleteOnExit()
+        dst.deleteOnExit()
+
+        val ch1Xhtml = """<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch 1</title><script>var keep="ok";</script></head><body><h1>Chapter One</h1><p class="prose">Machine translated Hero line one.</p><p class="prose">Second sentence stays intact.</p></body></html>"""
+        ZipOutputStream(FileOutputStream(src)).use { zos ->
+            fun add(name: String, data: ByteArray) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(data)
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip".toByteArray(Charsets.US_ASCII))
+            add("META-INF/container.xml", """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""".toByteArray())
+            add("OEBPS/content.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Para Test</dc:title></metadata><manifest><item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>""".toByteArray())
+            add("OEBPS/Text/ch1.xhtml", ch1Xhtml.toByteArray())
+        }
+
+        val paraEdits = listOf(
+            ParagraphReplacementSpec(
+                chapterHref = "OEBPS/Text/ch1.xhtml",
+                originalText = "Machine translated Hero line one.",
+                editedText = "Cleanly translated Hero paragraph."
+            )
+        )
+        val rules = listOf(TermReplacementSpec("Hero", "Aria", caseSensitive = true, wholeWord = true))
+
+        val preview = EpubTermExportEngine.previewReplacementSummary(src, rules, paraEdits)
+        assertEquals(1, preview.modifiedEntryCount)
+        assertEquals(1, preview.replacedParagraphs)
+        assertEquals(1, preview.totalReplacements)
+
+        val result = FileOutputStream(dst).use { out ->
+            EpubTermExportEngine.exportModifiedEpub(src, out, rules, paraEdits)
+        }
+        assertEquals(1, result.replacedParagraphs)
+        assertEquals(1, result.totalReplacements)
+
+        ZipFile(dst).use { zip ->
+            val exported = String(zip.getInputStream(zip.getEntry("OEBPS/Text/ch1.xhtml")).readBytes(), Charsets.UTF_8)
+            assertTrue(exported.contains("""<p class="prose">Cleanly translated Aria paragraph.</p>"""))
+            assertTrue(exported.contains("""<p class="prose">Second sentence stays intact.</p>"""))
+        }
+
+        val plain = EpubTermExportEngine.extractChapterPlainText(ch1Xhtml, rules, paraEdits, chapterTitle = "Chapter 1")
+        assertTrue(plain.startsWith("Chapter 1\n\nChapter One"))
+        assertTrue(plain.contains("Cleanly translated Aria paragraph."))
+        assertTrue(plain.contains("Second sentence stays intact."))
+
+        val cleanHtml = EpubTermExportEngine.prepareChapterHtmlForShare(ch1Xhtml, rules, paraEdits)
+        assertFalse(cleanHtml.contains("<script"))
+        assertTrue(cleanHtml.contains("""<p class="prose">Cleanly translated Aria paragraph.</p>"""))
+    }
 }
+

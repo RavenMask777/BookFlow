@@ -440,6 +440,7 @@ object ReaderStyleEngine {
         payload.put("hasBackgroundTexture", settings.hasBackgroundTexture)
         payload.put("annotationsJson", settings.annotationsJson)
         payload.put("glossaryJson", settings.glossaryJson)
+        payload.put("paragraphEditsJson", settings.paragraphEditsJson)
         if (targetPage != null) {
             payload.put("targetPage", targetPage)
         }

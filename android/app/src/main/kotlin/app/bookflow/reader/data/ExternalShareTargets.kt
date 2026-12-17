@@ -208,6 +208,116 @@ object ExternalShareHelper {
         return discovered.values.toList()
     }
 
+    fun discoverFileShareTargets(context: Context, mimeType: String): List<ExternalAppTarget> {
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        val discovered = linkedMapOf<String, ExternalAppTarget>()
+        val iconCache = HashMap<String, ImageBitmap?>()
+
+        fun loadIcon(resolveInfo: ResolveInfo): ImageBitmap? {
+            val pkg = resolveInfo.activityInfo?.packageName ?: return null
+            if (iconCache.containsKey(pkg)) return iconCache[pkg]
+            val bmp = runCatching { drawableToImageBitmap(resolveInfo.loadIcon(pm)) }.getOrNull()
+            iconCache[pkg] = bmp
+            return bmp
+        }
+
+        val mimeQueries = listOf(mimeType, "text/plain", "*/*").distinct()
+        val combinedInfos = ArrayList<ResolveInfo>()
+        for (mime in mimeQueries) {
+            val qIntent = Intent(Intent.ACTION_SEND).apply { type = mime }
+            combinedInfos.addAll(queryActivitiesCompat(pm, qIntent, matchAll = false))
+        }
+
+        data class AiCandidate(val rank: Int, val target: ExternalAppTarget)
+        val aiCandidates = mutableListOf<AiCandidate>()
+        val otherCandidates = mutableListOf<ExternalAppTarget>()
+        val seenPkgs = HashSet<String>()
+
+        for (info in combinedInfos) {
+            val act = info.activityInfo ?: continue
+            val pkg = act.packageName ?: continue
+            if (pkg == selfPkg || pkg == "android" || !seenPkgs.add(pkg)) continue
+            val label = runCatching { info.loadLabel(pm).toString().trim() }.getOrDefault(pkg)
+            val pkgLower = pkg.lowercase()
+            val labelLower = label.lowercase()
+
+            var aiRank = aiPackagePriority[pkgLower]
+            if (aiRank == null) {
+                for ((kw, r) in aiKeywords) {
+                    if (labelLower.contains(kw) || pkgLower.contains(kw)) {
+                        aiRank = r
+                        break
+                    }
+                }
+            }
+            if (aiRank != null) {
+                aiCandidates.add(
+                    AiCandidate(
+                        rank = aiRank,
+                        target = ExternalAppTarget(
+                            packageName = pkg,
+                            activityName = act.name,
+                            appLabel = label,
+                            actionLabel = "Send to $label",
+                            category = ExternalTargetCategory.AI_ASSISTANT,
+                            usesProcessText = false,
+                            iconBitmap = loadIcon(info)
+                        )
+                    )
+                )
+            } else {
+                otherCandidates.add(
+                    ExternalAppTarget(
+                        packageName = pkg,
+                        activityName = act.name,
+                        appLabel = label,
+                        actionLabel = label,
+                        category = ExternalTargetCategory.OTHER_SHARE_APP,
+                        usesProcessText = false,
+                        iconBitmap = loadIcon(info)
+                    )
+                )
+            }
+        }
+
+        aiCandidates.sortedWith(compareBy<AiCandidate> { it.rank }.thenBy { it.target.appLabel })
+            .forEach { discovered["ai:${it.target.packageName}"] = it.target }
+        otherCandidates.sortedBy { it.appLabel.lowercase() }
+            .forEach { discovered["share:${it.packageName}"] = it }
+        return discovered.values.toList()
+    }
+
+    fun launchFileTarget(
+        context: Context,
+        target: ExternalAppTarget,
+        fileUri: Uri,
+        mimeType: String,
+        subject: String
+    ): Boolean {
+        fun buildSendIntent(withComponent: Boolean): Intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, fileUri)
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            clipData = android.content.ClipData.newRawUri(subject, fileUri)
+            setPackage(target.packageName)
+            if (withComponent && !target.activityName.isNullOrBlank()) {
+                component = ComponentName(target.packageName, target.activityName)
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        return runCatching {
+            context.startActivity(buildSendIntent(withComponent = true))
+            true
+        }.getOrElse {
+            runCatching {
+                context.startActivity(buildSendIntent(withComponent = false))
+                true
+            }.getOrDefault(false)
+        }
+    }
+
     fun launchTarget(context: Context, target: ExternalAppTarget, selectedText: String): Boolean {
         val cleaned = selectedText.trim()
         if (cleaned.isEmpty()) return false

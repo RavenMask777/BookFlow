@@ -149,8 +149,10 @@ fun ReaderScreen(
     onCopySelection: () -> Unit,
     onLookupSelection: () -> Unit,
     onAddGlossarySelection: () -> Unit,
+    onEditParagraphSelection: () -> Unit = {},
     onShareQuoteSelection: () -> Unit,
     onShareTextSelection: () -> Unit = {},
+    onShareChapterSelection: () -> Unit = {},
     onClearSelection: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
@@ -383,8 +385,10 @@ fun ReaderScreen(
                         onCopy = onCopySelection,
                         onLookup = onLookupSelection,
                         onReplace = onAddGlossarySelection,
+                        onEditPara = onEditParagraphSelection,
                         onQuote = onShareQuoteSelection,
                         onShare = onShareTextSelection,
+                        onShareChapter = onShareChapterSelection,
                         onClear = onClearSelection,
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -1067,8 +1071,10 @@ private fun SelectionContextMenuCard(
     onCopy: () -> Unit,
     onLookup: () -> Unit,
     onReplace: () -> Unit,
+    onEditPara: () -> Unit,
     onQuote: () -> Unit,
     onShare: () -> Unit,
+    onShareChapter: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1112,8 +1118,10 @@ private fun SelectionContextMenuCard(
             ) {
                 SelectionActionChip("Copy", palette, onCopy)
                 SelectionActionChip("Note", palette, onNote)
+                SelectionActionChip("Edit Para", palette, onEditPara)
                 SelectionActionChip("Replace", palette, onReplace)
                 SelectionActionChip("Share", palette, onShare)
+                SelectionActionChip("Share Ch", palette, onShareChapter)
                 SelectionActionChip("Lookup", palette, onLookup)
                 SelectionActionChip("Quote", palette, onQuote)
             }

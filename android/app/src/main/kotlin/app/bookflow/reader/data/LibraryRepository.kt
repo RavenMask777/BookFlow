@@ -12,7 +12,8 @@ data class BackupImportResult(
     val bookmarks: List<BookmarkRecord>,
     val prefs: AppReaderPrefs?,
     val annotations: List<AnnotationRecord>,
-    val glossary: List<GlossaryRuleRecord>
+    val glossary: List<GlossaryRuleRecord>,
+    val paragraphEdits: List<ParagraphEditRecord> = emptyList()
 )
 
 /**
@@ -27,6 +28,7 @@ class LibraryRepository(private val rootDir: File) {
     private val bookmarksFile = File(rootDir, "bookmarks_v2.json")
     private val annotationsFile = File(rootDir, "annotations_v2.json")
     private val glossaryFile = File(rootDir, "glossary_v2.json")
+    private val paragraphEditsFile = File(rootDir, "paragraph_edits_v2.json")
 
     val booksDir = File(rootDir, "books").apply { mkdirs() }
     val coversDir = File(rootDir, "covers").apply { mkdirs() }
@@ -138,6 +140,26 @@ class LibraryRepository(private val rootDir: File) {
         writeAtomic(glossaryFile, arr.toString())
     }
 
+    fun loadParagraphEdits(): List<ParagraphEditRecord> = synchronized(lockFor(paragraphEditsFile)) {
+        lastWrittenContent.remove(paragraphEditsFile.absolutePath)
+        if (!paragraphEditsFile.isFile) return emptyList()
+        return runCatching {
+            val arr = JSONArray(paragraphEditsFile.readText())
+            val out = ArrayList<ParagraphEditRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                out.add(ParagraphEditRecord.fromJson(obj))
+            }
+            out.sortedByDescending { it.updatedAtMs }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveParagraphEdits(edits: List<ParagraphEditRecord>) {
+        val arr = JSONArray()
+        edits.forEach { arr.put(it.toJson()) }
+        writeAtomic(paragraphEditsFile, arr.toString())
+    }
+
     fun saveCustomFontFile(fileName: String, bytes: ByteArray): File {
         fontsDir.mkdirs()
         val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "custom_font.ttf" }
@@ -187,7 +209,8 @@ class LibraryRepository(private val rootDir: File) {
         bookmarks: List<BookmarkRecord>,
         prefs: AppReaderPrefs,
         annotations: List<AnnotationRecord> = emptyList(),
-        glossary: List<GlossaryRuleRecord> = emptyList()
+        glossary: List<GlossaryRuleRecord> = emptyList(),
+        paragraphEdits: List<ParagraphEditRecord> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("version", 2)
@@ -212,6 +235,7 @@ class LibraryRepository(private val rootDir: File) {
         root.put("bookmarks", JSONArray(bookmarks.map { it.toJson() }))
         root.put("annotations", JSONArray(annotations.map { it.toJson() }))
         root.put("glossary", JSONArray(glossary.map { it.toJson() }))
+        root.put("paragraphEdits", JSONArray(paragraphEdits.map { it.toJson() }))
         root.put("prefs", prefs.toJson())
         return root.toString(2)
     }
@@ -221,7 +245,7 @@ class LibraryRepository(private val rootDir: File) {
         currentBooks: List<LocalBookRecord>,
         currentBookmarks: List<BookmarkRecord>
     ): Triple<List<LocalBookRecord>, List<BookmarkRecord>, AppReaderPrefs?> {
-        val full = importFullBackupJson(jsonText, currentBooks, currentBookmarks, emptyList(), emptyList())
+        val full = importFullBackupJson(jsonText, currentBooks, currentBookmarks, emptyList(), emptyList(), emptyList())
         return Triple(full.books, full.bookmarks, full.prefs)
     }
 
@@ -230,7 +254,8 @@ class LibraryRepository(private val rootDir: File) {
         currentBooks: List<LocalBookRecord>,
         currentBookmarks: List<BookmarkRecord>,
         currentAnnotations: List<AnnotationRecord>,
-        currentGlossary: List<GlossaryRuleRecord>
+        currentGlossary: List<GlossaryRuleRecord>,
+        currentParagraphEdits: List<ParagraphEditRecord> = emptyList()
     ): BackupImportResult {
         val root = JSONObject(jsonText)
         val prefs = root.optJSONObject("prefs")?.let { AppReaderPrefs.fromJson(it) }
@@ -303,12 +328,24 @@ class LibraryRepository(private val rootDir: File) {
             }
         }
 
+        val importedParaArr = root.optJSONArray("paragraphEdits")
+        val mergedParaEdits = currentParagraphEdits.toMutableList()
+        if (importedParaArr != null) {
+            val existingIds = mergedParaEdits.map { it.id }.toMutableSet()
+            for (i in 0 until importedParaArr.length()) {
+                val obj = importedParaArr.optJSONObject(i) ?: continue
+                val edit = ParagraphEditRecord.fromJson(obj)
+                if (existingIds.add(edit.id)) mergedParaEdits.add(edit)
+            }
+        }
+
         return BackupImportResult(
             books = mergedBooks,
             bookmarks = mergedBookmarks.sortedByDescending { it.createdAtMs },
             prefs = prefs,
             annotations = mergedAnnotations.sortedByDescending { it.createdAtMs },
-            glossary = mergedGlossary
+            glossary = mergedGlossary,
+            paragraphEdits = mergedParaEdits.sortedByDescending { it.updatedAtMs }
         )
     }
 

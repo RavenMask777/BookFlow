@@ -160,7 +160,8 @@ data class ReaderSettings(
     val customFontsCss: String = "",
     val customFontFamilyCss: String? = null,
     val annotationsJson: String = "[]",
-    val glossaryJson: String = "[]"
+    val glossaryJson: String = "[]",
+    val paragraphEditsJson: String = "[]"
 )
 
 data class BundledFontFamily(
