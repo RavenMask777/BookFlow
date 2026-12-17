@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyPreviewTermRules,
+  buildChapterSharePreview,
   PreviewTermRule,
+  resolveEffectiveParagraphs,
   summarizeModifiedExport,
 } from './epubEditPreview';
 
@@ -61,7 +63,7 @@ test('applyPreviewTermRules respects wholeWord and caseSensitive flags', () => {
   assert.equal(result.segments.map((s) => s.text).join(''), 'Port lights and harbor master.');
 });
 
-test('summarizeModifiedExport calculates counts and normalized exported EPUB filename', () => {
+test('summarizeModifiedExport counts both term replacements and whole-paragraph edits', () => {
   const summary = summarizeModifiedExport(
     'The Paper Mariner',
     [
@@ -69,11 +71,30 @@ test('summarizeModifiedExport calculates counts and normalized exported EPUB fil
       'Quiet water along the shore.',
       'Kaelen Vance adjusted the compass.',
     ],
-    SAMPLE_RULES
+    SAMPLE_RULES,
+    { 1: 'Calm moonlight lingered along the northern cove.' }
   );
 
   assert.equal(summary.activeRuleCount, 2);
-  assert.equal(summary.updatedParagraphs, 2);
+  assert.equal(summary.editedParagraphCount, 1);
+  assert.equal(summary.updatedParagraphs, 3);
   assert.equal(summary.replacementCount, 2);
   assert.equal(summary.exportedFileName, 'the-paper-mariner-edited.epub');
+});
+
+test('resolveEffectiveParagraphs and buildChapterSharePreview include saved edits in txt and html output', () => {
+  const originals = ['Kaelen opened the door.', 'Cold sweat dripped down.'];
+  const overrides = { 1: 'Icy beads of sweat ran down his temple.' };
+  const resolved = resolveEffectiveParagraphs(originals, overrides);
+  assert.equal(resolved[1], 'Icy beads of sweat ran down his temple.');
+
+  const txt = buildChapterSharePreview('Chapter 7', originals, SAMPLE_RULES, 'txt', overrides);
+  assert.equal(txt.fileName, 'chapter-7.txt');
+  assert.match(txt.content, /Caelen opened the door/);
+  assert.match(txt.content, /Icy beads of sweat ran down his temple/);
+
+  const html = buildChapterSharePreview('Chapter 7', originals, SAMPLE_RULES, 'html', overrides);
+  assert.equal(html.fileName, 'chapter-7.html');
+  assert.match(html.content, /<article>/);
+  assert.match(html.content, /<p>Caelen opened the door\.<\/p>/);
 });

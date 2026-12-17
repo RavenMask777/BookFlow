@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { SCREENSHOT_ENTRIES, ScreenshotEntry } from '../data/bookflowShowcase';
+import { useMemo, useState } from 'react';
+import {
+  SCREENSHOT_CATEGORY_TABS,
+  SCREENSHOT_ENTRIES,
+  ScreenshotCategory,
+  ScreenshotEntry,
+} from '../data/bookflowShowcase';
 import { BookFlowMark } from './BookFlowMark';
 
 function ScreenshotImage({
@@ -34,9 +39,24 @@ function ScreenshotImage({
 }
 
 export function ScreenshotGallery() {
+  const [activeCategory, setActiveCategory] = useState<ScreenshotCategory>('workflow');
   const [selectedId, setSelectedId] = useState<string>(SCREENSHOT_ENTRIES[0].id);
+
+  const visibleEntries = useMemo(
+    () => SCREENSHOT_ENTRIES.filter((entry) => entry.category === activeCategory),
+    [activeCategory]
+  );
+
   const selected =
-    SCREENSHOT_ENTRIES.find((entry) => entry.id === selectedId) ?? SCREENSHOT_ENTRIES[0];
+    SCREENSHOT_ENTRIES.find((entry) => entry.id === selectedId) ?? visibleEntries[0] ?? SCREENSHOT_ENTRIES[0];
+
+  const handleSelectCategory = (category: ScreenshotCategory) => {
+    setActiveCategory(category);
+    const firstInCategory = SCREENSHOT_ENTRIES.find((entry) => entry.category === category);
+    if (firstInCategory) {
+      setSelectedId(firstInCategory.id);
+    }
+  };
 
   return (
     <section
@@ -44,28 +64,51 @@ export function ScreenshotGallery() {
       className="py-16 sm:py-20 border-b border-slate-200/80 dark:border-slate-800/80"
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="max-w-xl space-y-2">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="max-w-lg space-y-2">
             <p className="text-xs font-semibold tracking-wide text-sky-600 dark:text-sky-400">
-              Inside BookFlow
+              Screenshots &amp; UI Setting Panels
             </p>
             <h2
               className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50"
               style={{ textWrap: 'balance' }}
             >
-              Built for long reading sessions, from shelf to final page.
+              Inspect the editing workflow and every Reader Options tab.
             </h2>
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Select a screen to inspect features in detail
-          </p>
+          <div
+            role="tablist"
+            aria-label="Screenshot showcase categories"
+            className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 self-start lg:self-auto shrink-0"
+          >
+            {SCREENSHOT_CATEGORY_TABS.map((tab) => {
+              const isSelected = tab.id === activeCategory;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleSelectCategory(tab.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161E] p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-[240px] sm:w-[260px]">
+            <div className="w-[240px] sm:w-[270px]">
               <ScreenshotImage
+                key={selected.id}
                 shot={selected}
                 className="w-full h-auto rounded-2xl border border-slate-200 dark:border-slate-700 object-cover shadow-xs"
               />
@@ -90,7 +133,10 @@ export function ScreenshotGallery() {
               <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
                 {selected.highlights.map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
-                    <span aria-hidden="true" className="text-sky-600 dark:text-sky-400 font-semibold shrink-0">
+                    <span
+                      aria-hidden="true"
+                      className="text-sky-600 dark:text-sky-400 font-semibold shrink-0"
+                    >
                       —
                     </span>
                     <span>{item}</span>
@@ -99,38 +145,61 @@ export function ScreenshotGallery() {
               </ul>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {SCREENSHOT_ENTRIES.map((shot) => {
-                const isHighlighted = shot.id === selected.id;
-                return (
-                  <button
-                    key={shot.id}
-                    type="button"
-                    onClick={() => setSelectedId(shot.id)}
-                    aria-pressed={isHighlighted}
-                    className={`text-left rounded-xl p-2 border transition-colors cursor-pointer flex flex-col gap-2 ${
-                      isHighlighted
-                        ? 'bg-slate-50 dark:bg-[#0B0C10] border-sky-600/70 dark:border-sky-400/70'
-                        : 'bg-transparent border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="h-28 w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800">
-                      <ScreenshotImage
-                        shot={shot}
-                        className="w-full h-full object-cover object-top"
-                      />
-                    </div>
-                    <div className="space-y-0.5 px-0.5">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                        {shot.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                        {shot.subtitle}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <span>
+                  {activeCategory === 'settings'
+                    ? 'Click any UI settings panel to inspect its controls'
+                    : 'Select a screenshot card to preview'}
+                </span>
+                <span className="font-mono-code tabular-nums">
+                  {visibleEntries.findIndex((e) => e.id === selected.id) + 1}/{visibleEntries.length}
+                </span>
+              </div>
+
+              <div
+                className={`grid gap-3 ${
+                  visibleEntries.length === 5
+                    ? 'grid-cols-2 sm:grid-cols-5'
+                    : visibleEntries.length === 4
+                      ? 'grid-cols-2 sm:grid-cols-4'
+                      : 'grid-cols-2 sm:grid-cols-3'
+                }`}
+              >
+                {visibleEntries.map((shot) => {
+                  const isHighlighted = shot.id === selected.id;
+                  const thumbObjectPos =
+                    shot.category === 'reader' ? 'object-top' : 'object-center';
+                  return (
+                    <button
+                      key={shot.id}
+                      type="button"
+                      onClick={() => setSelectedId(shot.id)}
+                      aria-pressed={isHighlighted}
+                      className={`text-left rounded-xl p-2 border transition-colors cursor-pointer flex flex-col gap-2 ${
+                        isHighlighted
+                          ? 'bg-slate-50 dark:bg-[#0B0C10] border-sky-600/70 dark:border-sky-400/70'
+                          : 'bg-transparent border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="h-28 w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800">
+                        <ScreenshotImage
+                          shot={shot}
+                          className={`w-full h-full object-cover ${thumbObjectPos}`}
+                        />
+                      </div>
+                      <div className="space-y-0.5 px-0.5">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                          {shot.tabLabel}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-1">
+                          {shot.subtitle}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
