@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.view.ActionMode
+import android.view.Choreographer
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.View
@@ -37,6 +38,7 @@ import java.io.ByteArrayInputStream
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class SelectionBounds(
     val left: Float,
@@ -304,8 +306,46 @@ class ReaderWebViewOwner(
      */
     fun scrollToPageNative(pageIndex: Int, viewportWidthPx: Int) {
         val wv = webView ?: return
-        val targetX = (pageIndex.coerceAtLeast(0)) * viewportWidthPx.coerceAtLeast(1)
+        val effectiveWidth = wv.width.takeIf { it > 0 } ?: viewportWidthPx
+        if (effectiveWidth <= 0) return
+        val targetX = pageIndex.coerceAtLeast(0) * effectiveWidth
         wv.scrollTo(targetX, 0)
+    }
+
+    /**
+     * Invokes [onReady] once Chromium commits and draws the current DOM/scroll visual state,
+     * with a bounded timeout fallback so held transitions never stall.
+     */
+    fun whenNextVisualFrameReady(timeoutMs: Long = 140L, onReady: () -> Unit) {
+        val wv = webView
+        if (wv == null) {
+            onReady()
+            return
+        }
+        val fired = AtomicBoolean(false)
+        val finish: () -> Unit = {
+            if (fired.compareAndSet(false, true)) {
+                onReady()
+            }
+        }
+        wv.postDelayed(finish, timeoutMs.coerceAtLeast(32L))
+        wv.post {
+            if (fired.get()) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                wv.postVisualStateCallback(
+                    System.nanoTime(),
+                    object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            if (!fired.get()) {
+                                Choreographer.getInstance().postFrameCallback { finish() }
+                            }
+                        }
+                    }
+                )
+            } else {
+                Choreographer.getInstance().postFrameCallback { finish() }
+            }
+        }
     }
 
     fun sendCommand(type: String, payload: JSONObject) {

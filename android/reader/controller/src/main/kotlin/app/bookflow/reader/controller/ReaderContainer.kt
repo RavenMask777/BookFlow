@@ -29,6 +29,8 @@ interface ReaderControllerListener {
     fun onVerticalPullChanged(pull: PullStateUpdate) {}
     fun onVerticalPullTriggered(direction: PullDirection) {}
     fun canInteractiveTurnWithinChapter(forward: Boolean): Boolean = false
+    fun canInteractiveTurn(forward: Boolean): Boolean = canInteractiveTurnWithinChapter(forward)
+    fun isCrossChapterTurn(forward: Boolean): Boolean = false
     fun commitPageForDrag(forward: Boolean) {}
     fun revertPageForDrag(forward: Boolean) {}
     fun isSelectionActive(): Boolean
@@ -82,6 +84,7 @@ class ReaderContainer(
     // Horizontal interactive page drag state
     private var horizontalDragAttempted = false
     private var horizontalDragActive = false
+    private var horizontalDragAbsorbed = false
     private var horizontalDragForward = true
     private var velocityTracker: VelocityTracker? = null
 
@@ -209,6 +212,29 @@ class ReaderContainer(
         )
     }
 
+    fun beginChapterTransitionHold(
+        mode: PageTransitionMode,
+        forward: Boolean
+    ): Boolean {
+        val wv = attachedWebView ?: return false
+        return transitionCoordinator.captureAndHoldForChapterTransition(
+            contentView = wv,
+            mode = mode,
+            forward = forward,
+            durationMs = listener.currentAnimationSpeedMs().toLong(),
+            paperBgColor = listener.currentReaderBgColorInt(),
+            onTransitionComplete = {
+                perfRecorder.markPageTurnVisible()
+            }
+        )
+    }
+
+    fun hasPendingChapterTransition(): Boolean = transitionCoordinator.isWaitingForChapterReveal
+
+    fun revealPendingChapterTransition() {
+        transitionCoordinator.revealPendingChapterTransition()
+    }
+
     private fun resetPullState() {
         if (pullState.direction != null || pullState.anchorY != null || pullState.progress > 0f) {
             pullState = PullStateUpdate()
@@ -225,6 +251,7 @@ class ReaderContainer(
             edgeActivated = false
             horizontalDragAttempted = false
             horizontalDragActive = false
+            horizontalDragAbsorbed = false
             velocityTracker?.recycle()
             velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
             resetPullState()
@@ -337,15 +364,16 @@ class ReaderContainer(
                     horizontalDragAttempted = true
                     val forward = dx < 0f
                     val transitionMode = listener.currentTransitionMode()
-                    if (transitionMode != PageTransitionMode.INSTANT &&
-                        listener.canInteractiveTurnWithinChapter(forward)
-                    ) {
+                    val canTurn = listener.canInteractiveTurn(forward)
+                    if (transitionMode != PageTransitionMode.INSTANT && canTurn) {
+                        val isCrossChapter = listener.isCrossChapterTurn(forward)
                         val started = transitionCoordinator.beginInteractiveDrag(
                             contentView = wv,
                             mode = transitionMode,
                             forward = forward,
                             touchYRatio = (ev.y / height.coerceAtLeast(1).toFloat()),
                             paperBgColor = listener.currentReaderBgColorInt(),
+                            isCrossChapter = isCrossChapter,
                             commitNewPage = { listener.commitPageForDrag(forward) },
                             revertOldPage = { listener.revertPageForDrag(forward) },
                             onCommitComplete = { perfRecorder.markPageTurnVisible() }
@@ -356,7 +384,21 @@ class ReaderContainer(
                             val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
+                        } else {
+                            horizontalDragAbsorbed = true
+                            horizontalDragForward = forward
+                            val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
                         }
+                    } else {
+                        // Even in INSTANT mode or at first/last page of book, cancel WebView touch
+                        // so overflow-x: auto never natively pans between CSS columns.
+                        horizontalDragAbsorbed = true
+                        horizontalDragForward = forward
+                        val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
                     }
                 }
                 if (horizontalDragActive) {
@@ -365,6 +407,9 @@ class ReaderContainer(
                         touchYRatio = ev.y / height.coerceAtLeast(1).toFloat(),
                         viewportWidth = width
                     )
+                    return true
+                }
+                if (horizontalDragAbsorbed) {
                     return true
                 }
             } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && horizontalDragActive) {
@@ -377,6 +422,21 @@ class ReaderContainer(
                     velocityPxPerMs = vx,
                     animationSpeedMs = listener.currentAnimationSpeedMs().toLong()
                 )
+                return true
+            } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && horizontalDragAbsorbed) {
+                horizontalDragAbsorbed = false
+                velocityTracker?.computeCurrentVelocity(1)
+                val vx = if (action == MotionEvent.ACTION_CANCEL) 0f else (velocityTracker?.xVelocity ?: 0f)
+                velocityTracker?.recycle()
+                velocityTracker = null
+                if (action == MotionEvent.ACTION_UP && listener.canInteractiveTurn(horizontalDragForward)) {
+                    val progress = (abs(ev.x - downX) / width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                    if (PageCurlMath.shouldCommitPageTurn(progress, vx, horizontalDragForward)) {
+                        listener.onZoneOrKeyAction(
+                            if (horizontalDragForward) NineZoneAction.NEXT_PAGE else NineZoneAction.PREV_PAGE
+                        )
+                    }
+                }
                 return true
             }
         }

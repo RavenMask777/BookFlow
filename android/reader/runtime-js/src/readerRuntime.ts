@@ -1,5 +1,6 @@
 import {
   clampPageIndex,
+  computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
@@ -8,6 +9,7 @@ import {
   isStaleSession,
   normalizeSelectionRect,
   PaginationMode,
+  shouldPreserveEndOnReflow,
 } from './paginationMath';
 import { processInlineImagesInContainer } from './imageTransform';
 import {
@@ -132,6 +134,7 @@ declare global {
   let customFontStyleEl: HTMLStyleElement | null = null;
   let pageFrame: HTMLElement | null = null;
   let contentWrapper: HTMLElement | null = null;
+  let endSpacerEl: HTMLElement | null = null;
   let currentAnchorTarget: DurableAnchor | null = null;
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
@@ -557,6 +560,27 @@ declare global {
     contentWrapper = wrapper;
     snapshotPublisherStyles();
     return wrapper;
+  }
+
+  function ensureEndSpacer(): HTMLElement {
+    if (endSpacerEl && endSpacerEl.parentNode === document.body) {
+      return endSpacerEl;
+    }
+    const existing = document.getElementById('bf-end-spacer');
+    if (existing) {
+      endSpacerEl = existing;
+      return existing;
+    }
+    const el = document.createElement('div');
+    el.id = 'bf-end-spacer';
+    el.setAttribute('aria-hidden', 'true');
+    el.setAttribute(
+      'style',
+      'position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none;visibility:hidden;display:none;'
+    );
+    document.body.appendChild(el);
+    endSpacerEl = el;
+    return el;
   }
 
   function ensureStyleElement(): HTMLStyleElement {
@@ -1150,8 +1174,9 @@ declare global {
       html {
         margin: 0 !important;
         padding: 0 !important;
-        width: ${Math.round(vw)}px !important;
-        height: ${Math.round(vh)}px !important;
+        border: 0 !important;
+        width: ${vw}px !important;
+        height: ${vh}px !important;
         overflow-y: hidden !important;
         overflow-x: auto !important;
         scrollbar-width: none;
@@ -1159,20 +1184,27 @@ declare global {
       body {
         margin: 0 !important;
         padding: 0 !important;
+        border: 0 !important;
+        position: relative !important;
+        transform: none !important;
+        max-width: none !important;
+        min-width: 0 !important;
         width: auto !important;
-        height: ${Math.round(vh)}px !important;
+        height: ${vh}px !important;
         overflow: visible !important;
       }
       html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
       #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
-        height: ${Math.round(vh)}px !important;
+        height: ${vh}px !important;
         padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
         column-width: ${colSpec.columnWidthPx}px !important;
         column-gap: ${colSpec.columnGapPx}px !important;
         column-fill: auto !important;
         width: auto !important;
+        max-width: none !important;
+        min-width: 0 !important;
         margin: 0 !important;
       }`
       : isControlled
@@ -1399,6 +1431,10 @@ declare global {
         from { opacity: 0.25; transform: translate3d(0, -44px, 0); }
         to { opacity: 1; transform: translate3d(0, 0, 0); }
       }
+      @keyframes bfChapterEnterOpacity {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
       ${colorRule}
     `;
 
@@ -1463,8 +1499,12 @@ declare global {
         },
         () => {
           if (epochAtTransform !== appliedStyleEpoch) return;
-          const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
-          measureAndReportLayout(currentPage, false, keepAtBottom);
+          const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+          measureAndReportLayout(
+            keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
+            false,
+            keepAtEnd
+          );
         }
       );
     } else {
@@ -1484,8 +1524,12 @@ declare global {
     if (!fonts || !fonts.ready || fonts.status === 'loaded') return;
     fonts.ready.then(() => {
       if (epoch !== appliedStyleEpoch) return;
-      const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
-      measureAndReportLayout(currentPage, !keepAtBottom, keepAtBottom);
+      const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+      measureAndReportLayout(
+        keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
+        !keepAtEnd,
+        keepAtEnd
+      );
     }).catch(() => {});
   }
 
@@ -1497,8 +1541,12 @@ declare global {
       img.dataset.bfLoadBound = '1';
       const onSettled = () => {
         if (epoch !== appliedStyleEpoch) return;
-        const keepAtBottom = pendingScrollToEnd && !userMovedSinceLoad && currentMode === 'VERTICAL_SCROLL';
-        measureAndReportLayout(currentPage, false, keepAtBottom);
+        const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+        measureAndReportLayout(
+          keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
+          false,
+          keepAtEnd
+        );
       };
       img.addEventListener('load', onSettled, { once: true });
       img.addEventListener('error', onSettled, { once: true });
@@ -1580,6 +1628,8 @@ declare global {
     const start = performance.now();
     const { vw, vh } = getExactViewport();
     const wrapper = ensureContentWrapper();
+    const endSpacer = ensureEndSpacer();
+    endSpacer.style.display = 'none';
 
     let nextPageCount = 1;
     let nextPage = 0;
@@ -1589,10 +1639,11 @@ declare global {
       const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
       nextPageCount = computeColumnPageCount(scrollW, vw);
       nextBreaks = [];
-      nextPage = clampPageIndex(requestedPage ?? currentPage, nextPageCount);
-      if (currentMode === 'PROTO_A_JS_SCROLL') {
-        window.scrollTo({ left: nextPage * vw, top: 0, behavior: 'auto' });
-      }
+      const effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      nextPage = clampPageIndex(effectiveReq, nextPageCount);
+      endSpacer.style.display = 'block';
+      endSpacer.style.left = `${computeColumnEndSpacerLeftPx(nextPageCount, vw)}px`;
+      window.scrollTo({ left: nextPage * vw, top: 0, behavior: 'auto' });
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
       const usableH = Math.max(120, Math.floor(vh) - lastMarginT - lastMarginB);
       wrapper.style.transform = '';
@@ -1600,7 +1651,8 @@ declare global {
       const lineBoxes = collectControlledLineBoxes(wrapper);
       nextBreaks = computeControlledPageBreaks(lineBoxes, usableH, totalH);
       nextPageCount = Math.max(1, nextBreaks.length);
-      nextPage = clampPageIndex(requestedPage ?? currentPage, nextPageCount);
+      const effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      nextPage = clampPageIndex(effectiveReq, nextPageCount);
       applyControlledPageSlice(nextPage, nextBreaks, vh);
     } else {
       const totalH = Math.max(vh, document.documentElement.scrollHeight, wrapper.scrollHeight);
@@ -1621,7 +1673,7 @@ declare global {
       }
     }
 
-    const sig = `${currentMode}:${nextPageCount}:${Math.round(vw)}x${Math.round(vh)}:${nextBreaks.length}:${nextBreaks[nextBreaks.length - 1] ?? 0}`;
+    const sig = `${currentMode}:${nextPageCount}:${Math.round(vw * 100)}x${Math.round(vh * 100)}:${nextBreaks.length}:${nextBreaks[nextBreaks.length - 1] ?? 0}`;
     if (skipIfUnchanged && sig === lastReportedSignature && !scrollToEnd) {
       return;
     }
@@ -1880,7 +1932,9 @@ declare global {
         case 'chapterEnter': {
           const wrapper = ensureContentWrapper();
           const dur = Math.max(150, Math.min(1200, Number(data.payload?.durationMs ?? 320)));
-          const anim = buildChapterEnterAnimationName(currentMode, data.payload?.forward !== false);
+          const anim = currentMode === 'PROTO_B_CONTROLLED_LAYOUT'
+            ? 'bfChapterEnterOpacity'
+            : buildChapterEnterAnimationName(currentMode, data.payload?.forward !== false);
           wrapper.style.animation = 'none';
           void wrapper.offsetWidth;
           wrapper.style.animation = `${anim} ${dur}ms cubic-bezier(0.22, 1, 0.36, 1)`;
@@ -1967,6 +2021,10 @@ declare global {
         const { vw, vh } = getExactViewport();
         if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
           const next = clampPageIndex(Math.round((window.scrollX || 0) / vw), pageCount);
+          const expectedLeft = next * vw;
+          if (Math.abs((window.scrollX || 0) - expectedLeft) > 2) {
+            window.scrollTo({ left: expectedLeft, top: 0, behavior: 'auto' });
+          }
           if (next !== currentPage) {
             currentPage = next;
             reportCurrentLocation();

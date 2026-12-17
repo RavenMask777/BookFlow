@@ -8,6 +8,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.view.Choreographer
 import android.view.View
 import app.bookflow.core.model.PageTransitionMode
@@ -56,7 +58,9 @@ class TransitionOverlayView(context: Context) : View(context) {
     private var progress: Float = 0f // 0..1
     private var fingerYRatio: Float = 0.5f
     private var paperBgColor: Int = Color.WHITE
+    private var opaqueBackingColor: Int? = null
 
+    private val backingPaint = Paint()
     private val frontPath = Path()
     private val revPath = Path()
     private val flapPath = Path()
@@ -103,7 +107,8 @@ class TransitionOverlayView(context: Context) : View(context) {
         isForward: Boolean,
         turnProgress: Float,
         touchYRatio: Float,
-        paperColor: Int
+        paperColor: Int,
+        backingColor: Int? = null
     ) {
         snapshot = bitmap
         mode = transitionMode
@@ -111,6 +116,7 @@ class TransitionOverlayView(context: Context) : View(context) {
         progress = turnProgress.coerceIn(0f, 1f)
         fingerYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
         paperBgColor = paperColor
+        opaqueBackingColor = backingColor
         if (visibility != VISIBLE) {
             visibility = VISIBLE
             bringToFront()
@@ -121,6 +127,7 @@ class TransitionOverlayView(context: Context) : View(context) {
     fun clear() {
         snapshot = null
         progress = 0f
+        opaqueBackingColor = null
         visibility = GONE
     }
 
@@ -132,6 +139,11 @@ class TransitionOverlayView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 1f || h <= 1f) return
         val p = progress
+
+        opaqueBackingColor?.let { bg ->
+            backingPaint.color = bg
+            canvas.drawRect(0f, 0f, w, h, backingPaint)
+        }
 
         when (mode) {
             PageTransitionMode.INSTANT -> Unit
@@ -338,22 +350,41 @@ class TransitionOverlayView(context: Context) : View(context) {
  * duration scaling cannot collapse transitions to instant jumps.
  */
 class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var reusableBitmap: Bitmap? = null
     private var activeFrameCallback: Choreographer.FrameCallback? = null
 
     // Interactive drag session state
     private var dragActive = false
+    private var dragIsCrossChapter = false
     private var dragBitmap: Bitmap? = null
     private var dragMode: PageTransitionMode = PageTransitionMode.CURL
     private var dragForward = true
     private var dragProgress = 0f
     private var dragYRatio = 0.5f
     private var dragPaperColor = Color.WHITE
+    private var dragCommitAction: (() -> Unit)? = null
     private var dragRevertAction: (() -> Unit)? = null
     private var dragCommitComplete: (() -> Unit)? = null
 
+    // Async cross-chapter hold/reveal state
+    private var pendingChapterActive = false
+    private var pendingChapterBitmap: Bitmap? = null
+    private var pendingChapterMode: PageTransitionMode = PageTransitionMode.CURL
+    private var pendingChapterForward = true
+    private var pendingChapterFromProgress = 0f
+    private var pendingChapterYRatio = 0.5f
+    private var pendingChapterPaperColor = Color.WHITE
+    private var pendingChapterDurationMs = 320L
+    private var pendingChapterSmoothInOut = true
+    private var pendingChapterComplete: (() -> Unit)? = null
+    private var pendingTimeoutRunnable: Runnable? = null
+
     val isDragging: Boolean
         get() = dragActive
+
+    val isWaitingForChapterReveal: Boolean
+        get() = pendingChapterActive
 
     fun captureAndAnimateTransition(
         contentView: View,
@@ -374,7 +405,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             return
         }
 
-        val captured = captureBitmap(contentView, w, h)
+        val captured = captureBitmap(contentView, w, h, paperBgColor)
         commitNewPage()
 
         if (captured == null) {
@@ -392,10 +423,91 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             durationMs = safeDuration,
             touchYRatio = yRatio,
             paperBgColor = paperBgColor,
+            backingColor = null,
             smoothInOut = true,
             onEnd = {
                 overlayView.clear()
                 onTransitionComplete()
+            }
+        )
+    }
+
+    fun captureAndHoldForChapterTransition(
+        contentView: View,
+        mode: PageTransitionMode,
+        forward: Boolean,
+        durationMs: Long = 320L,
+        paperBgColor: Int = Color.WHITE,
+        onTransitionComplete: () -> Unit
+    ): Boolean {
+        cancel()
+        val w = contentView.width
+        val h = contentView.height
+        if (mode == PageTransitionMode.INSTANT || w <= 0 || h <= 0) {
+            return false
+        }
+        val captured = captureBitmap(contentView, w, h, paperBgColor) ?: return false
+        val yRatio = if (mode == PageTransitionMode.CURL) 0.72f else 0.5f
+        pendingChapterActive = true
+        pendingChapterBitmap = captured
+        pendingChapterMode = mode
+        pendingChapterForward = forward
+        pendingChapterFromProgress = 0f
+        pendingChapterYRatio = yRatio
+        pendingChapterPaperColor = paperBgColor
+        pendingChapterDurationMs = clampAnimationSpeedMs(durationMs)
+        pendingChapterSmoothInOut = true
+        pendingChapterComplete = onTransitionComplete
+
+        overlayView.updateFrame(
+            bitmap = captured,
+            transitionMode = mode,
+            isForward = forward,
+            turnProgress = 0f,
+            touchYRatio = yRatio,
+            paperColor = paperBgColor,
+            backingColor = paperBgColor
+        )
+        schedulePendingChapterTimeout()
+        return true
+    }
+
+    fun revealPendingChapterTransition() {
+        if (!pendingChapterActive) return
+        clearPendingTimeout()
+        pendingChapterActive = false
+        val bmp = pendingChapterBitmap
+        val mode = pendingChapterMode
+        val forward = pendingChapterForward
+        val fromProgress = pendingChapterFromProgress
+        val dur = pendingChapterDurationMs
+        val yRatio = pendingChapterYRatio
+        val paper = pendingChapterPaperColor
+        val smooth = pendingChapterSmoothInOut
+        val complete = pendingChapterComplete
+        pendingChapterBitmap = null
+        pendingChapterComplete = null
+
+        if (bmp == null || bmp.isRecycled) {
+            overlayView.clear()
+            complete?.invoke()
+            return
+        }
+
+        runProgressAnimator(
+            bmp = bmp,
+            mode = mode,
+            forward = forward,
+            fromProgress = fromProgress,
+            toProgress = 1f,
+            durationMs = dur,
+            touchYRatio = yRatio,
+            paperBgColor = paper,
+            backingColor = null,
+            smoothInOut = smooth,
+            onEnd = {
+                overlayView.clear()
+                complete?.invoke()
             }
         )
     }
@@ -406,6 +518,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         forward: Boolean,
         touchYRatio: Float,
         paperBgColor: Int,
+        isCrossChapter: Boolean = false,
         commitNewPage: () -> Unit,
         revertOldPage: () -> Unit,
         onCommitComplete: () -> Unit
@@ -416,20 +529,32 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         if (mode == PageTransitionMode.INSTANT || w <= 0 || h <= 0) {
             return false
         }
-        val captured = captureBitmap(contentView, w, h) ?: return false
-        commitNewPage()
+        val captured = captureBitmap(contentView, w, h, paperBgColor) ?: return false
+        if (!isCrossChapter) {
+            commitNewPage()
+        }
 
         dragActive = true
+        dragIsCrossChapter = isCrossChapter
         dragBitmap = captured
         dragMode = mode
         dragForward = forward
         dragProgress = 0.01f
         dragYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
         dragPaperColor = paperBgColor
+        dragCommitAction = if (isCrossChapter) commitNewPage else null
         dragRevertAction = revertOldPage
         dragCommitComplete = onCommitComplete
 
-        overlayView.updateFrame(captured, mode, forward, dragProgress, dragYRatio, paperBgColor)
+        overlayView.updateFrame(
+            bitmap = captured,
+            transitionMode = mode,
+            isForward = forward,
+            turnProgress = dragProgress,
+            touchYRatio = dragYRatio,
+            paperColor = paperBgColor,
+            backingColor = if (isCrossChapter) paperBgColor else null
+        )
         return true
     }
 
@@ -445,7 +570,8 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             isForward = dragForward,
             turnProgress = dragProgress,
             touchYRatio = dragYRatio,
-            paperColor = dragPaperColor
+            paperColor = dragPaperColor,
+            backingColor = if (dragIsCrossChapter) dragPaperColor else null
         )
     }
 
@@ -457,10 +583,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val p = dragProgress
         val yRatio = dragYRatio
         val paper = dragPaperColor
+        val crossChapter = dragIsCrossChapter
+        val commitAction = dragCommitAction
         val revert = dragRevertAction
         val complete = dragCommitComplete
 
         dragActive = false
+        dragIsCrossChapter = false
+        dragBitmap = null
+        dragCommitAction = null
         dragRevertAction = null
         dragCommitComplete = null
 
@@ -468,7 +599,39 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val remaining = if (commit) (1f - p) else p
         val dur = computeDragFinishDurationMs(remaining, animationSpeedMs)
 
-        if (bmp == null) {
+        if (crossChapter && commit) {
+            if (bmp == null || bmp.isRecycled) {
+                overlayView.clear()
+                commitAction?.invoke()
+                complete?.invoke()
+                return
+            }
+            pendingChapterActive = true
+            pendingChapterBitmap = bmp
+            pendingChapterMode = mode
+            pendingChapterForward = forward
+            pendingChapterFromProgress = p
+            pendingChapterYRatio = yRatio
+            pendingChapterPaperColor = paper
+            pendingChapterDurationMs = dur
+            pendingChapterSmoothInOut = false
+            pendingChapterComplete = complete
+
+            overlayView.updateFrame(
+                bitmap = bmp,
+                transitionMode = mode,
+                isForward = forward,
+                turnProgress = p,
+                touchYRatio = yRatio,
+                paperColor = paper,
+                backingColor = paper
+            )
+            schedulePendingChapterTimeout()
+            commitAction?.invoke()
+            return
+        }
+
+        if (bmp == null || bmp.isRecycled) {
             if (!commit) revert?.invoke() else complete?.invoke()
             overlayView.clear()
             return
@@ -483,12 +646,29 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             durationMs = dur,
             touchYRatio = yRatio,
             paperBgColor = paper,
+            backingColor = if (crossChapter) paper else null,
             smoothInOut = false,
             onEnd = {
                 overlayView.clear()
-                if (commit) complete?.invoke() else revert?.invoke()
+                if (commit) complete?.invoke() else if (!crossChapter) revert?.invoke()
             }
         )
+    }
+
+    private fun schedulePendingChapterTimeout() {
+        clearPendingTimeout()
+        val runnable = Runnable {
+            if (pendingChapterActive) {
+                revealPendingChapterTransition()
+            }
+        }
+        pendingTimeoutRunnable = runnable
+        mainHandler.postDelayed(runnable, 1500L)
+    }
+
+    private fun clearPendingTimeout() {
+        pendingTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingTimeoutRunnable = null
     }
 
     private fun runProgressAnimator(
@@ -500,6 +680,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         durationMs: Long,
         touchYRatio: Float,
         paperBgColor: Int,
+        backingColor: Int?,
         smoothInOut: Boolean,
         onEnd: () -> Unit
     ) {
@@ -508,7 +689,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         activeFrameCallback = null
 
         // Draw initial frame immediately so the outgoing sheet covers the new page before next vsync
-        overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor)
+        overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor, backingColor)
 
         var startNanos = -1L
         val callback = object : Choreographer.FrameCallback {
@@ -516,19 +697,19 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 if (activeFrameCallback !== this) return
                 if (startNanos < 0L) {
                     startNanos = frameTimeNanos
-                    overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor)
+                    overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor, backingColor)
                     choreographer.postFrameCallback(this)
                     return
                 }
                 val elapsedMs = ((frameTimeNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
                 if (elapsedMs >= durationMs) {
                     activeFrameCallback = null
-                    overlayView.updateFrame(bmp, mode, forward, toProgress, touchYRatio, paperBgColor)
+                    overlayView.updateFrame(bmp, mode, forward, toProgress, touchYRatio, paperBgColor, backingColor)
                     onEnd()
                 } else {
                     val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
                     val cur = fromProgress + (toProgress - fromProgress) * eased
-                    overlayView.updateFrame(bmp, mode, forward, cur, touchYRatio, paperBgColor)
+                    overlayView.updateFrame(bmp, mode, forward, cur, touchYRatio, paperBgColor, backingColor)
                     choreographer.postFrameCallback(this)
                 }
             }
@@ -537,10 +718,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         choreographer.postFrameCallback(callback)
     }
 
-    private fun captureBitmap(contentView: View, w: Int, h: Int): Bitmap? =
+    private fun captureBitmap(
+        contentView: View,
+        w: Int,
+        h: Int,
+        paperBgColor: Int = Color.TRANSPARENT
+    ): Bitmap? =
         runCatching {
             val bmp = acquireBitmap(w, h)
-            bmp.eraseColor(Color.TRANSPARENT)
+            bmp.eraseColor(paperBgColor)
             val canvas = Canvas(bmp)
             contentView.draw(canvas)
             bmp
@@ -558,13 +744,23 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     }
 
     fun cancel() {
+        clearPendingTimeout()
         activeFrameCallback?.let {
             Choreographer.getInstance().removeFrameCallback(it)
         }
         activeFrameCallback = null
+        pendingChapterActive = false
+        pendingChapterBitmap = null
+        pendingChapterComplete = null
         if (dragActive) {
+            val wasCrossChapter = dragIsCrossChapter
             dragActive = false
-            dragRevertAction?.invoke()
+            dragIsCrossChapter = false
+            dragBitmap = null
+            dragCommitAction = null
+            if (!wasCrossChapter) {
+                dragRevertAction?.invoke()
+            }
             dragRevertAction = null
             dragCommitComplete = null
         }
@@ -574,6 +770,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     fun releaseMemory() {
         cancel()
         dragBitmap = null
+        pendingChapterBitmap = null
         reusableBitmap?.recycle()
         reusableBitmap = null
     }

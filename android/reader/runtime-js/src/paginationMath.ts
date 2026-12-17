@@ -118,12 +118,13 @@ export function computeColumnLayoutSpec(params: {
   marginRightPx: number;
   twoColumnOnWide: boolean;
 }): ColumnLayoutSpec {
-  const safeVw = Math.max(120, Math.floor(params.viewportWidthPx));
+  const rawVw = Number.isFinite(params.viewportWidthPx) ? params.viewportWidthPx : 360;
+  const safeVw = Math.max(120, Math.round(rawVw * 1000) / 1000);
   const marginL = Math.max(0, Math.floor(params.marginLeftPx));
   const marginR = Math.max(0, Math.floor(params.marginRightPx));
   if (params.twoColumnOnWide && safeVw >= 700) {
     const gap = Math.max(16, marginL + marginR);
-    const colW = Math.max(120, Math.floor((safeVw - marginL - marginR - gap) / 2));
+    const colW = Math.max(120, Math.round(((safeVw - marginL - marginR - gap) / 2) * 1000) / 1000);
     return {
       columnsPerViewport: 2,
       columnWidthPx: colW,
@@ -131,7 +132,7 @@ export function computeColumnLayoutSpec(params: {
       contentMaxWidthPx: colW,
     };
   }
-  const colW = Math.max(120, safeVw - marginL - marginR);
+  const colW = Math.max(120, Math.round((safeVw - marginL - marginR) * 1000) / 1000);
   return {
     columnsPerViewport: 1,
     columnWidthPx: colW,
@@ -146,6 +147,19 @@ export function computeColumnPageCount(scrollWidth: number, viewportWidth: numbe
   // Tolerate sub-pixel rounding (<= 2px) so a 1-page chapter does not become 2 blank pages
   const raw = (safeScroll - 2) / safeViewport;
   return Math.max(1, Math.ceil(raw));
+}
+
+export function computeColumnEndSpacerLeftPx(pageCount: number, viewportWidth: number): number {
+  const safePages = Math.max(1, Math.floor(Number.isFinite(pageCount) ? pageCount : 1));
+  const safeVw = Math.max(1, Number.isFinite(viewportWidth) ? viewportWidth : 360);
+  return Math.max(0, Math.round((safePages * safeVw - 1) * 1000) / 1000);
+}
+
+export function shouldPreserveEndOnReflow(
+  pendingScrollToEnd: boolean,
+  userMovedSinceLoad: boolean
+): boolean {
+  return Boolean(pendingScrollToEnd && !userMovedSinceLoad);
 }
 
 export function clampPageIndex(index: number, pageCount: number): number {

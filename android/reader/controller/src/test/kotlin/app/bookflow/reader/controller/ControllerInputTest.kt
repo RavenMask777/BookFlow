@@ -284,5 +284,12 @@ class ControllerInputTest {
         // Drag finish scales proportionally with configured animationSpeedMs up to 1200ms
         assertEquals(900L, computeDragFinishDurationMs(0.75f, 1200L))
         assertEquals(120L, computeDragFinishDurationMs(0.05f, 320L))
+
+        // Backward page / previous-chapter drags commit on positive rightward velocity or >32% drag
+        assertEquals(true, PageCurlMath.shouldCommitPageTurn(progress = 0.08f, velocityPxPerMs = 0.6f, forward = false))
+        assertEquals(false, PageCurlMath.shouldCommitPageTurn(progress = 0.45f, velocityPxPerMs = -0.6f, forward = false))
+        val backMid = PageCurlMath.computePageCurlGeometry(forward = false, rawProgress = 0.5f, fingerYRatio = 0.5f)
+        assertEquals(true, backMid.topFoldFraction in 0f..1f)
+        assertEquals(true, backMid.flapWidthFraction > 0.05f)
     }
 }

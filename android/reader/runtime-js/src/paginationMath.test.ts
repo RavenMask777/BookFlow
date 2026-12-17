@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampPageIndex,
+  computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
@@ -9,6 +10,7 @@ import {
   escapeCssString,
   isStaleSession,
   normalizeSelectionRect,
+  shouldPreserveEndOnReflow,
 } from './paginationMath';
 
 test('computeColumnPageCount respects sub-pixel tolerance', () => {
@@ -140,6 +142,33 @@ test('computeColumnLayoutSpec forces single column on phones even when twoColumn
   assert.equal(tablet.columnWidthPx, 352);
   assert.equal(tablet.columnGapPx, 48);
   assert.equal(24 + tablet.columnWidthPx * 2 + tablet.columnGapPx + 24, 800);
+});
+
+test('computeColumnLayoutSpec preserves fractional viewport stride without cumulative column drift', () => {
+  // 1080px display at 2.75x density => 392.72727 CSS px
+  const vw = 1080 / 2.75;
+  const spec = computeColumnLayoutSpec({
+    viewportWidthPx: vw,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    twoColumnOnWide: false,
+  });
+  const columnStride = spec.columnWidthPx + spec.columnGapPx;
+  assert.ok(Math.abs(columnStride - vw) < 0.002, `Expected stride ${columnStride} ~= ${vw}`);
+  // After 18 pages, cumulative drift must remain sub-pixel (< 0.05 CSS px)
+  assert.ok(Math.abs(17 * columnStride - 17 * vw) < 0.05);
+});
+
+test('computeColumnEndSpacerLeftPx aligns scrollWidth to full page multiples and preserves end on reflow', () => {
+  const vw = 392.727;
+  const left = computeColumnEndSpacerLeftPx(18, vw);
+  // Spacer is 1px wide positioned so left + 1 === 18 * vw
+  assert.ok(Math.abs(left + 1 - 18 * vw) < 0.002);
+  assert.equal(computeColumnEndSpacerLeftPx(1, 360), 359);
+
+  assert.equal(shouldPreserveEndOnReflow(true, false), true);
+  assert.equal(shouldPreserveEndOnReflow(true, true), false);
+  assert.equal(shouldPreserveEndOnReflow(false, false), false);
 });
 
 test('computeRestoredVerticalScrollY preserves anchor delta and scroll ratio without jumping to top', () => {

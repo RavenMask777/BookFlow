@@ -775,9 +775,13 @@ class PrototypeActivity : ComponentActivity() {
             fragment: String? = null,
             explicitTargetPage: Int? = null,
             playEnterAnim: Boolean = true,
-            forwardEnter: Boolean = !startAtLastPage
+            forwardEnter: Boolean = !startAtLastPage,
+            preserveTransitionHold: Boolean = false
         ) {
             val archive = activeArchive ?: return
+            if (!preserveTransitionHold) {
+                uiRefs.container?.transitionCoordinator?.cancel()
+            }
             val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
             currentChapterIdx = clamped
             detectedEpubCss = null
@@ -793,6 +797,29 @@ class PrototypeActivity : ComponentActivity() {
             pendingEnterAnimForward = if (playEnterAnim) forwardEnter else null
             uiRefs.owner?.loadChapter(clamped)
             syncActiveBookProgress(persistToDisk = true)
+        }
+
+        fun navigateChapterWithTransition(
+            idx: Int,
+            startAtLastPage: Boolean = false,
+            forwardEnter: Boolean = !startAtLastPage
+        ) {
+            val container = uiRefs.container
+            val useNativeHold = prefs.paginationMode != PaginationMode.VERTICAL_SCROLL &&
+                prefs.transitionMode != PageTransitionMode.INSTANT &&
+                container != null
+            val held = if (useNativeHold) {
+                container!!.beginChapterTransitionHold(prefs.transitionMode, forward = forwardEnter)
+            } else {
+                false
+            }
+            navigateChapter(
+                idx = idx,
+                startAtLastPage = startAtLastPage,
+                playEnterAnim = !held,
+                forwardEnter = forwardEnter,
+                preserveTransitionHold = held
+            )
         }
 
         fun turnPage(forward: Boolean) {
@@ -831,7 +858,7 @@ class PrototypeActivity : ComponentActivity() {
                     }
                     syncActiveBookProgress(persistToDisk = false)
                 } else if (currentChapterIdx + 1 < chapterCount) {
-                    navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                    navigateChapterWithTransition(currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
                 }
             } else {
                 if (currentPage > 0) {
@@ -849,7 +876,7 @@ class PrototypeActivity : ComponentActivity() {
                     }
                     syncActiveBookProgress(persistToDisk = false)
                 } else if (currentChapterIdx > 0) {
-                    navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                    navigateChapterWithTransition(currentChapterIdx - 1, startAtLastPage = true, forwardEnter = false)
                 }
             }
         }
@@ -928,6 +955,7 @@ class PrototypeActivity : ComponentActivity() {
             if (activeBook != null && activeBook?.id != record.id) {
                 flushActiveBookSession(persistToDisk = true, pauseClock = true)
             }
+            uiRefs.container?.transitionCoordinator?.cancel()
             uiRefs.benchJob?.cancel()
             isBenchmarkRunning = false
             autoScrollEnabled = false
@@ -1058,6 +1086,7 @@ class PrototypeActivity : ComponentActivity() {
             applyWindowBrightness(-1f)
             activeBook = null
             detectedEpubCss = null
+            uiRefs.container?.transitionCoordinator?.cancel()
             uiRefs.owner = null
             uiRefs.container = null
             activeWebViewOwner?.destroy()
@@ -2067,7 +2096,15 @@ class PrototypeActivity : ComponentActivity() {
 
                                             val enterDir = pendingEnterAnimForward
                                             pendingEnterAnimForward = null
-                                            if (enterDir != null && owner != null && (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL || prefs.transitionMode != PageTransitionMode.INSTANT)) {
+                                            if (container != null && container.hasPendingChapterTransition()) {
+                                                if (owner != null) {
+                                                    owner.whenNextVisualFrameReady {
+                                                        container.revealPendingChapterTransition()
+                                                    }
+                                                } else {
+                                                    container.revealPendingChapterTransition()
+                                                }
+                                            } else if (enterDir != null && owner != null && (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL || prefs.transitionMode != PageTransitionMode.INSTANT)) {
                                                 owner.triggerChapterReveal(enterDir, prefs.animationSpeedMs)
                                             }
 
@@ -2154,6 +2191,7 @@ class PrototypeActivity : ComponentActivity() {
                                             statusMessage = "Reader view crashed — recovering..."
                                             val container = uiRefs.container ?: return
                                             val owner = uiRefs.owner ?: return
+                                            container.transitionCoordinator.cancel()
                                             runCatching {
                                                 val recreated = owner.createWebView(container.context)
                                                 container.attachWebView(recreated)
@@ -2191,12 +2229,12 @@ class PrototypeActivity : ComponentActivity() {
                                                     NineZoneAction.PREV_PAGE -> turnPage(forward = false)
                                                     NineZoneAction.NEXT_CHAPTER -> {
                                                         if (currentChapterIdx + 1 < chapterCount) {
-                                                            navigateChapter(currentChapterIdx + 1, playEnterAnim = true, forwardEnter = true)
+                                                            navigateChapterWithTransition(currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
                                                         }
                                                     }
                                                     NineZoneAction.PREV_CHAPTER -> {
                                                         if (currentChapterIdx > 0) {
-                                                            navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                                                            navigateChapterWithTransition(currentChapterIdx - 1, startAtLastPage = true, forwardEnter = false)
                                                         }
                                                     }
                                                     NineZoneAction.TOGGLE_MENU -> chromeVisible = !chromeVisible
@@ -2223,12 +2261,12 @@ class PrototypeActivity : ComponentActivity() {
                                                     TapZoneChoice.TOGGLE_CHROME -> chromeVisible = !chromeVisible
                                                     TapZoneChoice.NEXT_CHAPTER -> {
                                                         if (currentChapterIdx + 1 < chapterCount) {
-                                                            navigateChapter(currentChapterIdx + 1, playEnterAnim = true, forwardEnter = true)
+                                                            navigateChapterWithTransition(currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
                                                         }
                                                     }
                                                     TapZoneChoice.PREV_CHAPTER -> {
                                                         if (currentChapterIdx > 0) {
-                                                            navigateChapter(currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
+                                                            navigateChapterWithTransition(currentChapterIdx - 1, startAtLastPage = true, forwardEnter = false)
                                                         }
                                                     }
                                                     TapZoneChoice.BOOKMARKS -> toggleBookmarkAtCurrentPosition()
@@ -2279,9 +2317,62 @@ class PrototypeActivity : ComponentActivity() {
                                                 return if (forward) currentPage + 1 < totalPages else currentPage > 0
                                             }
 
+                                            override fun canInteractiveTurn(forward: Boolean): Boolean {
+                                                if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) return false
+                                                return if (forward) {
+                                                    currentPage + 1 < totalPages || currentChapterIdx + 1 < chapterCount
+                                                } else {
+                                                    currentPage > 0 || currentChapterIdx > 0
+                                                }
+                                            }
+
+                                            override fun isCrossChapterTurn(forward: Boolean): Boolean {
+                                                if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) return false
+                                                return if (forward) {
+                                                    currentPage + 1 >= totalPages && currentChapterIdx + 1 < chapterCount
+                                                } else {
+                                                    currentPage <= 0 && currentChapterIdx > 0
+                                                }
+                                            }
+
                                             override fun commitPageForDrag(forward: Boolean) {
+                                                if (forward && currentPage + 1 >= totalPages && currentChapterIdx + 1 < chapterCount) {
+                                                    navigateChapter(
+                                                        idx = currentChapterIdx + 1,
+                                                        startAtLastPage = false,
+                                                        playEnterAnim = false,
+                                                        forwardEnter = true,
+                                                        preserveTransitionHold = true
+                                                    )
+                                                    return
+                                                }
+                                                if (!forward && currentPage <= 0 && currentChapterIdx > 0) {
+                                                    navigateChapter(
+                                                        idx = currentChapterIdx - 1,
+                                                        startAtLastPage = true,
+                                                        playEnterAnim = false,
+                                                        forwardEnter = false,
+                                                        preserveTransitionHold = true
+                                                    )
+                                                    return
+                                                }
                                                 val target = if (forward) (currentPage + 1) else (currentPage - 1)
                                                 val clamped = target.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                                                currentPage = clamped
+                                                when (prefs.paginationMode) {
+                                                    PaginationMode.PROTO_A_NATIVE_SCROLL ->
+                                                        uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
+                                                    PaginationMode.PROTO_A_JS_SCROLL,
+                                                    PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+                                                        owner.goToPageJs(clamped)
+                                                    PaginationMode.VERTICAL_SCROLL -> Unit
+                                                }
+                                                syncActiveBookProgress(persistToDisk = false)
+                                            }
+
+                                            override fun revertPageForDrag(forward: Boolean) {
+                                                val restored = if (forward) (currentPage - 1) else (currentPage + 1)
+                                                val clamped = restored.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
                                                 currentPage = clamped
                                                 when (prefs.paginationMode) {
                                                     PaginationMode.PROTO_A_NATIVE_SCROLL ->
@@ -2347,12 +2438,12 @@ class PrototypeActivity : ComponentActivity() {
                         onToggleBookmark = { toggleBookmarkAtCurrentPosition() },
                         onPrevChapter = {
                             if (currentChapterIdx > 0) {
-                                navigateChapter(currentChapterIdx - 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = false)
+                                navigateChapterWithTransition(currentChapterIdx - 1, startAtLastPage = false, forwardEnter = false)
                             }
                         },
                         onNextChapter = {
                             if (currentChapterIdx + 1 < chapterCount) {
-                                navigateChapter(currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
+                                navigateChapterWithTransition(currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
                             }
                         },
                         onJumpToChapter = { chIdx, frag ->
