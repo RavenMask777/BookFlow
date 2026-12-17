@@ -202,10 +202,13 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
     )
 )
 
+val DEFAULT_UI_THEME_PRESET: MaterialUiPreset =
+    MATERIAL_UI_PRESETS.first { it.id == "m3-violet-dark" }
+
 data class UiThemeConfig(
-    val presetId: String = MATERIAL_UI_PRESETS[0].id,
+    val presetId: String = DEFAULT_UI_THEME_PRESET.id,
     val style: UiStyleMode = UiStyleMode.MATERIAL_YOU,
-    val colors: UiColors = MATERIAL_UI_PRESETS[0].colors
+    val colors: UiColors = DEFAULT_UI_THEME_PRESET.colors
 ) {
     val isLight: Boolean get() = isLightHexColor(colors.background)
 
@@ -217,11 +220,11 @@ data class UiThemeConfig(
     companion object {
         fun fromJson(obj: JSONObject?): UiThemeConfig {
             if (obj == null) return UiThemeConfig()
-            val presetId = obj.optString("presetId", MATERIAL_UI_PRESETS[0].id)
+            val presetId = obj.optString("presetId", DEFAULT_UI_THEME_PRESET.id)
             val matched = MATERIAL_UI_PRESETS.firstOrNull { it.id == presetId }
-                ?: MATERIAL_UI_PRESETS[0]
+                ?: DEFAULT_UI_THEME_PRESET
             val style = UiStyleMode.fromWire(obj.optString("style", ""))
-            val baseColors = if (presetId == "custom") MATERIAL_UI_PRESETS[0].colors else matched.colors
+            val baseColors = if (presetId == "custom") DEFAULT_UI_THEME_PRESET.colors else matched.colors
             return UiThemeConfig(
                 presetId = presetId,
                 style = style,
@@ -708,7 +711,7 @@ data class AppReaderPrefs(
     val customThemes: List<CustomThemePreset> = emptyList(),
     val backgroundTexture: BackgroundTexturePreset = BackgroundTexturePreset.NONE,
     val customTextureImagePath: String? = null,
-    val backgroundTextureOpacity: Float = 0.25f,
+    val backgroundTextureOpacity: Float = 0.40f,
     val backgroundTextureBlurDp: Int = 0,
     val applyBgToLibrary: Boolean = false,
     val invertImageInDarkMode: Boolean = false,
@@ -874,7 +877,7 @@ data class AppReaderPrefs(
         return ReaderSettings(
             paginationMode = paginationMode,
             transitionMode = transitionMode,
-            animationSpeedMs = animationSpeedMs.coerceIn(120, 650),
+            animationSpeedMs = animationSpeedMs.coerceIn(150, 1200),
             themeMode = preset.engineFallback,
             fontId = fontId,
             fontSizePx = fontSizePx.coerceIn(10, 36),
@@ -1135,7 +1138,7 @@ data class AppReaderPrefs(
             return AppReaderPrefs(
                 paginationMode = mode,
                 transitionMode = transition,
-                animationSpeedMs = obj.optInt("animationSpeedMs", 320).coerceIn(120, 650),
+                animationSpeedMs = obj.optInt("animationSpeedMs", 320).coerceIn(150, 1200),
                 themePresetId = obj.optString("themePresetId", "starry-night"),
                 customBgHex = rawBg?.let { normalizeHex(it, "#07080B") },
                 customTextHex = rawText?.let { normalizeHex(it, "#D6DAE2") },
@@ -1144,7 +1147,7 @@ data class AppReaderPrefs(
                 customThemes = customThemes,
                 backgroundTexture = BackgroundTexturePreset.fromWire(obj.optString("backgroundTexture", "none")),
                 customTextureImagePath = rawTexImg,
-                backgroundTextureOpacity = obj.optDouble("backgroundTextureOpacity", 0.25).toFloat().coerceIn(0.05f, 0.85f),
+                backgroundTextureOpacity = obj.optDouble("backgroundTextureOpacity", 0.40).toFloat().coerceIn(0.05f, 0.85f),
                 backgroundTextureBlurDp = obj.optInt("backgroundTextureBlurDp", 0).coerceIn(0, 20),
                 applyBgToLibrary = obj.optBoolean("applyBgToLibrary", false),
                 invertImageInDarkMode = obj.optBoolean("invertImageInDarkMode", false),
@@ -1789,5 +1792,16 @@ fun hexToHsv(hex: String): Triple<Float, Float, Float> {
     val normHue = if (hue < 0f) hue + 360f else hue
     val sat = if (maxC == 0f) 0f else delta / maxC
     return Triple(normHue, sat, maxC)
+}
+
+fun formatSearchSummaryLabel(query: String, matches: List<InBookSearchMatch>): String {
+    val cleanQuery = query.trim()
+    if (cleanQuery.isEmpty()) return ""
+    val totalHits = matches.sumOf { it.matchCount.coerceAtLeast(1) }
+    if (totalHits <= 0 || matches.isEmpty()) {
+        return "No \"$cleanQuery\" found in this book"
+    }
+    val chWord = if (matches.size == 1) "chapter" else "chapters"
+    return "$totalHits \"$cleanQuery\" found across ${matches.size} $chWord"
 }
 

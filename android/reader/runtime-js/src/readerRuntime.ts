@@ -1740,7 +1740,7 @@ declare global {
         }
         case 'chapterEnter': {
           const wrapper = ensureContentWrapper();
-          const dur = Math.max(120, Math.min(650, Number(data.payload?.durationMs ?? 240)));
+          const dur = Math.max(150, Math.min(1200, Number(data.payload?.durationMs ?? 320)));
           const anim = buildChapterEnterAnimationName(currentMode, data.payload?.forward !== false);
           wrapper.style.animation = 'none';
           void wrapper.offsetWidth;

@@ -1,8 +1,5 @@
 package app.bookflow.reader.controller
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,12 +8,42 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.view.Choreographer
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import app.bookflow.core.model.PageTransitionMode
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+internal fun clampAnimationSpeedMs(durationMs: Long): Long = durationMs.coerceIn(150L, 1200L)
+
+internal fun computeTransitionEasedFraction(
+    elapsedMs: Long,
+    durationMs: Long,
+    smoothInOut: Boolean
+): Float {
+    val safeDur = durationMs.coerceAtLeast(1L).toFloat()
+    val t = (elapsedMs.toFloat() / safeDur).coerceIn(0f, 1f)
+    return if (smoothInOut) {
+        if (t < 0.5f) {
+            4f * t * t * t
+        } else {
+            val inv = -2f * t + 2f
+            1f - (inv * inv * inv) * 0.5f
+        }
+    } else {
+        val inv = 1f - t
+        1f - inv * inv
+    }
+}
+
+internal fun computeDragFinishDurationMs(
+    remainingFraction: Float,
+    animationSpeedMs: Long
+): Long {
+    val base = clampAnimationSpeedMs(animationSpeedMs)
+    val scaled = (remainingFraction.coerceIn(0f, 1f) * base).toLong()
+    return scaled.coerceIn(120L, base)
+}
 
 /**
  * Custom hardware-accelerated Canvas View rendering realistic Apple Page Curl (tapered cylinder +
@@ -84,7 +111,10 @@ class TransitionOverlayView(context: Context) : View(context) {
         progress = turnProgress.coerceIn(0f, 1f)
         fingerYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
         paperBgColor = paperColor
-        visibility = VISIBLE
+        if (visibility != VISIBLE) {
+            visibility = VISIBLE
+            bringToFront()
+        }
         invalidate()
     }
 
@@ -302,11 +332,14 @@ class TransitionOverlayView(context: Context) : View(context) {
 /**
  * Coordinates native Kotlin page-turn transitions (both tap/key turns and interactive finger drag)
  * using an outgoing hardware-accelerated bitmap snapshot rendered via TransitionOverlayView.
+ *
+ * Uses Choreographer frame timestamps anchored on the FIRST rendered frame after commitNewPage(),
+ * so WebView capture/commit latency never eats into the configured duration and system animator
+ * duration scaling cannot collapse transitions to instant jumps.
  */
 class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) {
     private var reusableBitmap: Bitmap? = null
-    private var activeAnimator: ValueAnimator? = null
-    private val interpolator = DecelerateInterpolator(1.5f)
+    private var activeFrameCallback: Choreographer.FrameCallback? = null
 
     // Interactive drag session state
     private var dragActive = false
@@ -334,7 +367,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         cancel()
         val w = contentView.width
         val h = contentView.height
-        val safeDuration = durationMs.coerceIn(120L, 650L)
+        val safeDuration = clampAnimationSpeedMs(durationMs)
         if (mode == PageTransitionMode.INSTANT || w <= 0 || h <= 0) {
             commitNewPage()
             onTransitionComplete()
@@ -359,6 +392,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             durationMs = safeDuration,
             touchYRatio = yRatio,
             paperBgColor = paperBgColor,
+            smoothInOut = true,
             onEnd = {
                 overlayView.clear()
                 onTransitionComplete()
@@ -432,7 +466,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
 
         val commit = PageCurlMath.shouldCommitPageTurn(p, velocityPxPerMs, forward)
         val remaining = if (commit) (1f - p) else p
-        val dur = ((remaining * animationSpeedMs.coerceIn(120L, 650L)).toLong()).coerceIn(90L, 360L)
+        val dur = computeDragFinishDurationMs(remaining, animationSpeedMs)
 
         if (bmp == null) {
             if (!commit) revert?.invoke() else complete?.invoke()
@@ -449,6 +483,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             durationMs = dur,
             touchYRatio = yRatio,
             paperBgColor = paper,
+            smoothInOut = false,
             onEnd = {
                 overlayView.clear()
                 if (commit) complete?.invoke() else revert?.invoke()
@@ -465,28 +500,41 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         durationMs: Long,
         touchYRatio: Float,
         paperBgColor: Int,
+        smoothInOut: Boolean,
         onEnd: () -> Unit
     ) {
-        val anim = ValueAnimator.ofFloat(fromProgress, toProgress).apply {
-            duration = durationMs
-            interpolator = this@PageTransitionCoordinator.interpolator
-            addUpdateListener { va ->
-                val cur = va.animatedValue as Float
-                overlayView.updateFrame(bmp, mode, forward, cur, touchYRatio, paperBgColor)
+        val choreographer = Choreographer.getInstance()
+        activeFrameCallback?.let { choreographer.removeFrameCallback(it) }
+        activeFrameCallback = null
+
+        // Draw initial frame immediately so the outgoing sheet covers the new page before next vsync
+        overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor)
+
+        var startNanos = -1L
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (activeFrameCallback !== this) return
+                if (startNanos < 0L) {
+                    startNanos = frameTimeNanos
+                    overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor)
+                    choreographer.postFrameCallback(this)
+                    return
+                }
+                val elapsedMs = ((frameTimeNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
+                if (elapsedMs >= durationMs) {
+                    activeFrameCallback = null
+                    overlayView.updateFrame(bmp, mode, forward, toProgress, touchYRatio, paperBgColor)
+                    onEnd()
+                } else {
+                    val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
+                    val cur = fromProgress + (toProgress - fromProgress) * eased
+                    overlayView.updateFrame(bmp, mode, forward, cur, touchYRatio, paperBgColor)
+                    choreographer.postFrameCallback(this)
+                }
             }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
-                    overlayView.clear()
-                }
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) onEnd()
-                }
-            })
         }
-        activeAnimator = anim
-        anim.start()
+        activeFrameCallback = callback
+        choreographer.postFrameCallback(callback)
     }
 
     private fun captureBitmap(contentView: View, w: Int, h: Int): Bitmap? =
@@ -510,8 +558,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     }
 
     fun cancel() {
-        activeAnimator?.cancel()
-        activeAnimator = null
+        activeFrameCallback?.let {
+            Choreographer.getInstance().removeFrameCallback(it)
+        }
+        activeFrameCallback = null
         if (dragActive) {
             dragActive = false
             dragRevertAction?.invoke()

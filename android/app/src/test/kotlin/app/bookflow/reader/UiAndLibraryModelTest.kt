@@ -11,6 +11,7 @@ import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
+import app.bookflow.reader.data.InBookSearchMatch
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.MATERIAL_UI_PRESETS
@@ -27,6 +28,7 @@ import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
 import app.bookflow.reader.data.computeOverallPercentExact
 import app.bookflow.reader.data.formatDurationShort
+import app.bookflow.reader.data.formatSearchSummaryLabel
 import app.bookflow.reader.data.hexToHsv
 import app.bookflow.reader.data.hsvToHex
 import app.bookflow.reader.data.inferFontMimeType
@@ -351,12 +353,20 @@ class UiAndLibraryModelTest {
         assertEquals(PaginationMode.VERTICAL_SCROLL, defaults.paginationMode)
         assertEquals(PageTransitionMode.CURL, defaults.transitionMode)
         assertEquals(320, defaults.animationSpeedMs)
+        assertEquals(0.40f, defaults.backgroundTextureOpacity, 0.001f)
+        assertEquals("m3-violet-dark", defaults.uiTheme.presetId)
+        assertEquals(-1f, defaults.brightnessFraction, 0.001f)
         assertEquals("epub-default", defaults.fontId)
         assertEquals(18, defaults.fontSizePx)
         assertTrue(defaults.textShadow)
         assertTrue(defaults.fontSmoothing)
         assertTrue(defaults.followEpubCss)
         assertEquals(2, defaults.prefsStyleEpoch)
+
+        // Expanded transition animation duration (150..1200ms) persists cleanly
+        val slowPrefs = AppReaderPrefs.fromJson(AppReaderPrefs(animationSpeedMs = 1100).toJson())
+        assertEquals(1100, slowPrefs.animationSpeedMs)
+        assertEquals(1100, slowPrefs.toEngineSettings().animationSpeedMs)
 
         // Legacy and wire transition parsing
         assertEquals(PageTransitionMode.CURL, PageTransitionMode.fromRaw("curl"))
@@ -735,5 +745,28 @@ class UiAndLibraryModelTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun searchSummaryAndBenchmarkTransitionReportingBehaveAccurately() {
+        val matches = listOf(
+            InBookSearchMatch(0, "Chapter 1", null, "...shadow...", 3),
+            InBookSearchMatch(2, "Chapter 3", null, "...shadow...", 5)
+        )
+        assertEquals("8 \"shadow\" found across 2 chapters", formatSearchSummaryLabel("shadow", matches))
+        assertEquals("1 \"rune\" found across 1 chapter", formatSearchSummaryLabel("rune", listOf(matches.first().copy(matchCount = 1))))
+        assertEquals("No \"missing\" found in this book", formatSearchSummaryLabel("missing", emptyList()))
+
+        val verticalSettings = AppReaderPrefs(
+            paginationMode = PaginationMode.VERTICAL_SCROLL,
+            transitionMode = PageTransitionMode.CURL
+        ).toEngineSettings()
+        assertEquals("VERTICAL_SCROLL", resolveEffectiveBenchmarkTransitionMode(verticalSettings))
+
+        val slideSettings = AppReaderPrefs(
+            paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+            transitionMode = PageTransitionMode.SLIDE
+        ).toEngineSettings()
+        assertEquals("SLIDE", resolveEffectiveBenchmarkTransitionMode(slideSettings))
     }
 }

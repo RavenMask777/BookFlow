@@ -400,7 +400,7 @@ object ReaderStyleEngine {
         val payload = JSONObject()
         payload.put("styleVersion", styleVersion)
         payload.put("mode", settings.paginationMode.wireName)
-        payload.put("animationSpeedMs", settings.animationSpeedMs.coerceIn(120, 650))
+        payload.put("animationSpeedMs", settings.animationSpeedMs.coerceIn(150, 1200))
         payload.put("isEpubDefault", isEpubDefault)
         payload.put("usePublisherStyles", settings.usePublisherStyles)
         payload.put("preservePublisherTypography", settings.preservePublisherTypography)

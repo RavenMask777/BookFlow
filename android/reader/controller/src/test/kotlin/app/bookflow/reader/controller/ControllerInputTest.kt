@@ -269,4 +269,20 @@ class ControllerInputTest {
         assertEquals(true, modes.contains(app.bookflow.core.model.PageTransitionMode.COVER))
         assertEquals(false, app.bookflow.core.model.PageTransitionMode.SLIDE == app.bookflow.core.model.PageTransitionMode.COVER)
     }
+
+    @Test
+    fun transitionTimingRespectsFullDurationRangeAndSmoothEasing() {
+        assertEquals(150L, clampAnimationSpeedMs(60L))
+        assertEquals(950L, clampAnimationSpeedMs(950L))
+        assertEquals(1200L, clampAnimationSpeedMs(2500L))
+
+        // Cubic ease-in-out starts at 0, reaches exact 0.5 midpoint, and ends at 1.0
+        assertEquals(0f, computeTransitionEasedFraction(0L, 1000L, smoothInOut = true), 0.001f)
+        assertEquals(0.5f, computeTransitionEasedFraction(500L, 1000L, smoothInOut = true), 0.001f)
+        assertEquals(1f, computeTransitionEasedFraction(1000L, 1000L, smoothInOut = true), 0.001f)
+
+        // Drag finish scales proportionally with configured animationSpeedMs up to 1200ms
+        assertEquals(900L, computeDragFinishDurationMs(0.75f, 1200L))
+        assertEquals(120L, computeDragFinishDurationMs(0.05f, 320L))
+    }
 }

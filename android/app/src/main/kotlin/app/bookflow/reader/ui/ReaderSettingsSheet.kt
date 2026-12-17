@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -80,6 +81,7 @@ import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.data.snapScale5Pct
 import app.bookflow.reader.data.snapStep
 import app.bookflow.reader.data.swapTapZonesLeftRightGrid
+import app.bookflow.reader.readSystemBrightnessFraction
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -425,13 +427,13 @@ private fun VisualSettingsTab(
                     }
                 }
                 StepperSliderRow(
-                    label = "Animation Speed",
+                    label = "Animation Duration",
                     valueText = "${prefs.animationSpeedMs} ms",
                     value = prefs.animationSpeedMs.toFloat(),
-                    valueRange = 120f..650f,
-                    onStepMinus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs - 20).coerceIn(120, 650)), true, 0L) },
-                    onStepPlus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs + 20).coerceIn(120, 650)), true, 0L) },
-                    onSliderChange = { onUpdatePrefs(prefs.copy(animationSpeedMs = it.roundToInt().coerceIn(120, 650)), true, 0L) },
+                    valueRange = 150f..1200f,
+                    onStepMinus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs - 50).coerceIn(150, 1200)), true, 0L) },
+                    onStepPlus = { onUpdatePrefs(prefs.copy(animationSpeedMs = (prefs.animationSpeedMs + 50).coerceIn(150, 1200)), true, 0L) },
+                    onSliderChange = { onUpdatePrefs(prefs.copy(animationSpeedMs = it.roundToInt().coerceIn(150, 1200)), true, 0L) },
                     palette = palette
                 )
             }
@@ -1330,6 +1332,7 @@ private fun ThemeSettingsTab(
                     customLinkHex = null,
                     customFooterHex = null,
                     backgroundTexture = BackgroundTexturePreset.NONE,
+                    backgroundTextureOpacity = 0.40f,
                     overridePublisherColors = true,
                     invertImageInDarkMode = false,
                     transparentImageBackground = false
@@ -1878,10 +1881,51 @@ private fun FocusSettingsTab(
         }
     }
 
-    // 3. Reading Ruler & Eye Care
-    SectionLabelText("Reading Ruler & Eye Care", palette)
+    // 3. Brightness, Reading Ruler & Eye Care
+    val context = LocalContext.current
+    val isAutoBrightness = prefs.brightnessFraction < 0f
+    val sliderBrightness = remember(prefs.brightnessFraction, isAutoBrightness) {
+        if (isAutoBrightness) readSystemBrightnessFraction(context)
+        else prefs.brightnessFraction.coerceIn(0.02f, 1.0f)
+    }
+
+    SectionLabelText("Brightness, Ruler & Eye Care", palette)
     OpaqueSectionCard(palette = palette) {
         Column {
+            SwitchSettingRow(
+                title = "Auto Brightness",
+                subtitle = if (isAutoBrightness) {
+                    "Following Android system & notification panel brightness"
+                } else {
+                    "Manual brightness active — enable to obey system auto-brightness"
+                },
+                checked = isAutoBrightness,
+                onCheckedChange = { useAuto ->
+                    val nextFraction = if (useAuto) -1f else readSystemBrightnessFraction(context)
+                    onUpdatePrefs(prefs.copy(brightnessFraction = nextFraction), true, 0L)
+                },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            StepperSliderRow(
+                label = "Screen Brightness",
+                valueText = if (isAutoBrightness) "Auto" else "${(sliderBrightness * 100f).roundToInt()}%",
+                value = sliderBrightness,
+                valueRange = 0.02f..1.0f,
+                onStepMinus = {
+                    val base = if (isAutoBrightness) readSystemBrightnessFraction(context) else prefs.brightnessFraction
+                    onUpdatePrefs(prefs.copy(brightnessFraction = (base - 0.05f).coerceIn(0.02f, 1.0f)), true, 0L)
+                },
+                onStepPlus = {
+                    val base = if (isAutoBrightness) readSystemBrightnessFraction(context) else prefs.brightnessFraction
+                    onUpdatePrefs(prefs.copy(brightnessFraction = (base + 0.05f).coerceIn(0.02f, 1.0f)), true, 0L)
+                },
+                onSliderChange = {
+                    onUpdatePrefs(prefs.copy(brightnessFraction = it.coerceIn(0.02f, 1.0f)), true, 0L)
+                },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Reading Ruler Overlay",
                 subtitle = "Draggable reading band or underline focus guide",
@@ -1983,6 +2027,7 @@ private fun FocusSettingsTab(
                 prefs.copy(
                     bionicReading = false,
                     highlightFirstWord = false,
+                    brightnessFraction = -1f,
                     readingRuler = false,
                     bluelightFilter = 0,
                     screenDimmer = 0,
@@ -2044,6 +2089,31 @@ private fun FocusSettingsTab(
                             }
                         }
                     }
+                    Text(
+                        text = if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) {
+                            "Page Transition Mode (Vertical Scroll reports VERTICAL_SCROLL)"
+                        } else {
+                            "Page Transition Mode (${prefs.animationSpeedMs} ms)"
+                        },
+                        color = palette.textMuted,
+                        fontSize = 10.5.sp
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        PageTransitionMode.entries.forEach { tr ->
+                            val selected = prefs.transitionMode == tr
+                            Surface(
+                                onClick = { onUpdatePrefs(prefs.copy(transitionMode = tr), true, 0L) },
+                                color = if (selected) palette.primarySoft else palette.surfaceInput,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                            ) {
+                                Text(tr.label, color = if (selected) palette.primary else palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                            }
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = onRunBenchmark,
@@ -2102,6 +2172,36 @@ private fun ControlSettingsTab(
                 onCheckedChange = { onUpdatePrefs(prefs.copy(leftEdgeBrightness = it), true, 0L) },
                 palette = palette
             )
+            if (prefs.brightnessFraction >= 0f) {
+                HorizontalDivider(color = palette.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Manual Brightness: ${(prefs.brightnessFraction * 100f).roundToInt()}%",
+                        color = palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                    Surface(
+                        onClick = { onUpdatePrefs(prefs.copy(brightnessFraction = -1f), true, 0L) },
+                        color = palette.primarySoft,
+                        shape = RoundedCornerShape(palette.pillRadius),
+                        border = BorderStroke(1.dp, palette.primaryBorder)
+                    ) {
+                        Text(
+                            text = "Use Auto",
+                            color = palette.primary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Right Edge Font Size Swipe",

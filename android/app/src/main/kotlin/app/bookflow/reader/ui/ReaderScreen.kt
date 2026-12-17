@@ -82,6 +82,7 @@ import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
 import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercentExact
+import app.bookflow.reader.data.formatSearchSummaryLabel
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.delay
@@ -116,6 +117,7 @@ fun ReaderScreen(
     selectedText: String,
     selectionBounds: SelectionBounds?,
     searchMatches: List<InBookSearchMatch>,
+    lastSearchedQuery: String = "",
     isSearching: Boolean,
     metricsSnap: FrameLatencySnapshot,
     isBenchmarkRunning: Boolean,
@@ -760,6 +762,16 @@ fun ReaderScreen(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
+                            }
+
+                            if (lastSearchedQuery.isNotBlank() && !isSearching) {
+                                Text(
+                                    text = formatSearchSummaryLabel(lastSearchedQuery, searchMatches),
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                )
                             }
 
                             if (searchMatches.isNotEmpty()) {

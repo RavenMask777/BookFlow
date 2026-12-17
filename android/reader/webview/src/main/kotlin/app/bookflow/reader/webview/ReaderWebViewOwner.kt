@@ -278,7 +278,7 @@ class ReaderWebViewOwner(
             "chapterEnter",
             JSONObject()
                 .put("forward", forward)
-                .put("durationMs", durationMs.coerceIn(120, 650))
+                .put("durationMs", durationMs.coerceIn(150, 1200))
         )
     }
 

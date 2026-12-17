@@ -5,12 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.FrameMetrics
 import android.view.Window
 import android.view.WindowManager
@@ -165,13 +168,43 @@ class PrototypeActivity : ComponentActivity() {
 
     private var lastBarVisibility = SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false)
     private var lastLightStatusIcons = false
+    private var currentBrightnessPref: Float = -1f
+    private var lastObservedSystemAutoBrightness: Boolean = false
+    private var brightnessObserver: ContentObserver? = null
     private var onActivityPauseFlush: (() -> Unit)? = null
     private var onActivityResumeClock: (() -> Unit)? = null
+    private var onSystemAutoBrightnessEnabled: (() -> Unit)? = null
+
+    private fun applyWindowBrightness(fraction: Float) {
+        currentBrightnessPref = fraction
+        val lp = window.attributes
+        val target = if (fraction < 0f) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            fraction.coerceIn(0.02f, 1.0f)
+        }
+        if (lp.screenBrightness != target || fraction < 0f) {
+            lp.screenBrightness = target
+            window.attributes = lp
+        }
+    }
+
+    private fun syncWithSystemBrightnessState() {
+        val nowAuto = isSystemAutoBrightnessEnabled(this)
+        val switchedToAuto = !lastObservedSystemAutoBrightness && nowAuto
+        lastObservedSystemAutoBrightness = nowAuto
+        if (switchedToAuto) {
+            onSystemAutoBrightnessEnabled?.invoke()
+        } else {
+            applyWindowBrightness(currentBrightnessPref)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureEdgeToEdgeWindow()
         repository = LibraryRepository(filesDir)
+        lastObservedSystemAutoBrightness = isSystemAutoBrightnessEnabled(this)
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -183,6 +216,25 @@ class PrototypeActivity : ComponentActivity() {
 
         startFrameMetricsCollector()
 
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                syncWithSystemBrightnessState()
+            }
+        }
+        brightnessObserver = observer
+        runCatching {
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
+                false,
+                observer
+            )
+            contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                observer
+            )
+        }
+
         setContent {
             BookFlowAppRoot()
         }
@@ -193,6 +245,7 @@ class PrototypeActivity : ComponentActivity() {
         if (hasFocus) {
             configureEdgeToEdgeWindow()
             applySystemBars(lastBarVisibility, lastLightStatusIcons)
+            syncWithSystemBrightnessState()
         }
     }
 
@@ -283,6 +336,7 @@ class PrototypeActivity : ComponentActivity() {
         super.onResume()
         perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
         applySystemBars(lastBarVisibility, lastLightStatusIcons)
+        syncWithSystemBrightnessState()
         onActivityResumeClock?.invoke()
     }
 
@@ -302,6 +356,10 @@ class PrototypeActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        brightnessObserver?.let {
+            runCatching { contentResolver.unregisterContentObserver(it) }
+        }
+        brightnessObserver = null
         frameListener?.let {
             runCatching { window.removeOnFrameMetricsAvailableListener(it) }
         }
@@ -401,6 +459,7 @@ class PrototypeActivity : ComponentActivity() {
         var batteryPercent by remember { mutableIntStateOf(100) }
 
         var searchMatches by remember { mutableStateOf<List<InBookSearchMatch>>(emptyList()) }
+        var lastSearchedQuery by remember { mutableStateOf("") }
         var isSearching by remember { mutableStateOf(false) }
 
         var metricsSnap by remember { mutableStateOf(perfRecorder.snapshot()) }
@@ -547,10 +606,19 @@ class PrototypeActivity : ComponentActivity() {
             )
         }
 
-        fun applyWindowBrightness(fraction: Float) {
-            val lp = window.attributes
-            lp.screenBrightness = if (fraction < 0f) -1f else fraction.coerceIn(0.02f, 1.0f)
-            window.attributes = lp
+        LaunchedEffect(prefs.brightnessFraction, activeBook?.id, isHydratingInitialState) {
+            if (isHydratingInitialState) return@LaunchedEffect
+            val target = if (activeBook != null) prefs.brightnessFraction else -1f
+            applyWindowBrightness(target)
+        }
+
+        LaunchedEffect(prefs.brightnessFraction, isHydratingInitialState) {
+            if (isHydratingInitialState) return@LaunchedEffect
+            delay(350L)
+            val snapshot = prefs
+            withContext(dispatchers.io) {
+                repository.savePrefs(snapshot)
+            }
         }
 
         fun persistPrefs(next: AppReaderPrefs) {
@@ -878,6 +946,7 @@ class PrototypeActivity : ComponentActivity() {
                     uiRefs.pendingAnchorRestoreOnLayout = false
                     pullState = PullStateUpdate()
                     searchMatches = emptyList()
+                    lastSearchedQuery = ""
 
                     val nextBooks = (listOf(updatedRecord) + books.filterNot { it.id == updatedRecord.id })
                     books = nextBooks
@@ -951,6 +1020,7 @@ class PrototypeActivity : ComponentActivity() {
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
             searchMatches = emptyList()
+            lastSearchedQuery = ""
             applyWindowBrightness(-1f)
             activeBook = null
             detectedEpubCss = null
@@ -1422,6 +1492,7 @@ class PrototypeActivity : ComponentActivity() {
                     found
                 }
                 searchMatches = matches
+                lastSearchedQuery = query.trim()
                 isSearching = false
             }
         }
@@ -1574,9 +1645,18 @@ class PrototypeActivity : ComponentActivity() {
                     uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
                 }
             }
+            onSystemAutoBrightnessEnabled = {
+                if (prefs.brightnessFraction >= 0f) {
+                    val next = prefs.copy(brightnessFraction = -1f)
+                    prefs = next
+                    scope.launch(dispatchers.io) { repository.savePrefs(next) }
+                }
+                applyWindowBrightness(-1f)
+            }
             onDispose {
                 onActivityPauseFlush = null
                 onActivityResumeClock = null
+                onSystemAutoBrightnessEnabled = null
                 uiRefs.benchJob?.cancel()
                 uiRefs.openBookJob?.cancel()
                 uiRefs.styleDebounceJob?.cancel()
@@ -1724,6 +1804,7 @@ class PrototypeActivity : ComponentActivity() {
                         selectedText = selectedText,
                         selectionBounds = selectionBounds,
                         searchMatches = searchMatches,
+                        lastSearchedQuery = lastSearchedQuery,
                         isSearching = isSearching,
                         metricsSnap = metricsSnap,
                         isBenchmarkRunning = isBenchmarkRunning,
@@ -2056,7 +2137,12 @@ class PrototypeActivity : ComponentActivity() {
                                             override fun currentTransitionMode(): PageTransitionMode = prefs.transitionMode
                                             override fun currentAnimationSpeedMs(): Int = prefs.animationSpeedMs
                                             override fun currentReaderBgColorInt(): Int = parseHexColorInt(prefs.effectiveBgHex())
-                                            override fun currentBrightness(): Float = prefs.brightnessFraction
+                                            override fun currentBrightness(): Float =
+                                                if (prefs.brightnessFraction < 0f) {
+                                                    readSystemBrightnessFraction(this@PrototypeActivity)
+                                                } else {
+                                                    prefs.brightnessFraction
+                                                }
                                             override fun currentFontSizePx(): Int = prefs.fontSizePx
                                             override fun isLeftEdgeBrightnessEnabled(): Boolean = prefs.leftEdgeBrightness
                                             override fun isRightEdgeFontSizeEnabled(): Boolean = prefs.rightEdgeFontSize
@@ -2110,7 +2196,10 @@ class PrototypeActivity : ComponentActivity() {
                             navigateChapter(chIdx, startAtLastPage = false, fragment = frag)
                         },
                         onRunSearch = { q -> runInBookSearch(q) },
-                        onClearSearch = { searchMatches = emptyList() },
+                        onClearSearch = {
+                            searchMatches = emptyList()
+                            lastSearchedQuery = ""
+                        },
                         onOpenBookInfo = {
                             flushActiveBookSession(persistToDisk = false)
                             infoModalBook = bookOpen
@@ -2263,11 +2352,22 @@ class PrototypeActivity : ComponentActivity() {
                             uiRefs.benchJob = scope.launch {
                                 try {
                                     perfRecorder.reset()
+                                    val isPaged = prefs.paginationMode != PaginationMode.VERTICAL_SCROLL
+                                    val stepDelayMs = if (!isPaged || prefs.transitionMode == PageTransitionMode.INSTANT) {
+                                        220L
+                                    } else {
+                                        (prefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 60L)
+                                    }
                                     val steps = minOf(25, (totalPages - 1).coerceAtLeast(10))
                                     for (step in 0 until steps) {
                                         perfRecorder.markTouchDown()
-                                        turnPage(forward = currentPage + 1 < totalPages && (step % 2 == 0 || currentPage == 0))
-                                        delay(220L)
+                                        val forward = if (!isPaged) {
+                                            step % 2 == 0
+                                        } else {
+                                            currentPage + 1 < totalPages && (step % 2 == 0 || currentPage == 0)
+                                        }
+                                        turnPage(forward = forward)
+                                        delay(stepDelayMs)
                                     }
                                     uiRefs.lastSeenPerfRevision = perfRecorder.revision
                                     metricsSnap = perfRecorder.snapshot()

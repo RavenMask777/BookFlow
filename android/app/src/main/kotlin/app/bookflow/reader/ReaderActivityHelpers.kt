@@ -11,10 +11,12 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import app.bookflow.core.common.FrameLatencySnapshot
+import app.bookflow.core.model.PaginationMode
 import app.bookflow.core.model.ReaderSettings
 import app.bookflow.reader.data.parseHexColorInt
 import org.json.JSONObject
@@ -29,6 +31,40 @@ internal fun readDeviceBatteryPercent(context: Context): Int =
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: 100
     }.getOrDefault(100)
+
+internal fun isSystemAutoBrightnessEnabled(context: Context): Boolean =
+    runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+        ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+    }.getOrDefault(false)
+
+internal fun readSystemBrightnessFraction(context: Context): Float =
+    runCatching {
+        val raw = Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS,
+            128
+        )
+        val resId = context.resources.getIdentifier(
+            "config_screenBrightnessSettingMaximum",
+            "integer",
+            "android"
+        )
+        val configMax = if (resId != 0) {
+            runCatching { context.resources.getInteger(resId) }.getOrDefault(255)
+        } else {
+            255
+        }
+        val effectiveMax = when {
+            configMax > 0 && raw <= configMax -> configMax.toFloat()
+            raw > 255 -> 4095f
+            else -> 255f
+        }.coerceAtLeast(1f)
+        (raw.toFloat() / effectiveMax).coerceIn(0.02f, 1.0f)
+    }.getOrDefault(0.5f)
 
 internal fun queryUriDisplayName(context: Context, uri: Uri, fallback: String): String {
     runCatching {
@@ -144,6 +180,13 @@ internal fun renderQuoteCardPngBytes(
     }
 }
 
+internal fun resolveEffectiveBenchmarkTransitionMode(settings: ReaderSettings): String =
+    if (settings.paginationMode == PaginationMode.VERTICAL_SCROLL) {
+        "VERTICAL_SCROLL"
+    } else {
+        settings.transitionMode.name
+    }
+
 internal fun buildBenchmarkReportJson(
     snap: FrameLatencySnapshot,
     turnPercentiles: Triple<Double, Double, Double>,
@@ -157,7 +200,8 @@ internal fun buildBenchmarkReportJson(
     obj.put("webView", webViewVersion)
     obj.put("refreshRateHz", snap.activeRefreshRateHz)
     obj.put("paginationMode", settings.paginationMode.wireName)
-    obj.put("transitionMode", settings.transitionMode.name)
+    obj.put("transitionMode", resolveEffectiveBenchmarkTransitionMode(settings))
+    obj.put("animationSpeedMs", settings.animationSpeedMs)
     obj.put("fontId", settings.fontId)
     obj.put("fontSizePx", settings.fontSizePx)
     obj.put("book", bookTitle)

@@ -553,7 +553,7 @@ object LegacyDataMapper {
         )
 
         if (legacy.has("animationSpeedMs")) {
-            out.put("animationSpeedMs", legacy.optInt("animationSpeedMs", 320).coerceIn(120, 650))
+            out.put("animationSpeedMs", legacy.optInt("animationSpeedMs", 320).coerceIn(150, 1200))
         }
 
         val themeId = legacy.optString("themeId", "starry-night").ifBlank { "starry-night" }
@@ -711,7 +711,7 @@ object LegacyDataMapper {
         // Map uiTheme
         legacy.optJSONObject("uiTheme")?.let { ui ->
             val mappedUi = JSONObject()
-                .put("presetId", ui.optString("presetId", "m3-ocean-dark"))
+                .put("presetId", ui.optString("presetId", "m3-violet-dark"))
                 .put("style", ui.optString("style", "material-you"))
             ui.optJSONObject("colors")?.let { mappedUi.put("colors", it) }
             out.put("uiTheme", mappedUi)
