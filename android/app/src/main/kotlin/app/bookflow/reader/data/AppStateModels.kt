@@ -1791,17 +1791,19 @@ private fun readU32BE(bytes: ByteArray, offset: Int): Long {
 
 fun inspectCustomFontFaceMetadata(fileName: String, bytes: ByteArray): CustomFontFaceMetadata {
     val lower = fileName.lowercase(Locale.US)
-    val inferredItalic = Regex("""(?:^|[^a-z])(italic|ital|oblique)(?:$|[^a-z])""").containsMatchIn(lower)
+    val stylePrefix = "(?:^|[^a-z]|thin|hairline|extralight|ultralight|extra[-_\\s]?light|ultra[-_\\s]?light|light|regular|book|medium|semibold|demibold|semi[-_\\s]?bold|demi[-_\\s]?bold|extrabold|ultrabold|extra[-_\\s]?bold|ultra[-_\\s]?bold|bold|black|heavy)"
+    val weightSuffix = "(?:\$|[^a-z]|italic|ital|oblique)"
+    val inferredItalic = Regex("""${stylePrefix}(italic|ital|oblique)(?:$|[^a-z])""").containsMatchIn(lower)
     val inferredWeight = when {
-        Regex("""(?:^|[^a-z])(variable|vf|wght)(?:$|[^a-z])|\[wght\]""").containsMatchIn(lower) -> "100 900"
-        Regex("""(?:^|[^a-z])(thin|hairline)(?:$|[^a-z])""").containsMatchIn(lower) -> "100"
-        Regex("""(?:^|[^a-z])(extralight|ultralight)(?:$|[^a-z])""").containsMatchIn(lower) -> "200"
-        Regex("""(?:^|[^a-z])light(?:$|[^a-z])""").containsMatchIn(lower) -> "300"
-        Regex("""(?:^|[^a-z])medium(?:$|[^a-z])""").containsMatchIn(lower) -> "500"
-        Regex("""(?:^|[^a-z])(semibold|demibold)(?:$|[^a-z])""").containsMatchIn(lower) -> "600"
-        Regex("""(?:^|[^a-z])(extrabold|ultrabold)(?:$|[^a-z])""").containsMatchIn(lower) -> "800"
-        Regex("""(?:^|[^a-z])(black|heavy)(?:$|[^a-z])""").containsMatchIn(lower) -> "900"
-        Regex("""(?:^|[^a-z])bold(?:$|[^a-z])""").containsMatchIn(lower) -> "700"
+        Regex("""(?:^|[^a-z])(variable(?:font)?|vf|wght)$weightSuffix|\[wght\]""").containsMatchIn(lower) -> "100 900"
+        Regex("""(?:^|[^a-z])(extralight|ultralight|extra[-_\s]?light|ultra[-_\s]?light)$weightSuffix""").containsMatchIn(lower) -> "200"
+        Regex("""(?:^|[^a-z])(semibold|demibold|semi[-_\s]?bold|demi[-_\s]?bold)$weightSuffix""").containsMatchIn(lower) -> "600"
+        Regex("""(?:^|[^a-z])(extrabold|ultrabold|extra[-_\s]?bold|ultra[-_\s]?bold)$weightSuffix""").containsMatchIn(lower) -> "800"
+        Regex("""(?:^|[^a-z])(thin|hairline)$weightSuffix""").containsMatchIn(lower) -> "100"
+        Regex("""(?:^|[^a-z])light$weightSuffix""").containsMatchIn(lower) -> "300"
+        Regex("""(?:^|[^a-z])medium$weightSuffix""").containsMatchIn(lower) -> "500"
+        Regex("""(?:^|[^a-z])(black|heavy)$weightSuffix""").containsMatchIn(lower) -> "900"
+        Regex("""(?:^|[^a-z])bold$weightSuffix""").containsMatchIn(lower) -> "700"
         else -> "400"
     }
 

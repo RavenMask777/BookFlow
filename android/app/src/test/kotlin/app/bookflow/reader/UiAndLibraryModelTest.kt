@@ -912,6 +912,27 @@ class UiAndLibraryModelTest {
         assertEquals("500", woff2Static.fontWeightCss)
         assertEquals("italic", woff2Static.fontStyleCss)
 
+        val extraBoldItalic = inspectCustomFontFaceMetadata(
+            "OpenSans-ExtraBoldItalic.woff2",
+            "wOF2\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        )
+        assertEquals("800", extraBoldItalic.fontWeightCss)
+        assertEquals("italic", extraBoldItalic.fontStyleCss)
+
+        val variableNamed = inspectCustomFontFaceMetadata(
+            "Literata-VariableFont_opsz,wght.woff2",
+            "wOF2\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        )
+        assertEquals("100 900", variableNamed.fontWeightCss)
+        assertEquals("normal", variableNamed.fontStyleCss)
+
+        val neutralName = inspectCustomFontFaceMetadata(
+            "Capital-Regular.woff2",
+            "wOF2\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        )
+        assertEquals("400", neutralName.fontWeightCss)
+        assertEquals("normal", neutralName.fontStyleCss)
+
         val tempDir = Files.createTempDirectory("bf-custom-font-css").toFile()
         try {
             val fontFile = File(tempDir, "static-regular.ttf").apply {
