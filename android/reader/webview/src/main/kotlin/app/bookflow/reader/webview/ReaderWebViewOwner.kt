@@ -213,7 +213,8 @@ class ReaderWebViewOwner(
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                safeBrowsingEnabled = true
+                // BookFlow declares zero INTERNET permission, so Safe Browsing cannot run.
+                safeBrowsingEnabled = false
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

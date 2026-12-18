@@ -1,19 +1,21 @@
-# BookFlow v2.0.6 — Reliable Footnote Backlinks & Anchored Notes (Public Release)
+# BookFlow v2.0.7 — Targeted Performance, Memory & Battery Optimizations (Public Release)
 
-**BookFlow v2.0.6** (`versionCode 20006`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.5` (**`BookFlow-v2.0.6-universal.apk`**).
+**BookFlow v2.0.7** (`versionCode 20007`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.6` (**`BookFlow-v2.0.7-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.6-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20006`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.7-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20007`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.6
+## What's New in v2.0.7
 
-### Footnote Backlink Navigation Fix
-- **Working Return (`↩`) Arrows**: Footnote backlinks now jump directly back to the exact reference line across Paged, Controlled Layout, and Vertical modes (including `#fnref` links, `<a name="...">` anchors, URL-encoded paths, and broken-ID fallback to the last tapped reference).
-- **Larger Invisible Tap Targets**: Expanded invisible hit areas around tiny backlink arrow glyphs without changing layout or spacing.
-- **Anchored Notes & Uniform Sizing**: Carries forward the post-footnote font-size leak fix and anchored sticky-note speech-bubble popup from `v2.0.4`/`v2.0.5`.
+### Targeted Performance, Memory & Battery Optimizations
+- **Lower Battery & Main-Thread Overhead**: Frame metrics instrumentation now runs only in debug builds or during the in-app benchmark instead of continuously in release builds, and slider preference writes are debounced (flushing immediately on pause) to avoid redundant disk writes.
+- **Lower Peak Memory**: Opaque page-transition snapshots use `RGB_565` (halving snapshot bitmap memory safely), non-prose EPUB entries stream directly during export without buffering full images/fonts, `BookFlowBitmapCache.trimMemory` thresholds are fixed highest-first, and WebView HTTP cache is preserved across minor memory signals.
+- **Snappier Reader & Runtime**: The status-bar clock is isolated so minute ticks only recompose one text label, regexes in the glossary matcher and font-metadata inspector are hoisted, dictionary word counting is zero-allocation, and WebView Safe Browsing is disabled (no `INTERNET` permission).
+- **Faster Showcase Site & Gradle Builds**: The web showcase caches screenshots on first view instead of precaching 2.24 MB upfront, applies the saved theme before first paint without full-page transition repaints, builds share payloads only on the Share tab, and Gradle parallel execution + build caching are enabled.
 
-### Highlights Carried Forward from v2.0.3
+### Highlights Carried Forward from v2.0.6
+- **Reliable Footnote Backlinks & Anchored Notes**: Working `↩` return arrows with expanded invisible tap targets, post-footnote font-size leak fix, and anchored sticky-note speech-bubble popup.
 - **Crisper Native Glyph Rasterization & Physical-Pixel Alignment**: FreeType-friendly typography styling, compound custom font weight/italic resolution, and pixel-snapped page transforms.
 - **Whole-Paragraph Editing & AI Chapter Sharing**: Long-press **Edit Para** side-by-side rewriting and **Share Ch** `.txt`/`.html` export to installed AI apps.
 - **Adaptive Built-In Textures & Gallery Picker**: Cached light/dark reading textures and native Photo Picker backgrounds with immediate WebView transparency updates.

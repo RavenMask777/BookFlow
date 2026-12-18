@@ -233,7 +233,9 @@ class PrototypeActivity : ComponentActivity() {
             previousHandler?.uncaughtException(thread, throwable)
         }
 
-        startFrameMetricsCollector()
+        if (BuildConfig.DEBUG) {
+            startFrameMetricsCollector()
+        }
 
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
@@ -334,7 +336,9 @@ class PrototypeActivity : ComponentActivity() {
         return false
     }
 
-    private fun startFrameMetricsCollector() {
+    private fun startFrameMetricsCollector(): Boolean {
+        if (frameListener != null) return false
+        var started = false
         runCatching {
             perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
             val thread = HandlerThread("bf-framemetrics").apply { start() }
@@ -348,7 +352,20 @@ class PrototypeActivity : ComponentActivity() {
             }
             frameListener = listener
             window.addOnFrameMetricsAvailableListener(listener, handler)
+            started = true
+        }.onFailure {
+            stopFrameMetricsCollector()
         }
+        return started
+    }
+
+    private fun stopFrameMetricsCollector() {
+        frameListener?.let {
+            runCatching { window.removeOnFrameMetricsAvailableListener(it) }
+        }
+        frameListener = null
+        frameThread?.quitSafely()
+        frameThread = null
     }
 
     override fun onResume() {
@@ -368,9 +385,11 @@ class PrototypeActivity : ComponentActivity() {
         super.onTrimMemory(level)
         BookFlowBitmapCache.trimMemory(level)
         @Suppress("DEPRECATION")
-        if (level >= TRIM_MEMORY_RUNNING_MODERATE) {
-            activeWebViewOwner?.onTrimMemory()
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
             activeContainer?.transitionCoordinator?.releaseMemory()
+        }
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            activeWebViewOwner?.onTrimMemory()
         }
     }
 
@@ -379,12 +398,7 @@ class PrototypeActivity : ComponentActivity() {
             runCatching { contentResolver.unregisterContentObserver(it) }
         }
         brightnessObserver = null
-        frameListener?.let {
-            runCatching { window.removeOnFrameMetricsAvailableListener(it) }
-        }
-        frameListener = null
-        frameThread?.quitSafely()
-        frameThread = null
+        stopFrameMetricsCollector()
         activeContainer?.transitionCoordinator?.releaseMemory()
         activeContainer = null
         activeWebViewOwner?.destroy()
@@ -498,6 +512,8 @@ class PrototypeActivity : ComponentActivity() {
                 var openBookJob: Job? = null
                 var benchJob: Job? = null
                 var styleDebounceJob: Job? = null
+                var prefsPersistJob: Job? = null
+                var pendingPrefsSnapshot: AppReaderPrefs? = null
                 var searchJob: Job? = null
                 var lastSeenPerfRevision: Long = -1L
                 var cachedCustomFontsList: List<CustomFontRecord> = emptyList()
@@ -651,11 +667,25 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        fun persistPrefs(next: AppReaderPrefs) {
+        fun persistPrefs(next: AppReaderPrefs, debounceMs: Long = 0L) {
             prefs = next
             uiRefs.container?.updateTapGrid(buildEngineTapZoneGrid(next.tapZonesForMode(next.paginationMode)))
-            scope.launch(dispatchers.io) {
-                repository.savePrefs(next)
+            uiRefs.prefsPersistJob?.cancel()
+            if (debounceMs <= 0L) {
+                uiRefs.pendingPrefsSnapshot = null
+                scope.launch(dispatchers.io) {
+                    repository.savePrefs(next)
+                }
+            } else {
+                uiRefs.pendingPrefsSnapshot = next
+                uiRefs.prefsPersistJob = scope.launch {
+                    delay(debounceMs)
+                    val snapshot = uiRefs.pendingPrefsSnapshot ?: return@launch
+                    uiRefs.pendingPrefsSnapshot = null
+                    withContext(dispatchers.io) {
+                        repository.savePrefs(snapshot)
+                    }
+                }
             }
         }
 
@@ -665,7 +695,7 @@ class PrototypeActivity : ComponentActivity() {
             debounceMs: Long = 0L
         ) {
             val prev = prefs
-            persistPrefs(next)
+            persistPrefs(next, debounceMs = debounceMs)
             if (next.brightnessFraction != prev.brightnessFraction) {
                 applyWindowBrightness(next.brightnessFraction)
             }
@@ -1828,7 +1858,14 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         DisposableEffect(Unit) {
-            onActivityPauseFlush = { flushActiveBookSession(persistToDisk = true, pauseClock = true) }
+            onActivityPauseFlush = {
+                uiRefs.prefsPersistJob?.cancel()
+                uiRefs.pendingPrefsSnapshot?.let { pending ->
+                    uiRefs.pendingPrefsSnapshot = null
+                    scope.launch(dispatchers.io) { repository.savePrefs(pending) }
+                }
+                flushActiveBookSession(persistToDisk = true, pauseClock = true)
+            }
             onActivityResumeClock = {
                 if (uiRefs.sessionBookId != null && uiRefs.sessionSegmentStartMs == 0L) {
                     uiRefs.sessionSegmentStartMs = SystemClock.elapsedRealtime()
@@ -1838,6 +1875,8 @@ class PrototypeActivity : ComponentActivity() {
                 if (prefs.brightnessFraction >= 0f) {
                     val next = prefs.copy(brightnessFraction = -1f)
                     prefs = next
+                    uiRefs.prefsPersistJob?.cancel()
+                    uiRefs.pendingPrefsSnapshot = null
                     scope.launch(dispatchers.io) { repository.savePrefs(next) }
                 }
                 applyWindowBrightness(-1f)
@@ -1849,6 +1888,7 @@ class PrototypeActivity : ComponentActivity() {
                 uiRefs.benchJob?.cancel()
                 uiRefs.openBookJob?.cancel()
                 uiRefs.styleDebounceJob?.cancel()
+                uiRefs.prefsPersistJob?.cancel()
                 uiRefs.searchJob?.cancel()
             }
         }
@@ -2680,6 +2720,7 @@ class PrototypeActivity : ComponentActivity() {
                             settingsSheetOpen = false
                             uiRefs.benchJob?.cancel()
                             uiRefs.benchJob = scope.launch {
+                                val startedCollectorHere = startFrameMetricsCollector()
                                 try {
                                     perfRecorder.reset()
                                     val isPaged = prefs.paginationMode != PaginationMode.VERTICAL_SCROLL
@@ -2703,6 +2744,9 @@ class PrototypeActivity : ComponentActivity() {
                                     metricsSnap = perfRecorder.snapshot()
                                     statusMessage = "25-turn benchmark complete"
                                 } finally {
+                                    if (startedCollectorHere) {
+                                        stopFrameMetricsCollector()
+                                    }
                                     isBenchmarkRunning = false
                                 }
                             }

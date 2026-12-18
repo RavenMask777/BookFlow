@@ -17,8 +17,10 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const WORD_CHAR_REGEX = /[\p{L}\p{N}_]/u;
+
 function isWordChar(ch: string): boolean {
-  return Boolean(ch) && /[\p{L}\p{N}_]/u.test(ch);
+  return Boolean(ch) && WORD_CHAR_REGEX.test(ch);
 }
 
 export interface CompiledGlossaryEntry {

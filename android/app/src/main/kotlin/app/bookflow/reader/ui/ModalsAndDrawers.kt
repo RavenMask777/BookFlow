@@ -796,7 +796,22 @@ fun DictionaryLookupDialog(
     onDismiss: () -> Unit
 ) {
     val cleaned = term.trim()
-    val wordCount = cleaned.split(Regex("\\s+")).count { it.isNotBlank() }
+    val wordCount = if (cleaned.isEmpty()) {
+        0
+    } else {
+        var count = 1
+        var inSpace = false
+        for (i in cleaned.indices) {
+            val isSpace = cleaned[i].isWhitespace()
+            if (isSpace) {
+                inSpace = true
+            } else if (inSpace) {
+                count++
+                inSpace = false
+            }
+        }
+        count
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(

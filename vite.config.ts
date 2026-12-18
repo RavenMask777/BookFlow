@@ -24,19 +24,6 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
-          'screenshots/selection-menu.jpg',
-          'screenshots/term-edits.jpg',
-          'screenshots/edit-paragraph.jpg',
-          'screenshots/share-chapter-ai.jpg',
-          'screenshots/edit-before-after.png',
-          'screenshots/library-dark.png',
-          'screenshots/library-light.png',
-          'screenshots/reader-view.png',
-          'screenshots/visual-options.png',
-          'screenshots/themes-options.png',
-          'screenshots/status-options.png',
-          'screenshots/focus-options.png',
-          'screenshots/control-options.png',
         ],
         manifest: {
           id: basePath,
@@ -72,9 +59,25 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
-          globIgnores: ['assets/aistudio/**'],
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}'],
+          globIgnores: ['assets/aistudio/**', 'screenshots/**'],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+          runtimeCaching: [
+            {
+              urlPattern: ({ url }) => url.pathname.includes('/screenshots/'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'bookflow-screenshots',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: false,

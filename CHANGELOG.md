@@ -2,6 +2,25 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.7]
+
+### Optimized
+- **Reader Runtime & Native Android Stability-First Optimizations** (`textReplace.ts`, `reader_runtime.js`, `PrototypeActivity.kt`, `PageTransitionCoordinator.kt`, `BookFlowBitmapCache.kt`, `EpubTermExportEngine.kt`, `ReaderWebViewOwner.kt`, `ReaderScreen.kt`, `ModalsAndDrawers.kt`, `AppStateModels.kt`, `gradle.properties`):
+  - Hoisted `WORD_CHAR_REGEX` in the glossary matcher and hoisted font-face metadata regexes in `AppStateModels.kt`; replaced `Regex.split` word counting in `DictionaryLookupDialog` with a zero-allocation whitespace scan.
+  - Gated frame metrics collector (`HandlerThread` + per-frame listener) to debug builds and active benchmark runs with idempotent start/stop cleanup.
+  - Debounced preference disk persistence during slider drags while keeping in-memory updates immediate and flushing pending prefs on `onPause`.
+  - Used `Bitmap.Config.RGB_565` for opaque page-transition snapshots (verifying matching config on reuse) to halve snapshot memory safely.
+  - Fixed unreachable `trimMemory` branch in `BookFlowBitmapCache` (highest-first ordering), narrowed `activeWebViewOwner?.onTrimMemory()` to `TRIM_MEMORY_BACKGROUND`, and kept `transitionCoordinator.releaseMemory()` at `TRIM_MEMORY_RUNNING_LOW`.
+  - Streamed non-prose EPUB entries directly via `copyTo(zos)` during `exportModifiedEpub` instead of buffering entire images/fonts in memory.
+  - Disabled WebView `safeBrowsingEnabled` since BookFlow has zero `INTERNET` permission.
+  - Isolated status-bar clock state into `ReaderClockText` so minute ticks no longer recompose the full `ReaderScreen`.
+  - Enabled `org.gradle.parallel=true` and `org.gradle.caching=true` (kept configuration cache disabled due to `gradle.taskGraph.whenReady`).
+- **Showcase Site Optimizations** (`vite.config.ts`, `index.html`, `src/App.tsx`, `src/components/HeroSection.tsx`):
+  - Removed 2.24 MB of screenshots from service worker precaching and added `CacheFirst` runtime caching for `/screenshots/`.
+  - Applied saved `bf-theme` (fallback `prefers-color-scheme: dark`) before first paint, persisted theme choice, dropped root `transition-colors`, and built `sharePayload` only when the Share tab is active.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.7` (`versionCode 20007`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.6]
 
 ### Fixed

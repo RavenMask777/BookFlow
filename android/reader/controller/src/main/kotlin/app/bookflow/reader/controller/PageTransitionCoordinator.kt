@@ -725,20 +725,27 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         paperBgColor: Int = Color.TRANSPARENT
     ): Bitmap? =
         runCatching {
-            val bmp = acquireBitmap(w, h)
+            val config = if (Color.alpha(paperBgColor) == 255) {
+                Bitmap.Config.RGB_565
+            } else {
+                Bitmap.Config.ARGB_8888
+            }
+            val bmp = acquireBitmap(w, h, config)
             bmp.eraseColor(paperBgColor)
             val canvas = Canvas(bmp)
             contentView.draw(canvas)
             bmp
         }.getOrNull()
 
-    private fun acquireBitmap(w: Int, h: Int): Bitmap {
+    private fun acquireBitmap(w: Int, h: Int, config: Bitmap.Config): Bitmap {
         val existing = reusableBitmap
-        if (existing != null && !existing.isRecycled && existing.width == w && existing.height == h) {
+        if (existing != null && !existing.isRecycled &&
+            existing.width == w && existing.height == h && existing.config == config
+        ) {
             return existing
         }
         existing?.recycle()
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+        return Bitmap.createBitmap(w, h, config).also {
             reusableBitmap = it
         }
     }

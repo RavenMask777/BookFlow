@@ -14,10 +14,15 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem('bf-theme', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
   }, [isDark]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0B0C10] text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0B0C10] text-slate-900 dark:text-slate-100">
       <TopNav />
       <main>
         <HeroSection isDark={isDark} onToggleTheme={() => setIsDark((prev) => !prev)} />

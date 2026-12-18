@@ -93,17 +93,16 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
     [rules, paragraphOverrides]
   );
 
-  const sharePayload = useMemo(
-    () =>
-      buildChapterSharePreview(
-        'Chapter 1 — The Paper Mariner',
-        DEFAULT_EPUB_EDIT_PARAGRAPHS,
-        rules,
-        shareFormat,
-        paragraphOverrides
-      ),
-    [rules, shareFormat, paragraphOverrides]
-  );
+  const sharePayload = useMemo(() => {
+    if (demoTab !== 'share') return null;
+    return buildChapterSharePreview(
+      'Chapter 1 — The Paper Mariner',
+      DEFAULT_EPUB_EDIT_PARAGRAPHS,
+      rules,
+      shareFormat,
+      paragraphOverrides
+    );
+  }, [demoTab, rules, shareFormat, paragraphOverrides]);
 
   const handleToggleRule = (id: string) => {
     setRules((prev) => prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
@@ -397,7 +396,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
                     </div>
                   </div>
                   <pre className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0C10] text-[11px] font-mono-code text-slate-700 dark:text-slate-300 overflow-x-auto leading-relaxed max-h-24">
-                    {sharePayload.content}
+                    {sharePayload?.content}
                   </pre>
                 </div>
               )}
@@ -450,7 +449,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
                       Export ready: <span className="font-mono-code">{exportNotice.exportedFileName}</span> (
                       {exportNotice.replacementCount} term, {exportNotice.editedParagraphCount} paragraph edits)
                     </span>
-                  ) : sharedAppNotice && demoTab === 'share' ? (
+                  ) : sharedAppNotice && demoTab === 'share' && sharePayload ? (
                     <span className="text-sky-700 dark:text-sky-300 font-medium">
                       Attaches <span className="font-mono-code">{sharePayload.fileName}</span> to {sharedAppNotice} via Android Share Intent
                     </span>

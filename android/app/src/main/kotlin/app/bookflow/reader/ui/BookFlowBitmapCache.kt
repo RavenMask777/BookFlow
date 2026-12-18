@@ -134,8 +134,8 @@ object BookFlowBitmapCache {
         synchronized(lock) {
             @Suppress("DEPRECATION")
             when {
-                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-                    level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> cache.evictAll()
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> cache.evictAll()
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(maxCacheKb / 4)
                 level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> cache.trimToSize(maxCacheKb / 2)
             }
         }

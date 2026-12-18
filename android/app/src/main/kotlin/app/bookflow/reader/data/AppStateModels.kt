@@ -1789,23 +1789,28 @@ private fun readU32BE(bytes: ByteArray, offset: Int): Long {
         (bytes[offset + 3].toLong() and 0xFF)
 }
 
+private const val FONT_STYLE_PREFIX =
+    "(?:^|[^a-z]|thin|hairline|extralight|ultralight|extra[-_\\s]?light|ultra[-_\\s]?light|light|regular|book|medium|semibold|demibold|semi[-_\\s]?bold|demi[-_\\s]?bold|extrabold|ultrabold|extra[-_\\s]?bold|ultra[-_\\s]?bold|bold|black|heavy)"
+private const val FONT_WEIGHT_SUFFIX = "(?:\$|[^a-z]|italic|ital|oblique)"
+private val FONT_ITALIC_REGEX = Regex("""${FONT_STYLE_PREFIX}(italic|ital|oblique)(?:$|[^a-z])""")
+private val FONT_WEIGHT_PATTERNS: List<Pair<Regex, String>> = listOf(
+    Regex("""(?:^|[^a-z])(variable(?:font)?|vf|wght)$FONT_WEIGHT_SUFFIX|\[wght\]""") to "100 900",
+    Regex("""(?:^|[^a-z])(extralight|ultralight|extra[-_\s]?light|ultra[-_\s]?light)$FONT_WEIGHT_SUFFIX""") to "200",
+    Regex("""(?:^|[^a-z])(semibold|demibold|semi[-_\s]?bold|demi[-_\s]?bold)$FONT_WEIGHT_SUFFIX""") to "600",
+    Regex("""(?:^|[^a-z])(extrabold|ultrabold|extra[-_\s]?bold|ultra[-_\s]?bold)$FONT_WEIGHT_SUFFIX""") to "800",
+    Regex("""(?:^|[^a-z])(thin|hairline)$FONT_WEIGHT_SUFFIX""") to "100",
+    Regex("""(?:^|[^a-z])light$FONT_WEIGHT_SUFFIX""") to "300",
+    Regex("""(?:^|[^a-z])medium$FONT_WEIGHT_SUFFIX""") to "500",
+    Regex("""(?:^|[^a-z])(black|heavy)$FONT_WEIGHT_SUFFIX""") to "900",
+    Regex("""(?:^|[^a-z])bold$FONT_WEIGHT_SUFFIX""") to "700"
+)
+
 fun inspectCustomFontFaceMetadata(fileName: String, bytes: ByteArray): CustomFontFaceMetadata {
     val lower = fileName.lowercase(Locale.US)
-    val stylePrefix = "(?:^|[^a-z]|thin|hairline|extralight|ultralight|extra[-_\\s]?light|ultra[-_\\s]?light|light|regular|book|medium|semibold|demibold|semi[-_\\s]?bold|demi[-_\\s]?bold|extrabold|ultrabold|extra[-_\\s]?bold|ultra[-_\\s]?bold|bold|black|heavy)"
-    val weightSuffix = "(?:\$|[^a-z]|italic|ital|oblique)"
-    val inferredItalic = Regex("""${stylePrefix}(italic|ital|oblique)(?:$|[^a-z])""").containsMatchIn(lower)
-    val inferredWeight = when {
-        Regex("""(?:^|[^a-z])(variable(?:font)?|vf|wght)$weightSuffix|\[wght\]""").containsMatchIn(lower) -> "100 900"
-        Regex("""(?:^|[^a-z])(extralight|ultralight|extra[-_\s]?light|ultra[-_\s]?light)$weightSuffix""").containsMatchIn(lower) -> "200"
-        Regex("""(?:^|[^a-z])(semibold|demibold|semi[-_\s]?bold|demi[-_\s]?bold)$weightSuffix""").containsMatchIn(lower) -> "600"
-        Regex("""(?:^|[^a-z])(extrabold|ultrabold|extra[-_\s]?bold|ultra[-_\s]?bold)$weightSuffix""").containsMatchIn(lower) -> "800"
-        Regex("""(?:^|[^a-z])(thin|hairline)$weightSuffix""").containsMatchIn(lower) -> "100"
-        Regex("""(?:^|[^a-z])light$weightSuffix""").containsMatchIn(lower) -> "300"
-        Regex("""(?:^|[^a-z])medium$weightSuffix""").containsMatchIn(lower) -> "500"
-        Regex("""(?:^|[^a-z])(black|heavy)$weightSuffix""").containsMatchIn(lower) -> "900"
-        Regex("""(?:^|[^a-z])bold$weightSuffix""").containsMatchIn(lower) -> "700"
-        else -> "400"
-    }
+    val inferredItalic = FONT_ITALIC_REGEX.containsMatchIn(lower)
+    val inferredWeight = FONT_WEIGHT_PATTERNS.firstOrNull { (regex, _) ->
+        regex.containsMatchIn(lower)
+    }?.second ?: "400"
 
     if (bytes.size >= 12) {
         val tag = String(bytes, 0, 4, Charsets.US_ASCII)

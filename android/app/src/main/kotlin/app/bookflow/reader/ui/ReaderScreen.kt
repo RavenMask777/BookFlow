@@ -166,27 +166,10 @@ fun ReaderScreen(
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var overflowExpanded by remember { mutableStateOf(false) }
-    var clockText by remember { mutableStateOf("") }
     var rulerY by remember { mutableFloatStateOf(260f) }
     var readerBoxWidthPx by remember { mutableFloatStateOf(1080f) }
     var readerBoxHeightPx by remember { mutableFloatStateOf(1600f) }
     val density = LocalDensity.current
-
-    LaunchedEffect(prefs.statusBar.use12Hour, prefs.statusBar.showBatteryTime) {
-        if (!prefs.statusBar.showBatteryTime) {
-            clockText = ""
-            return@LaunchedEffect
-        }
-        val locale = Locale.getDefault()
-        val formatter = SimpleDateFormat(if (prefs.statusBar.use12Hour) "hh:mm a" else "HH:mm", locale)
-        while (true) {
-            val nowMs = System.currentTimeMillis()
-            val formatted = formatter.format(Date(nowMs))
-            clockText = if (prefs.statusBar.use12Hour) formatted.lowercase(locale) else formatted
-            val delayToNextMinute = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
-            delay(delayToNextMinute)
-        }
-    }
 
     val readerBg = Color(parseHexColorInt(prefs.effectiveBgHex()))
     val footerColor = Color(parseHexColorInt(prefs.effectiveFooterHex()))
@@ -235,7 +218,6 @@ fun ReaderScreen(
                         currentPage = currentPage,
                         totalPages = totalPages,
                         batteryPercent = batteryPercent,
-                        clockText = clockText,
                         readerBg = Color.Transparent,
                         footerColor = footerColor,
                         onTapLeft = {
@@ -484,7 +466,6 @@ fun ReaderScreen(
                         currentPage = currentPage,
                         totalPages = totalPages,
                         batteryPercent = batteryPercent,
-                        clockText = clockText,
                         readerBg = Color.Transparent,
                         footerColor = footerColor,
                         onTapLeft = {
@@ -1170,6 +1151,40 @@ private fun SelectionActionChip(
 }
 
 @Composable
+private fun ReaderClockText(
+    use12Hour: Boolean,
+    color: Color,
+    fontSizeSp: Int,
+    style: TextStyle
+) {
+    var clockText by remember { mutableStateOf("") }
+
+    LaunchedEffect(use12Hour) {
+        val locale = Locale.getDefault()
+        val formatter = SimpleDateFormat(if (use12Hour) "hh:mm a" else "HH:mm", locale)
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            val formatted = formatter.format(Date(nowMs))
+            clockText = if (use12Hour) formatted.lowercase(locale) else formatted
+            val delayToNextMinute = (60_000L - (nowMs % 60_000L)).coerceIn(1_000L, 60_000L)
+            delay(delayToNextMinute)
+        }
+    }
+
+    if (clockText.isNotBlank()) {
+        Text(
+            text = clockText,
+            color = color,
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Medium,
+            style = style,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
 private fun MiniStatusBar(
     prefs: AppReaderPrefs,
     chapterIndex: Int,
@@ -1178,7 +1193,6 @@ private fun MiniStatusBar(
     currentPage: Int,
     totalPages: Int,
     batteryPercent: Int,
-    clockText: String,
     readerBg: Color,
     footerColor: Color,
     onTapLeft: () -> Unit,
@@ -1198,7 +1212,7 @@ private fun MiniStatusBar(
     val statusTextColor = footerColor.copy(alpha = 0.90f)
     val tabularStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
 
-    val showLeftGroup = sb.showBatteryTime && (clockText.isNotBlank() || batteryPercent in 0..100)
+    val showLeftGroup = sb.showBatteryTime
     val showCenterGroup = (sb.showChapterName && chapterTitle.isNotBlank()) ||
         sb.showChapterPages ||
         sb.showTotalPages
@@ -1233,17 +1247,12 @@ private fun MiniStatusBar(
                         )
                     }
                 }
-                if (clockText.isNotBlank()) {
-                    Text(
-                        text = clockText,
-                        color = statusTextColor,
-                        fontSize = sb.fontSizeSp.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = tabularStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                ReaderClockText(
+                    use12Hour = sb.use12Hour,
+                    color = statusTextColor,
+                    fontSizeSp = sb.fontSizeSp,
+                    style = tabularStyle
+                )
             } else if (sb.tapLeftAction != StatusBarTapAction.NONE) {
                 Spacer(modifier = Modifier.width(24.dp).height(18.dp))
             }

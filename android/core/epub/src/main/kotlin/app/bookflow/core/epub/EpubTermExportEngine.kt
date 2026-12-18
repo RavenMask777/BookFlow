@@ -737,31 +737,35 @@ object EpubTermExportEngine {
 
                 for (entry in allEntries) {
                     if (entry.name.equals("mimetype", ignoreCase = true)) continue
+                    val copyEntry = ZipEntry(entry.name).apply {
+                        if (entry.time > 0L) time = entry.time
+                    }
+                    val shouldInspect = (compiled != null || activeParaEdits.isNotEmpty()) && isProseArchiveEntry(entry.name)
+                    if (!shouldInspect) {
+                        zos.putNextEntry(copyEntry)
+                        zip.getInputStream(entry).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                        continue
+                    }
+
                     val rawBytes = zip.getInputStream(entry).use { it.readBytes() }
-                    val outBytes = if ((compiled != null || activeParaEdits.isNotEmpty()) && isProseArchiveEntry(entry.name)) {
-                        val originalText = String(rawBytes, Charsets.UTF_8)
-                        val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
-                        val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {
-                            replaceParagraphsInXhtml(originalText, entryEdits)
-                        } else {
-                            originalText to 0
-                        }
-                        val (afterTerms, termCount) = compiled?.replaceVisibleProseInXhtml(afterPara) ?: (afterPara to 0)
-                        if (paraCount > 0 || termCount > 0) {
-                            modifiedEntries++
-                            totalReplacedParagraphs += paraCount
-                            totalReplacements += termCount
-                            afterTerms.toByteArray(Charsets.UTF_8)
-                        } else {
-                            rawBytes
-                        }
+                    val originalText = String(rawBytes, Charsets.UTF_8)
+                    val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
+                    val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {
+                        replaceParagraphsInXhtml(originalText, entryEdits)
+                    } else {
+                        originalText to 0
+                    }
+                    val (afterTerms, termCount) = compiled?.replaceVisibleProseInXhtml(afterPara) ?: (afterPara to 0)
+                    val outBytes = if (paraCount > 0 || termCount > 0) {
+                        modifiedEntries++
+                        totalReplacedParagraphs += paraCount
+                        totalReplacements += termCount
+                        afterTerms.toByteArray(Charsets.UTF_8)
                     } else {
                         rawBytes
                     }
 
-                    val copyEntry = ZipEntry(entry.name).apply {
-                        if (entry.time > 0L) time = entry.time
-                    }
                     zos.putNextEntry(copyEntry)
                     zos.write(outBytes)
                     zos.closeEntry()
