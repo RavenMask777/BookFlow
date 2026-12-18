@@ -13,7 +13,7 @@ BookFlow is an offline EPUB reader for Android built for readers who want full c
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
 
-[Live Interactive Site & UI Panel Tour](https://ravenmask777.github.io/BookFlow/) · [Flagship Editing & AI Workflow](#flagship-editing--ai-workflow) · [UI Setting Panels](#ui-setting-panels--options) · [Download APK](#download--upgrade-from-v160) · [Licenses & Disclaimer](#licenses--disclaimer)
+[Live Interactive Site & UI Panel Tour](https://ravenmask777.github.io/BookFlow/) · [Flagship Editing & AI Workflow](#flagship-editing--ai-workflow) · [UI Setting Panels](#ui-setting-panels--options) · [Text Rendering](#how-bookflow-renders-text) · [Download APK](#download--upgrade-from-v160) · [Licenses & Disclaimer](#licenses--disclaimer)
 
 </div>
 
@@ -158,6 +158,27 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
 - **Control**: Customize independent 3x3 9-zone tap layouts for Paged and Vertical modes (defaulting to Top-Left Contents centered on your current chapter and Top-Right Bookmarks), one-tap **Swap L/R**, plus left-edge brightness and right-edge font-size swipes.
 
 </details>
+
+---
+
+## How BookFlow Renders Text
+
+BookFlow pairs a **sandboxed Android System WebView (Chromium/Blink)** reading engine with native **Kotlin + Jetpack Compose** controls and Canvas page transitions (`Curl`, `Slide`, `Cover`, `Shift`, `Fade`). Instead of leaving WebView at default settings, BookFlow tunes every stage of the pipeline for crisp glyph clarity and accurate EPUB layout.
+
+| Approach | Rendering Engine | EPUB / CSS Fidelity | Text Sharpness & Font Handling | Trade-offs |
+| :--- | :--- | :--- | :--- | :--- |
+| **BookFlow** *(this app)* | Hardened offline **Blink/WebView** + **HarfBuzz** shaping + **FreeType** rasterization | Full EPUB2/EPUB3 CSS, tables, embedded fonts, footnotes & live DOM editing | Strips default shadow halos, preserves FreeType hinting/kerning, snaps `translateY` to physical pixels, snaps static font weights & compensates Blink `textZoom` | Depends on the device's Android System WebView version for shaping features |
+| **Custom Canvas Readers** *(e.g., Moon+ Reader, FBReader)* | Custom Android `Canvas` / `StaticLayout` text renderer | Fast, but often ignores or simplifies complex EPUB3 CSS, nested tables, and author styling | Direct native pixel control, though ligatures, kerning, and script fallback vary by engine | Strong raw speed, weaker fidelity on modern CSS-styled books |
+| **Print-Style C++ / Lua Engines** *(e.g., KOReader / MuPDF / CREngine)* | Dedicated C++ layout & typesetter engine | Strong reflowable & PDF/e-ink support; lighter support for modern web-era EPUB3 CSS | Excellent print-style hyphenation, justification, and e-ink contrast tuning | Steeper learning curve and non-native UI feel on phones |
+| **Basic WebView Readers** | Uncustomized `loadDataWithBaseURL` WebView | Full HTML/CSS support | Often hit blurry `text-shadow`, synthetic faux-bolding, `textZoom` double-scaling, FOUT flashes, or broken `<sup/>`/`<small/>` HTML5 leaks | Easy to build, but inconsistent sharpness and sizing across EPUBs |
+
+### What BookFlow tunes under the hood
+- **Crisp Native Hinting & No Shadow Halos**: Applies `text-rendering: auto`, `font-kerning: normal`, and `font-optical-sizing: auto` while forcing `text-shadow: none !important` by default so FreeType renders clean, evenly weighted strokes without blur halos.
+- **Physical-Pixel Alignment**: Snaps vertical controlled-page `translateY` offsets to `window.devicePixelRatio` physical pixel boundaries and preserves fractional column strides to prevent subpixel softening and cumulative drift on high-DPI Android displays.
+- **True Font Weights & Zero-Flash Offline Loading**: Snaps bundled static fonts (`Roboto`, `Atkinson Hyperlegible`, `OpenDyslexic`) to real weights to prevent fuzzy synthetic emboldening, parses SFNT/WOFF and CamelCase weight/italic metadata on custom `.ttf`/`.otf`/`.woff`/`.woff2` imports, and loads fonts locally with `font-display: block`.
+- **Accurate `1px = 1dp` Scale Parity**: Syncs WebView `textZoom` with Android's system font scale and applies a ratio fallback whenever Blink ignores `textZoom`, preventing unexpected shrinking or double-scaling.
+- **Malformed XHTML & Footnote Protection**: Expands self-closing non-void XHTML tags (`<sup/>`, `<small/>`, `<span/>`, `<div/>`, `<a/>`, `<p/>`) before HTML5 parsing and unwraps leaked formatting runs so paragraphs never shrink after footnote markers — while footnote references open as an **anchored sticky-note speech bubble** attached directly to the tapped link.
+- **Proportional Scaling & Live Non-Destructive Edits**: Keeps headings, body prose, and footnotes scaled proportionally (or overrides line spacing and paragraph gaps cleanly), and applies **Edit Term** and **Whole-Paragraph Editing** directly on the live DOM inside a strict zero-network CSP sandbox.
 
 ---
 
