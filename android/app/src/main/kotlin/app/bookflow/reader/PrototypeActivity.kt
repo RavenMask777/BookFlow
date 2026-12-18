@@ -198,7 +198,7 @@ class PrototypeActivity : ComponentActivity() {
     private fun extractIncomingEpubUri(incoming: Intent?): Uri? {
         if (incoming == null) return null
         if ((incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
-        val candidate: Uri? = when (incoming.action) {
+        val candidate: Uri = when (incoming.action) {
             Intent.ACTION_VIEW -> incoming.data
             Intent.ACTION_SEND -> {
                 val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -1,12 +1,12 @@
-# BookFlow v2.0.8 — Open EPUBs Directly from File Managers (Public Release)
+# BookFlow v2.0.9 — Open EPUBs Directly from File Managers (Public Release)
 
-**BookFlow v2.0.8** (`versionCode 20008`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.7` (**`BookFlow-v2.0.8-universal.apk`**).
+**BookFlow v2.0.9** (`versionCode 20009`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.8` (**`BookFlow-v2.0.9-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.8-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20008`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.9-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20009`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.8
+## What's New in v2.0.9
 
 ### Open EPUBs from Outside BookFlow
 - **Appears in "Open with" & Share Menus**: Registered Android `ACTION_VIEW` filters for explicit EPUB MIME types (`application/epub+zip`, `application/epub`, `application/x-epub`), `.epub`/`.EPUB` files reported with generic MIME types (`octet-stream`, `zip`, `*/*`), and extension-only URIs—plus `ACTION_SEND` support so you can share EPUBs directly into BookFlow from file managers, downloads, and messaging apps.

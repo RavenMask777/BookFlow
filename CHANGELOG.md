@@ -2,6 +2,14 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.9]
+
+### Fixed
+- **Kotlin Nullability Fix in External EPUB Intent Handler** (`PrototypeActivity.kt`):
+  - Changed `val candidate: Uri?` to `val candidate: Uri` in `extractIncomingEpubUri` so the non-null type holds after `?: return null`.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.9` (`versionCode 20009`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.8]
 
 ### Fixed & Added
