@@ -1,16 +1,17 @@
-# BookFlow v2.0.5 — Anchored Footnote Notes & Uniform Prose Sizing (Public Release)
+# BookFlow v2.0.6 — Reliable Footnote Backlinks & Anchored Notes (Public Release)
 
-**BookFlow v2.0.5** (`versionCode 20005`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.3` (**`BookFlow-v2.0.5-universal.apk`**).
+**BookFlow v2.0.6** (`versionCode 20006`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.5` (**`BookFlow-v2.0.6-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.5-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20005`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.6-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20006`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.5
+## What's New in v2.0.6
 
-### Footnote Rendering & Anchored Note Popups
-- **Uniform Text Size After Footnotes**: Fixed an XHTML self-closing tag parsing bug (`<sup/>`, `<small/>`, `<span/>`) that caused HTML5 active-formatting reconstruction to shrink every paragraph following a footnote reference link.
-- **Anchored Speech-Bubble Footnotes**: Tapping a footnote reference now attaches a compact warm sticky-note speech bubble directly above or below the tapped link with a triangular pointer, **OPEN** jump-to-source link, and tap-outside dismissal instead of a separate centered modal dialog.
+### Footnote Backlink Navigation Fix
+- **Working Return (`↩`) Arrows**: Footnote backlinks now jump directly back to the exact reference line across Paged, Controlled Layout, and Vertical modes (including `#fnref` links, `<a name="...">` anchors, URL-encoded paths, and broken-ID fallback to the last tapped reference).
+- **Larger Invisible Tap Targets**: Expanded invisible hit areas around tiny backlink arrow glyphs without changing layout or spacing.
+- **Anchored Notes & Uniform Sizing**: Carries forward the post-footnote font-size leak fix and anchored sticky-note speech-bubble popup from `v2.0.4`/`v2.0.5`.
 
 ### Highlights Carried Forward from v2.0.3
 - **Crisper Native Glyph Rasterization & Physical-Pixel Alignment**: FreeType-friendly typography styling, compound custom font weight/italic resolution, and pixel-snapped page transforms.

@@ -135,6 +135,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -2169,11 +2170,31 @@ class PrototypeActivity : ComponentActivity() {
                                         }
 
                                         override fun onInternalLinkTapped(href: String) {
+                                            val raw = href.trim()
+                                            if (raw.isEmpty()) return
+                                            val rawPath = raw.substringBefore('#').trim()
+                                            val rawFrag = raw.substringAfter('#', "").ifBlank { null }
+                                            val frag = rawFrag?.let {
+                                                runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
+                                            }
+                                            if (rawPath.isEmpty()) {
+                                                if (frag != null) {
+                                                    uiRefs.owner?.goToAnchor(
+                                                        DurableAnchor(elementPath = "root", elementId = frag),
+                                                        fragment = frag
+                                                    )
+                                                }
+                                                return
+                                            }
                                             val archive = activeArchive ?: return
-                                            val pathOnly = href.substringBefore('#')
-                                            val frag = href.substringAfter('#', "").ifBlank { null }
+                                            val decodedPath = runCatching {
+                                                URLDecoder.decode(rawPath, "UTF-8")
+                                            }.getOrDefault(rawPath)
+                                            val pathName = decodedPath.substringAfterLast('/')
                                             val spineMatch = archive.manifest.spine.firstOrNull {
-                                                it.href.equals(pathOnly, ignoreCase = true)
+                                                it.href.equals(decodedPath, ignoreCase = true) ||
+                                                    it.href.equals(rawPath, ignoreCase = true) ||
+                                                    it.href.substringAfterLast('/').equals(pathName, ignoreCase = true)
                                             }
                                             if (spineMatch != null) {
                                                 if (spineMatch.index == currentChapterIdx && frag != null) {
@@ -2184,6 +2205,11 @@ class PrototypeActivity : ComponentActivity() {
                                                 } else {
                                                     navigateChapter(spineMatch.index, startAtLastPage = false, fragment = frag)
                                                 }
+                                            } else if (frag != null) {
+                                                uiRefs.owner?.goToAnchor(
+                                                    DurableAnchor(elementPath = "root", elementId = frag),
+                                                    fragment = frag
+                                                )
                                             }
                                         }
 

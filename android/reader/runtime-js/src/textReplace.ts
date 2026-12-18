@@ -574,7 +574,24 @@ export function findMatchingParagraphEdit(
 }
 
 const FOOTNOTE_MARKER_TEXT_REGEX = /^(?:[\[(]?(?:\d{1,4}|[a-zA-Z])[\])]?|[*†‡§※]+)$/;
+const FOOTNOTE_BACKLINK_TEXT_REGEX = /^(?:[↩↵⮐↶↑⤴▲▴←🔙↩︎↩️\s]+|back|return|return\s+to\s+text)$/i;
+const FOOTNOTE_BACKLINK_FRAG_REGEX = /(?:^|[_-])(?:fn[_-]?ref|ftn[_-]?ref|note[_-]?ref|back[_-]?ref|back[_-]?link)(?:\d|[_-]|$)|(?:fn|ftn|note)[_-]?ref|back[_-]?(?:ref|link)/i;
 const FOOTNOTE_FRAG_ID_REGEX = /(?:^|[_-])(?:fn|ftn|note|footnote|endnote)\d*|fn\d+|note\d+|footnote|endnote/i;
+
+export function isLikelyFootnoteBacklink(
+  epubTypeOrRole: string,
+  linkText: string,
+  fragId: string,
+  insideNoteContainer: boolean,
+  targetOutsideNote: boolean
+): boolean {
+  const meta = (epubTypeOrRole || '').toLowerCase();
+  if (meta.includes('backlink')) return true;
+  const trimmed = (linkText || '').trim();
+  if (trimmed.length > 0 && FOOTNOTE_BACKLINK_TEXT_REGEX.test(trimmed)) return true;
+  if (fragId && FOOTNOTE_BACKLINK_FRAG_REGEX.test(fragId)) return true;
+  return Boolean(insideNoteContainer && targetOutsideNote);
+}
 
 export function isLikelyFootnoteReference(
   epubTypeOrRole: string,
@@ -582,12 +599,47 @@ export function isLikelyFootnoteReference(
   fragId: string
 ): boolean {
   const meta = (epubTypeOrRole || '').toLowerCase();
-  if (meta.includes('noteref') || meta.includes('footnote')) return true;
+  if (meta.includes('backlink')) return false;
   const trimmed = (linkText || '').trim();
+  if (trimmed.length > 0 && FOOTNOTE_BACKLINK_TEXT_REGEX.test(trimmed)) return false;
+  if (fragId && FOOTNOTE_BACKLINK_FRAG_REGEX.test(fragId)) return false;
+  if (meta.includes('noteref') || meta.includes('footnote')) return true;
   if (trimmed.length > 0 && trimmed.length <= 6 && FOOTNOTE_MARKER_TEXT_REGEX.test(trimmed)) {
     return true;
   }
   return FOOTNOTE_FRAG_ID_REGEX.test(fragId || '');
+}
+
+export function extractSameChapterFragment(rawHref: string, currentPathname = ''): string | null {
+  const href = (rawHref || '').trim();
+  if (!href) return null;
+  const hashIdx = href.indexOf('#');
+  if (hashIdx < 0) return null;
+  const frag = href.slice(hashIdx + 1).trim();
+  if (!frag) return null;
+  const pathPart = href.slice(0, hashIdx).trim();
+  if (!pathPart) return frag;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(pathPart)) return null;
+  const decodeSafe = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  const normPath = decodeSafe(pathPart).replace(/\\/g, '/').replace(/^\.\//, '');
+  const normCur = decodeSafe(currentPathname).replace(/\\/g, '/');
+  if (!normCur) return null;
+  if (normCur.toLowerCase().endsWith('/' + normPath.toLowerCase()) || normCur.toLowerCase() === normPath.toLowerCase()) {
+    return frag;
+  }
+  if (!normPath.includes('/')) {
+    const curFile = normCur.split('/').pop() || '';
+    if (curFile && curFile.toLowerCase() === normPath.toLowerCase()) {
+      return frag;
+    }
+  }
+  return null;
 }
 
 const LEAKED_SHRINK_TAGS = new Set(['small', 'sup', 'sub', 'font']);

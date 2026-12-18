@@ -27,7 +27,9 @@ import {
   detectBundledStaticWeights,
   detectShadowInCssText,
   EpubCssSampleInput,
+  extractSameChapterFragment,
   findMatchingParagraphEdit,
+  isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeParagraphDraftText,
@@ -1428,6 +1430,36 @@ declare global {
       ${typographyCssBlock}
       ${indentRule}
       ${trimRule}
+      #bf-reader-content a[epub\\:type~="backlink"],
+      #bf-reader-content a[role="doc-backlink"],
+      #bf-reader-content a[href*="#fnref"],
+      #bf-reader-content a[href*="#fn_ref"],
+      #bf-reader-content a[href*="#fn-ref"],
+      #bf-reader-content a[href*="#ftnref"],
+      #bf-reader-content a[href*="#note_ref"],
+      #bf-reader-content a[href*="#note-ref"],
+      #bf-reader-content a[href*="#noteref"],
+      #bf-reader-content a[href*="#back"],
+      #bf-reader-content a[class*="backlink"],
+      #bf-reader-content a[class*="footnote-back"] {
+        position: relative;
+      }
+      #bf-reader-content a[epub\\:type~="backlink"]::after,
+      #bf-reader-content a[role="doc-backlink"]::after,
+      #bf-reader-content a[href*="#fnref"]::after,
+      #bf-reader-content a[href*="#fn_ref"]::after,
+      #bf-reader-content a[href*="#fn-ref"]::after,
+      #bf-reader-content a[href*="#ftnref"]::after,
+      #bf-reader-content a[href*="#note_ref"]::after,
+      #bf-reader-content a[href*="#note-ref"]::after,
+      #bf-reader-content a[href*="#noteref"]::after,
+      #bf-reader-content a[href*="#back"]::after,
+      #bf-reader-content a[class*="backlink"]::after,
+      #bf-reader-content a[class*="footnote-back"]::after {
+        content: "";
+        position: absolute;
+        inset: -10px -12px;
+      }
       #bf-reader-content figure {
         max-width: ${maxMediaW} !important;
         margin: 12px 0 !important;
@@ -1910,10 +1942,79 @@ declare global {
     return cur;
   }
 
+  function findFragmentTargetElement(rawFrag: string): Element | null {
+    const frag = (rawFrag || '').trim();
+    if (!frag) return null;
+    const direct = document.getElementById(frag);
+    if (direct) return direct;
+    let decoded = frag;
+    try {
+      decoded = decodeURIComponent(frag);
+    } catch {
+      decoded = frag;
+    }
+    if (decoded !== frag) {
+      const decEl = document.getElementById(decoded);
+      if (decEl) return decEl;
+    }
+    const byName = document.getElementsByName(frag)[0]
+      || (decoded !== frag ? document.getElementsByName(decoded)[0] : undefined);
+    if (byName) return byName;
+
+    const lower = decoded.toLowerCase();
+    const candidates = document.querySelectorAll('[id], a[name]');
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      const idAttr = el.getAttribute('id');
+      if (idAttr && idAttr.toLowerCase() === lower) return el;
+      const nameAttr = el.getAttribute('name');
+      if (nameAttr && nameAttr.toLowerCase() === lower) return el;
+    }
+    return null;
+  }
+
+  function getStableElementRect(el: Element): DOMRect {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) return rect;
+    const firstClient = el.getClientRects()[0];
+    if (firstClient && (firstClient.width > 0 || firstClient.height > 0)) return firstClient;
+    let cur: Element | null = el.parentElement;
+    while (cur && cur !== document.body) {
+      const pr = cur.getBoundingClientRect();
+      if (pr.width > 0 || pr.height > 0) return pr;
+      cur = cur.parentElement;
+    }
+    return rect;
+  }
+
+  function scrollToTargetElement(targetEl: Element) {
+    const { vw } = getExactViewport();
+    if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
+      const rect = getStableElementRect(targetEl);
+      const absLeft = Math.max(0, rect.left + (window.scrollX || 0));
+      const targetPage = clampPageIndex(Math.floor((absLeft + 2) / vw), pageCount);
+      goToPage(targetPage);
+    } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
+      const wrapper = ensureContentWrapper();
+      wrapper.style.transform = '';
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const relTop = getStableElementRect(targetEl).top - wrapperRect.top;
+      let chosen = 0;
+      for (let i = 0; i < pageBreaksY.length; i++) {
+        if (pageBreaksY[i] <= relTop + 12) chosen = i;
+        else break;
+      }
+      goToPage(chosen);
+    } else {
+      targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+      reportCurrentLocation();
+    }
+  }
+
   function goToAnchor(anchor: Partial<DurableAnchor> & { fragment?: string }) {
     const targetEl =
-      (anchor.fragment ? document.getElementById(anchor.fragment) : null) ||
-      (anchor.elementId ? document.getElementById(anchor.elementId) : null) ||
+      (anchor.fragment ? findFragmentTargetElement(anchor.fragment) : null) ||
+      (anchor.elementId ? findFragmentTargetElement(anchor.elementId) : null) ||
       (anchor.elementPath ? resolveElementByPath(anchor.elementPath) : null);
 
     if (!targetEl) {
@@ -1930,26 +2031,7 @@ declare global {
       return;
     }
 
-    const { vw } = getExactViewport();
-    if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
-      const rect = targetEl.getBoundingClientRect();
-      const absLeft = rect.left + (window.scrollX || 0);
-      const targetPage = clampPageIndex(Math.floor(absLeft / vw), pageCount);
-      goToPage(targetPage);
-    } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
-      const wrapper = ensureContentWrapper();
-      wrapper.style.transform = '';
-      const wrapperRect = wrapper.getBoundingClientRect();
-      const relTop = targetEl.getBoundingClientRect().top - wrapperRect.top;
-      let chosen = 0;
-      for (let i = 0; i < pageBreaksY.length; i++) {
-        if (pageBreaksY[i] <= relTop + 12) chosen = i;
-        else break;
-      }
-      goToPage(chosen);
-    } else {
-      targetEl.scrollIntoView({ behavior: 'auto', block: 'start' });
-    }
+    scrollToTargetElement(targetEl);
   }
 
   function handleIncomingCommand(event: MessageEvent) {
@@ -2019,7 +2101,11 @@ declare global {
     }
   }
 
-  // Click interception for Annotation taps and Inline Footnote Popups
+  const NOTE_CONTAINER_SELECTOR =
+    'aside, footer, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="footnotes"], [epub\\:type~="rearnotes"], [role="doc-endnotes"], [role="doc-footnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], section.notes, div.notes';
+  let lastFootnoteRefEl: Element | null = null;
+
+  // Click interception for Annotation taps, Inline Footnote Popups, and Backlink / Same-Chapter Anchor Jumps
   document.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement | null;
     if (!target) return;
@@ -2036,30 +2122,60 @@ declare global {
     const link = target.closest('a[href]') as HTMLAnchorElement | null;
     if (!link) return;
     const rawHref = link.getAttribute('href') || '';
-    if (!rawHref.startsWith('#')) return;
-    const fragId = rawHref.slice(1);
+    const fragId = extractSameChapterFragment(rawHref, window.location.pathname || '');
     if (!fragId) return;
+
     const epubType = `${link.getAttribute('epub:type') || ''} ${link.getAttribute('role') || ''}`;
     const linkText = (link.textContent || '').trim();
-    const looksLikeFootnote = isLikelyFootnoteReference(epubType, linkText, fragId);
+    const targetEl = findFragmentTargetElement(fragId);
+    const insideNoteContainer = Boolean(link.closest(NOTE_CONTAINER_SELECTOR));
+    const targetOutsideNote = Boolean(targetEl && !targetEl.closest(NOTE_CONTAINER_SELECTOR));
+    const isBacklink = isLikelyFootnoteBacklink(
+      epubType,
+      linkText,
+      fragId,
+      insideNoteContainer,
+      targetOutsideNote
+    );
 
-    if (looksLikeFootnote) {
-      const targetNote = document.getElementById(fragId);
-      if (targetNote) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const noteContainer = targetNote.closest('aside, li, p, div') || targetNote;
-        const cleanText = extractParagraphText(noteContainer, false).slice(0, 1600)
-          || (noteContainer.textContent || '').trim().slice(0, 1600);
-        const { vw, vh } = getExactViewport();
-        const normRect = normalizeSelectionRect(link.getBoundingClientRect(), vw, vh);
-        sendToKotlin('footnoteTapped', {
-          href: rawHref,
-          label: linkText || 'Footnote',
-          inlineHtml: cleanText,
-          bounds: normRect,
-        });
+    if (isBacklink) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (targetEl) {
+        scrollToTargetElement(targetEl);
+      } else if (lastFootnoteRefEl && lastFootnoteRefEl.isConnected) {
+        scrollToTargetElement(lastFootnoteRefEl);
       }
+      return;
+    }
+
+    const looksLikeFootnote = isLikelyFootnoteReference(epubType, linkText, fragId);
+    if (looksLikeFootnote && targetEl && !insideNoteContainer) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      lastFootnoteRefEl = link;
+      const noteContainer = targetEl.closest('aside, li, p, div') || targetEl;
+      const cleanText = extractParagraphText(noteContainer, false).slice(0, 1600)
+        || (noteContainer.textContent || '').trim().slice(0, 1600);
+      const { vw, vh } = getExactViewport();
+      const normRect = normalizeSelectionRect(link.getBoundingClientRect(), vw, vh);
+      sendToKotlin('footnoteTapped', {
+        href: rawHref,
+        label: linkText || 'Footnote',
+        inlineHtml: cleanText,
+        bounds: normRect,
+      });
+      return;
+    }
+
+    if (targetEl) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      scrollToTargetElement(targetEl);
+    } else if (insideNoteContainer && lastFootnoteRefEl && lastFootnoteRefEl.isConnected) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      scrollToTargetElement(lastFootnoteRefEl);
     }
   });
 

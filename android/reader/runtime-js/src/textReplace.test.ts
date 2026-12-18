@@ -14,7 +14,9 @@ import {
   computeShiftedFontSizePx,
   detectBundledStaticWeights,
   detectShadowInCssText,
+  extractSameChapterFragment,
   findMatchingParagraphEdit,
+  isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
@@ -441,6 +443,27 @@ test('shouldUnwrapLeakedFormattingRun catches unclosed sup/small runs wrapping s
   assert.equal(shouldUnwrapLeakedFormattingRun('small', 4, 140, false), true);
   assert.equal(shouldUnwrapLeakedFormattingRun('small', 2, 42, true), false);
   assert.equal(shouldUnwrapLeakedFormattingRun('sup', 1, 3, false), false);
+});
+
+test('isLikelyFootnoteBacklink distinguishes return arrows from forward footnote markers', () => {
+  assert.equal(isLikelyFootnoteBacklink('', '↩', 'fnref1', true, true), true);
+  assert.equal(isLikelyFootnoteBacklink('doc-backlink', '↑', 'p_42', true, true), true);
+  assert.equal(isLikelyFootnoteBacklink('', '↩', 'ch98_note_1', true, false), true);
+  assert.equal(isLikelyFootnoteBacklink('', '1', 'fnref1', true, true), true);
+  assert.equal(isLikelyFootnoteBacklink('', '1', 'fn1', false, false), false);
+  assert.equal(isLikelyFootnoteReference('', '↩', 'fnref1'), false);
+  assert.equal(isLikelyFootnoteReference('backlink', '1', 'p12'), false);
+  assert.equal(isLikelyFootnoteReference('', '1', 'note_ref_2'), false);
+});
+
+test('extractSameChapterFragment handles bare hashes, encoded filenames, and rejects external/other chapters', () => {
+  const cur = '/book/s-1/OEBPS/Text/Chapter 98.xhtml';
+  assert.equal(extractSameChapterFragment('#fnref1', cur), 'fnref1');
+  assert.equal(extractSameChapterFragment('Chapter%2098.xhtml#fnref2', cur), 'fnref2');
+  assert.equal(extractSameChapterFragment('./OEBPS/Text/Chapter 98.xhtml#ref_3', cur), 'ref_3');
+  assert.equal(extractSameChapterFragment('Chapter99.xhtml#fnref1', cur), null);
+  assert.equal(extractSameChapterFragment('https://example.com/page#fn1', cur), null);
+  assert.equal(extractSameChapterFragment('#', cur), null);
 });
 
 

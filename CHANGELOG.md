@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.6]
+
+### Fixed
+- **Footnote Return (`↩`) Backlink Navigation** (`textReplace.ts`, `readerRuntime.ts`, `reader_runtime.js`, `PrototypeActivity.kt`):
+  - Separated backlink detection (`isLikelyFootnoteBacklink`) from forward footnote references so `#fnref`, `role="doc-backlink"`, `epub:type="backlink"`, and `↩`/`↑` arrows jump straight back to the referenced prose line instead of mis-triggering a note popup or being dropped.
+  - Handled same-chapter `#fragment` and encoded `chapter.xhtml#fragment` links directly in the reader runtime with URL-decoded `<a name="...">`/ID lookup, empty inline anchor rect fallback, fallback to the last tapped footnote reference, and expanded invisible tap targets (`::after`) around tiny backlink glyphs with zero layout shift.
+  - Hardened `onInternalLinkTapped` URL decoding, empty-path fragment jumps, and filename fallback matching.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.6` (`versionCode 20006`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.5]
 
 ### Fixed
