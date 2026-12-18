@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.8]
+
+### Fixed & Added
+- **Open EPUBs from External File Managers & Share Sheet** (`AndroidManifest.xml`, `PrototypeActivity.kt`):
+  - Registered `android:launchMode="singleTop"` and `ACTION_VIEW` intent filters for explicit EPUB MIME types (`application/epub+zip`, `application/epub`, `application/x-epub`), `.epub`/`.EPUB`/`.Epub` paths with generic/misreported MIME types (`application/octet-stream`, `application/zip`, `application/x-zip-compressed`, `*/*`), and extension-only `.epub` URIs, plus `ACTION_SEND` for explicit EPUB MIME types.
+  - Added `extractIncomingEpubUri`, `onNewIntent`, and `pendingExternalEpubUri` handling (ignoring `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) to import and open external EPUBs cleanly via the shared `importAndOpenEpubUri` helper on both cold start (skipping auto-resume of the previous book) and warm relaunch, deleting temp files on failure.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.8` (`versionCode 20008`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.7]
 
 ### Optimized

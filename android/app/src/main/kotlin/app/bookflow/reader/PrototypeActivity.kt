@@ -193,6 +193,27 @@ class PrototypeActivity : ComponentActivity() {
     private var onActivityPauseFlush: (() -> Unit)? = null
     private var onActivityResumeClock: (() -> Unit)? = null
     private var onSystemAutoBrightnessEnabled: (() -> Unit)? = null
+    private var pendingExternalEpubUri by mutableStateOf<Uri?>(null)
+
+    private fun extractIncomingEpubUri(incoming: Intent?): Uri? {
+        if (incoming == null) return null
+        if ((incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        val candidate: Uri? = when (incoming.action) {
+            Intent.ACTION_VIEW -> incoming.data
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    incoming.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                streamUri ?: incoming.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }
+            else -> null
+        } ?: return null
+        val scheme = candidate.scheme?.lowercase() ?: return null
+        return if (scheme == "content" || scheme == "file") candidate else null
+    }
 
     private fun applyWindowBrightness(fraction: Float) {
         currentBrightnessPref = fraction
@@ -224,6 +245,9 @@ class PrototypeActivity : ComponentActivity() {
         configureEdgeToEdgeWindow()
         repository = LibraryRepository(filesDir)
         lastObservedSystemAutoBrightness = isSystemAutoBrightnessEnabled(this)
+        if (savedInstanceState == null) {
+            pendingExternalEpubUri = extractIncomingEpubUri(intent)
+        }
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
@@ -258,6 +282,14 @@ class PrototypeActivity : ComponentActivity() {
 
         setContent {
             BookFlowAppRoot()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractIncomingEpubUri(intent)?.let { uri ->
+            pendingExternalEpubUri = uri
         }
     }
 
@@ -1204,73 +1236,90 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
-        val epubImportLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument()
-        ) { uri: Uri? ->
-            if (uri == null) return@rememberLauncherForActivityResult
+        fun importAndOpenEpubUri(uri: Uri, takePersistablePermission: Boolean) {
             scope.launch {
                 isImporting = true
                 runCatching {
-                    runCatching {
-                        contentResolver.takePersistableUriPermission(
-                            uri,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
+                    if (takePersistablePermission) {
+                        runCatching {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            )
+                        }
                     }
                     val importedRecord = withContext(dispatchers.io) {
+                        repository.booksDir.mkdirs()
                         val tmp = File(repository.booksDir, "import-${System.currentTimeMillis()}.epub.tmp")
-                        contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(tmp).use { output -> input.copyTo(output) }
-                        } ?: error("Cannot read selected EPUB file")
+                        try {
+                            contentResolver.openInputStream(uri)?.use { input ->
+                                FileOutputStream(tmp).use { output -> input.copyTo(output) }
+                            } ?: error("Cannot read selected EPUB file")
 
-                        val probe = EpubStreamingParser.openSession(
-                            epubFile = tmp,
-                            bookId = "probe",
-                            sourceUri = uri.toString()
-                        )
-                        val bookId = "book-${probe.manifest.fileSha256.take(16)}"
-                        val finalFile = File(repository.booksDir, "$bookId.epub")
-                        if (!finalFile.exists() || finalFile.length() == 0L) {
-                            if (finalFile.exists()) finalFile.delete()
-                            if (!tmp.renameTo(finalFile)) {
-                                tmp.copyTo(finalFile, overwrite = true)
+                            val probe = EpubStreamingParser.openSession(
+                                epubFile = tmp,
+                                bookId = "probe",
+                                sourceUri = uri.toString()
+                            )
+                            val bookId = "book-${probe.manifest.fileSha256.take(16)}"
+                            val finalFile = File(repository.booksDir, "$bookId.epub")
+                            if (!finalFile.exists() || finalFile.length() == 0L) {
+                                if (finalFile.exists()) finalFile.delete()
+                                if (!tmp.renameTo(finalFile)) {
+                                    tmp.copyTo(finalFile, overwrite = true)
+                                    tmp.delete()
+                                }
+                            } else {
                                 tmp.delete()
                             }
-                        } else {
+                            val coverPath = repository.extractCoverIfPresent(probe, bookId)
+                            val prev = books.firstOrNull { it.id == bookId }
+                            val record = (prev ?: LocalBookRecord(
+                                id = bookId,
+                                title = probe.manifest.title,
+                                author = probe.manifest.author,
+                                description = probe.manifest.description,
+                                language = probe.manifest.language,
+                                filePath = finalFile.absolutePath,
+                                coverPath = coverPath,
+                                sourceUri = uri.toString(),
+                                chapterCount = probe.manifest.spine.size.coerceAtLeast(1),
+                                fileSizeBytes = finalFile.length(),
+                                addedAtMs = System.currentTimeMillis()
+                            )).copy(
+                                title = probe.manifest.title,
+                                author = probe.manifest.author,
+                                description = probe.manifest.description,
+                                filePath = finalFile.absolutePath,
+                                coverPath = coverPath ?: prev?.coverPath
+                            )
+                            probe.close()
+                            record
+                        } catch (t: Throwable) {
                             tmp.delete()
+                            throw t
                         }
-                        val coverPath = repository.extractCoverIfPresent(probe, bookId)
-                        val prev = books.firstOrNull { it.id == bookId }
-                        val record = (prev ?: LocalBookRecord(
-                            id = bookId,
-                            title = probe.manifest.title,
-                            author = probe.manifest.author,
-                            description = probe.manifest.description,
-                            language = probe.manifest.language,
-                            filePath = finalFile.absolutePath,
-                            coverPath = coverPath,
-                            sourceUri = uri.toString(),
-                            chapterCount = probe.manifest.spine.size.coerceAtLeast(1),
-                            fileSizeBytes = finalFile.length(),
-                            addedAtMs = System.currentTimeMillis()
-                        )).copy(
-                            title = probe.manifest.title,
-                            author = probe.manifest.author,
-                            description = probe.manifest.description,
-                            filePath = finalFile.absolutePath,
-                            coverPath = coverPath ?: prev?.coverPath
-                        )
-                        probe.close()
-                        record
                     }
                     val nextBooks = listOf(importedRecord) + books.filterNot { it.id == importedRecord.id }
                     books = nextBooks
                     withContext(dispatchers.io) { repository.saveBooks(nextBooks) }
                     openBookRecord(importedRecord)
                 }.onFailure { err ->
-                    fatalErrorText = err.stackTraceToString().take(2000)
+                    if (!takePersistablePermission) {
+                        statusMessage = "Could not open file as EPUB"
+                    } else {
+                        fatalErrorText = err.stackTraceToString().take(2000)
+                    }
                 }
                 isImporting = false
+            }
+        }
+
+        val epubImportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                importAndOpenEpubUri(uri, takePersistablePermission = true)
             }
         }
 
@@ -1801,8 +1850,9 @@ class PrototypeActivity : ComponentActivity() {
                 }
             }
 
-            // Reopen last read book via v1.6.0 resolveStartupBookTarget parity (graceful fallback to Bookshelf)
-            val target = if (resolvedBooks.isNotEmpty() && activeBook == null) {
+            // Reopen last read book via v1.6.0 resolveStartupBookTarget parity (graceful fallback to Bookshelf).
+            // Skip auto-resume when launched directly to open an external EPUB from a file manager.
+            val target = if (resolvedBooks.isNotEmpty() && activeBook == null && pendingExternalEpubUri == null) {
                 withContext(dispatchers.io) {
                     resolveStartupBookTarget(
                         books = resolvedBooks,
@@ -1819,6 +1869,13 @@ class PrototypeActivity : ComponentActivity() {
             } else {
                 isHydratingInitialState = false
             }
+        }
+
+        LaunchedEffect(pendingExternalEpubUri, isHydratingInitialState) {
+            if (isHydratingInitialState) return@LaunchedEffect
+            val incomingUri = pendingExternalEpubUri ?: return@LaunchedEffect
+            pendingExternalEpubUri = null
+            importAndOpenEpubUri(incomingUri, takePersistablePermission = false)
         }
 
         LaunchedEffect(activeBook?.id) {
