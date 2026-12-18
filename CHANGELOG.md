@@ -2,6 +2,17 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.4]
+
+### Fixed & Improved
+- **Post-Footnote Text Size Preservation** (`XhtmlPreparedDocument.kt`, `textReplace.ts`, `readerRuntime.ts`, `reader_runtime.js`):
+  - Expanded XML self-closing non-void tags (`<sup/>`, `<small/>`, `<span/>`, `<div/>`, `<a/>`, `<p/>`) cleanly before HTML5 WebView parsing while keeping HTML5 void elements and `<svg>`/`<math>` tags untouched, preventing HTML5 Active Formatting Element leaks from shrinking subsequent story paragraphs after footnote links.
+  - Added a runtime guard (`sanitizeLeakedFormattingWrappers`) to unwrap any HTML5-reconstructed `<small>`/`<sup>`/`<sub>`/`<font>` formatting runs wrapping full prose blocks without touching inline superscript reference markers.
+- **Anchored Footnote Speech-Bubble Note** (`readerRuntime.ts`, `ReaderWebViewOwner.kt`, `AppStateModels.kt`, `ModalsAndDrawers.kt`, `ReaderScreen.kt`, `PrototypeActivity.kt`):
+  - Replaced the separate centered footnote modal dialog with an inline speech-bubble note anchored directly to the tapped footnote reference link via viewport coordinates and a directional triangular caret pointer, featuring warm sticky-note styling, **OPEN** jump-to-source action, and tap-outside dismissal without system-bar flicker.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.4` (`versionCode 20004`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.3]
 
 ### Optimized & Fixed

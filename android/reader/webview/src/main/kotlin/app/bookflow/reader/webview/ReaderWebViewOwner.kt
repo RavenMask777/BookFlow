@@ -75,7 +75,12 @@ interface ReaderWebViewCallbacks {
         paragraph: SelectionParagraphInfo? = null
     )
     fun onAnnotationTapped(annotationId: String) {}
-    fun onFootnoteLinkTapped(href: String, label: String, inlineFootnoteHtml: String?) {}
+    fun onFootnoteLinkTapped(
+        href: String,
+        label: String,
+        inlineFootnoteHtml: String?,
+        bounds: SelectionBounds? = null
+    ) {}
     fun onEpubCssInspected(
         sessionId: String,
         hasProse: Boolean,
@@ -531,7 +536,16 @@ class ReaderWebViewOwner(
                 val href = payload.optString("href", "")
                 val label = payload.optString("label", "Footnote")
                 val inlineHtml = payload.optString("inlineHtml", "").ifBlank { null }
-                callbacks.onFootnoteLinkTapped(href, label, inlineHtml)
+                val b = payload.optJSONObject("bounds")
+                val bounds = if (b != null) {
+                    SelectionBounds(
+                        left = b.optDouble("left", 0.0).toFloat(),
+                        top = b.optDouble("top", 0.0).toFloat(),
+                        right = b.optDouble("right", 0.0).toFloat(),
+                        bottom = b.optDouble("bottom", 0.0).toFloat()
+                    )
+                } else null
+                callbacks.onFootnoteLinkTapped(href, label, inlineHtml, bounds)
             }
             "epubCss" -> {
                 callbacks.onEpubCssInspected(

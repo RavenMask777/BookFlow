@@ -105,7 +105,6 @@ import app.bookflow.reader.ui.ColorSlotTarget
 import app.bookflow.reader.ui.DictionaryLookupDialog
 import app.bookflow.reader.ui.ErrorDetailDialog
 import app.bookflow.reader.ui.FontLicensesDialog
-import app.bookflow.reader.ui.FootnotePopupModal
 import app.bookflow.reader.ui.GlossaryDrawer
 import app.bookflow.reader.ui.HsvColorPickerDialog
 import app.bookflow.reader.ui.ImageGalleryModal
@@ -157,7 +156,8 @@ private data class NoteDraftState(
 private data class FootnotePopupState(
     val href: String,
     val label: String,
-    val bodyText: String
+    val bodyText: String,
+    val bounds: SelectionBounds? = null
 )
 
 private data class ParagraphDraftState(
@@ -533,7 +533,6 @@ class PrototypeActivity : ComponentActivity() {
             activeAnnotationPreview != null ||
             noteDraftState != null ||
             paragraphDraftState != null ||
-            activeFootnote != null ||
             lookupTerm != null ||
             activeColorPickerTarget != null ||
             infoModalBook != null ||
@@ -1993,6 +1992,9 @@ class PrototypeActivity : ComponentActivity() {
                         edgeHudText = edgeHudText,
                         selectedText = selectedText,
                         selectionBounds = selectionBounds,
+                        footnoteLabel = activeFootnote?.label,
+                        footnoteBodyText = activeFootnote?.bodyText.orEmpty(),
+                        footnoteAnchorBounds = activeFootnote?.bounds,
                         searchMatches = searchMatches,
                         lastSearchedQuery = lastSearchedQuery,
                         isSearching = isSearching,
@@ -2155,12 +2157,14 @@ class PrototypeActivity : ComponentActivity() {
                                         override fun onFootnoteLinkTapped(
                                             href: String,
                                             label: String,
-                                            inlineFootnoteHtml: String?
+                                            inlineFootnoteHtml: String?,
+                                            bounds: SelectionBounds?
                                         ) {
                                             activeFootnote = FootnotePopupState(
                                                 href = href,
                                                 label = label,
-                                                bodyText = inlineFootnoteHtml.orEmpty()
+                                                bodyText = inlineFootnoteHtml.orEmpty(),
+                                                bounds = bounds
                                             )
                                         }
 
@@ -2386,7 +2390,7 @@ class PrototypeActivity : ComponentActivity() {
                                             }
 
                                             override fun isSelectionActive(): Boolean = owner.isSelectionActive
-                                            override fun isOverlayOpen(): Boolean = overlayOpen
+                                            override fun isOverlayOpen(): Boolean = overlayOpen || activeFootnote != null
                                             override fun currentPaginationMode(): PaginationMode = prefs.paginationMode
                                             override fun currentTransitionMode(): PageTransitionMode = prefs.transitionMode
                                             override fun currentAnimationSpeedMs(): Int = prefs.animationSpeedMs
@@ -2689,7 +2693,47 @@ class PrototypeActivity : ComponentActivity() {
                             cm.setPrimaryClip(ClipData.newPlainText("BookFlow Benchmark", report))
                             Toast.makeText(this@PrototypeActivity, "Benchmark report copied", Toast.LENGTH_SHORT).show()
                         },
-                        onDismissStatusMessage = { statusMessage = null }
+                        onDismissStatusMessage = { statusMessage = null },
+                        onJumpToFootnoteSource = {
+                            val fn = activeFootnote
+                            activeFootnote = null
+                            val href = fn?.href?.trim().orEmpty()
+                            if (href.isNotEmpty()) {
+                                val pathOnly = href.substringBefore('#').trim()
+                                val frag = href.substringAfter('#', "").ifBlank { null }
+                                if (pathOnly.isEmpty()) {
+                                    if (frag != null) {
+                                        uiRefs.owner?.goToAnchor(
+                                            DurableAnchor(elementPath = "root", elementId = frag),
+                                            fragment = frag
+                                        )
+                                    }
+                                } else {
+                                    val spine = activeArchive?.manifest?.spine.orEmpty()
+                                    val pathName = pathOnly.substringAfterLast('/')
+                                    val spineMatch = spine.firstOrNull {
+                                        it.href.equals(pathOnly, ignoreCase = true) ||
+                                            it.href.substringAfterLast('/').equals(pathName, ignoreCase = true)
+                                    }
+                                    if (spineMatch != null) {
+                                        if (spineMatch.index == currentChapterIdx && frag != null) {
+                                            uiRefs.owner?.goToAnchor(
+                                                DurableAnchor(elementPath = "root", elementId = frag),
+                                                fragment = frag
+                                            )
+                                        } else {
+                                            navigateChapter(spineMatch.index, startAtLastPage = false, fragment = frag)
+                                        }
+                                    } else if (frag != null) {
+                                        uiRefs.owner?.goToAnchor(
+                                            DurableAnchor(elementPath = "root", elementId = frag),
+                                            fragment = frag
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        onDismissFootnote = { activeFootnote = null }
                     )
 
                     if (tocDrawerOpen) {
@@ -3020,25 +3064,6 @@ class PrototypeActivity : ComponentActivity() {
                                 }
                             } else null,
                             onDismiss = { noteDraftState = null }
-                        )
-                    }
-
-                    activeFootnote?.let { fn ->
-                        FootnotePopupModal(
-                            label = fn.label,
-                            bodyText = fn.bodyText,
-                            palette = uiPalette,
-                            onJumpToSource = {
-                                val frag = fn.href.removePrefix("#").ifBlank { null }
-                                activeFootnote = null
-                                if (frag != null) {
-                                    uiRefs.owner?.goToAnchor(
-                                        DurableAnchor(elementPath = "root", elementId = frag),
-                                        fragment = frag
-                                    )
-                                }
-                            },
-                            onDismiss = { activeFootnote = null }
                         )
                     }
 

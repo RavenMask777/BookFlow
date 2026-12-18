@@ -573,3 +573,36 @@ export function findMatchingParagraphEdit(
   return textFallback;
 }
 
+const FOOTNOTE_MARKER_TEXT_REGEX = /^(?:[\[(]?(?:\d{1,4}|[a-zA-Z])[\])]?|[*†‡§※]+)$/;
+const FOOTNOTE_FRAG_ID_REGEX = /(?:^|[_-])(?:fn|ftn|note|footnote|endnote)\d*|fn\d+|note\d+|footnote|endnote/i;
+
+export function isLikelyFootnoteReference(
+  epubTypeOrRole: string,
+  linkText: string,
+  fragId: string
+): boolean {
+  const meta = (epubTypeOrRole || '').toLowerCase();
+  if (meta.includes('noteref') || meta.includes('footnote')) return true;
+  const trimmed = (linkText || '').trim();
+  if (trimmed.length > 0 && trimmed.length <= 6 && FOOTNOTE_MARKER_TEXT_REGEX.test(trimmed)) {
+    return true;
+  }
+  return FOOTNOTE_FRAG_ID_REGEX.test(fragId || '');
+}
+
+const LEAKED_SHRINK_TAGS = new Set(['small', 'sup', 'sub', 'font']);
+
+export function shouldUnwrapLeakedFormattingRun(
+  tagName: string,
+  runBlockCount: number,
+  maxWrapperTextLen: number,
+  insideProtectedNote: boolean
+): boolean {
+  const tag = (tagName || '').toLowerCase();
+  if (!LEAKED_SHRINK_TAGS.has(tag)) return false;
+  if (insideProtectedNote) return false;
+  if (tag === 'sup' || tag === 'sub') {
+    return maxWrapperTextLen >= 60 || (runBlockCount >= 2 && maxWrapperTextLen >= 25);
+  }
+  return runBlockCount >= 3 && maxWrapperTextLen >= 80;
+}

@@ -1967,3 +1967,77 @@ fun formatSearchSummaryLabel(query: String, matches: List<InBookSearchMatch>): S
     return "$totalHits \"$cleanQuery\" found across ${matches.size} $chWord"
 }
 
+data class AnchoredBubblePlacement(
+    val offsetX: Int,
+    val offsetY: Int,
+    val arrowAtBottom: Boolean,
+    val arrowCenterXInBubblePx: Float,
+    val showArrow: Boolean
+)
+
+fun computeAnchoredBubblePlacement(
+    anchorLeftRatio: Float?,
+    anchorTopRatio: Float?,
+    anchorRightRatio: Float?,
+    anchorBottomRatio: Float?,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    bubbleWidthPx: Float,
+    bubbleHeightPx: Float,
+    edgePadPx: Float,
+    anchorGapPx: Float,
+    cornerRadiusPx: Float,
+    arrowHalfWidthPx: Float
+): AnchoredBubblePlacement {
+    val maxLeft = (containerWidthPx - bubbleWidthPx - edgePadPx).coerceAtLeast(edgePadPx)
+    val maxTop = (containerHeightPx - bubbleHeightPx - edgePadPx).coerceAtLeast(edgePadPx)
+    if (
+        anchorLeftRatio == null ||
+        anchorTopRatio == null ||
+        anchorRightRatio == null ||
+        anchorBottomRatio == null ||
+        containerWidthPx <= 0f ||
+        containerHeightPx <= 0f
+    ) {
+        return AnchoredBubblePlacement(
+            offsetX = ((containerWidthPx - bubbleWidthPx) * 0.5f).coerceIn(edgePadPx, maxLeft).roundToInt(),
+            offsetY = ((containerHeightPx - bubbleHeightPx) * 0.5f).coerceIn(edgePadPx, maxTop).roundToInt(),
+            arrowAtBottom = true,
+            arrowCenterXInBubblePx = bubbleWidthPx * 0.5f,
+            showArrow = false
+        )
+    }
+
+    val safeLeftR = anchorLeftRatio.coerceIn(0f, 1f)
+    val safeRightR = anchorRightRatio.coerceIn(safeLeftR, 1f)
+    val safeTopR = anchorTopRatio.coerceIn(0f, 1f)
+    val safeBottomR = anchorBottomRatio.coerceIn(safeTopR, 1f)
+
+    val linkLeft = safeLeftR * containerWidthPx
+    val linkRight = safeRightR * containerWidthPx
+    val linkTop = safeTopR * containerHeightPx
+    val linkBottom = safeBottomR * containerHeightPx
+    val linkCenterX = (linkLeft + linkRight) * 0.5f
+
+    val x = (linkCenterX - bubbleWidthPx * 0.5f).coerceIn(edgePadPx, maxLeft)
+    val spaceAbove = linkTop - edgePadPx - anchorGapPx
+    val spaceBelow = containerHeightPx - linkBottom - edgePadPx - anchorGapPx
+    val placeAbove = spaceAbove >= bubbleHeightPx || spaceAbove >= spaceBelow
+    val y = if (placeAbove) {
+        (linkTop - anchorGapPx - bubbleHeightPx).coerceIn(edgePadPx, maxTop)
+    } else {
+        (linkBottom + anchorGapPx).coerceIn(edgePadPx, maxTop)
+    }
+
+    val minArrowX = (cornerRadiusPx + arrowHalfWidthPx).coerceAtMost(bubbleWidthPx * 0.5f)
+    val maxArrowX = (bubbleWidthPx - minArrowX).coerceAtLeast(minArrowX)
+    val arrowX = (linkCenterX - x).coerceIn(minArrowX, maxArrowX)
+
+    return AnchoredBubblePlacement(
+        offsetX = x.roundToInt(),
+        offsetY = y.roundToInt(),
+        arrowAtBottom = placeAbove,
+        arrowCenterXInBubblePx = arrowX,
+        showArrow = true
+    )
+}

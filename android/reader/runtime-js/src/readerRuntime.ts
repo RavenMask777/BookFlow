@@ -28,12 +28,14 @@ import {
   detectShadowInCssText,
   EpubCssSampleInput,
   findMatchingParagraphEdit,
+  isLikelyFootnoteReference,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeParagraphDraftText,
   RuntimeGlossaryRule,
   RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
   shouldUnifyAsProseBlock,
+  shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
   splitTextWithCompiledGlossary,
 } from './textReplace';
@@ -561,8 +563,54 @@ declare global {
     document.body.appendChild(frame);
     pageFrame = frame;
     contentWrapper = wrapper;
+    sanitizeLeakedFormattingWrappers(wrapper);
     snapshotPublisherStyles();
     return wrapper;
+  }
+
+  function sanitizeLeakedFormattingWrappers(wrapper: HTMLElement) {
+    const blocks = wrapper.querySelectorAll('p, li, dd, dt, blockquote');
+    type Candidate = { el: HTMLElement; tag: string; len: number };
+    const candidates: Candidate[] = [];
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i] as HTMLElement;
+      if (block.closest('aside, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], footer')) {
+        continue;
+      }
+      const blockTextLen = (block.textContent || '').replace(/\s+/g, ' ').trim().length;
+      if (blockTextLen < 12) continue;
+      if (block.children.length !== 1) continue;
+      const onlyChild = block.children[0] as HTMLElement;
+      const childTag = onlyChild.tagName.toLowerCase();
+      if (childTag !== 'small' && childTag !== 'sup' && childTag !== 'sub' && childTag !== 'font') {
+        continue;
+      }
+      const childTextLen = (onlyChild.textContent || '').replace(/\s+/g, ' ').trim().length;
+      if (childTextLen < Math.floor(blockTextLen * 0.92)) continue;
+      candidates.push({ el: onlyChild, tag: childTag, len: childTextLen });
+    }
+    let idx = 0;
+    while (idx < candidates.length) {
+      const runTag = candidates[idx].tag;
+      let end = idx + 1;
+      let maxLen = candidates[idx].len;
+      while (end < candidates.length && candidates[end].tag === runTag) {
+        if (candidates[end].len > maxLen) maxLen = candidates[end].len;
+        end++;
+      }
+      if (shouldUnwrapLeakedFormattingRun(runTag, end - idx, maxLen, false)) {
+        for (let k = idx; k < end; k++) {
+          const el = candidates[k].el;
+          const parent = el.parentNode;
+          if (!parent) continue;
+          while (el.firstChild) {
+            parent.insertBefore(el.firstChild, el);
+          }
+          parent.removeChild(el);
+        }
+      }
+      idx = end;
+    }
   }
 
   function ensureEndSpacer(): HTMLElement {
@@ -1991,13 +2039,9 @@ declare global {
     if (!rawHref.startsWith('#')) return;
     const fragId = rawHref.slice(1);
     if (!fragId) return;
-    const epubType = (link.getAttribute('epub:type') || link.getAttribute('role') || '').toLowerCase();
+    const epubType = `${link.getAttribute('epub:type') || ''} ${link.getAttribute('role') || ''}`;
     const linkText = (link.textContent || '').trim();
-    const looksLikeFootnote =
-      epubType.includes('noteref') ||
-      epubType.includes('footnote') ||
-      /^(?:\[\d+\]|\d+|\*+)$/.test(linkText) ||
-      /(?:fn|note|footnote|endnote)/i.test(fragId);
+    const looksLikeFootnote = isLikelyFootnoteReference(epubType, linkText, fragId);
 
     if (looksLikeFootnote) {
       const targetNote = document.getElementById(fragId);
@@ -2005,11 +2049,15 @@ declare global {
         ev.preventDefault();
         ev.stopPropagation();
         const noteContainer = targetNote.closest('aside, li, p, div') || targetNote;
-        const cleanText = (noteContainer.textContent || '').trim().slice(0, 1200);
+        const cleanText = extractParagraphText(noteContainer, false).slice(0, 1600)
+          || (noteContainer.textContent || '').trim().slice(0, 1600);
+        const { vw, vh } = getExactViewport();
+        const normRect = normalizeSelectionRect(link.getBoundingClientRect(), vw, vh);
         sendToKotlin('footnoteTapped', {
           href: rawHref,
           label: linkText || 'Footnote',
           inlineHtml: cleanText,
+          bounds: normRect,
         });
       }
     }

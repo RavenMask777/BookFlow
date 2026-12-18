@@ -324,4 +324,37 @@ class EpubSecurityAndParserTest {
         assertFalse(cleaned.contains("vbscript:", ignoreCase = true))
         assertTrue(cleaned.contains("Prose stays safe."))
     }
+
+    @Test
+    fun sanitizerExpandsSelfClosingNonVoidXhtmlTagsWithoutBreakingVoidOrSvgElements() {
+        val xhtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head/>
+            <body>
+                <p>Before footnote.<a id="ref1" href="#fn1">†</a><sup class="fn"/><small/></p>
+                <span style="font-size:0.75em"/>
+                <div class="footnote-spacer" title="a /> b"/>
+                <p>After footnote.<br/><img src="art.png" alt="x"/><hr/></p>
+                <svg viewBox="0 0 10 10"><path d="M0 0 L10 10"/></svg>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val out = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = xhtml,
+            sessionId = "s-fn",
+            nonce = "n-fn",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-fn/",
+            bundledFontsCss = ""
+        )
+
+        assertTrue(out.contains("<sup class=\"fn\"></sup>"))
+        assertTrue(out.contains("<small></small>"))
+        assertTrue(out.contains("<span style=\"font-size:0.75em\"></span>"))
+        assertTrue(out.contains("<div class=\"footnote-spacer\" title=\"a /> b\"></div>"))
+        assertTrue(out.contains("<br/>"))
+        assertTrue(out.contains("<img src=\"art.png\" alt=\"x\"/>"))
+        assertTrue(out.contains("<hr/>"))
+        assertTrue(out.contains("<path d=\"M0 0 L10 10\"/>"))
+    }
 }

@@ -116,6 +116,9 @@ fun ReaderScreen(
     edgeHudText: String?,
     selectedText: String,
     selectionBounds: SelectionBounds?,
+    footnoteLabel: String? = null,
+    footnoteBodyText: String = "",
+    footnoteAnchorBounds: SelectionBounds? = null,
     searchMatches: List<InBookSearchMatch>,
     lastSearchedQuery: String = "",
     isSearching: Boolean,
@@ -156,7 +159,9 @@ fun ReaderScreen(
     onClearSelection: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
-    onDismissStatusMessage: () -> Unit
+    onDismissStatusMessage: () -> Unit,
+    onJumpToFootnoteSource: () -> Unit = {},
+    onDismissFootnote: () -> Unit = {}
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -397,6 +402,19 @@ fun ReaderScreen(
                                 if (sz.width > 0) menuWidthPx = sz.width
                                 if (sz.height > 0) menuHeightPx = sz.height
                             }
+                    )
+                }
+
+                // Anchored Footnote Speech-Bubble Popup (attached directly to the tapped reference link)
+                if (!footnoteLabel.isNullOrBlank() && !settingsSheetOpen && !tocDrawerOpen) {
+                    AnchoredFootnoteOverlay(
+                        label = footnoteLabel,
+                        bodyText = footnoteBodyText,
+                        anchorBounds = footnoteAnchorBounds,
+                        containerWidthPx = readerBoxWidthPx,
+                        containerHeightPx = readerBoxHeightPx,
+                        onJumpToSource = onJumpToFootnoteSource,
+                        onDismiss = onDismissFootnote
                     )
                 }
 

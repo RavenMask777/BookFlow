@@ -956,6 +956,67 @@ class UiAndLibraryModelTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun anchoredFootnoteBubblePlacementAlignsPointerAboveBelowAndNearLeftEdge() {
+        // Reference link on far-left edge in lower-middle of screen -> bubble above, pointer near left
+        val aboveLeft = computeAnchoredBubblePlacement(
+            anchorLeftRatio = 0.04f,
+            anchorTopRatio = 0.56f,
+            anchorRightRatio = 0.07f,
+            anchorBottomRatio = 0.58f,
+            containerWidthPx = 1080f,
+            containerHeightPx = 1920f,
+            bubbleWidthPx = 1000f,
+            bubbleHeightPx = 420f,
+            edgePadPx = 24f,
+            anchorGapPx = 10f,
+            cornerRadiusPx = 20f,
+            arrowHalfWidthPx = 18f
+        )
+        assertTrue(aboveLeft.showArrow)
+        assertTrue(aboveLeft.arrowAtBottom)
+        assertEquals(24, aboveLeft.offsetX)
+        assertTrue(aboveLeft.offsetY + 420 <= (0.56f * 1920f).toInt())
+        assertTrue(aboveLeft.arrowCenterXInBubblePx in 38f..90f)
+
+        // Reference link near top of viewport -> flips below link with arrow on top edge
+        val belowTop = computeAnchoredBubblePlacement(
+            anchorLeftRatio = 0.48f,
+            anchorTopRatio = 0.05f,
+            anchorRightRatio = 0.52f,
+            anchorBottomRatio = 0.07f,
+            containerWidthPx = 1080f,
+            containerHeightPx = 1920f,
+            bubbleWidthPx = 1000f,
+            bubbleHeightPx = 420f,
+            edgePadPx = 24f,
+            anchorGapPx = 10f,
+            cornerRadiusPx = 20f,
+            arrowHalfWidthPx = 18f
+        )
+        assertTrue(belowTop.showArrow)
+        assertFalse(belowTop.arrowAtBottom)
+        assertTrue(belowTop.offsetY >= (0.07f * 1920f).toInt())
+        assertTrue(belowTop.arrowCenterXInBubblePx in 460f..540f)
+
+        // Missing bounds falls back cleanly without pointer arrow
+        val fallback = computeAnchoredBubblePlacement(
+            anchorLeftRatio = null,
+            anchorTopRatio = null,
+            anchorRightRatio = null,
+            anchorBottomRatio = null,
+            containerWidthPx = 1080f,
+            containerHeightPx = 1920f,
+            bubbleWidthPx = 1000f,
+            bubbleHeightPx = 420f,
+            edgePadPx = 24f,
+            anchorGapPx = 10f,
+            cornerRadiusPx = 20f,
+            arrowHalfWidthPx = 18f
+        )
+        assertFalse(fallback.showArrow)
+    }
 }
 
 

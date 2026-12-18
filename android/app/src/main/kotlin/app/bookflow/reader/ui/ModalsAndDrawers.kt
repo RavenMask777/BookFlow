@@ -17,13 +17,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,23 +49,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.reader.data.computeAnchoredBubblePlacement
+import app.bookflow.reader.webview.SelectionBounds
 import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.ExternalAppTarget
@@ -77,7 +87,6 @@ import app.bookflow.reader.style.BundledFontCatalog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.runtime.mutableIntStateOf
 
 @Composable
 fun HsvColorPickerDialog(
@@ -600,38 +609,179 @@ fun NotePopupModal(
 }
 
 @Composable
-fun FootnotePopupModal(
+fun AnchoredFootnoteOverlay(
     label: String,
     bodyText: String,
-    palette: ResolvedUiPalette,
+    anchorBounds: SelectionBounds?,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
     onJumpToSource: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        titleContentColor = palette.text,
-        textContentColor = palette.text,
-        title = { Text("Footnote · $label", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
-        text = {
-            Text(
-                text = bodyText.ifBlank { "No inline preview available for this reference." },
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+    val density = LocalDensity.current
+    val edgePadPx = with(density) { 12.dp.toPx() }
+    val anchorGapPx = with(density) { 4.dp.toPx() }
+    val cornerRadiusPx = with(density) { 10.dp.toPx() }
+    val arrowWidthPx = with(density) { 18.dp.toPx() }
+    val arrowHeightPx = with(density) { 10.dp.toPx() }
+    val maxCardWidthPx = with(density) { 420.dp.toPx() }
+    val targetBubbleWidthPx = (containerWidthPx - edgePadPx * 2f).coerceIn(160f, maxCardWidthPx)
+
+    var measuredWidthPx by remember(label, bodyText) { mutableIntStateOf(0) }
+    var measuredHeightPx by remember(label, bodyText) { mutableIntStateOf(0) }
+    val estW = if (measuredWidthPx > 0) measuredWidthPx.toFloat() else targetBubbleWidthPx
+    val estH = if (measuredHeightPx > 0) measuredHeightPx.toFloat() else with(density) { 170.dp.toPx() }
+
+    val placement = computeAnchoredBubblePlacement(
+        anchorLeftRatio = anchorBounds?.left,
+        anchorTopRatio = anchorBounds?.top,
+        anchorRightRatio = anchorBounds?.right,
+        anchorBottomRatio = anchorBounds?.bottom,
+        containerWidthPx = containerWidthPx,
+        containerHeightPx = containerHeightPx,
+        bubbleWidthPx = estW,
+        bubbleHeightPx = estH,
+        edgePadPx = edgePadPx,
+        anchorGapPx = anchorGapPx,
+        cornerRadiusPx = cornerRadiusPx,
+        arrowHalfWidthPx = arrowWidthPx * 0.5f
+    )
+
+    val bubbleShape = remember(
+        placement.arrowAtBottom,
+        placement.arrowCenterXInBubblePx,
+        placement.showArrow,
+        cornerRadiusPx,
+        arrowWidthPx,
+        arrowHeightPx
+    ) {
+        GenericShape { size, _ ->
+            val w = size.width
+            val h = size.height
+            val ah = if (placement.showArrow) arrowHeightPx.coerceAtMost(h * 0.25f) else 0f
+            val bodyH = (h - ah).coerceAtLeast(1f)
+            val r = cornerRadiusPx.coerceAtMost(minOf(w, bodyH) * 0.5f)
+            val halfAw = arrowWidthPx * 0.5f
+            val ax = placement.arrowCenterXInBubblePx.coerceIn(
+                (r + halfAw).coerceAtMost(w * 0.5f),
+                (w - r - halfAw).coerceAtLeast(w * 0.5f)
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = palette.textMuted)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onJumpToSource) {
-                Text("Jump to Note", color = palette.primary, fontWeight = FontWeight.SemiBold)
+            if (placement.arrowAtBottom || !placement.showArrow) {
+                moveTo(r, 0f)
+                lineTo(w - r, 0f)
+                arcTo(Rect(w - 2f * r, 0f, w, 2f * r), -90f, 90f, false)
+                lineTo(w, bodyH - r)
+                arcTo(Rect(w - 2f * r, bodyH - 2f * r, w, bodyH), 0f, 90f, false)
+                if (placement.showArrow && ah > 0f) {
+                    lineTo(ax + halfAw, bodyH)
+                    lineTo(ax, h)
+                    lineTo(ax - halfAw, bodyH)
+                }
+                lineTo(r, bodyH)
+                arcTo(Rect(0f, bodyH - 2f * r, 2f * r, bodyH), 90f, 90f, false)
+                lineTo(0f, r)
+                arcTo(Rect(0f, 0f, 2f * r, 2f * r), 180f, 90f, false)
+                close()
+            } else {
+                moveTo(r, ah)
+                lineTo(ax - halfAw, ah)
+                lineTo(ax, 0f)
+                lineTo(ax + halfAw, ah)
+                lineTo(w - r, ah)
+                arcTo(Rect(w - 2f * r, ah, w, ah + 2f * r), -90f, 90f, false)
+                lineTo(w, h - r)
+                arcTo(Rect(w - 2f * r, h - 2f * r, w, h), 0f, 90f, false)
+                lineTo(r, h)
+                arcTo(Rect(0f, h - 2f * r, 2f * r, h), 90f, 90f, false)
+                lineTo(0f, ah + r)
+                arcTo(Rect(0f, ah, 2f * r, ah + 2f * r), 180f, 90f, false)
+                close()
             }
         }
-    )
+    }
+
+    val noteBg = Color(0xFFF3E288)
+    val noteBorder = Color(0xFFCBB85E)
+    val noteText = Color(0xFF1A1814)
+    val noteAction = Color(0xFF3F51B5)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(onDismiss) {
+                detectTapGestures(onTap = { onDismiss() })
+            }
+    ) {
+        Surface(
+            color = noteBg,
+            shape = bubbleShape,
+            border = BorderStroke(1.dp, noteBorder),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset { IntOffset(placement.offsetX, placement.offsetY) }
+                .width(with(density) { targetBubbleWidthPx.toDp() })
+                .onSizeChanged { sz ->
+                    if (sz.width > 0) measuredWidthPx = sz.width
+                    if (sz.height > 0) measuredHeightPx = sz.height
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { /* Consume taps inside bubble so scrim doesn't dismiss */ }
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        top = if (placement.showArrow && !placement.arrowAtBottom) 10.dp else 0.dp,
+                        bottom = if (placement.showArrow && placement.arrowAtBottom) 10.dp else 0.dp
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = label.ifBlank { "Footnote" },
+                        color = noteText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "OPEN",
+                        color = noteAction,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onJumpToSource)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = bodyText.ifBlank { "No inline preview available for this reference." },
+                        color = noteText,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -15,11 +15,13 @@ import {
   detectBundledStaticWeights,
   detectShadowInCssText,
   findMatchingParagraphEdit,
+  isLikelyFootnoteReference,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
   shouldUnifyAsProseBlock,
+  shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
   splitTextWithCompiledGlossary,
   splitTextWithGlossary,
@@ -425,6 +427,22 @@ test('paragraph edit match key normalizes EPUB whitespace and prefers structural
 
   assert.equal(findMatchingParagraphEdit(edits, 'div[0]/p[5]', 'Disabled para.'), null);
 });
+
+test('isLikelyFootnoteReference recognizes digits, daggers, asterisks, and semantic attributes', () => {
+  assert.equal(isLikelyFootnoteReference('noteref', 'see', 'x1'), true);
+  assert.equal(isLikelyFootnoteReference('', '†', 'id104'), true);
+  assert.equal(isLikelyFootnoteReference('', '[1]', 'ref_1'), true);
+  assert.equal(isLikelyFootnoteReference('', '1', 'fn1'), true);
+  assert.equal(isLikelyFootnoteReference('', 'Chapter Two', 'ch2'), false);
+});
+
+test('shouldUnwrapLeakedFormattingRun catches unclosed sup/small runs wrapping story prose while preserving footnotes', () => {
+  assert.equal(shouldUnwrapLeakedFormattingRun('sup', 1, 95, false), true);
+  assert.equal(shouldUnwrapLeakedFormattingRun('small', 4, 140, false), true);
+  assert.equal(shouldUnwrapLeakedFormattingRun('small', 2, 42, true), false);
+  assert.equal(shouldUnwrapLeakedFormattingRun('sup', 1, 3, false), false);
+});
+
 
 
 

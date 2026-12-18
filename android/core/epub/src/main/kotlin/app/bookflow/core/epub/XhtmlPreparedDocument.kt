@@ -39,6 +39,140 @@ object XhtmlPreparedDocument {
         return false
     }
 
+    private val HTML_VOID_TAGS = setOf(
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr"
+    )
+
+    internal fun expandSelfClosingNonVoidHtmlTags(html: String): String {
+        if (!html.contains("/>")) return html
+        val len = html.length
+        val out = StringBuilder(len + 64)
+        var i = 0
+        var foreignDepth = 0
+
+        fun findTagEndOutsideQuotes(startIdx: Int): Int {
+            var j = startIdx
+            var quote = '\u0000'
+            while (j < len) {
+                val ch = html[j]
+                if (quote != '\u0000') {
+                    if (ch == quote) quote = '\u0000'
+                } else {
+                    if (ch == '"' || ch == '\'') quote = ch
+                    else if (ch == '>') return j
+                }
+                j++
+            }
+            return -1
+        }
+
+        while (i < len) {
+            val lt = html.indexOf('<', i)
+            if (lt < 0) {
+                out.append(html, i, len)
+                break
+            }
+            if (lt > i) {
+                out.append(html, i, lt)
+            }
+            if (lt + 1 >= len) {
+                out.append('<')
+                break
+            }
+            val next = html[lt + 1]
+            if (next == '!') {
+                if (html.startsWith("<!--", lt)) {
+                    val endComment = html.indexOf("-->", lt + 4)
+                    val endIdx = if (endComment >= 0) endComment + 3 else len
+                    out.append(html, lt, endIdx)
+                    i = endIdx
+                } else {
+                    val gt = html.indexOf('>', lt + 2)
+                    val endIdx = if (gt >= 0) gt + 1 else len
+                    out.append(html, lt, endIdx)
+                    i = endIdx
+                }
+                continue
+            }
+            if (next == '?') {
+                val endPi = html.indexOf("?>", lt + 2)
+                val endIdx = if (endPi >= 0) endPi + 2 else (html.indexOf('>', lt + 2).let { if (it >= 0) it + 1 else len })
+                out.append(html, lt, endIdx)
+                i = endIdx
+                continue
+            }
+
+            val isClosing = next == '/'
+            var nameStart = if (isClosing) lt + 2 else lt + 1
+            if (nameStart >= len || !html[nameStart].isLetter()) {
+                out.append('<')
+                i = lt + 1
+                continue
+            }
+            var nameEnd = nameStart + 1
+            while (nameEnd < len) {
+                val c = html[nameEnd]
+                if (c.isLetterOrDigit() || c == '-' || c == '_' || c == ':') {
+                    nameEnd++
+                } else {
+                    break
+                }
+            }
+            val tagName = html.substring(nameStart, nameEnd)
+            val lowerTag = tagName.lowercase(java.util.Locale.US)
+            val gt = findTagEndOutsideQuotes(nameEnd)
+            if (gt < 0) {
+                out.append(html, lt, len)
+                break
+            }
+
+            if (isClosing) {
+                if (foreignDepth > 0 && (lowerTag == "svg" || lowerTag == "math")) {
+                    foreignDepth--
+                }
+                out.append(html, lt, gt + 1)
+                i = gt + 1
+                continue
+            }
+
+            val slashIdx = gt - 1
+            val isSelfClosing = slashIdx >= nameEnd && html[slashIdx] == '/'
+
+            if (!isSelfClosing && (lowerTag == "script" || lowerTag == "style")) {
+                val closeTag = if (lowerTag == "script") "</script>" else "</style>"
+                val closeIdx = html.indexOf(closeTag, gt + 1, ignoreCase = true)
+                val endIdx = if (closeIdx >= 0) closeIdx + closeTag.length else len
+                out.append(html, lt, endIdx)
+                i = endIdx
+                continue
+            }
+
+            if (foreignDepth > 0) {
+                if (!isSelfClosing && (lowerTag == "svg" || lowerTag == "math")) {
+                    foreignDepth++
+                }
+                out.append(html, lt, gt + 1)
+                i = gt + 1
+                continue
+            }
+
+            if (isSelfClosing && lowerTag !in HTML_VOID_TAGS) {
+                out.append(html, lt, slashIdx)
+                out.append("></").append(tagName).append('>')
+                i = gt + 1
+                continue
+            }
+
+            if (!isSelfClosing && (lowerTag == "svg" || lowerTag == "math")) {
+                foreignDepth++
+            }
+            out.append(html, lt, gt + 1)
+            i = gt + 1
+        }
+        return out.toString()
+    }
+
     fun sanitizeAndPrepare(
         rawXhtml: String,
         sessionId: String,
@@ -47,6 +181,7 @@ object XhtmlPreparedDocument {
         bundledFontsCss: String
     ): String {
         var doc = rawXhtml.removePrefix("\uFEFF")
+        doc = expandSelfClosingNonVoidHtmlTags(doc)
         if (doc.contains("<script", ignoreCase = true)) {
             doc = doc.replace(SCRIPT_TAG_REGEX, "").replace(SELF_CLOSING_SCRIPT_REGEX, "")
         }
