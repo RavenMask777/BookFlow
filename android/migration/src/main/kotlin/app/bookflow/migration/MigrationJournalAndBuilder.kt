@@ -641,7 +641,7 @@ object LegacyDataMapper {
         if (legacy.has("fontUnderline")) out.put("fontUnderline", legacy.optBoolean("fontUnderline", false))
         out.put(
             "textShadow",
-            if (legacy.has("textShadow")) legacy.optBoolean("textShadow", true) else true
+            if (legacy.has("textShadow")) legacy.optBoolean("textShadow", false) else false
         )
         out.put(
             "fontSmoothing",
@@ -655,7 +655,7 @@ object LegacyDataMapper {
         val usePubStyles = legacy.optBoolean("usePublisherStyles", true)
         if (legacy.has("usePublisherStyles")) out.put("usePublisherStyles", usePubStyles)
         out.put("followEpubCss", resolvedFontId.equals("epub-default", ignoreCase = true) && usePubStyles)
-        out.put("prefsStyleEpoch", 2)
+        out.put("prefsStyleEpoch", 3)
         if (legacy.has("overrideBookColor")) out.put("overridePublisherColors", legacy.optBoolean("overrideBookColor", false))
         if (legacy.has("marginLeft")) out.put("marginLeftPx", legacy.optInt("marginLeft", 24))
         if (legacy.has("marginRight")) out.put("marginRightPx", legacy.optInt("marginRight", 24))

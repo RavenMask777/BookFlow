@@ -784,7 +784,7 @@ data class AppReaderPrefs(
     val fontWeight: Int = 400,
     val fontItalic: Boolean = false,
     val fontUnderline: Boolean = false,
-    val textShadow: Boolean = true,
+    val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
     val lineHeight: Float = 1.7f,
     val paragraphSpacingEm: Float = 1.15f,
@@ -793,7 +793,7 @@ data class AppReaderPrefs(
     val hyphenation: Boolean = false,
     val usePublisherStyles: Boolean = true,
     val followEpubCss: Boolean = true,
-    val prefsStyleEpoch: Int = 2,
+    val prefsStyleEpoch: Int = 3,
     val overridePublisherColors: Boolean = true,
     val marginLeftPx: Int = 24,
     val marginRightPx: Int = 24,
@@ -1005,7 +1005,7 @@ data class AppReaderPrefs(
             fontId = "epub-default",
             usePublisherStyles = true,
             followEpubCss = true,
-            prefsStyleEpoch = 2,
+            prefsStyleEpoch = 3,
             overridePublisherColors = false,
             textAlign = "epub-default",
             fontSizePx = 18,
@@ -1013,7 +1013,7 @@ data class AppReaderPrefs(
             fontWeight = 400,
             fontItalic = false,
             fontUnderline = false,
-            textShadow = true,
+            textShadow = false,
             fontSmoothing = true,
             hyphenation = false,
             lineHeight = 1.7f,
@@ -1191,7 +1191,8 @@ data class AppReaderPrefs(
             val resolvedFontId = obj.optString("fontId", "epub-default").ifBlank { "epub-default" }
             val resolvedUsePubStyles = obj.optBoolean("usePublisherStyles", true)
             val upgradedFromLegacyEpoch = storedEpoch < 2
-            val resolvedTextShadow = if (upgradedFromLegacyEpoch) true else obj.optBoolean("textShadow", true)
+            val upgradedFromShadowBlurEpoch = storedEpoch < 3
+            val resolvedTextShadow = if (upgradedFromShadowBlurEpoch) false else obj.optBoolean("textShadow", false)
             val resolvedFontSmoothing = if (upgradedFromLegacyEpoch) true else obj.optBoolean("fontSmoothing", true)
             val resolvedFollowEpubCss = if (upgradedFromLegacyEpoch) {
                 resolvedFontId.equals("epub-default", ignoreCase = true) && resolvedUsePubStyles
@@ -1231,7 +1232,7 @@ data class AppReaderPrefs(
                 hyphenation = obj.optBoolean("hyphenation", false),
                 usePublisherStyles = resolvedUsePubStyles,
                 followEpubCss = resolvedFollowEpubCss,
-                prefsStyleEpoch = 2,
+                prefsStyleEpoch = 3,
                 overridePublisherColors = obj.optBoolean("overridePublisherColors", true),
                 marginLeftPx = obj.optInt("marginLeftPx", 24).coerceIn(0, 96),
                 marginRightPx = obj.optInt("marginRightPx", 24).coerceIn(0, 96),
@@ -1770,6 +1771,97 @@ fun inferFontMimeType(fileName: String, bytes: ByteArray): String {
     }
 }
 
+data class CustomFontFaceMetadata(
+    val fontWeightCss: String,
+    val fontStyleCss: String
+)
+
+private fun readU16BE(bytes: ByteArray, offset: Int): Int {
+    if (offset < 0 || offset + 1 >= bytes.size) return 0
+    return ((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)
+}
+
+private fun readU32BE(bytes: ByteArray, offset: Int): Long {
+    if (offset < 0 || offset + 3 >= bytes.size) return 0L
+    return ((bytes[offset].toLong() and 0xFF) shl 24) or
+        ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+        ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+        (bytes[offset + 3].toLong() and 0xFF)
+}
+
+fun inspectCustomFontFaceMetadata(fileName: String, bytes: ByteArray): CustomFontFaceMetadata {
+    val lower = fileName.lowercase(Locale.US)
+    val inferredItalic = Regex("""(?:^|[^a-z])(italic|ital|oblique)(?:$|[^a-z])""").containsMatchIn(lower)
+    val inferredWeight = when {
+        Regex("""(?:^|[^a-z])(variable|vf|wght)(?:$|[^a-z])|\[wght\]""").containsMatchIn(lower) -> "100 900"
+        Regex("""(?:^|[^a-z])(thin|hairline)(?:$|[^a-z])""").containsMatchIn(lower) -> "100"
+        Regex("""(?:^|[^a-z])(extralight|ultralight)(?:$|[^a-z])""").containsMatchIn(lower) -> "200"
+        Regex("""(?:^|[^a-z])light(?:$|[^a-z])""").containsMatchIn(lower) -> "300"
+        Regex("""(?:^|[^a-z])medium(?:$|[^a-z])""").containsMatchIn(lower) -> "500"
+        Regex("""(?:^|[^a-z])(semibold|demibold)(?:$|[^a-z])""").containsMatchIn(lower) -> "600"
+        Regex("""(?:^|[^a-z])(extrabold|ultrabold)(?:$|[^a-z])""").containsMatchIn(lower) -> "800"
+        Regex("""(?:^|[^a-z])(black|heavy)(?:$|[^a-z])""").containsMatchIn(lower) -> "900"
+        Regex("""(?:^|[^a-z])bold(?:$|[^a-z])""").containsMatchIn(lower) -> "700"
+        else -> "400"
+    }
+
+    if (bytes.size >= 12) {
+        val tag = String(bytes, 0, 4, Charsets.US_ASCII)
+        val isSfnt = (bytes[0].toInt() == 0 && bytes[1].toInt() == 1 && bytes[2].toInt() == 0 && bytes[3].toInt() == 0) ||
+            tag == "OTTO" || tag == "true"
+        if (isSfnt) {
+            val numTables = readU16BE(bytes, 4).coerceAtMost(64)
+            var hasFvar = false
+            var os2Offset = -1
+            for (i in 0 until numTables) {
+                val entryOff = 12 + i * 16
+                if (entryOff + 16 > bytes.size) break
+                val tblTag = String(bytes, entryOff, 4, Charsets.US_ASCII)
+                if (tblTag == "fvar") hasFvar = true
+                if (tblTag == "OS/2") {
+                    val off = readU32BE(bytes, entryOff + 8).toInt()
+                    if (off >= 0 && off + 64 <= bytes.size) os2Offset = off
+                }
+            }
+            var weightCss = if (hasFvar) "100 900" else inferredWeight
+            var styleCss = if (inferredItalic) "italic" else "normal"
+            if (os2Offset >= 0) {
+                val weightClass = readU16BE(bytes, os2Offset + 4)
+                if (!hasFvar && weightClass in 100..900) {
+                    weightCss = weightClass.toString()
+                }
+                val fsSelection = readU16BE(bytes, os2Offset + 62)
+                if ((fsSelection and 0x0001) != 0 || (fsSelection and 0x0200) != 0) {
+                    styleCss = "italic"
+                }
+            }
+            return CustomFontFaceMetadata(weightCss, styleCss)
+        }
+        if (tag == "wOFF" && bytes.size >= 44) {
+            val numTables = readU16BE(bytes, 12).coerceAtMost(64)
+            var hasFvar = false
+            for (i in 0 until numTables) {
+                val entryOff = 44 + i * 20
+                if (entryOff + 20 > bytes.size) break
+                val tblTag = String(bytes, entryOff, 4, Charsets.US_ASCII)
+                if (tblTag == "fvar") {
+                    hasFvar = true
+                    break
+                }
+            }
+            return CustomFontFaceMetadata(
+                fontWeightCss = if (hasFvar) "100 900" else inferredWeight,
+                fontStyleCss = if (inferredItalic) "italic" else "normal"
+            )
+        }
+    }
+
+    return CustomFontFaceMetadata(
+        fontWeightCss = inferredWeight,
+        fontStyleCss = if (inferredItalic) "italic" else "normal"
+    )
+}
+
 fun buildCustomFontsCss(fonts: List<CustomFontRecord>): String {
     if (fonts.isEmpty()) return ""
     val sb = StringBuilder()
@@ -1785,6 +1877,7 @@ fun buildCustomFontsCss(fonts: List<CustomFontRecord>): String {
             "font/otf" -> "opentype"
             else -> "truetype"
         }
+        val meta = inspectCustomFontFaceMetadata(font.fileName, bytes)
         val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
         val safeName = font.name.replace("'", "").replace("\"", "").ifBlank { "CustomFont" }
         sb.append("@font-face{font-family:'")
@@ -1795,7 +1888,11 @@ fun buildCustomFontsCss(fonts: List<CustomFontRecord>): String {
             .append(b64)
             .append("') format('")
             .append(fmt)
-            .append("');font-weight:100 900;font-style:normal;font-display:swap;}\n")
+            .append("');font-weight:")
+            .append(meta.fontWeightCss)
+            .append(";font-style:")
+            .append(meta.fontStyleCss)
+            .append(";font-display:block;}\n")
     }
     return sb.toString()
 }

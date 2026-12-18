@@ -23,7 +23,7 @@ object BundledFontCatalog {
             id = "literata",
             familyName = "Literata",
             category = "serif",
-            cssStack = "'Literata', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
+            cssStack = "'Literata', 'Noto Serif', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/literata-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/literata@5.3.1",
@@ -38,7 +38,7 @@ object BundledFontCatalog {
             id = "source-serif-4",
             familyName = "Source Serif 4",
             category = "serif",
-            cssStack = "'Source Serif 4', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
+            cssStack = "'Source Serif 4', 'Noto Serif', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/source-serif-4-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/source-serif-4@5.3.2",
@@ -53,7 +53,7 @@ object BundledFontCatalog {
             id = "eb-garamond",
             familyName = "EB Garamond",
             category = "serif",
-            cssStack = "'EB Garamond', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
+            cssStack = "'EB Garamond', 'Noto Serif', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/eb-garamond-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/eb-garamond@5.3.1",
@@ -68,7 +68,7 @@ object BundledFontCatalog {
             id = "lora",
             familyName = "Lora",
             category = "serif",
-            cssStack = "'Lora', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
+            cssStack = "'Lora', 'Noto Serif', Georgia, 'Noto Serif CJK SC', 'Noto Serif CJK JP', serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/lora-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/lora@5.3.1",
@@ -83,7 +83,7 @@ object BundledFontCatalog {
             id = "inter",
             familyName = "Inter",
             category = "sans",
-            cssStack = "'Inter', 'Noto Sans', 'Noto Sans CJK SC', 'Noto Sans CJK JP', sans-serif",
+            cssStack = "'Inter', 'Roboto', 'Noto Sans', 'Noto Sans CJK SC', 'Noto Sans CJK JP', sans-serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/inter-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/inter@5.3.1",
@@ -98,7 +98,7 @@ object BundledFontCatalog {
             id = "noto-sans",
             familyName = "Noto Sans",
             category = "sans",
-            cssStack = "'Noto Sans', 'Noto Sans CJK SC', 'Noto Sans CJK JP', sans-serif",
+            cssStack = "'Noto Sans', 'Roboto', 'Noto Sans CJK SC', 'Noto Sans CJK JP', sans-serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/noto-sans-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/noto-sans@5.3.1",
@@ -134,7 +134,7 @@ object BundledFontCatalog {
             id = "atkinson-hyperlegible",
             familyName = "Atkinson Hyperlegible",
             category = "sans",
-            cssStack = "'Atkinson Hyperlegible', 'Noto Sans', sans-serif",
+            cssStack = "'Atkinson Hyperlegible', 'Roboto', 'Noto Sans', sans-serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/atkinson-hyperlegible-OFL-1.1.txt",
             sourcePackage = "@fontsource/atkinson-hyperlegible@5.3.1",
@@ -153,7 +153,7 @@ object BundledFontCatalog {
             id = "nunito",
             familyName = "Nunito",
             category = "rounded",
-            cssStack = "'Nunito', 'Noto Sans', sans-serif",
+            cssStack = "'Nunito', 'Roboto', 'Noto Sans', sans-serif",
             licenseId = "OFL-1.1",
             licenseAssetPath = "licenses/fonts/nunito-OFL-1.1.txt",
             sourcePackage = "@fontsource-variable/nunito@5.3.1",
@@ -376,7 +376,7 @@ object ReaderStyleEngine {
                 sb.append("font-family: '").append(family.familyName).append("'; ")
                 sb.append("font-style: ").append(face.style).append("; ")
                 sb.append("font-weight: ").append(weightRange).append("; ")
-                sb.append("font-display: swap; ")
+                sb.append("font-display: block; ")
                 sb.append("src: url('/_app/fonts/").append(face.fileName).append("') format('woff2'); ")
                 if (family.woff2Files.any { it.subset == "latin-ext" }) {
                     sb.append("unicode-range: ").append(unicodeRange).append("; ")

@@ -135,7 +135,7 @@ data class ReaderSettings(
     val fontScale: Float = 1.0f,
     val fontItalic: Boolean = false,
     val fontUnderline: Boolean = false,
-    val textShadow: Boolean = true,
+    val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
     val letterSpacingEm: Float = 0f,
     val indentFirstLine: Boolean = false,

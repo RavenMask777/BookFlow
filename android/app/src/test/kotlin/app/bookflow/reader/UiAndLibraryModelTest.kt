@@ -7,6 +7,7 @@ import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.BookmarkRecord
+import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.GlossaryRuleRecord
@@ -23,6 +24,7 @@ import app.bookflow.reader.data.TapZoneChoice
 import app.bookflow.reader.data.UiStyleMode
 import app.bookflow.reader.data.UiThemeConfig
 import app.bookflow.reader.data.buildAnnualReadingSummary
+import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
 import app.bookflow.reader.data.buildReadingCalendarMonth
 import app.bookflow.reader.data.computeBookLevelPages
@@ -33,6 +35,7 @@ import app.bookflow.reader.data.formatSearchSummaryLabel
 import app.bookflow.reader.data.hexToHsv
 import app.bookflow.reader.data.hsvToHex
 import app.bookflow.reader.data.inferFontMimeType
+import app.bookflow.reader.data.inspectCustomFontFaceMetadata
 import app.bookflow.reader.data.isLightHexColor
 import app.bookflow.reader.data.isValidFontBinary
 import app.bookflow.reader.data.mixHex
@@ -147,12 +150,12 @@ class UiAndLibraryModelTest {
         assertEquals("epub-default", reset.textAlign)
         assertTrue(reset.usePublisherStyles)
         assertTrue(reset.followEpubCss)
-        assertTrue(reset.textShadow)
+        assertFalse(reset.textShadow)
         assertTrue(reset.fontSmoothing)
     }
 
     @Test
-    fun epubCssSyncAndEpoch2MigrationPreserveUserTogglesCleanly() {
+    fun epubCssSyncAndEpoch3MigrationPreserveUserTogglesCleanly() {
         val detected = DetectedEpubCss(
             hasProse = true,
             fontSizePx = 15,
@@ -181,7 +184,7 @@ class UiAndLibraryModelTest {
 
         val engineFollow = synced.toEngineSettings(systemFontScale = 0.85f)
         assertTrue(engineFollow.preservePublisherTypography)
-        assertTrue(engineFollow.textShadow)
+        assertFalse(engineFollow.textShadow)
         assertTrue(engineFollow.fontSmoothing)
         assertEquals(0.85f, engineFollow.systemFontScale, 0.001f)
 
@@ -194,25 +197,44 @@ class UiAndLibraryModelTest {
         assertEquals("epub-default", resetWithCss.fontId)
         assertEquals(15, resetWithCss.fontSizePx)
         assertTrue(resetWithCss.followEpubCss)
+        assertFalse(resetWithCss.textShadow)
 
-        // Epoch 1 legacy JSON upgrades textShadow & fontSmoothing to true
+        // Epoch 2 legacy JSON clears old default blur textShadow -> false while upgrading to epoch 3
+        val legacyEpoch2Json = org.json.JSONObject()
+            .put("fontId", "epub-default")
+            .put("usePublisherStyles", true)
+            .put("textShadow", true)
+            .put("fontSmoothing", false)
+            .put("prefsStyleEpoch", 2)
+        val upgraded = AppReaderPrefs.fromJson(legacyEpoch2Json)
+        assertFalse(upgraded.textShadow)
+        assertFalse(upgraded.fontSmoothing)
+        assertTrue(upgraded.followEpubCss)
+        assertEquals(3, upgraded.prefsStyleEpoch)
+
+        // Epoch 1 legacy JSON restores fontSmoothing=true & clears textShadow=false -> epoch 3
         val legacyEpoch1Json = org.json.JSONObject()
             .put("fontId", "epub-default")
             .put("usePublisherStyles", true)
-            .put("textShadow", false)
+            .put("textShadow", true)
             .put("prefsStyleEpoch", 1)
-        val upgraded = AppReaderPrefs.fromJson(legacyEpoch1Json)
-        assertTrue(upgraded.textShadow)
-        assertTrue(upgraded.fontSmoothing)
-        assertTrue(upgraded.followEpubCss)
-        assertEquals(2, upgraded.prefsStyleEpoch)
+        val upgradedEpoch1 = AppReaderPrefs.fromJson(legacyEpoch1Json)
+        assertFalse(upgradedEpoch1.textShadow)
+        assertTrue(upgradedEpoch1.fontSmoothing)
+        assertTrue(upgradedEpoch1.followEpubCss)
+        assertEquals(3, upgradedEpoch1.prefsStyleEpoch)
 
-        // Epoch 2 explicit false toggles stay disabled across roundtrip
-        val explicitOff = AppReaderPrefs(textShadow = false, fontSmoothing = false, followEpubCss = false)
-        val roundtrip = AppReaderPrefs.fromJson(explicitOff.toJson())
-        assertFalse(roundtrip.textShadow)
-        assertFalse(roundtrip.fontSmoothing)
-        assertFalse(roundtrip.followEpubCss)
+        // Epoch 3 explicit toggles (both true and false) stay preserved across roundtrip
+        val explicitOn = AppReaderPrefs(textShadow = true, fontSmoothing = false, followEpubCss = false)
+        val roundtripOn = AppReaderPrefs.fromJson(explicitOn.toJson())
+        assertTrue(roundtripOn.textShadow)
+        assertFalse(roundtripOn.fontSmoothing)
+        assertFalse(roundtripOn.followEpubCss)
+
+        val explicitOff = AppReaderPrefs(textShadow = false, fontSmoothing = true, followEpubCss = false)
+        val roundtripOff = AppReaderPrefs.fromJson(explicitOff.toJson())
+        assertFalse(roundtripOff.textShadow)
+        assertTrue(roundtripOff.fontSmoothing)
     }
 
     @Test
@@ -359,10 +381,10 @@ class UiAndLibraryModelTest {
         assertEquals(-1f, defaults.brightnessFraction, 0.001f)
         assertEquals("epub-default", defaults.fontId)
         assertEquals(18, defaults.fontSizePx)
-        assertTrue(defaults.textShadow)
+        assertFalse(defaults.textShadow)
         assertTrue(defaults.fontSmoothing)
         assertTrue(defaults.followEpubCss)
-        assertEquals(2, defaults.prefsStyleEpoch)
+        assertEquals(3, defaults.prefsStyleEpoch)
 
         // Expanded transition animation duration (150..1200ms) persists cleanly
         val slowPrefs = AppReaderPrefs.fromJson(AppReaderPrefs(animationSpeedMs = 1100).toJson())
@@ -833,5 +855,86 @@ class UiAndLibraryModelTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun customFontFaceMetadataAndBlockDisplayCssInspectWeightsCleanly() {
+        // Minimal SFNT TTF with OS/2 weight=700, fsSelection italic bit=1
+        fun buildMinimalSfnt(includeFvar: Boolean, weightClass: Int, fsSelection: Int): ByteArray {
+            val tableCount = if (includeFvar) 2 else 1
+            val headerSize = 12 + tableCount * 16
+            val os2Offset = headerSize
+            val bytes = ByteArray(headerSize + 64 + (if (includeFvar) 16 else 0))
+            // SFNT version 0x00010000
+            bytes[1] = 0x01
+            bytes[4] = ((tableCount shr 8) and 0xFF).toByte()
+            bytes[5] = (tableCount and 0xFF).toByte()
+
+            // Entry 0: OS/2
+            "OS/2".toByteArray(Charsets.US_ASCII).copyInto(bytes, 12)
+            bytes[12 + 8] = ((os2Offset shr 24) and 0xFF).toByte()
+            bytes[12 + 9] = ((os2Offset shr 16) and 0xFF).toByte()
+            bytes[12 + 10] = ((os2Offset shr 8) and 0xFF).toByte()
+            bytes[12 + 11] = (os2Offset and 0xFF).toByte()
+            bytes[os2Offset + 4] = ((weightClass shr 8) and 0xFF).toByte()
+            bytes[os2Offset + 5] = (weightClass and 0xFF).toByte()
+            bytes[os2Offset + 62] = ((fsSelection shr 8) and 0xFF).toByte()
+            bytes[os2Offset + 63] = (fsSelection and 0xFF).toByte()
+
+            if (includeFvar) {
+                val fvarOffset = headerSize + 64
+                "fvar".toByteArray(Charsets.US_ASCII).copyInto(bytes, 28)
+                bytes[28 + 8] = ((fvarOffset shr 24) and 0xFF).toByte()
+                bytes[28 + 9] = ((fvarOffset shr 16) and 0xFF).toByte()
+                bytes[28 + 10] = ((fvarOffset shr 8) and 0xFF).toByte()
+                bytes[28 + 11] = (fvarOffset and 0xFF).toByte()
+            }
+            return bytes
+        }
+
+        val staticBoldItalic = inspectCustomFontFaceMetadata(
+            "MyCustom.ttf",
+            buildMinimalSfnt(includeFvar = false, weightClass = 700, fsSelection = 0x0001)
+        )
+        assertEquals("700", staticBoldItalic.fontWeightCss)
+        assertEquals("italic", staticBoldItalic.fontStyleCss)
+
+        val variableNormal = inspectCustomFontFaceMetadata(
+            "MyVar.ttf",
+            buildMinimalSfnt(includeFvar = true, weightClass = 400, fsSelection = 0x0040)
+        )
+        assertEquals("100 900", variableNormal.fontWeightCss)
+        assertEquals("normal", variableNormal.fontStyleCss)
+
+        val woff2Static = inspectCustomFontFaceMetadata(
+            "BookSerif-MediumItalic.woff2",
+            "wOF2\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray(Charsets.US_ASCII)
+        )
+        assertEquals("500", woff2Static.fontWeightCss)
+        assertEquals("italic", woff2Static.fontStyleCss)
+
+        val tempDir = Files.createTempDirectory("bf-custom-font-css").toFile()
+        try {
+            val fontFile = File(tempDir, "static-regular.ttf").apply {
+                writeBytes(buildMinimalSfnt(includeFvar = false, weightClass = 400, fsSelection = 0x0040))
+            }
+            val css = buildCustomFontsCss(
+                listOf(
+                    CustomFontRecord(
+                        id = "cf-static",
+                        name = "CrispSerif",
+                        fileName = "static-regular.ttf",
+                        localPath = fontFile.absolutePath,
+                        mimeType = "font/ttf"
+                    )
+                )
+            )
+            assertTrue(css.contains("font-weight:400;"))
+            assertTrue(css.contains("font-style:normal;"))
+            assertTrue(css.contains("font-display:block;"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
+
 

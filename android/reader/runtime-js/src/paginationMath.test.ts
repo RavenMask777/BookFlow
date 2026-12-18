@@ -8,9 +8,11 @@ import {
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
   escapeCssString,
+  formatCrispTranslateY,
   isStaleSession,
   normalizeSelectionRect,
   shouldPreserveEndOnReflow,
+  snapCssOffsetToPhysicalPixel,
 } from './paginationMath';
 
 test('computeColumnPageCount respects sub-pixel tolerance', () => {
@@ -232,4 +234,23 @@ test('normalizeSelectionRect clamps coordinates into [0, 1] viewport ratios', ()
   );
   assert.deepEqual(clamped, { left: 0, top: 1, right: 1, bottom: 1 });
 });
+
+test('snapCssOffsetToPhysicalPixel and formatCrispTranslateY align offsets to physical device pixels', () => {
+  assert.equal(snapCssOffsetToPhysicalPixel(0, 2.75), 0);
+  assert.equal(snapCssOffsetToPhysicalPixel(Number.NaN, 2.75), 0);
+  assert.equal(snapCssOffsetToPhysicalPixel(120.4, 1), 120);
+  assert.equal(snapCssOffsetToPhysicalPixel(120.26, 2), 120.5);
+
+  // At 2.75x Android DPR, 100.1px snaps to exact multiple of 1/2.75 (275/2.75=100 vs 276/2.75=100.3636)
+  const snapped275 = snapCssOffsetToPhysicalPixel(100.35, 2.75);
+  assert.ok(Math.abs(snapped275 * 2.75 - Math.round(snapped275 * 2.75)) < 0.002);
+
+  assert.equal(formatCrispTranslateY(0, 2.75), 'none');
+  assert.equal(formatCrispTranslateY(-12, 2.75), 'none');
+  const transform2625 = formatCrispTranslateY(540.3, 2.625);
+  assert.ok(transform2625.startsWith('translateY(-'));
+  const extracted = Number.parseFloat(transform2625.slice('translateY(-'.length, -3));
+  assert.ok(Math.abs(extracted * 2.625 - Math.round(extracted * 2.625)) < 0.002);
+});
+
 

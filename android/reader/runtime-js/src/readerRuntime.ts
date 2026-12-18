@@ -6,6 +6,7 @@ import {
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
   DurableAnchor,
+  formatCrispTranslateY,
   isStaleSession,
   normalizeSelectionRect,
   PaginationMode,
@@ -23,6 +24,7 @@ import {
   computeEffectiveFontSizePx,
   computeFontDeltaPx,
   computeShiftedFontSizePx,
+  detectBundledStaticWeights,
   detectShadowInCssText,
   EpubCssSampleInput,
   findMatchingParagraphEdit,
@@ -32,6 +34,7 @@ import {
   RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
   shouldUnifyAsProseBlock,
+  snapStaticFontWeight,
   splitTextWithCompiledGlossary,
 } from './textReplace';
 
@@ -1094,21 +1097,23 @@ declare global {
     const sysFontScale = Math.max(0.75, Math.min(1.35, Number(style.systemFontScale ?? 1.0)));
     const zoomScale = cachedZoomScale ?? (cachedZoomScale = measureCssZoomScale());
     const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale, sysFontScale, zoomScale);
-    const fontWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
+    const fontFamilyCss = style.fontFamilyCss || "'Literata', 'Noto Serif', Georgia, serif";
+    const isEpubDefaultFont = Boolean(style.isEpubDefault);
+    const rawWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
+    const staticWeights = isEpubDefaultFont ? null : detectBundledStaticWeights(fontFamilyCss);
+    const fontWeight = snapStaticFontWeight(rawWeight, staticWeights);
     const fontItalic = Boolean(style.fontItalic ?? false);
     const fontUnderline = Boolean(style.fontUnderline ?? false);
-    const textShadow = Boolean(style.textShadow ?? true);
+    const textShadow = Boolean(style.textShadow ?? false);
     const fontSmoothing = Boolean(style.fontSmoothing ?? true);
     const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.7)));
     const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 1.15)));
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
     const rawAlign = style.textAlign || 'epub-default';
     const hasAlignOverride = rawAlign !== 'epub-default';
-    const isEpubDefaultFont = Boolean(style.isEpubDefault);
     const preservePubTypography = Boolean(
       style.preservePublisherTypography ?? (isEpubDefaultFont && usePublisherStyles)
     );
-    const fontFamilyCss = style.fontFamilyCss || 'Literata, Georgia, serif';
     const bg = style.backgroundColor || '#F7F3EA';
     const fg = style.textColor || '#231F1A';
     const linkColor = style.linkColor || '#1D4ED8';
@@ -1229,7 +1234,6 @@ declare global {
         box-sizing: border-box !important;
         width: 100% !important;
         padding: 0 ${marginR}px 0 ${marginL}px !important;
-        will-change: transform;
       }`
         : `
       html {
@@ -1515,6 +1519,15 @@ declare global {
       window.scrollTo(0, 0);
     }
 
+    const docFonts = (document as unknown as {
+      fonts?: { load?: (descriptor: string) => Promise<unknown> };
+    }).fonts;
+    if (!isEpubDefaultFont && docFonts && typeof docFonts.load === 'function') {
+      const primaryFam = fontFamilyCss.split(',')[0]?.trim() || 'Literata';
+      const styleKw = fontItalic ? 'italic ' : '';
+      docFonts.load(`${styleKw}${fontWeight} ${effectiveFontPx}px ${primaryFam}`).catch(() => {});
+    }
+
     scheduleFontReadyRemeasure(appliedStyleEpoch);
     scheduleImageLoadRemeasure(wrapper, appliedStyleEpoch);
   }
@@ -1530,6 +1543,7 @@ declare global {
         !keepAtEnd,
         keepAtEnd
       );
+      sendToKotlin('fontsSettled', { epoch });
     }).catch(() => {});
   }
 
@@ -1621,7 +1635,7 @@ declare global {
     if (pageFrame) {
       pageFrame.style.setProperty('height', `${sliceH}px`, 'important');
     }
-    wrapper.style.transform = `translate3d(0, -${offsetY}px, 0)`;
+    wrapper.style.transform = formatCrispTranslateY(offsetY, window.devicePixelRatio || 1);
   }
 
   function measureAndReportLayout(requestedPage?: number, skipIfUnchanged = false, scrollToEnd = false): void {
@@ -2130,15 +2144,24 @@ declare global {
     }, 90);
   });
 
-  function notifyReady() {
+  async function notifyReady() {
     ensureContentWrapper();
+    const fonts = (document as unknown as { fonts?: { status?: string; ready?: Promise<unknown> } }).fonts;
+    if (fonts && fonts.ready && fonts.status === 'loading') {
+      await Promise.race([
+        fonts.ready.catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 160)),
+      ]);
+    }
     inspectEpubCssDefaults();
     sendToKotlin('ready', { schema: SCHEMA_VERSION });
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', notifyReady, { once: true });
+    document.addEventListener('DOMContentLoaded', () => {
+      void notifyReady();
+    }, { once: true });
   } else {
-    notifyReady();
+    void notifyReady();
   }
 })();

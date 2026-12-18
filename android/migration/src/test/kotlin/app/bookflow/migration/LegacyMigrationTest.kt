@@ -136,9 +136,9 @@ class LegacyMigrationTest {
             assertEquals(21, mappedPrefs.getInt("fontSizePx"))
             assertFalse(mappedPrefs.getBoolean("hideNotificationPanel"))
             assertFalse(mappedPrefs.getBoolean("tapZoneCustomPerMode"))
-            assertTrue(mappedPrefs.getBoolean("textShadow"))
+            assertFalse(mappedPrefs.getBoolean("textShadow"))
             assertTrue(mappedPrefs.getBoolean("fontSmoothing"))
-            assertEquals(2, mappedPrefs.getInt("prefsStyleEpoch"))
+            assertEquals(3, mappedPrefs.getInt("prefsStyleEpoch"))
             assertEquals(9, mappedPrefs.getJSONArray("tapZones").length())
             assertEquals(1, mappedPrefs.getJSONArray("customFonts").length())
 

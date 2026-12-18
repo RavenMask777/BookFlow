@@ -168,6 +168,23 @@ export function clampPageIndex(index: number, pageCount: number): number {
   return Math.min(maxIndex, Math.max(0, Math.round(index)));
 }
 
+/**
+ * Snaps a non-zero container CSS pixel offset (e.g. Proto B vertical slice or scroll offset)
+ * to the nearest physical device pixel boundary so glyphs do not land on fractional subpixels
+ * on non-integer DPR panels (e.g. 2.625x / 2.75x) without modifying requested font sizes.
+ */
+export function snapCssOffsetToPhysicalPixel(offsetCssPx: number, devicePixelRatio = 1): number {
+  if (!Number.isFinite(offsetCssPx) || offsetCssPx === 0) return 0;
+  const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? Math.min(8, Math.max(0.5, devicePixelRatio)) : 1;
+  return Math.round(Math.round(offsetCssPx * safeDpr) / safeDpr * 10000) / 10000;
+}
+
+export function formatCrispTranslateY(offsetYPx: number, devicePixelRatio = 1): string {
+  if (!Number.isFinite(offsetYPx) || offsetYPx <= 0) return 'none';
+  const snapped = snapCssOffsetToPhysicalPixel(offsetYPx, devicePixelRatio);
+  return snapped <= 0 ? 'none' : `translateY(-${snapped}px)`;
+}
+
 export function isStaleSession(activeSessionId: string, incomingSessionId?: string): boolean {
   if (!activeSessionId || !incomingSessionId) return true;
   return activeSessionId !== incomingSessionId;

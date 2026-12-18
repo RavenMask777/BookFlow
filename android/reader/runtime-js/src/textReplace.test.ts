@@ -12,6 +12,7 @@ import {
   computeEffectiveFontSizePx,
   computeFontDeltaPx,
   computeShiftedFontSizePx,
+  detectBundledStaticWeights,
   detectShadowInCssText,
   findMatchingParagraphEdit,
   LEAF_PROSE_DIV_SELECTOR,
@@ -19,6 +20,7 @@ import {
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
   shouldUnifyAsProseBlock,
+  snapStaticFontWeight,
   splitTextWithCompiledGlossary,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
@@ -84,30 +86,47 @@ test('computeEffectiveFontSizePx preserves exact 1px=1dp parity and compensates 
   assert.equal(computeEffectiveFontSizePx(20, 1.0, 0.85, 1.0), 17);
 });
 
-test('buildTextShadowCssRules preserves EPUB shadows when enabled and suppresses all shadows when disabled', () => {
+test('buildTextShadowCssRules uses tight contrast shadow when enabled and suppresses all shadows when disabled', () => {
   const enabledDark = buildTextShadowCssRules(true, true);
-  assert.ok(enabledDark.startsWith('#bf-reader-content { text-shadow:'));
+  assert.ok(enabledDark.startsWith('#bf-reader-content { text-shadow: 0 1px 1px rgba(0, 0, 0, 0.36)'));
   assert.ok(!enabledDark.includes('!important'));
   assert.ok(!enabledDark.includes('#bf-reader-content p'));
 
   const enabledLight = buildTextShadowCssRules(true, false);
-  assert.ok(enabledLight.startsWith('#bf-reader-content { text-shadow:'));
+  assert.ok(enabledLight.startsWith('#bf-reader-content { text-shadow: 0 1px 1px rgba(0, 0, 0, 0.08)'));
   assert.ok(!enabledLight.includes('!important'));
 
   const disabled = buildTextShadowCssRules(false, true);
   assert.equal(disabled, '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }');
 });
 
-test('buildFontSmoothingCssRules emits anti-aliasing declarations cleanly', () => {
+test('buildFontSmoothingCssRules preserves Android pixel-grid hinting and kerning while toggling ligatures', () => {
   const on = buildFontSmoothingCssRules(true);
-  assert.ok(on.includes('-webkit-font-smoothing: antialiased'));
-  assert.ok(on.includes('text-rendering: optimizeLegibility'));
+  assert.ok(on.includes('text-rendering: auto'));
   assert.ok(on.includes('font-kerning: normal'));
+  assert.ok(on.includes('font-variant-ligatures: common-ligatures contextual'));
+  assert.ok(on.includes('font-optical-sizing: auto'));
+  assert.ok(!on.includes('-webkit-font-smoothing'));
 
   const off = buildFontSmoothingCssRules(false);
-  assert.ok(off.includes('-webkit-font-smoothing: auto'));
-  assert.ok(off.includes('text-rendering: optimizeSpeed'));
-  assert.ok(off.includes('font-kerning: none'));
+  assert.ok(off.includes('text-rendering: auto'));
+  assert.ok(off.includes('font-kerning: normal'));
+  assert.ok(off.includes('font-variant-ligatures: none'));
+  assert.ok(off.includes('font-optical-sizing: auto'));
+});
+
+test('detectBundledStaticWeights and snapStaticFontWeight avoid synthetic emboldening on static fonts', () => {
+  assert.deepEqual(detectBundledStaticWeights("'Roboto', 'Noto Sans', sans-serif"), [400, 500, 700]);
+  assert.deepEqual(detectBundledStaticWeights("'Atkinson Hyperlegible', sans-serif"), [400, 700]);
+  assert.deepEqual(detectBundledStaticWeights("'OpenDyslexic', sans-serif"), [400, 700]);
+  assert.equal(detectBundledStaticWeights("'Literata', 'Noto Serif', serif"), null);
+
+  assert.equal(snapStaticFontWeight(500, [400, 700]), 400);
+  assert.equal(snapStaticFontWeight(600, [400, 700]), 700);
+  assert.equal(snapStaticFontWeight(550, [400, 700]), 400);
+  assert.equal(snapStaticFontWeight(600, [400, 500, 700]), 500);
+  assert.equal(snapStaticFontWeight(620, [400, 500, 700]), 700);
+  assert.equal(snapStaticFontWeight(550, null), 550);
 });
 
 test('detectShadowInCssText and computeDominantEpubTypography inspect EPUB styles accurately', () => {

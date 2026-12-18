@@ -313,10 +313,10 @@ class ReaderWebViewOwner(
     }
 
     /**
-     * Invokes [onReady] once Chromium commits and draws the current DOM/scroll visual state,
-     * with a bounded timeout fallback so held transitions never stall.
+     * Invokes [onReady] once local/embedded fonts settle and Chromium commits and draws the current
+     * DOM/scroll visual state, with a bounded timeout fallback so held transitions never stall.
      */
-    fun whenNextVisualFrameReady(timeoutMs: Long = 140L, onReady: () -> Unit) {
+    fun whenNextVisualFrameReady(timeoutMs: Long = 180L, onReady: () -> Unit) {
         val wv = webView
         if (wv == null) {
             onReady()
@@ -329,21 +329,39 @@ class ReaderWebViewOwner(
             }
         }
         wv.postDelayed(finish, timeoutMs.coerceAtLeast(32L))
-        wv.post {
-            if (fired.get()) return@post
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                wv.postVisualStateCallback(
-                    System.nanoTime(),
-                    object : WebView.VisualStateCallback() {
-                        override fun onComplete(requestId: Long) {
-                            if (!fired.get()) {
-                                Choreographer.getInstance().postFrameCallback { finish() }
+        val scheduleVisualCommit: () -> Unit = {
+            if (!fired.get()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    wv.postVisualStateCallback(
+                        System.nanoTime(),
+                        object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) {
+                                if (!fired.get()) {
+                                    Choreographer.getInstance().postFrameCallback { finish() }
+                                }
                             }
                         }
+                    )
+                } else {
+                    Choreographer.getInstance().postFrameCallback { finish() }
+                }
+            }
+        }
+        wv.post {
+            if (fired.get()) return@post
+            runCatching {
+                wv.evaluateJavascript(
+                    "(document.fonts && document.fonts.status === 'loading') ? 'loading' : 'ready'"
+                ) { state ->
+                    if (fired.get()) return@evaluateJavascript
+                    if (state != null && state.contains("loading")) {
+                        wv.postDelayed({ scheduleVisualCommit() }, 36L)
+                    } else {
+                        scheduleVisualCommit()
                     }
-                )
-            } else {
-                Choreographer.getInstance().postFrameCallback { finish() }
+                }
+            }.onFailure {
+                scheduleVisualCommit()
             }
         }
     }

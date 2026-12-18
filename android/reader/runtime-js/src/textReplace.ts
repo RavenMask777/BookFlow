@@ -188,7 +188,7 @@ export function computeEffectiveFontSizePx(
 
 export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean): string {
   if (enabled) {
-    const tone = isDarkTheme ? '0 1px 2px rgba(0, 0, 0, 0.42)' : '0 1px 1px rgba(0, 0, 0, 0.08)';
+    const tone = isDarkTheme ? '0 1px 1px rgba(0, 0, 0, 0.36)' : '0 1px 1px rgba(0, 0, 0, 0.08)';
     return `#bf-reader-content { text-shadow: ${tone}; }`;
   }
   return '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }';
@@ -196,9 +196,43 @@ export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean):
 
 export function buildFontSmoothingCssRules(enabled: boolean): string {
   if (enabled) {
-    return '-webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-kerning: normal;';
+    return 'text-rendering: auto; font-kerning: normal; font-variant-ligatures: common-ligatures contextual; font-optical-sizing: auto;';
   }
-  return '-webkit-font-smoothing: auto; text-rendering: optimizeSpeed; font-kerning: none;';
+  return 'text-rendering: auto; font-kerning: normal; font-variant-ligatures: none; font-optical-sizing: auto;';
+}
+
+const BUNDLED_STATIC_WEIGHTS: ReadonlyArray<{ pattern: RegExp; weights: ReadonlyArray<number> }> = [
+  { pattern: /\broboto\b/i, weights: [400, 500, 700] },
+  { pattern: /\batkinson\s+hyperlegible\b/i, weights: [400, 700] },
+  { pattern: /\bopendyslexic\b/i, weights: [400, 700] },
+];
+
+export function detectBundledStaticWeights(fontFamilyCss: string): ReadonlyArray<number> | null {
+  if (!fontFamilyCss) return null;
+  const primary = fontFamilyCss.split(',')[0]?.trim().replace(/^['"]|['"]$/g, '') || '';
+  for (const entry of BUNDLED_STATIC_WEIGHTS) {
+    if (entry.pattern.test(primary)) return entry.weights;
+  }
+  return null;
+}
+
+export function snapStaticFontWeight(
+  requestedWeight: number,
+  availableWeights: ReadonlyArray<number> | null
+): number {
+  const clamped = Math.max(300, Math.min(800, Number.isFinite(requestedWeight) ? requestedWeight : 400));
+  if (!availableWeights || availableWeights.length === 0) return clamped;
+  let best = availableWeights[0];
+  let bestDiff = Math.abs(clamped - best);
+  for (let i = 1; i < availableWeights.length; i++) {
+    const candidate = availableWeights[i];
+    const diff = Math.abs(clamped - candidate);
+    if (diff < bestDiff || (diff === bestDiff && candidate < best)) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
 }
 
 export function detectShadowInCssText(cssText: string): boolean {
