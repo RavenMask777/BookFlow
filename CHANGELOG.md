@@ -2,6 +2,14 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.5]
+
+### Fixed
+- **Unit Test Import & Release Build** (`UiAndLibraryModelTest.kt`):
+  - Added the missing `computeAnchoredBubblePlacement` import in `UiAndLibraryModelTest` so `:app:compileDebugUnitTestKotlin` compiles cleanly alongside all runtime and module suites.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.5` (`versionCode 20005`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.4]
 
 ### Fixed & Improved

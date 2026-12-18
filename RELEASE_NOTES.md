@@ -1,12 +1,12 @@
-# BookFlow v2.0.4 — Anchored Footnote Notes & Uniform Prose Sizing (Public Release)
+# BookFlow v2.0.5 — Anchored Footnote Notes & Uniform Prose Sizing (Public Release)
 
-**BookFlow v2.0.4** (`versionCode 20004`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.3` (**`BookFlow-v2.0.4-universal.apk`**).
+**BookFlow v2.0.5** (`versionCode 20005`, package `app.bookflow.reader`) refines the native **Kotlin + Jetpack Compose** reader succeeding `v1.6.0` and `v2.0.3` (**`BookFlow-v2.0.5-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.4-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20004`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.5-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20005`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.4
+## What's New in v2.0.5
 
 ### Footnote Rendering & Anchored Note Popups
 - **Uniform Text Size After Footnotes**: Fixed an XHTML self-closing tag parsing bug (`<sup/>`, `<small/>`, `<span/>`) that caused HTML5 active-formatting reconstruction to shrink every paragraph following a footnote reference link.

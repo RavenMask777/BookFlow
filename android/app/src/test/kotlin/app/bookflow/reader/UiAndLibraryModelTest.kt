@@ -27,6 +27,7 @@ import app.bookflow.reader.data.buildAnnualReadingSummary
 import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
 import app.bookflow.reader.data.buildReadingCalendarMonth
+import app.bookflow.reader.data.computeAnchoredBubblePlacement
 import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
 import app.bookflow.reader.data.computeOverallPercentExact
