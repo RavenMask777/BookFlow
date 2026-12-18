@@ -1,4 +1,5 @@
 import { GITHUB_URLS } from '../data/bookflowShowcase';
+import { CURRENT_RELEASE_VERSION } from '../utils/releaseHelpers';
 
 export function TopNav() {
   return (
@@ -54,7 +55,7 @@ export function TopNav() {
             rel="noreferrer"
             className="inline-flex items-center justify-center px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
           >
-            Download v2.0.2
+            Download v{CURRENT_RELEASE_VERSION}
           </a>
         </div>
       </div>

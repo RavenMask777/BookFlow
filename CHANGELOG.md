@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.3]
+
+### Optimized & Fixed
+- **Text Rendering Sharpness & Glyph Clarity** (`style/`, `readerRuntime.ts`, `reader_runtime.js`, `PrototypeActivity.kt`):
+  - Removed unintended text-shadow blur halos on default reading prose and switched CSS font smoothing rules to preserve native Android FreeType glyph hinting, normal kerning, and optical sizing.
+  - Snapped static bundled font weights, parsed SFNT/WOFF and compound CamelCase weight/italic metadata on custom imported fonts (`AppStateModels.kt`), and switched offline `@font-face` rules to `font-display: block` with bounded `document.fonts.ready` readiness.
+  - Snapped controlled-layout vertical page `translateY` offsets to physical device pixels to eliminate subpixel blur on high-DPI Android screens.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.3` (`versionCode 20003`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.2]
 
 ### Fixed & Improved

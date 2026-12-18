@@ -24,4 +24,4 @@ Adding open-source license files (`LICENSE`, `THIRD_PARTY_LICENSES.md`) and a di
 On Android devices with Google Play Services enabled:
 - Any `.apk` downloaded outside the Google Play Store (including direct GitHub Releases APKs) may prompt Google Play Protect to run a quick pre-install app scan or display a standard verification prompt.
 - This behavior is controlled by Android Package Installer and Google Play Protect—not by repository license files.
-- Because every public BookFlow release (`app.bookflow.reader`) is built cleanly with zero network permissions and signed with the same permanent release certificate (`SHA-256` verified in CI), once scanned or approved during installation, subsequent upgrades (`v1.6.0 -> v2.0.0 -> v2.0.2+`) update directly in-place without uninstalling or losing data.
+- Because every public BookFlow release (`app.bookflow.reader`) is built cleanly with zero network permissions and signed with the same permanent release certificate (`SHA-256` verified in CI), once scanned or approved during installation, subsequent upgrades (`v1.6.0 -> v2.0.0 -> v2.0.3+`) update directly in-place without uninstalling or losing data.

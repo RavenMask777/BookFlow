@@ -15,6 +15,7 @@ import {
   resolveEffectiveParagraphs,
   summarizeModifiedExport,
 } from '../utils/epubEditPreview';
+import { CURRENT_RELEASE_VERSION } from '../utils/releaseHelpers';
 import { BookFlowMark } from './BookFlowMark';
 
 type ReaderSurfacePreset = 'night' | 'sepia' | 'daylight';
@@ -162,7 +163,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
             <div className="space-y-5">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
                 <BookFlowMark className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span className="font-semibold text-slate-800 dark:text-slate-200">BookFlow v2.0.2</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">BookFlow v{CURRENT_RELEASE_VERSION}</span>
                 <span aria-hidden="true">·</span>
                 <span>Offline Android EPUB Reader</span>
                 <span className="hidden sm:inline" aria-hidden="true">·</span>
@@ -188,7 +189,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
                   className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
                 >
                   <ArrowDownToLine className="w-4 h-4" />
-                  Download v2.0.2 APK
+                  Download v{CURRENT_RELEASE_VERSION} APK
                 </a>
                 <a
                   href="#gallery"

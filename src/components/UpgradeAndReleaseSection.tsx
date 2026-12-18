@@ -1,7 +1,12 @@
 import { ArrowDownToLine, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { GITHUB_URLS, LEGAL_NOTICES } from '../data/bookflowShowcase';
-import { evaluateUpgradePath, InstalledOrigin } from '../utils/releaseHelpers';
+import {
+  CURRENT_RELEASE_VERSION,
+  CURRENT_RELEASE_VERSION_CODE,
+  evaluateUpgradePath,
+  InstalledOrigin,
+} from '../utils/releaseHelpers';
 
 const UPGRADE_ORIGINS: Array<{ id: InstalledOrigin; label: string }> = [
   { id: 'v1_6_0', label: 'Updating from v1.6.0' },
@@ -24,7 +29,7 @@ export function UpgradeAndReleaseSection() {
                   Install & Upgrade
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                  Install v2.0.2 or update directly over v1.6.0.
+                  Install v{CURRENT_RELEASE_VERSION} or update directly over v1.6.0.
                 </h2>
               </div>
 
@@ -74,7 +79,10 @@ export function UpgradeAndReleaseSection() {
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 Package ID <span className="font-mono-code text-slate-700 dark:text-slate-200">app.bookflow.reader</span>{' '}
-                · Version <span className="font-mono-code text-slate-700 dark:text-slate-200">2.0.2 (20002)</span>
+                · Version{' '}
+                <span className="font-mono-code text-slate-700 dark:text-slate-200">
+                  {CURRENT_RELEASE_VERSION} ({CURRENT_RELEASE_VERSION_CODE})
+                </span>
               </div>
               <a
                 href={GITHUB_URLS.releases}
