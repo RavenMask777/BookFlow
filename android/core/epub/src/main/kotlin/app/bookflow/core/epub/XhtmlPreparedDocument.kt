@@ -265,12 +265,13 @@ object XhtmlPreparedDocument {
         return out.toString()
     }
 
-    fun sanitizeAndPrepare(
+    /**
+     * Stage A (cache-safe): strips dangerous markup/attributes, normalizes self-closing tags,
+     * and applies validated OPF language metadata. Contains NO sessionId, nonce, base URL,
+     * or style inputs so outputs can be safely cached per archive chapter.
+     */
+    fun sanitizeStageA(
         rawXhtml: String,
-        sessionId: String,
-        nonce: String,
-        chapterBaseUrl: String,
-        bundledFontsCss: String,
         language: String? = null
     ): String {
         var doc = rawXhtml.removePrefix("\uFEFF")
@@ -299,19 +300,39 @@ object XhtmlPreparedDocument {
         }
 
         val safeLang = language?.trim()?.takeIf { LANG_TAG_REGEX.matches(it) }
-        // Expose sessionId only via documentElement attribute (readable by our nonce-verified runtime)
         val htmlMatch = HTML_TAG_REGEX.find(doc)
         doc = if (htmlMatch != null) {
             val attrs = htmlMatch.groupValues[1]
-            val langAttr = if (safeLang != null && !HTML_LANG_ATTR_REGEX.containsMatchIn(attrs)) {
-                " lang=\"$safeLang\""
+            if (safeLang != null && !HTML_LANG_ATTR_REGEX.containsMatchIn(attrs)) {
+                doc.replaceRange(htmlMatch.range, "<html$attrs lang=\"$safeLang\">")
             } else {
-                ""
+                doc
             }
-            doc.replaceRange(htmlMatch.range, "<html$attrs$langAttr data-bf-session=\"$sessionId\">")
         } else {
             val langAttr = if (safeLang != null) " lang=\"$safeLang\"" else ""
-            "<html$langAttr data-bf-session=\"$sessionId\"><head></head><body>$doc</body></html>"
+            "<html$langAttr><head></head><body>$doc</body></html>"
+        }
+
+        return doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
+    }
+
+    /**
+     * Stage B (never cached): binds fresh per-load sessionId, CSP nonce, base href,
+     * pre-reset CSS, bundled font faces, and the nonce-verified reader runtime script.
+     */
+    fun injectRuntimeEnvelope(
+        stageAHtml: String,
+        sessionId: String,
+        nonce: String,
+        chapterBaseUrl: String,
+        bundledFontsCss: String
+    ): String {
+        val htmlMatch = HTML_TAG_REGEX.find(stageAHtml)
+        var doc = if (htmlMatch != null) {
+            val attrs = htmlMatch.groupValues[1]
+            stageAHtml.replaceRange(htmlMatch.range, "<html$attrs data-bf-session=\"$sessionId\">")
+        } else {
+            "<html data-bf-session=\"$sessionId\"><head></head><body>$stageAHtml</body></html>"
         }
 
         val cspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"${buildCspHeader(nonce)}\" />"
@@ -321,7 +342,6 @@ object XhtmlPreparedDocument {
         val preResetTag = "<style id=\"bf-pre-reset\">html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;margin:0;padding:0;}</style>"
         val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$preResetTag\n$fontsTag"
 
-        doc = doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
         val headMatch = HEAD_OPEN_REGEX.find(doc)
         doc = if (headMatch != null) {
             doc.replaceRange(headMatch.range, "${headMatch.value}\n$injectionHead")
@@ -346,4 +366,23 @@ object XhtmlPreparedDocument {
 
         return doc
     }
+
+    fun sanitizeAndPrepare(
+        rawXhtml: String,
+        sessionId: String,
+        nonce: String,
+        chapterBaseUrl: String,
+        bundledFontsCss: String,
+        language: String? = null
+    ): String {
+        val stageA = sanitizeStageA(rawXhtml = rawXhtml, language = language)
+        return injectRuntimeEnvelope(
+            stageAHtml = stageA,
+            sessionId = sessionId,
+            nonce = nonce,
+            chapterBaseUrl = chapterBaseUrl,
+            bundledFontsCss = bundledFontsCss
+        )
+    }
 }
+

@@ -13,7 +13,12 @@ data class FrameLatencySnapshot(
     val lastPageTurnTouchToVisibleMs: Double?,
     val lastMeasureMs: Double?,
     val activeRefreshRateHz: Float,
-    val blockedRemoteCount: Int
+    val blockedRemoteCount: Int,
+    val lastChapterPrepareMs: Double? = null,
+    val lastChapterSanitizeMs: Double? = null,
+    val lastChapterInjectMs: Double? = null,
+    val lastChapterCacheHit: Boolean? = null,
+    val lastLayoutCacheHit: Boolean? = null
 )
 
 /**
@@ -35,6 +40,11 @@ class PerfRecorder(private val capacity: Int = 600) {
     private var lastTouchDownNs: Long = 0L
     private var lastPageTurnMs: Double? = null
     private var lastMeasureMs: Double? = null
+    private var lastChapterPrepareMs: Double? = null
+    private var lastChapterSanitizeMs: Double? = null
+    private var lastChapterInjectMs: Double? = null
+    private var lastChapterCacheHit: Boolean? = null
+    private var lastLayoutCacheHit: Boolean? = null
     private var blockedRemoteCount: Int = 0
     @Volatile
     var revision: Long = 0L
@@ -87,6 +97,29 @@ class PerfRecorder(private val capacity: Int = 600) {
         }
     }
 
+    fun recordLayoutCacheHit(hit: Boolean) {
+        synchronized(lock) {
+            lastLayoutCacheHit = hit
+            revision += 1
+        }
+    }
+
+    fun recordChapterPrepare(
+        totalMs: Double,
+        sanitizeMs: Double,
+        injectMs: Double,
+        cacheHit: Boolean
+    ) {
+        if (!totalMs.isFinite() || totalMs < 0.0) return
+        synchronized(lock) {
+            lastChapterPrepareMs = totalMs
+            lastChapterSanitizeMs = sanitizeMs.takeIf { it.isFinite() && it >= 0.0 }
+            lastChapterInjectMs = injectMs.takeIf { it.isFinite() && it >= 0.0 }
+            lastChapterCacheHit = cacheHit
+            revision += 1
+        }
+    }
+
     fun incrementBlockedRemote() {
         synchronized(lock) {
             blockedRemoteCount += 1
@@ -103,6 +136,11 @@ class PerfRecorder(private val capacity: Int = 600) {
             lastTouchDownNs = 0L
             lastPageTurnMs = null
             lastMeasureMs = null
+            lastChapterPrepareMs = null
+            lastChapterSanitizeMs = null
+            lastChapterInjectMs = null
+            lastChapterCacheHit = null
+            lastLayoutCacheHit = null
             revision += 1
         }
     }
@@ -120,7 +158,12 @@ class PerfRecorder(private val capacity: Int = 600) {
                 lastPageTurnTouchToVisibleMs = lastPageTurnMs,
                 lastMeasureMs = lastMeasureMs,
                 activeRefreshRateHz = refreshRateHz,
-                blockedRemoteCount = blockedRemoteCount
+                blockedRemoteCount = blockedRemoteCount,
+                lastChapterPrepareMs = lastChapterPrepareMs,
+                lastChapterSanitizeMs = lastChapterSanitizeMs,
+                lastChapterInjectMs = lastChapterInjectMs,
+                lastChapterCacheHit = lastChapterCacheHit,
+                lastLayoutCacheHit = lastLayoutCacheHit
             )
         }
         val slice = frameTimesMs.copyOf(frameCount)
@@ -144,7 +187,12 @@ class PerfRecorder(private val capacity: Int = 600) {
             lastPageTurnTouchToVisibleMs = lastPageTurnMs,
             lastMeasureMs = lastMeasureMs,
             activeRefreshRateHz = refreshRateHz,
-            blockedRemoteCount = blockedRemoteCount
+            blockedRemoteCount = blockedRemoteCount,
+            lastChapterPrepareMs = lastChapterPrepareMs,
+            lastChapterSanitizeMs = lastChapterSanitizeMs,
+            lastChapterInjectMs = lastChapterInjectMs,
+            lastChapterCacheHit = lastChapterCacheHit,
+            lastLayoutCacheHit = lastLayoutCacheHit
         )
     }
 

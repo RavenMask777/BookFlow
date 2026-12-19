@@ -1,21 +1,30 @@
-# BookFlow v2.0.14 — Margin-Scale Anchor Preservation & No-Op Skip (Public Release)
+# BookFlow v2.0.15 — Stage A/B Caching, Layout Keys, Stream Leases & Edit Parity (Public Release)
 
-**BookFlow v2.0.14** (`versionCode 20014`, package `app.bookflow.reader`) fixes the `Scale Margins with Font Scale` toggle bug from `v2.0.13` (**`BookFlow-v2.0.14-universal.apk`**).
+**BookFlow v2.0.15** (`versionCode 20015`, package `app.bookflow.reader`) lands Batch 2 of the post-v2.0.12 optimisation review succeeding `v1.6.0` and `v2.0.14` (**`BookFlow-v2.0.15-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.14-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20014`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.15-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20015`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.14
+## What's New in v2.0.15
 
-### Margin-Scale Toggle Fixes (`N-2`)
+### Performance, Stream Safety & Export Parity (Batch 2)
+- **Timing Marks (`E-2`)**: Added chapter prepare (`totalMs`, `sanitizeMs`, `injectMs`, `cacheHit`) and `layoutCacheHit` instrumentation to `PerfRecorder` before enabling caching.
+- **Stage A / Stage B Chapter Preparation Cache (`Z-5`)**: Split `XhtmlPreparedDocument` into cache-safe Stage A sanitization (no `sessionId`, `nonce`, base URL, or style inputs) and per-load Stage B envelope injection. `ReaderWebViewOwner` caches at most 4 Stage A entries keyed by archive SHA-256, safe path, and language, cleared on book switch, memory trim, and destroy. Every chapter load still receives a fresh `sessionId`, CSP `nonce`, and base href.
+- **Layout-Only Controlled-Pagination Key (`J-2`)**: Cached `PROTO_B_CONTROLLED_LAYOUT` page breaks under a layout-only signature key excluding color/theme/shadow/smoothing inputs so visual-only changes skip re-walking `getClientRects()`.
+- **Ref-Counted Archive Leases (`P-2`)**: Added atomic `retain()` / `release()` / `useRetained()` lease tracking to `EpubArchiveSession` so closing or switching books defers closing `ZipFile` until in-flight WebView, share, or image-export reads complete.
+- **Shared Single-Consume Paragraph Edit Spec (`D-1`)**: Updated both `EpubTermExportEngine` and runtime `findMatchingParagraphEdit` to follow one tested precedence spec (`elementPath` -> `occurrenceIndex` -> first unconsumed normalized text match), consuming each edit at most once so duplicate paragraphs in the same chapter are never clobbered.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.14)
+
+### v2.0.14 — Margin-Scale Anchor Preservation & No-Op Skip
 - **Preserves Reading Position Across Reflows**: Captures the reading anchor before layout-changing style updates (including `Scale Margins with Font Scale` and renderer-crash recovery) and replays it with top alignment instead of vertical centering—eliminating the upward ratchet toward the chapter heading in Vertical Scroll mode and keeping paged modes anchored on the same text.
 - **Skips No-Op Re-Applies**: `hasWebViewStyleChangeFrom` now compares effective scaled margin pixels via a shared `scaleMarginPx` helper in `:core:model`. Toggling `Scale Margins with Font Scale` at `100%` scale or when rounded margins are unchanged now persists without bumping `styleVersion` or re-measuring the WebView.
 - **Regression Tests**: Added unit tests for `scaleMarginPx` / no-op style diffing in `LibrarySafetyChainTest` and repeated margin-scale toggle anchor preservation on page 7 of a 19-page chapter in `paginationMath.test.ts`.
 
 ---
-
-## Earlier Highlights (v2.0.10 – v2.0.13)
 
 ### v2.0.13 — Safety-Chain Tests, Sanitizer & Performance Hygiene
 - **Safety-Chain & Sanitizer Unit Tests (`N-3`, `N-5`)**: Added `LibrarySafetyChainTest` covering `.bak` generation, `.corrupt-<ts>` quarantine, fallback recovery, and missing-primary recovery, plus an adversarial table-driven sanitizer test covering quoted `>`, unclosed tags, comments, CDATA, `<pre>`/`<code>` samples, real `<script>` inside `<pre>`, processing instructions, and OPF `lang` validation.

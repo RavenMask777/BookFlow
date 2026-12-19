@@ -2,6 +2,26 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.15]
+
+### Performance, Safety & Export Parity (Batch 2)
+- **Timing Marks (`E-2`)** (`PerfRecorder.kt`, `ReaderWebViewOwner.kt`, `readerRuntime.ts`):
+  - Added `lastChapterPrepareMs`, `lastChapterSanitizeMs`, `lastChapterInjectMs`, `lastChapterCacheHit`, and `lastLayoutCacheHit` to `PerfRecorder` and `FrameLatencySnapshot` with reset handling.
+- **Stage A / Stage B Chapter Preparation Split & LRU Cache (`Z-5`)** (`XhtmlPreparedDocument.kt`, `ReaderWebViewOwner.kt`):
+  - Split `sanitizeAndPrepare` into cache-safe `sanitizeStageA` (no sessionId/nonce/base/style inputs) and per-load `injectRuntimeEnvelope` (fresh sessionId, CSP nonce, base href, and bundled font CSS).
+  - Added a bounded 4-entry LRU cache for Stage A keyed by archive SHA-256, safe path, and language; cleared on `bindArchiveSession`, `onTrimMemory`, and `destroy`.
+- **Layout-Only Signature Key (`J-2`)** (`paginationMath.ts`, `readerRuntime.ts`):
+  - Added `buildControlledLayoutSignature` excluding visual-only fields (colors, theme, shadow, smoothing) so unchanged `PROTO_B_CONTROLLED_LAYOUT` style updates reuse cached page breaks without re-walking `getClientRects()`.
+  - Invalidates automatically on layout input changes, content/edit/annotation/glossary updates, font load, and image settle.
+- **Ref-Counted Archive Leases (`P-2`)** (`EpubStreamingParser.kt`, `ReaderWebViewOwner.kt`, `EpubTermExportEngine.kt`, `PrototypeActivity.kt`):
+  - Added atomic `retain()`, `release()`, `useRetained()`, `activeLeaseCount()`, and idempotent `close()` to `EpubArchiveSession` so closing/switching books defers closing `ZipFile` until active readers finish.
+- **Shared Single-Consume Paragraph Edit Spec (`D-1`)** (`EpubTermExportEngine.kt`, `textReplace.ts`, `readerRuntime.ts`):
+  - Unified exporter and runtime matching under one tested precedence order: exact `elementPath` -> `occurrenceIndex` -> first unconsumed normalized text match, consuming each edit at most once.
+  - Hoisted `BODY_OPEN_REGEX` constant in `EpubTermExportEngine`.
+- **Tests**: Added unit tests across `PerfRecorderStressTest.kt`, `EpubSecurityAndParserTest.kt`, `EpubTermExportTest.kt`, `textReplace.test.ts`, and `paginationMath.test.ts`.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.15` (`versionCode 20015`).
+
 ## [2.0.14]
 
 ### Bug Fixes (`N-2` Margin-Scale Toggle)

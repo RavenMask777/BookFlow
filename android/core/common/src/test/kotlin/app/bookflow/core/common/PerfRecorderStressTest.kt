@@ -78,4 +78,30 @@ class PerfRecorderStressTest {
         assertEquals(10.0, snap.p99FrameMs, 0.01)
         assertEquals(10.0, snap.maxFrameMs, 0.01)
     }
+
+    @Test
+    fun chapterPrepareAndLayoutCacheMarksRecordAndResetCleanly() {
+        val rec = PerfRecorder(capacity = 8)
+        rec.recordChapterPrepare(totalMs = 12.5, sanitizeMs = 10.2, injectMs = 2.3, cacheHit = false)
+        rec.recordLayoutCacheHit(true)
+
+        val snap = rec.snapshot()
+        assertEquals(12.5, snap.lastChapterPrepareMs ?: -1.0, 0.001)
+        assertEquals(10.2, snap.lastChapterSanitizeMs ?: -1.0, 0.001)
+        assertEquals(2.3, snap.lastChapterInjectMs ?: -1.0, 0.001)
+        assertEquals(false, snap.lastChapterCacheHit)
+        assertEquals(true, snap.lastLayoutCacheHit)
+
+        rec.recordChapterPrepare(totalMs = 1.4, sanitizeMs = 0.0, injectMs = 1.4, cacheHit = true)
+        assertEquals(true, rec.snapshot().lastChapterCacheHit)
+
+        rec.reset()
+        val cleared = rec.snapshot()
+        assertEquals(null, cleared.lastChapterPrepareMs)
+        assertEquals(null, cleared.lastChapterSanitizeMs)
+        assertEquals(null, cleared.lastChapterInjectMs)
+        assertEquals(null, cleared.lastChapterCacheHit)
+        assertEquals(null, cleared.lastLayoutCacheHit)
+    }
 }
+

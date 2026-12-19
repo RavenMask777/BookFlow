@@ -272,3 +272,60 @@ export function findPageIndexForBreakOffset(
   }
   return clampPageIndex(chosen, pageBreaksY.length);
 }
+
+export interface ControlledLayoutKeyInput {
+  mode: PaginationMode;
+  viewportWidthPx: number;
+  viewportHeightPx: number;
+  marginLeftPx: number;
+  marginRightPx: number;
+  marginTopPx: number;
+  marginBottomPx: number;
+  fontFamilyCss: string;
+  effectiveFontPx: number;
+  fontWeight: number;
+  fontItalic: boolean;
+  lineHeight: number;
+  paragraphSpacingEm: number;
+  letterSpacingEm: number;
+  textAlign: string;
+  hyphenation: boolean;
+  indentFirstLine: boolean;
+  trimBlankLines: boolean;
+  twoColumnOnWide: boolean;
+  usePublisherStyles: boolean;
+  preservePublisherTypography: boolean;
+  contentEpoch: number;
+}
+
+/**
+ * Builds a layout-only signature key excluding color/theme/shadow/smoothing inputs so
+ * purely visual style changes skip re-walking getClientRects() for unchanged page breaks.
+ */
+export function buildControlledLayoutSignature(input: ControlledLayoutKeyInput): string {
+  return [
+    input.mode,
+    Math.round(input.viewportWidthPx * 100),
+    Math.round(input.viewportHeightPx * 100),
+    input.marginLeftPx,
+    input.marginRightPx,
+    input.marginTopPx,
+    input.marginBottomPx,
+    input.fontFamilyCss,
+    Math.round(input.effectiveFontPx * 100),
+    input.fontWeight,
+    input.fontItalic ? 1 : 0,
+    Math.round(input.lineHeight * 1000),
+    Math.round(input.paragraphSpacingEm * 1000),
+    Math.round(input.letterSpacingEm * 1000),
+    input.textAlign,
+    input.hyphenation ? 1 : 0,
+    input.indentFirstLine ? 1 : 0,
+    input.trimBlankLines ? 1 : 0,
+    input.twoColumnOnWide ? 1 : 0,
+    input.usePublisherStyles ? 1 : 0,
+    input.preservePublisherTypography ? 1 : 0,
+    input.contentEpoch,
+  ].join('|');
+}
+

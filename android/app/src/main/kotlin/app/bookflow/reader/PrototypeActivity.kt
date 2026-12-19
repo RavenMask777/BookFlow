@@ -1635,7 +1635,7 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch {
                 runCatching {
                     val fileUri = withContext(dispatchers.io) {
-                        val rawBytes = archive.readEntryBytes(spineItem.href)
+                        val rawBytes = archive.useRetained { it.readEntryBytes(spineItem.href) }
                             ?: error("Unable to read chapter bytes")
                         val rawXhtml = String(rawBytes, Charsets.UTF_8)
                         val contentText = when (format) {

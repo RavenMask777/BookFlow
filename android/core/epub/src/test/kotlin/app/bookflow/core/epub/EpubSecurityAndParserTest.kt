@@ -459,5 +459,82 @@ class EpubSecurityAndParserTest {
         assertTrue(XhtmlPreparedDocument.hasInlineEventCandidate("<svg/onload = hack()>"))
         assertTrue(XhtmlPreparedDocument.hasInlineEventCandidate("<p onclick=bad()>x</p>"))
     }
-}
 
+    @Test
+    fun stageAIsSessionAndNonceFreeAndStageBInjectsFreshEnvelopePerLoad() {
+        val raw = "<html><head/><body onload=\"evil()\"><script>bad()</script><p>Chapter text</p></body></html>"
+        val stageA = XhtmlPreparedDocument.sanitizeStageA(rawXhtml = raw, language = "ja")
+        assertFalse(stageA.contains("data-bf-session"))
+        assertFalse(stageA.contains("Content-Security-Policy"))
+        assertFalse(stageA.contains("nonce="))
+        assertFalse(stageA.contains("onload=", ignoreCase = true))
+        assertFalse(stageA.contains("<script", ignoreCase = true))
+        assertTrue(stageA.contains("lang=\"ja\""))
+        assertTrue(stageA.contains("Chapter text"))
+
+        val load1 = XhtmlPreparedDocument.injectRuntimeEnvelope(
+            stageAHtml = stageA,
+            sessionId = "sess-1",
+            nonce = "nonce-111",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/sess-1/",
+            bundledFontsCss = "@font-face{font-family:'A';}"
+        )
+        val load2 = XhtmlPreparedDocument.injectRuntimeEnvelope(
+            stageAHtml = stageA,
+            sessionId = "sess-2",
+            nonce = "nonce-222",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/sess-2/",
+            bundledFontsCss = "@font-face{font-family:'B';}"
+        )
+
+        assertTrue(load1.contains("data-bf-session=\"sess-1\""))
+        assertTrue(load1.contains("nonce=\"nonce-111\""))
+        assertFalse(load1.contains("sess-2"))
+        assertTrue(load2.contains("data-bf-session=\"sess-2\""))
+        assertTrue(load2.contains("nonce=\"nonce-222\""))
+        assertFalse(load2.contains("sess-1"))
+        assertFalse(load2.contains("nonce-111"))
+    }
+
+    @Test
+    fun archiveSessionRefCountingDefersZipCloseUntilLastLeaseEnds() {
+        val tmp = File.createTempFile("bf-refcount", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            zos.putNextEntry(ZipEntry("mimetype"))
+            zos.write("application/epub+zip".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zos.write("<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\"/></rootfiles></container>".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            zos.write("<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Ref Test</dc:title></metadata><manifest><item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"c1\"/></spine></package>".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+            zos.write("<html><body><p>Retained stream ok.</p></body></html>".toByteArray())
+            zos.closeEntry()
+        }
+
+        val session = EpubStreamingParser.openSession(tmp, "b-ref")
+        assertEquals(1, session.activeLeaseCount())
+        assertFalse(session.isClosed)
+
+        assertTrue(session.retain())
+        assertEquals(2, session.activeLeaseCount())
+
+        // Owner close decrements 2 -> 1 without closing the underlying ZipFile
+        session.close()
+        session.close() // idempotent: must not double-decrement!
+        assertEquals(1, session.activeLeaseCount())
+        assertFalse(session.isClosed)
+        assertTrue(session.readSpineItemText(0).contains("Retained stream ok."))
+
+        // Final release decrements 1 -> 0 and closes the underlying ZipFile
+        session.release()
+        assertEquals(0, session.activeLeaseCount())
+        assertTrue(session.isClosed)
+        assertFalse(session.retain())
+        assertEquals(null, session.useRetained { it.readSpineItemText(0) })
+        assertEquals("", session.readSpineItemText(0))
+    }
+}

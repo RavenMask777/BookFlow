@@ -1,4 +1,5 @@
 import {
+  buildControlledLayoutSignature,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
@@ -35,6 +36,7 @@ import {
   isLikelyFootnoteReference,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeParagraphDraftText,
+  normalizeParagraphMatchKey,
   RuntimeGlossaryRule,
   RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
@@ -149,6 +151,10 @@ declare global {
   let lastPreservedAnchorTopPx: number | null = null;
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
+  let contentLayoutEpoch = 0;
+  let lastControlledLayoutKey = '';
+  let currentControlledLayoutKey = '';
+  let lastControlledBreaks: number[] = [];
   let lastMarginV = 24;
   let lastMarginL = 24;
   let lastMarginT = 24;
@@ -825,6 +831,7 @@ declare global {
 
     const blocks = collectLeafParagraphBlocks(wrapper);
     const consumedIds = new Set<string>();
+    const seenOccurrences = new Map<string, number>();
     for (const block of blocks) {
       let cached = paraOrigHtmlMap.get(block);
       if (!cached) {
@@ -836,7 +843,10 @@ declare global {
         if (!cached.origText) continue;
         paraOrigHtmlMap.set(block, cached);
       }
-      const match = findMatchingParagraphEdit(activeEdits, cached.elementPath, cached.origText, consumedIds);
+      const normKey = normalizeParagraphMatchKey(cached.origText);
+      const occIdx = seenOccurrences.get(normKey) ?? 0;
+      seenOccurrences.set(normKey, occIdx + 1);
+      const match = findMatchingParagraphEdit(activeEdits, cached.elementPath, cached.origText, consumedIds, occIdx);
       if (!match) continue;
       consumedIds.add(match.id);
 
@@ -1571,6 +1581,34 @@ declare global {
       );
       lastReadingTransformKey = nextTransformKey;
     }
+    if (paraEditsChanged || glossaryChanged || annotationsChanged || transformChanged) {
+      contentLayoutEpoch += 1;
+      lastControlledLayoutKey = '';
+    }
+    currentControlledLayoutKey = buildControlledLayoutSignature({
+      mode: currentMode,
+      viewportWidthPx: vw,
+      viewportHeightPx: vh,
+      marginLeftPx: marginL,
+      marginRightPx: marginR,
+      marginTopPx: marginT,
+      marginBottomPx: marginB,
+      fontFamilyCss,
+      effectiveFontPx,
+      fontWeight,
+      fontItalic,
+      lineHeight,
+      paragraphSpacingEm: paraSpace,
+      letterSpacingEm,
+      textAlign: rawAlign,
+      hyphenation,
+      indentFirstLine,
+      trimBlankLines,
+      twoColumnOnWide,
+      usePublisherStyles,
+      preservePublisherTypography: preservePubTypography,
+      contentEpoch: contentLayoutEpoch,
+    });
 
     const nextImageKey = `${isDarkTheme}:${transparentImgBg}:${invertImages}`;
     const needsImageWork = transparentImgBg || (isDarkTheme && invertImages);
@@ -1587,6 +1625,8 @@ declare global {
         },
         () => {
           if (epochAtTransform !== appliedStyleEpoch) return;
+          contentLayoutEpoch += 1;
+          lastControlledLayoutKey = '';
           const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
           measureAndReportLayout(
             keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
@@ -1621,6 +1661,8 @@ declare global {
     if (!fonts || !fonts.ready || fonts.status === 'loaded') return;
     fonts.ready.then(() => {
       if (epoch !== appliedStyleEpoch) return;
+      contentLayoutEpoch += 1;
+      lastControlledLayoutKey = '';
       const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
       measureAndReportLayout(
         keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
@@ -1639,6 +1681,8 @@ declare global {
       img.dataset.bfLoadBound = '1';
       const onSettled = () => {
         if (epoch !== appliedStyleEpoch) return;
+        contentLayoutEpoch += 1;
+        lastControlledLayoutKey = '';
         const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
         measureAndReportLayout(
           keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
@@ -1737,6 +1781,7 @@ declare global {
     let nextPageCount = 1;
     let nextPage = 0;
     let nextBreaks: number[] = [];
+    let layoutCacheHit = false;
 
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
       const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
@@ -1755,9 +1800,20 @@ declare global {
     } else if (currentMode === 'PROTO_B_CONTROLLED_LAYOUT') {
       const usableH = Math.max(120, Math.floor(vh) - lastMarginT - lastMarginB);
       wrapper.style.transform = '';
-      const totalH = Math.max(usableH, wrapper.scrollHeight);
-      const lineBoxes = collectControlledLineBoxes(wrapper);
-      nextBreaks = computeControlledPageBreaks(lineBoxes, usableH, totalH);
+      if (
+        currentControlledLayoutKey &&
+        currentControlledLayoutKey === lastControlledLayoutKey &&
+        lastControlledBreaks.length > 0
+      ) {
+        nextBreaks = lastControlledBreaks;
+        layoutCacheHit = true;
+      } else {
+        const totalH = Math.max(usableH, wrapper.scrollHeight);
+        const lineBoxes = collectControlledLineBoxes(wrapper);
+        nextBreaks = computeControlledPageBreaks(lineBoxes, usableH, totalH);
+        lastControlledLayoutKey = currentControlledLayoutKey;
+        lastControlledBreaks = nextBreaks;
+      }
       nextPageCount = Math.max(1, nextBreaks.length);
       let effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
       if (requestedPage === undefined && !scrollToEnd && preserveAnchorEl && preserveAnchorEl.isConnected) {
@@ -1810,6 +1866,7 @@ declare global {
       scrollHeight: document.documentElement.scrollHeight,
       pageBreaksY,
       measureMs,
+      layoutCacheHit,
       computedSample: {
         fontSizePx: Number.parseFloat(cs.fontSize || '18') || 18,
         lineHeightPx: Number.parseFloat(cs.lineHeight || '27') || 27,

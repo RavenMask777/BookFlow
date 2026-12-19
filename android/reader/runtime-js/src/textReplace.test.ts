@@ -430,6 +430,38 @@ test('paragraph edit match key normalizes EPUB whitespace and prefers structural
   assert.equal(findMatchingParagraphEdit(edits, 'div[0]/p[5]', 'Disabled para.'), null);
 });
 
+test('paragraph edit matching follows shared D-1 single-consume and occurrenceIndex spec', () => {
+  // 1. Single text-only edit consumes once
+  const singleEdit: RuntimeParagraphEdit[] = [
+    { id: 'only-first', originalText: 'Yes.', editedText: 'Indeed.', enabled: true },
+  ];
+  const consumed1 = new Set<string>();
+  const firstMatch = findMatchingParagraphEdit(singleEdit, 'p[0]', 'Yes.', consumed1, 0);
+  assert.equal(firstMatch?.id, 'only-first');
+  consumed1.add(firstMatch!.id);
+  const secondMatch = findMatchingParagraphEdit(singleEdit, 'p[2]', 'Yes.', consumed1, 1);
+  assert.equal(secondMatch, null);
+
+  // 2. occurrenceIndex = 1 matches ONLY the second occurrence
+  const occEdit: RuntimeParagraphEdit[] = [
+    { id: 'second-only', originalText: 'Yes.', editedText: 'Agreed.', occurrenceIndex: 1, enabled: true },
+  ];
+  assert.equal(findMatchingParagraphEdit(occEdit, 'p[0]', 'Yes.', new Set(), 0), null);
+  assert.equal(findMatchingParagraphEdit(occEdit, 'p[2]', 'Yes.', new Set(), 1)?.id, 'second-only');
+
+  // 3. Exact elementPath still takes precedence over fallback order
+  const pathEdits: RuntimeParagraphEdit[] = [
+    { id: 'first-path', elementPath: 'p[0]', originalText: 'Yes.', editedText: 'First edit.', enabled: true },
+    { id: 'third-path', elementPath: 'p[2]', originalText: 'Yes.', editedText: 'Second edit.', enabled: true },
+  ];
+  const consumed3 = new Set<string>();
+  const m0 = findMatchingParagraphEdit(pathEdits, 'p[0]', 'Yes.', consumed3, 0);
+  assert.equal(m0?.id, 'first-path');
+  consumed3.add(m0!.id);
+  const m2 = findMatchingParagraphEdit(pathEdits, 'p[2]', 'Yes.', consumed3, 1);
+  assert.equal(m2?.id, 'third-path');
+});
+
 test('isLikelyFootnoteReference recognizes digits, daggers, asterisks, and semantic attributes', () => {
   assert.equal(isLikelyFootnoteReference('noteref', 'see', 'x1'), true);
   assert.equal(isLikelyFootnoteReference('', '†', 'id104'), true);

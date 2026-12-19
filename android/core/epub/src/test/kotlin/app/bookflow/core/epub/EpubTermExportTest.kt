@@ -303,5 +303,49 @@ class EpubTermExportTest {
         assertFalse(cleanHtml.contains("<script"))
         assertTrue(cleanHtml.contains("""<p class="prose">Cleanly translated Aria paragraph.</p>"""))
     }
-}
 
+    @Test
+    fun replaceParagraphsInXhtmlMatchesSharedSingleConsumeAndOccurrenceSpec() {
+        val xhtml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <head><title>Duplicates</title></head>
+            <body>
+              <p>Yes.</p>
+              <p>Middle line.</p>
+              <p>Yes.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        // 1. Single text-only edit consumes once -> replaces ONLY the first "Yes."
+        val (onceOut, onceCount) = EpubTermExportEngine.replaceParagraphsInXhtml(
+            xhtml,
+            listOf(ParagraphReplacementSpec(originalText = "Yes.", editedText = "Indeed."))
+        )
+        assertEquals(1, onceCount)
+        assertTrue(onceOut.contains("<p>Indeed.</p>"))
+        assertTrue(onceOut.contains("<p>Yes.</p>"))
+
+        // 2. Single occurrenceIndex = 1 edit -> replaces ONLY the second "Yes."
+        val (occOut, occCount) = EpubTermExportEngine.replaceParagraphsInXhtml(
+            xhtml,
+            listOf(ParagraphReplacementSpec(originalText = "Yes.", editedText = "Agreed.", occurrenceIndex = 1))
+        )
+        assertEquals(1, occCount)
+        assertTrue(occOut.indexOf("<p>Yes.</p>") < occOut.indexOf("<p>Agreed.</p>"))
+
+        // 3. Two distinct edits targeting p[0] and p[2] -> each paragraph receives its own edit
+        val (bothOut, bothCount) = EpubTermExportEngine.replaceParagraphsInXhtml(
+            xhtml,
+            listOf(
+                ParagraphReplacementSpec(elementPath = "p[0]", originalText = "Yes.", editedText = "First edit."),
+                ParagraphReplacementSpec(elementPath = "p[2]", originalText = "Yes.", editedText = "Second edit.")
+            )
+        )
+        assertEquals(2, bothCount)
+        assertTrue(bothOut.contains("<p>First edit.</p>"))
+        assertTrue(bothOut.contains("<p>Second edit.</p>"))
+        assertTrue(bothOut.contains("<p>Middle line.</p>"))
+    }
+}

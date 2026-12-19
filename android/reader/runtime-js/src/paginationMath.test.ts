@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildControlledLayoutSignature,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
@@ -325,3 +326,39 @@ test('toggling scaleMarginsWithFont on page 7 of a 19-page chapter keeps page in
   const anchorOffsetOff = breaksScaledOff[6] + 10;
   assert.equal(findPageIndexForBreakOffset(breaksScaledOff, anchorOffsetOff), 6);
 });
+
+test('buildControlledLayoutSignature stays stable for visual-only updates and changes on layout inputs', () => {
+  const base = {
+    mode: 'PROTO_B_CONTROLLED_LAYOUT' as const,
+    viewportWidthPx: 360,
+    viewportHeightPx: 800,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    marginTopPx: 24,
+    marginBottomPx: 24,
+    fontFamilyCss: "'Literata', serif",
+    effectiveFontPx: 18,
+    fontWeight: 400,
+    fontItalic: false,
+    lineHeight: 1.7,
+    paragraphSpacingEm: 1.15,
+    letterSpacingEm: 0,
+    textAlign: 'left',
+    hyphenation: false,
+    indentFirstLine: false,
+    trimBlankLines: false,
+    twoColumnOnWide: false,
+    usePublisherStyles: true,
+    preservePublisherTypography: false,
+    contentEpoch: 1,
+  };
+  const baseKey = buildControlledLayoutSignature(base);
+  assert.equal(buildControlledLayoutSignature({ ...base }), baseKey);
+
+  assert.notEqual(buildControlledLayoutSignature({ ...base, marginLeftPx: 19 }), baseKey);
+  assert.notEqual(buildControlledLayoutSignature({ ...base, effectiveFontPx: 20 }), baseKey);
+  assert.notEqual(buildControlledLayoutSignature({ ...base, viewportHeightPx: 760 }), baseKey);
+  assert.notEqual(buildControlledLayoutSignature({ ...base, lineHeight: 1.5 }), baseKey);
+  assert.notEqual(buildControlledLayoutSignature({ ...base, contentEpoch: 2 }), baseKey);
+});
+

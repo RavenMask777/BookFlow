@@ -23,7 +23,8 @@ data class ParagraphReplacementSpec(
     val elementPath: String = "root",
     val originalText: String,
     val editedText: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val occurrenceIndex: Int? = null
 )
 
 data class EpubTermExportResult(
@@ -48,6 +49,7 @@ object EpubTermExportEngine {
     private val XML_ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);")
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
     private val SCRIPT_BLOCK_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
+    private val BODY_OPEN_REGEX = Regex("<body\\b", RegexOption.IGNORE_CASE)
 
     private val COMMON_ENTITIES = mapOf(
         "amp" to "&",
@@ -270,6 +272,9 @@ object EpubTermExportEngine {
     private data class OpenElementFrame(
         val tagName: String,
         val innerOutStart: Int,
+        val pathSegment: String = "",
+        val inBody: Boolean = false,
+        var childElementCount: Int = 0,
         var hasNestedBlock: Boolean = false
     )
 
@@ -335,8 +340,43 @@ object EpubTermExportEngine {
     }
 
     /**
+     * Shared D-1 matching spec (mirrored by runtime `findMatchingParagraphEdit`):
+     * 1. Exact `(elementPath + originalText)` hit (when elementPath != "root").
+     * 2. Exact `(occurrenceIndex + originalText)` hit (when occurrenceIndex != null).
+     * 3. First unconsumed normalized `originalText` fallback (for specs without occurrenceIndex).
+     * Each edit is consumed at most once so duplicate paragraphs in the same chapter are never clobbered.
+     */
+    internal fun findMatchingParagraphEditIndex(
+        activeEdits: List<ParagraphReplacementSpec>,
+        normalizedKeys: List<String>,
+        consumed: BooleanArray,
+        elementPath: String,
+        normalizedCandidateText: String,
+        occurrenceIndex: Int
+    ): Int {
+        if (normalizedCandidateText.isEmpty() || activeEdits.isEmpty()) return -1
+        var occurrenceFallback = -1
+        var textFallback = -1
+        for (idx in activeEdits.indices) {
+            if (consumed[idx]) continue
+            if (normalizedKeys[idx] != normalizedCandidateText) continue
+            val spec = activeEdits[idx]
+            if (spec.elementPath.isNotBlank() && spec.elementPath != "root" && spec.elementPath == elementPath) {
+                return idx
+            }
+            if (occurrenceFallback < 0 && spec.occurrenceIndex != null && spec.occurrenceIndex == occurrenceIndex) {
+                occurrenceFallback = idx
+            } else if (textFallback < 0 && spec.occurrenceIndex == null) {
+                textFallback = idx
+            }
+        }
+        return if (occurrenceFallback >= 0) occurrenceFallback else textFallback
+    }
+
+    /**
      * Replaces matching leaf paragraph blocks inside XHTML/HTML documents while preserving the
      * exact opening and closing tags, classes, styles, attributes, and surrounding CSS layout.
+     * Each edit is consumed at most once following the shared D-1 precedence spec.
      */
     fun replaceParagraphsInXhtml(
         xhtml: String,
@@ -351,10 +391,10 @@ object EpubTermExportEngine {
         }
         if (activeEdits.isEmpty()) return xhtml to 0
 
-        val editsByKey = LinkedHashMap<String, ParagraphReplacementSpec>()
-        for (spec in activeEdits) {
-            editsByKey[normalizeParagraphKey(spec.originalText)] = spec
-        }
+        val normalizedKeys = activeEdits.map { normalizeParagraphKey(it.originalText) }
+        val consumed = BooleanArray(activeEdits.size)
+        val seenOccurrences = HashMap<String, Int>()
+        val hasExplicitBody = BODY_OPEN_REGEX.containsMatchIn(xhtml)
 
         val out = StringBuilder(xhtml.length + 128)
         val skipStack = ArrayList<String>()
@@ -407,22 +447,62 @@ object EpubTermExportEngine {
                             val matchIdx = openStack.indexOfLast { it.tagName == localName }
                             if (matchIdx >= 0) {
                                 val frame = openStack[matchIdx]
+                                val bodyRelativePath = if (frame.inBody) {
+                                    buildString {
+                                        for (k in 0..matchIdx) {
+                                            val seg = openStack[k].pathSegment
+                                            if (seg.isNotEmpty()) {
+                                                if (isNotEmpty()) append('/')
+                                                append(seg)
+                                            }
+                                        }
+                                    }.ifEmpty { "root" }
+                                } else {
+                                    "root"
+                                }
                                 while (openStack.size > matchIdx) {
                                     openStack.removeAt(openStack.lastIndex)
                                 }
                                 if (!frame.hasNestedBlock && localName in PARAGRAPH_LEAF_TAGS) {
                                     val innerRaw = out.substring(frame.innerOutStart, out.length)
                                     val normalizedVisible = normalizeParagraphKey(extractInnerVisibleText(innerRaw))
-                                    val matched = editsByKey[normalizedVisible]
-                                    if (matched != null) {
-                                        out.setLength(frame.innerOutStart)
-                                        out.append(formatEditedParagraphInnerXhtml(matched.editedText))
-                                        replacedCount++
+                                    if (normalizedVisible.isNotEmpty()) {
+                                        val occIdx = seenOccurrences[normalizedVisible] ?: 0
+                                        seenOccurrences[normalizedVisible] = occIdx + 1
+                                        val matchedIdx = findMatchingParagraphEditIndex(
+                                            activeEdits = activeEdits,
+                                            normalizedKeys = normalizedKeys,
+                                            consumed = consumed,
+                                            elementPath = bodyRelativePath,
+                                            normalizedCandidateText = normalizedVisible,
+                                            occurrenceIndex = occIdx
+                                        )
+                                        if (matchedIdx >= 0) {
+                                            consumed[matchedIdx] = true
+                                            out.setLength(frame.innerOutStart)
+                                            out.append(formatEditedParagraphInnerXhtml(activeEdits[matchedIdx].editedText))
+                                            replacedCount++
+                                        }
                                     }
                                 }
                             }
                             out.append(rawTag)
                         } else {
+                            val parentFrame = openStack.lastOrNull()
+                            val childIdx = parentFrame?.childElementCount ?: 0
+                            if (parentFrame != null) {
+                                parentFrame.childElementCount = childIdx + 1
+                            }
+                            val insideBody = when {
+                                localName == "body" -> true
+                                parentFrame != null -> parentFrame.inBody
+                                else -> !hasExplicitBody
+                            }
+                            val pathSeg = if (localName == "body" || !insideBody) {
+                                ""
+                            } else {
+                                "$localName[$childIdx]"
+                            }
                             if (!isSelfClosing && localName !in VOID_TAGS) {
                                 if (localName in BLOCK_TAGS) {
                                     for (frame in openStack) {
@@ -430,7 +510,14 @@ object EpubTermExportEngine {
                                     }
                                 }
                                 out.append(rawTag)
-                                openStack.add(OpenElementFrame(tagName = localName, innerOutStart = out.length))
+                                openStack.add(
+                                    OpenElementFrame(
+                                        tagName = localName,
+                                        innerOutStart = out.length,
+                                        pathSegment = pathSeg,
+                                        inBody = insideBody
+                                    )
+                                )
                             } else {
                                 out.append(rawTag)
                             }
@@ -500,7 +587,7 @@ object EpubTermExportEngine {
         val n = effectiveXhtml.length
 
         // Detect whether explicit <body> exists so head text outside skip tags doesn't leak
-        hasBodyTag = Regex("<body\\b", RegexOption.IGNORE_CASE).containsMatchIn(effectiveXhtml)
+        hasBodyTag = BODY_OPEN_REGEX.containsMatchIn(effectiveXhtml)
 
         fun appendParagraphBreak() {
             val len = sb.length
@@ -788,28 +875,30 @@ object EpubTermExportEngine {
         imagePaths: List<String>,
         outputStream: OutputStream
     ): Int {
-        var added = 0
-        val usedNames = HashSet<String>()
-        ZipOutputStream(outputStream).use { zos ->
-            for (path in imagePaths) {
-                val bytes = archive.readEntryBytes(path) ?: continue
-                if (bytes.isEmpty()) continue
-                val baseName = path.substringAfterLast('/').ifBlank { "image_${added + 1}.bin" }
-                var zipEntryName = baseName
-                var suffix = 2
-                while (!usedNames.add(zipEntryName.lowercase(Locale.ROOT))) {
-                    val stem = baseName.substringBeforeLast('.', baseName)
-                    val ext = baseName.substringAfterLast('.', "")
-                    zipEntryName = if (ext.isNotEmpty() && ext != baseName) "${stem}_${suffix}.$ext" else "${stem}_$suffix"
-                    suffix++
+        return archive.useRetained { retained ->
+            var added = 0
+            val usedNames = HashSet<String>()
+            ZipOutputStream(outputStream).use { zos ->
+                for (path in imagePaths) {
+                    val bytes = retained.readEntryBytes(path) ?: continue
+                    if (bytes.isEmpty()) continue
+                    val baseName = path.substringAfterLast('/').ifBlank { "image_${added + 1}.bin" }
+                    var zipEntryName = baseName
+                    var suffix = 2
+                    while (!usedNames.add(zipEntryName.lowercase(Locale.ROOT))) {
+                        val stem = baseName.substringBeforeLast('.', baseName)
+                        val ext = baseName.substringAfterLast('.', "")
+                        zipEntryName = if (ext.isNotEmpty() && ext != baseName) "${stem}_${suffix}.$ext" else "${stem}_$suffix"
+                        suffix++
+                    }
+                    zos.putNextEntry(ZipEntry(zipEntryName))
+                    zos.write(bytes)
+                    zos.closeEntry()
+                    added++
                 }
-                zos.putNextEntry(ZipEntry(zipEntryName))
-                zos.write(bytes)
-                zos.closeEntry()
-                added++
             }
-        }
-        return added
+            added
+        } ?: 0
     }
 
     private fun writeStoredEntry(zos: ZipOutputStream, name: String, data: ByteArray) {

@@ -138,6 +138,12 @@ class ReaderWebViewOwner(
     private var documentReadyForSession: Boolean = false
     private var pendingResetScrollOnCommit: Boolean = false
     private var pendingStyleCommand: PendingStyleCommand? = null
+    private val stageACacheLock = Any()
+    private val stageACache = object : LinkedHashMap<String, String>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > 4
+        }
+    }
 
     @Volatile
     var activeTextZoomPercent: Int = 100
@@ -228,6 +234,11 @@ class ReaderWebViewOwner(
     }
 
     fun bindArchiveSession(session: EpubArchiveSession?): String {
+        if (activeArchive !== session) {
+            synchronized(stageACacheLock) {
+                stageACache.clear()
+            }
+        }
         activeArchive = session
         activeSessionId = newSessionId()
         activeNonce = newNonce()
@@ -398,10 +409,16 @@ class ReaderWebViewOwner(
     }
 
     fun onTrimMemory() {
+        synchronized(stageACacheLock) {
+            stageACache.clear()
+        }
         webView?.clearCache(false)
     }
 
     fun destroy() {
+        synchronized(stageACacheLock) {
+            stageACache.clear()
+        }
         replyProxy = null
         documentReadyForSession = false
         pendingStyleCommand = null
@@ -469,6 +486,9 @@ class ReaderWebViewOwner(
                 }
                 val measureMs = payload.optDouble("measureMs", 0.0)
                 perfRecorder.recordLayoutMeasureMs(measureMs)
+                if (payload.has("layoutCacheHit")) {
+                    perfRecorder.recordLayoutCacheHit(payload.optBoolean("layoutCacheHit", false))
+                }
                 callbacks.onLayoutMeasured(
                     sessionId = msgSession,
                     mode = mode,
@@ -663,19 +683,50 @@ class ReaderWebViewOwner(
         val archive = activeArchive ?: return notFoundResponse()
         val safePath = runCatching { ArchivePathGuard.normalize(rawResourcePath) }.getOrNull()
             ?: return blockedResponse()
-        val bytes = runCatching { archive.readEntryBytes(safePath) }.getOrNull()
-            ?: return notFoundResponse()
+        val bytes = runCatching {
+            archive.useRetained { it.readEntryBytes(safePath) }
+        }.getOrNull() ?: return notFoundResponse()
 
         val mime = VirtualOriginConfig.mimeTypeForPath(safePath)
         if (mime == "application/xhtml+xml" || mime == "text/html") {
+            val tStartNs = System.nanoTime()
+            val cacheKey = "${archive.manifest.fileSha256}|$safePath|${archive.manifest.language}"
+            var cacheHit = false
+            var stageAHtml = synchronized(stageACacheLock) {
+                stageACache[cacheKey]?.also { cacheHit = true }
+            }
+            val sanitizeMs = if (stageAHtml == null) {
+                val tSanStart = System.nanoTime()
+                val freshStageA = XhtmlPreparedDocument.sanitizeStageA(
+                    rawXhtml = bytes.decodeToString(),
+                    language = archive.manifest.language
+                )
+                val elapsed = (System.nanoTime() - tSanStart) / 1_000_000.0
+                synchronized(stageACacheLock) {
+                    stageACache[cacheKey] = freshStageA
+                }
+                stageAHtml = freshStageA
+                elapsed
+            } else {
+                0.0
+            }
+
             val dir = if (safePath.contains('/')) safePath.substringBeforeLast('/') + "/" else ""
-            val prepared = XhtmlPreparedDocument.sanitizeAndPrepare(
-                rawXhtml = bytes.decodeToString(),
+            val tInjectStart = System.nanoTime()
+            val prepared = XhtmlPreparedDocument.injectRuntimeEnvelope(
+                stageAHtml = stageAHtml!!,
                 sessionId = activeSessionId,
                 nonce = activeNonce,
                 chapterBaseUrl = "${VirtualOriginConfig.ORIGIN}/book/$activeSessionId/$dir",
-                bundledFontsCss = bundledFontsCss,
-                language = archive.manifest.language
+                bundledFontsCss = bundledFontsCss
+            )
+            val injectMs = (System.nanoTime() - tInjectStart) / 1_000_000.0
+            val totalMs = (System.nanoTime() - tStartNs) / 1_000_000.0
+            perfRecorder.recordChapterPrepare(
+                totalMs = totalMs,
+                sanitizeMs = sanitizeMs,
+                injectMs = injectMs,
+                cacheHit = cacheHit
             )
             return WebResourceResponse(
                 "text/html",

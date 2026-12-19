@@ -12,6 +12,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -23,9 +25,63 @@ class EpubArchiveSession(
 ) : Closeable {
 
     private val zipLock = Any()
+    private val leaseCount = AtomicInteger(1)
+    private val ownerClosed = AtomicBoolean(false)
 
     @Volatile
     private var closed = false
+
+    val isClosed: Boolean
+        get() = closed
+
+    fun activeLeaseCount(): Int = leaseCount.get().coerceAtLeast(0)
+
+    /**
+     * Acquires a temporary borrower lease so [close] defers closing the underlying [ZipFile]
+     * until all active readers finish. Returns false if the archive is already fully closed.
+     */
+    fun retain(): Boolean {
+        while (true) {
+            val current = leaseCount.get()
+            if (current <= 0) return false
+            if (leaseCount.compareAndSet(current, current + 1)) {
+                return true
+            }
+        }
+    }
+
+    /**
+     * Releases a borrower lease acquired via [retain]. Closes the [ZipFile] when the final lease ends.
+     */
+    fun release() {
+        while (true) {
+            val current = leaseCount.get()
+            if (current <= 0) return
+            if (leaseCount.compareAndSet(current, current - 1)) {
+                if (current == 1) {
+                    synchronized(zipLock) {
+                        if (!closed) {
+                            closed = true
+                            runCatching { zipFile.close() }
+                        }
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    /**
+     * Executes [block] under a retained lease, returning null if the session is already closed.
+     */
+    inline fun <T> useRetained(block: (EpubArchiveSession) -> T): T? {
+        if (!retain()) return null
+        return try {
+            block(this)
+        } finally {
+            release()
+        }
+    }
 
     fun resolveZipEntryName(rawPath: String): String? {
         val normalized = ArchivePathGuard.normalize(rawPath)
@@ -76,10 +132,8 @@ class EpubArchiveSession(
     }
 
     override fun close() {
-        synchronized(zipLock) {
-            if (closed) return
-            closed = true
-            runCatching { zipFile.close() }
+        if (ownerClosed.compareAndSet(false, true)) {
+            release()
         }
     }
 }

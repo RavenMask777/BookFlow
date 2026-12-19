@@ -524,6 +524,7 @@ export function buildChapterEnterAnimationName(mode: string, forward: boolean): 
 export interface RuntimeParagraphEdit {
   id: string;
   elementPath?: string;
+  occurrenceIndex?: number;
   originalText: string;
   editedText: string;
   enabled?: boolean;
@@ -548,31 +549,48 @@ export function normalizeParagraphDraftText(text: string): string {
 }
 
 /**
- * Matches a chapter paragraph element against enabled paragraph edits, preferring an exact
- * `(elementPath + originalText)` hit before falling back to normalized `originalText`.
+ * Shared D-1 matching spec for paragraph edits (mirrored by EpubTermExportEngine):
+ * 1. Exact `(elementPath + originalText)` hit (when elementPath != 'root').
+ * 2. Exact `(occurrenceIndex + originalText)` hit (when occurrenceIndex is provided).
+ * 3. First unconsumed normalized `originalText` fallback.
+ * Each edit is consumed at most once via `consumedIds`.
  */
 export function findMatchingParagraphEdit(
   edits: RuntimeParagraphEdit[],
   elementPath: string,
   candidateOriginalText: string,
-  consumedIds?: Set<string>
+  consumedIds?: Set<string>,
+  occurrenceIndex?: number
 ): RuntimeParagraphEdit | null {
   const key = normalizeParagraphMatchKey(candidateOriginalText);
   if (!key || !Array.isArray(edits) || edits.length === 0) return null;
 
+  let occurrenceFallback: RuntimeParagraphEdit | null = null;
   let textFallback: RuntimeParagraphEdit | null = null;
   for (const edit of edits) {
     if (!edit || edit.enabled === false) continue;
     if (consumedIds && consumedIds.has(edit.id)) continue;
     if (normalizeParagraphMatchKey(edit.originalText) !== key) continue;
-    if (edit.elementPath && elementPath && edit.elementPath === elementPath) {
+    if (
+      edit.elementPath &&
+      edit.elementPath !== 'root' &&
+      elementPath &&
+      edit.elementPath === elementPath
+    ) {
       return edit;
     }
-    if (!textFallback) {
+    if (
+      !occurrenceFallback &&
+      typeof occurrenceIndex === 'number' &&
+      typeof edit.occurrenceIndex === 'number' &&
+      edit.occurrenceIndex === occurrenceIndex
+    ) {
+      occurrenceFallback = edit;
+    } else if (!textFallback && typeof edit.occurrenceIndex !== 'number') {
       textFallback = edit;
     }
   }
-  return textFallback;
+  return occurrenceFallback || textFallback;
 }
 
 const FOOTNOTE_MARKER_TEXT_REGEX = /^(?:[\[(]?(?:\d{1,4}|[a-zA-Z])[\])]?|[*†‡§※]+)$/;
