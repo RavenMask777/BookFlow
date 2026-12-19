@@ -130,7 +130,7 @@ class EpubArchiveSession(
         val normalized = runCatching { ArchivePathGuard.normalize(rawPath) }.getOrNull() ?: return null
         val entryName = resolveNormalizedEntryName(normalized) ?: return null
         val alg = manifest.obfuscatedFonts[normalized] ?: manifest.obfuscatedFonts[entryName]
-        if (alg != null && alg != FontObfuscationAlgorithm.NONE) return null
+        if (alg != null) return null
         if (!retain()) return null
 
         val rawStream: InputStream
