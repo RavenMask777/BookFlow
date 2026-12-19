@@ -49,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 import java.util.Locale
 
 private fun formatImageByteCount(bytes: Int): String {
@@ -66,6 +67,7 @@ fun ImageGalleryModal(
     initialIndex: Int,
     palette: ResolvedUiPalette,
     readImageBytes: suspend (String) -> ByteArray?,
+    openImageStream: ((String) -> InputStream?)? = null,
     onSaveImage: (fileName: String, bytes: ByteArray) -> Unit,
     onShareImage: (fileName: String, bytes: ByteArray) -> Unit,
     onExportAllImages: () -> Unit,
@@ -168,6 +170,7 @@ fun ImageGalleryModal(
                                                     path = path,
                                                     cacheScope = bookTitle,
                                                     readImageBytes = readImageBytes,
+                                                    openImageStream = openImageStream,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(118.dp)

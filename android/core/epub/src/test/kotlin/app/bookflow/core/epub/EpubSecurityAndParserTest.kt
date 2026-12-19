@@ -537,4 +537,50 @@ class EpubSecurityAndParserTest {
         assertEquals(null, session.useRetained { it.readSpineItemText(0) })
         assertEquals("", session.readSpineItemText(0))
     }
+
+    @Test
+    fun openEntryStreamStreamsAndReleasesLeaseIdempotently() {
+        val tmp = File.createTempFile("bf-stream", ".epub")
+        tmp.deleteOnExit()
+        val payload = ByteArray(4096) { (it % 251).toByte() }
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            zos.putNextEntry(ZipEntry("mimetype"))
+            zos.write("application/epub+zip".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("META-INF/container.xml"))
+            zos.write("<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\"/></rootfiles></container>".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            zos.write("<package xmlns=\"http://www.idpf.org/opf\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Stream Test</dc:title></metadata><manifest><item id=\"img\" href=\"cover.bin\" media-type=\"application/octet-stream\"/><item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine><itemref idref=\"c1\"/></spine></package>".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+            zos.write("<html><body><p>ok</p></body></html>".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry("OEBPS/cover.bin"))
+            zos.write(payload)
+            zos.closeEntry()
+        }
+
+        val session = EpubStreamingParser.openSession(tmp, "b-stream")
+        assertEquals(null, session.openEntryStream("OEBPS/cover.bin", maxBytes = 1024))
+        assertEquals(1, session.activeLeaseCount())
+
+        val stream = session.openEntryStream("OEBPS/cover.bin")!!
+        assertEquals(2, session.activeLeaseCount())
+
+        // Owner closes while Chromium still holds the stream
+        session.close()
+        assertEquals(1, session.activeLeaseCount())
+        assertFalse(session.isClosed)
+
+        val readBytes = stream.readBytes()
+        assertTrue(payload.contentEquals(readBytes))
+
+        // Closing the stream twice must release only once
+        stream.close()
+        stream.close()
+        assertEquals(0, session.activeLeaseCount())
+        assertTrue(session.isClosed)
+        assertEquals(null, session.openEntryStream("OEBPS/cover.bin"))
+    }
 }

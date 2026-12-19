@@ -737,7 +737,7 @@ fun BookshelfScreen(
                                 BfInfoIcon(tint = palette.primary, size = 18.dp)
                                 Column {
                                     Text("About", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("BookFlow v2.0.15 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
+                                    Text("BookFlow v2.0.16 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
                                 }
                             }
                         }

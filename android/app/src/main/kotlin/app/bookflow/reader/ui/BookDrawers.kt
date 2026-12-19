@@ -74,6 +74,7 @@ import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.data.parseHexColorInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.InputStream
 
 @Composable
 fun TocAndBookmarksDrawer(
@@ -85,6 +86,7 @@ fun TocAndBookmarksDrawer(
     annotations: List<AnnotationRecord>,
     imagePaths: List<String>,
     readImageBytes: suspend (String) -> ByteArray?,
+    openImageStream: ((String) -> InputStream?)? = null,
     palette: ResolvedUiPalette,
     initialTab: Int = 0,
     onSelectTocHref: (String) -> Unit,
@@ -572,6 +574,7 @@ fun TocAndBookmarksDrawer(
                                                             path = imgPath,
                                                             cacheScope = bookTitle,
                                                             readImageBytes = readImageBytes,
+                                                            openImageStream = openImageStream,
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
                                                                 .height(108.dp)
@@ -606,6 +609,7 @@ internal fun EpubLazyThumbnail(
     path: String,
     cacheScope: String,
     readImageBytes: suspend (String) -> ByteArray?,
+    openImageStream: ((String) -> InputStream?)? = null,
     modifier: Modifier = Modifier
 ) {
     val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
@@ -621,6 +625,17 @@ internal fun EpubLazyThumbnail(
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
+            if (openImageStream != null) {
+                val streamed = BookFlowBitmapCache.decodeSampledStream(
+                    cacheKey = cacheKey,
+                    openStream = { openImageStream(path) },
+                    maxDimensionPx = 480,
+                    preferRgb565 = true
+                )
+                if (streamed != null && streamed.first != null) {
+                    return@withContext streamed.first
+                }
+            }
             val bytes = readImageBytes(path) ?: return@withContext null
             if (bytes.isEmpty()) return@withContext null
             BookFlowBitmapCache.decodeSampledBytes(

@@ -2,6 +2,20 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.16]
+
+### Streaming Reads & State Holders (Batch 3)
+- **Finished Streaming Archive Reads (`P-2`)** (`EpubStreamingParser.kt`, `ReaderWebViewOwner.kt`, `BookFlowBitmapCache.kt`, `BookDrawers.kt`, `ImageGalleryModal.kt`, `PrototypeActivity.kt`):
+  - Added `EpubArchiveSession.openEntryStream(...)` returning a zip-bomb-guarded `FilterInputStream` that retains a session lease and releases it idempotently on `close()`, falling back to `readEntryBytes` for obfuscated, oversized, missing, or closed entries.
+  - Streamed non-XHTML, non-obfuscated resources directly into `WebResourceResponse` in `ReaderWebViewOwner`.
+  - Added two-pass `BookFlowBitmapCache.decodeSampledStream(...)` using `BitmapFactory.decodeStream` and wired `openImageStream` into `TocAndBookmarksDrawer`, `ImageGalleryModal`, and `EpubLazyThumbnail`.
+- **State Holders Extraction (`A-1` step 1)** (`ReaderStateHolders.kt`, `PrototypeActivity.kt`):
+  - Moved the 63 root Compose state properties, `ReaderUiRefs`, and `NoteDraftState` / `FootnotePopupState` / `ParagraphDraftState` into `@Stable` `LibraryState`, `SettingsDraft`, and `ReaderUiState` classes with zero behavior change and optional initial parameters ready for `A-5` (`rememberSaveable`).
+- **Tests** (`EpubSecurityAndParserTest.kt`):
+  - Added `openEntryStreamStreamsAndReleasesLeaseIdempotently` covering exact streamed bytes after owner close, oversized cap fallback (`null`), double-close idempotency, and closed-session rejection.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.16` (`versionCode 20016`).
+
 ## [2.0.15]
 
 ### Performance, Safety & Export Parity (Batch 2)

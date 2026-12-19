@@ -683,11 +683,25 @@ class ReaderWebViewOwner(
         val archive = activeArchive ?: return notFoundResponse()
         val safePath = runCatching { ArchivePathGuard.normalize(rawResourcePath) }.getOrNull()
             ?: return blockedResponse()
+        val mime = VirtualOriginConfig.mimeTypeForPath(safePath)
+        if (mime != "application/xhtml+xml" && mime != "text/html") {
+            val stream = runCatching { archive.openEntryStream(safePath) }.getOrNull()
+            if (stream != null) {
+                return WebResourceResponse(
+                    mime,
+                    null,
+                    200,
+                    "OK",
+                    mapOf("Cache-Control" to "private, max-age=3600"),
+                    stream
+                )
+            }
+        }
+
         val bytes = runCatching {
             archive.useRetained { it.readEntryBytes(safePath) }
         }.getOrNull() ?: return notFoundResponse()
 
-        val mime = VirtualOriginConfig.mimeTypeForPath(safePath)
         if (mime == "application/xhtml+xml" || mime == "text/html") {
             val tStartNs = System.nanoTime()
             val cacheKey = "${archive.manifest.fileSha256}|$safePath|${archive.manifest.language}"

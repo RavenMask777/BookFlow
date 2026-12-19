@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -141,36 +140,6 @@ import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-
-private data class NoteDraftState(
-    val existingId: String? = null,
-    val quoteExact: String,
-    val chapterIndex: Int,
-    val chapterTitle: String,
-    val pageIndex: Int,
-    val elementPath: String = "root",
-    val initialColorHex: String,
-    val initialStyle: HighlightStyle,
-    val initialNote: String = ""
-)
-
-private data class FootnotePopupState(
-    val href: String,
-    val label: String,
-    val bodyText: String,
-    val bounds: SelectionBounds? = null
-)
-
-private data class ParagraphDraftState(
-    val existingId: String? = null,
-    val bookId: String,
-    val chapterIndex: Int,
-    val chapterHref: String,
-    val chapterTitle: String,
-    val elementPath: String,
-    val originalText: String,
-    val initialEditedText: String
-)
 
 class PrototypeActivity : ComponentActivity() {
 
@@ -463,102 +432,78 @@ class PrototypeActivity : ComponentActivity() {
     @Composable
     private fun BookFlowAppRoot() {
         val scope = rememberCoroutineScope()
-        var isHydratingInitialState by remember { mutableStateOf(true) }
-        var fontManifest by remember { mutableStateOf<List<BundledFontFamily>>(BundledFontCatalog.bundledFamilies) }
+        val libraryState = rememberLibraryState()
+        val settingsDraft = rememberSettingsDraft()
+        val readerUiState = rememberReaderUiState { perfRecorder.snapshot() }
 
-        var prefs by remember { mutableStateOf(AppReaderPrefs()) }
-        var books by remember { mutableStateOf<List<LocalBookRecord>>(emptyList()) }
-        var bookmarks by remember { mutableStateOf<List<BookmarkRecord>>(emptyList()) }
-        var annotations by remember { mutableStateOf<List<AnnotationRecord>>(emptyList()) }
-        var glossary by remember { mutableStateOf<List<GlossaryRuleRecord>>(emptyList()) }
-        var paragraphEdits by remember { mutableStateOf<List<ParagraphEditRecord>>(emptyList()) }
-        var activeBook by remember { mutableStateOf<LocalBookRecord?>(null) }
-        var detectedEpubCss by remember { mutableStateOf<DetectedEpubCss?>(null) }
+        var isHydratingInitialState by libraryState::isHydratingInitialState
+        var fontManifest by libraryState::fontManifest
+        var books by libraryState::books
+        var isImporting by libraryState::isImporting
+        var showAppThemeModal by libraryState::showAppThemeModal
+        var showLibrarySettingsModal by libraryState::showLibrarySettingsModal
+        var showAboutModal by libraryState::showAboutModal
+        var showCalendarModal by libraryState::showCalendarModal
+        var showFontLicenses by libraryState::showFontLicenses
+        var infoModalBook by libraryState::infoModalBook
+        var removeConfirmBook by libraryState::removeConfirmBook
 
-        var isImporting by remember { mutableStateOf(false) }
-        var styleVersion by remember { mutableIntStateOf(1) }
-        var chromeVisible by remember { mutableStateOf(false) }
-        var settingsSheetOpen by remember { mutableStateOf(false) }
-        var settingsTab by remember { mutableStateOf(SettingsTabId.VISUAL) }
-        var tocDrawerOpen by remember { mutableStateOf(false) }
-        var tocDrawerTab by remember { mutableIntStateOf(0) }
+        var prefs by settingsDraft::prefs
+        var detectedEpubCss by settingsDraft::detectedEpubCss
+        var styleVersion by settingsDraft::styleVersion
+        var settingsSheetOpen by settingsDraft::settingsSheetOpen
+        var settingsTab by settingsDraft::settingsTab
+        var activeColorPickerTarget by settingsDraft::activeColorPickerTarget
 
-        var showAppThemeModal by remember { mutableStateOf(false) }
-        var showLibrarySettingsModal by remember { mutableStateOf(false) }
-        var showAboutModal by remember { mutableStateOf(false) }
-        var showCalendarModal by remember { mutableStateOf(false) }
-        var showFontLicenses by remember { mutableStateOf(false) }
-        var infoModalBook by remember { mutableStateOf<LocalBookRecord?>(null) }
-        var removeConfirmBook by remember { mutableStateOf<LocalBookRecord?>(null) }
-        var fatalErrorText by remember { mutableStateOf<String?>(null) }
-        var statusMessage by remember { mutableStateOf<String?>(null) }
-
-        var activeColorPickerTarget by remember { mutableStateOf<ColorSlotTarget?>(null) }
-        var activeAnnotationPreview by remember { mutableStateOf<AnnotationRecord?>(null) }
-        var noteDraftState by remember { mutableStateOf<NoteDraftState?>(null) }
-        var paragraphDraftState by remember { mutableStateOf<ParagraphDraftState?>(null) }
-        var showGlossaryDrawer by remember { mutableStateOf(false) }
-        var glossaryPrefill by remember { mutableStateOf("") }
-        var imageGalleryIndex by remember { mutableStateOf<Int?>(null) }
-        var bookImagePaths by remember { mutableStateOf<List<String>>(emptyList()) }
-        var pendingExportImage by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
-        var pendingModifiedEpubBook by remember { mutableStateOf<LocalBookRecord?>(null) }
-        var quoteShareText by remember { mutableStateOf<String?>(null) }
-        var shareTextCandidate by remember { mutableStateOf<String?>(null) }
-        var shareSheetInitialMode by remember { mutableStateOf(ShareSheetMode.SELECTION) }
-        var activeFootnote by remember { mutableStateOf<FootnotePopupState?>(null) }
-        var lookupTerm by remember { mutableStateOf<String?>(null) }
-
-        var currentChapterIdx by remember { mutableIntStateOf(0) }
-        var chapterCount by remember { mutableIntStateOf(1) }
-        var currentPage by remember { mutableIntStateOf(0) }
-        var totalPages by remember { mutableIntStateOf(1) }
-        var lastAnchor by remember { mutableStateOf<DurableAnchor?>(null) }
-        var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
-        var pendingFragment by remember { mutableStateOf<String?>(null) }
-        var pendingEnterAnimForward by remember { mutableStateOf<Boolean?>(null) }
-
-        var selectedText by remember { mutableStateOf("") }
-        var selectionBounds by remember { mutableStateOf<SelectionBounds?>(null) }
-        var selectionParagraph by remember { mutableStateOf<SelectionParagraphInfo?>(null) }
-        var pullState by remember { mutableStateOf(PullStateUpdate()) }
-        var edgeHudText by remember { mutableStateOf<String?>(null) }
-        var autoScrollEnabled by remember { mutableStateOf(false) }
-        var autoScrollPaused by remember { mutableStateOf(false) }
-        var batteryPercent by remember { mutableIntStateOf(100) }
-
-        var searchMatches by remember { mutableStateOf<List<InBookSearchMatch>>(emptyList()) }
-        var lastSearchedQuery by remember { mutableStateOf("") }
-        var isSearching by remember { mutableStateOf(false) }
-
-        var metricsSnap by remember { mutableStateOf(perfRecorder.snapshot()) }
-        var webViewInfo by remember { mutableStateOf("WebView") }
-        var isBenchmarkRunning by remember { mutableStateOf(false) }
+        var bookmarks by readerUiState::bookmarks
+        var annotations by readerUiState::annotations
+        var glossary by readerUiState::glossary
+        var paragraphEdits by readerUiState::paragraphEdits
+        var activeBook by readerUiState::activeBook
+        var chromeVisible by readerUiState::chromeVisible
+        var tocDrawerOpen by readerUiState::tocDrawerOpen
+        var tocDrawerTab by readerUiState::tocDrawerTab
+        var fatalErrorText by readerUiState::fatalErrorText
+        var statusMessage by readerUiState::statusMessage
+        var activeAnnotationPreview by readerUiState::activeAnnotationPreview
+        var noteDraftState by readerUiState::noteDraftState
+        var paragraphDraftState by readerUiState::paragraphDraftState
+        var showGlossaryDrawer by readerUiState::showGlossaryDrawer
+        var glossaryPrefill by readerUiState::glossaryPrefill
+        var imageGalleryIndex by readerUiState::imageGalleryIndex
+        var bookImagePaths by readerUiState::bookImagePaths
+        var pendingExportImage by readerUiState::pendingExportImage
+        var pendingModifiedEpubBook by readerUiState::pendingModifiedEpubBook
+        var quoteShareText by readerUiState::quoteShareText
+        var shareTextCandidate by readerUiState::shareTextCandidate
+        var shareSheetInitialMode by readerUiState::shareSheetInitialMode
+        var activeFootnote by readerUiState::activeFootnote
+        var lookupTerm by readerUiState::lookupTerm
+        var currentChapterIdx by readerUiState::currentChapterIdx
+        var chapterCount by readerUiState::chapterCount
+        var currentPage by readerUiState::currentPage
+        var totalPages by readerUiState::totalPages
+        var lastAnchor by readerUiState::lastAnchor
+        var pendingTargetPage by readerUiState::pendingTargetPage
+        var pendingFragment by readerUiState::pendingFragment
+        var pendingEnterAnimForward by readerUiState::pendingEnterAnimForward
+        var selectedText by readerUiState::selectedText
+        var selectionBounds by readerUiState::selectionBounds
+        var selectionParagraph by readerUiState::selectionParagraph
+        var pullState by readerUiState::pullState
+        var edgeHudText by readerUiState::edgeHudText
+        var autoScrollEnabled by readerUiState::autoScrollEnabled
+        var autoScrollPaused by readerUiState::autoScrollPaused
+        var batteryPercent by readerUiState::batteryPercent
+        var searchMatches by readerUiState::searchMatches
+        var lastSearchedQuery by readerUiState::lastSearchedQuery
+        var isSearching by readerUiState::isSearching
+        var metricsSnap by readerUiState::metricsSnap
+        var webViewInfo by readerUiState::webViewInfo
+        var isBenchmarkRunning by readerUiState::isBenchmarkRunning
 
         val uiPalette = remember(prefs.uiTheme) { resolveUiPalette(prefs.uiTheme) }
-
-        val uiRefs = remember {
-            object {
-                var container: ReaderContainer? = null
-                var owner: ReaderWebViewOwner? = null
-                var openBookJob: Job? = null
-                var benchJob: Job? = null
-                var styleDebounceJob: Job? = null
-                var prefsPersistJob: Job? = null
-                var pendingPrefsSnapshot: AppReaderPrefs? = null
-                var searchJob: Job? = null
-                var lastSeenPerfRevision: Long = -1L
-                var cachedCustomFontsList: List<CustomFontRecord> = emptyList()
-                var cachedCustomFontsCss: String = ""
-                var sessionBookId: String? = null
-                var sessionSegmentStartMs: Long = 0L
-                var pendingReadingSeconds: Long = 0L
-                val pendingDailySeconds = linkedMapOf<String, Long>()
-                var dirtyProgress: Boolean = false
-                var pendingAnchorRestoreOnLayout: Boolean = false
-                var pendingAnchorRestoreTarget: DurableAnchor? = null
-            }
-        }
+        val uiRefs = remember { ReaderUiRefs() }
 
         LaunchedEffect(prefs.customFonts) {
             val targetFonts = prefs.customFonts
@@ -573,26 +518,7 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         val inReader = activeBook != null
-        val overlayOpen = chromeVisible ||
-            settingsSheetOpen ||
-            tocDrawerOpen ||
-            showGlossaryDrawer ||
-            imageGalleryIndex != null ||
-            quoteShareText != null ||
-            shareTextCandidate != null ||
-            activeAnnotationPreview != null ||
-            noteDraftState != null ||
-            paragraphDraftState != null ||
-            lookupTerm != null ||
-            activeColorPickerTarget != null ||
-            infoModalBook != null ||
-            removeConfirmBook != null ||
-            showFontLicenses ||
-            showAppThemeModal ||
-            showLibrarySettingsModal ||
-            showAboutModal ||
-            showCalendarModal ||
-            fatalErrorText != null
+        val overlayOpen = readerUiState.hasOpenOverlay(libraryState, settingsDraft)
 
         // Sync dynamic System Bar visibility (Notification Panel + Android Bottom Navigation)
         LaunchedEffect(
@@ -2910,6 +2836,7 @@ class PrototypeActivity : ComponentActivity() {
                             annotations = bookAnnotations,
                             imagePaths = bookImagePaths,
                             readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
+                            openImageStream = { imgPath -> activeArchive?.openEntryStream(imgPath) },
                             palette = uiPalette,
                             initialTab = tocDrawerTab,
                             onSelectTocHref = { href ->
@@ -3066,6 +2993,7 @@ class PrototypeActivity : ComponentActivity() {
                             initialIndex = startIdx,
                             palette = uiPalette,
                             readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
+                            openImageStream = { imgPath -> activeArchive?.openEntryStream(imgPath) },
                             onSaveImage = { fileName, bytes ->
                                 pendingExportImage = fileName to bytes
                                 saveGalleryImageLauncher.launch(fileName)

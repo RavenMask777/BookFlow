@@ -11,6 +11,8 @@ import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -112,6 +114,91 @@ class EpubArchiveSession(
             }
         }
         return FontDeobfuscator.deobfuscateInPlace(raw, alg, manifest.uniqueIdentifier)
+    }
+
+    /**
+     * Opens a streaming reader for non-obfuscated entries within [ArchivePathGuard.MAX_ENTRY_BYTES].
+     * Retains a lease on this session until the returned stream is closed (idempotently).
+     * Returns `null` when the session is closed, the entry is missing, obfuscated, or exceeds the size cap
+     * so callers can fall back to [readEntryBytes].
+     */
+    fun openEntryStream(
+        rawPath: String,
+        maxBytes: Int = ArchivePathGuard.MAX_ENTRY_BYTES
+    ): InputStream? {
+        if (closed) return null
+        val normalized = runCatching { ArchivePathGuard.normalize(rawPath) }.getOrNull() ?: return null
+        val entryName = resolveNormalizedEntryName(normalized) ?: return null
+        val alg = manifest.obfuscatedFonts[normalized] ?: manifest.obfuscatedFonts[entryName]
+        if (alg != null && alg != FontObfuscationAlgorithm.NONE) return null
+        if (!retain()) return null
+
+        val rawStream: InputStream
+        val declaredCompressedSize: Long
+        try {
+            val opened = synchronized(zipLock) {
+                if (closed) {
+                    null
+                } else {
+                    val entry: ZipEntry = zipFile.getEntry(entryName) ?: return@synchronized null
+                    if (entry.size > maxBytes.toLong()) {
+                        return@synchronized null
+                    }
+                    entry.compressedSize to zipFile.getInputStream(entry)
+                }
+            }
+            if (opened == null) {
+                release()
+                return null
+            }
+            declaredCompressedSize = opened.first
+            rawStream = opened.second
+        } catch (t: Throwable) {
+            release()
+            throw t
+        }
+
+        return object : FilterInputStream(rawStream) {
+            private val closedOnce = AtomicBoolean(false)
+            private var totalRead = 0L
+
+            private fun checkBounds(bytesRead: Int) {
+                if (bytesRead <= 0) return
+                totalRead += bytesRead
+                if (totalRead > maxBytes.toLong()) {
+                    throw ZipBombException("Resource exceeded $maxBytes byte decompression cap")
+                }
+                if (
+                    declaredCompressedSize > 0L &&
+                    totalRead >= ArchivePathGuard.RATIO_CHECK_MIN_UNCOMPRESSED_BYTES &&
+                    (totalRead.toDouble() / declaredCompressedSize.toDouble()) > ArchivePathGuard.MAX_COMPRESSION_RATIO
+                ) {
+                    throw ZipBombException("Suspicious compression ratio (> ${ArchivePathGuard.MAX_COMPRESSION_RATIO}:1)")
+                }
+            }
+
+            override fun read(): Int {
+                val b = super.read()
+                if (b >= 0) checkBounds(1)
+                return b
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val count = super.read(b, off, len)
+                if (count > 0) checkBounds(count)
+                return count
+            }
+
+            override fun close() {
+                if (closedOnce.compareAndSet(false, true)) {
+                    try {
+                        super.close()
+                    } finally {
+                        release()
+                    }
+                }
+            }
+        }
     }
 
     fun readSpineItemText(spineIndex: Int): String {

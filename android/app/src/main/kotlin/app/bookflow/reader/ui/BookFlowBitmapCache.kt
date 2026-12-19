@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
+import java.io.InputStream
 
 /**
  * Bounded, memory-pressure-aware LRU cache and downsampling decoder for cover art,
@@ -92,6 +93,51 @@ object BookFlowBitmapCache {
         val opts = buildDecodeOptions(origW, origH, bounds.outMimeType, maxDimensionPx, preferRgb565)
         val decoded = runCatching {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        }.getOrNull() ?: return null to (origW to origH)
+
+        val entry = CachedEntry(
+            image = decoded,
+            originalWidth = origW,
+            originalHeight = origH,
+            approxKb = estimateBitmapKb(decoded, opts.inPreferredConfig)
+        )
+        synchronized(lock) {
+            cache.put(cacheKey, entry)
+        }
+        return decoded to (origW to origH)
+    }
+
+    /**
+     * Decodes a sampled bitmap directly from streams without materializing the full image into a ByteArray.
+     * Each invocation of [openStream] must return a fresh stream positioned at byte 0 (closed automatically).
+     */
+    fun decodeSampledStream(
+        cacheKey: String,
+        openStream: () -> InputStream?,
+        maxDimensionPx: Int,
+        preferRgb565: Boolean = false
+    ): Pair<ImageBitmap?, Pair<Int, Int>>? {
+        synchronized(lock) {
+            cache.get(cacheKey)?.let { return it.image to (it.originalWidth to it.originalHeight) }
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val firstStream = openStream() ?: return null
+        runCatching {
+            firstStream.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+        }
+        val origW = bounds.outWidth.coerceAtLeast(0)
+        val origH = bounds.outHeight.coerceAtLeast(0)
+        if (origW <= 0 || origH <= 0) return null to (origW to origH)
+
+        val opts = buildDecodeOptions(origW, origH, bounds.outMimeType, maxDimensionPx, preferRgb565)
+        val secondStream = openStream() ?: return null
+        val decoded = runCatching {
+            secondStream.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+            }
         }.getOrNull() ?: return null to (origW to origH)
 
         val entry = CachedEntry(
