@@ -1,21 +1,25 @@
-# BookFlow v2.0.16 — Streaming Archive Reads & State Holders (Public Release)
+# BookFlow v2.0.17 — Diagnostics Harness & Retained Crash Reports (Public Release)
 
-**BookFlow v2.0.16** (`versionCode 20016`, package `app.bookflow.reader`) lands Batch 3 of the post-v2.0.15 optimisation review succeeding `v1.6.0` and `v2.0.15` (**`BookFlow-v2.0.16-universal.apk`**).
+**BookFlow v2.0.17** (`versionCode 20017`, package `app.bookflow.reader`) lands Batch 4 of the post-v2.0.15 optimisation review succeeding `v1.6.0` and `v2.0.16` (**`BookFlow-v2.0.17-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.16-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20016`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
-
----
-
-## What's New in v2.0.16
-
-### Streaming Reads & Architecture Step 1 (Batch 3)
-- **Finished Streaming Archive Reads (`P-2`)**: Added `EpubArchiveSession.openEntryStream(...)` returning a zip-bomb-guarded `FilterInputStream` that retains an archive lease and releases it idempotently on `close()`. `ReaderWebViewOwner` now streams non-XHTML, non-obfuscated resources directly into `WebResourceResponse`, and `BookFlowBitmapCache.decodeSampledStream(...)` decodes gallery/TOC thumbnails via two-pass `BitmapFactory.decodeStream` without buffering whole images into `ByteArray`. Large or obfuscated entries still fall back to bounded `readEntryBytes`.
-- **Root State Holders (`A-1` step 1)**: Extracted all 63 root Compose state values and `ReaderUiRefs` (plus `NoteDraftState`, `FootnotePopupState`, and `ParagraphDraftState`) from `PrototypeActivity.kt` into `@Stable` `LibraryState`, `SettingsDraft`, and `ReaderUiState` classes in `ReaderStateHolders.kt` with zero behavior change. Optional initial parameters on saveable-friendly fields prepare `A-5` (`rememberSaveable`) without rewriting the holders.
-- **Measurement Status (`N-7`)**: Device timing tables for `E-2` / `Z-5` / `J-2` / `P-2` remain pending until measured on hardware; no speedup figures are claimed here.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.17-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20017`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## Earlier Highlights (v2.0.10 – v2.0.15)
+## What's New in v2.0.17
+
+### Observability, Self-Checks & Crash Reports (Batch 4)
+- **Shared Report Writer & Breadcrumbs (`core:common`)**: Added pure-Kotlin `DiagnosticBreadcrumbs` (30-entry ring buffer of non-sensitive action tags) and `DiagnosticReportWriter` producing schema-versioned JSON + Markdown reports for both diagnostics runs and crash reports. Retained reports are written atomically (last 5 kept per kind) and **never deleted on read**.
+- **Earlier Crash Capture & Process Exits (`8.7`)**: Added `BookFlowApplication` (registered in `AndroidManifest.xml`) to install the uncaught exception handler before any activity runs, capture API 30+ `ApplicationExitInfo` records (ANR, native crash, low-memory kill, crash), and attach WebView package version, free RAM, thermal status, and recent breadcrumbs. Startup crash notices no longer delete `last_crash.txt`.
+- **Self-Check & Guarded Benchmark Harness (`8.1`–`8.4`)**: Added `DiagnosticsHarness` with read-only self-checks (`backup_recovery`, `sanitized_output`, `anchor_round_trip`, `export_validity`, `page_count_stability`) and a guarded suite with warm-up pass, per-scenario timeouts, abort-on-touch flag, and `J-2` theme-toggle cache assertion. Self-checks are debug-gated inside **About BookFlow**, alongside retained crash-report sharing via `shared_assets/diagnostics/` and an explicit zero-network privacy notice.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.16)
+
+### v2.0.16 — Streaming Archive Reads & State Holders
+- **Streaming Archive Reads (`P-2`)**: Added zip-bomb-guarded `EpubArchiveSession.openEntryStream(...)` with idempotent lease release, wired directly into `WebResourceResponse` and two-pass `BitmapFactory.decodeStream` thumbnails.
+- **Root State Holders (`A-1` step 1)**: Moved all 63 root Compose state values, `ReaderUiRefs`, and draft data classes into `@Stable` `LibraryState`, `SettingsDraft`, and `ReaderUiState` in `ReaderStateHolders.kt`.
 
 ### v2.0.15 — Stage A/B Caching, Layout Keys, Stream Leases & Edit Parity
 - **Timing Marks (`E-2`)**: Added chapter prepare (`totalMs`, `sanitizeMs`, `injectMs`, `cacheHit`) and `layoutCacheHit` instrumentation to `PerfRecorder` before enabling caching.

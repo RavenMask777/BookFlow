@@ -2,6 +2,22 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.17]
+
+### Observability, Self-Checks & Crash Reports (Batch 4)
+- **Shared Report Writer & Breadcrumbs** (`DiagnosticReports.kt`):
+  - Added pure-Kotlin `DiagnosticBreadcrumbs` (30-entry ring buffer) and `DiagnosticReportWriter` (schema v1 JSON + Markdown summaries, atomic writes, retains newest 5 reports per kind, never deletes on read).
+- **Application-Level Crash Capture & Exit Info (`8.7`)** (`BookFlowApplication.kt`, `AndroidManifest.xml`, `PrototypeActivity.kt`):
+  - Installed uncaught exception handler before any activity runs, recorded API 30+ `ApplicationExitInfo` exits (ANR, native crash, low-memory kill, crash), and added breadcrumbs for `style_apply`, `chapter_open`, `export_start`, and `renderer_crash`.
+  - Stopped deleting `last_crash.txt` on startup read (tracked via `last_crash_seen_ts.txt`).
+- **Self-Checks & Guarded Harness (`8.1`–`8.4`)** (`DiagnosticsHarness.kt`, `AppThemeAndInfoModals.kt`, `PrototypeActivity.kt`):
+  - Added read-only self-checks (`backup_recovery`, `sanitized_output`, `anchor_round_trip`, `export_validity`, `page_count_stability`) and guarded benchmark runner with warm-up pass, scenario timeout, abort-on-touch flag, and `J-2` theme-toggle assertion.
+  - Added debug-gated **Run Self-Checks (Debug)** trigger, retained crash-report list with `FileProvider` share actions (`shared_assets/diagnostics/`), and the zero-network privacy notice in `AboutBookFlowModal`.
+- **Tests** (`DiagnosticReportsTest.kt`):
+  - Added JUnit tests for ring buffer capacity/order, JSON/Markdown escaping, retention pruning, and non-destructive reads.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.17` (`versionCode 20017`).
+
 ## [2.0.16]
 
 ### Streaming Reads & State Holders (Batch 3)

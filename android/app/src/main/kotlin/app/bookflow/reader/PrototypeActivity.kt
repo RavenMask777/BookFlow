@@ -218,14 +218,6 @@ class PrototypeActivity : ComponentActivity() {
             pendingExternalEpubUri = extractIncomingEpubUri(intent)
         }
 
-        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching {
-                File(filesDir, "last_crash.txt").writeText(throwable.stackTraceToString().take(4000))
-            }
-            previousHandler?.uncaughtException(thread, throwable)
-        }
-
         if (BuildConfig.DEBUG) {
             startFrameMetricsCollector()
         }
@@ -662,6 +654,7 @@ class PrototypeActivity : ComponentActivity() {
             if (!next.hasWebViewStyleChangeFrom(prev)) return
             styleVersion += 1
             val ver = styleVersion
+            BookFlowApplication.recordBreadcrumb("style_apply", "v=$ver mode=${next.paginationMode.wireName} fs=${next.fontSizePx}")
             val engineSettings = buildEngineSettingsForChapter(next, book.id, currentChapterIdx)
             val targetPage = if (!preserveAnchor) currentPage else null
             val anchorSnapshot = if (preserveAnchor) lastAnchor else null
@@ -788,6 +781,7 @@ class PrototypeActivity : ComponentActivity() {
             pendingFragment = fragment?.ifBlank { null }
             pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
             pendingEnterAnimForward = if (playEnterAnim) forwardEnter else null
+            BookFlowApplication.recordBreadcrumb("chapter_open", "ch=$clamped")
             uiRefs.owner?.loadChapter(clamped)
             syncActiveBookProgress(persistToDisk = true)
         }
@@ -1491,6 +1485,7 @@ class PrototypeActivity : ComponentActivity() {
                             edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
                         }
                         val tempExport = File(cacheDir, "export-${System.currentTimeMillis()}.epub.tmp")
+                        BookFlowApplication.recordBreadcrumb("export_start", "rules=${activeSpecs.size}")
                         try {
                             val exportResult = FileOutputStream(tempExport).use { out ->
                                 EpubTermExportEngine.exportModifiedEpub(
@@ -1714,8 +1709,16 @@ class PrototypeActivity : ComponentActivity() {
             val migrator = LegacyBookFlowMigrator(this@PrototypeActivity, filesDir)
             val initialBundle = withContext(dispatchers.io) {
                 val crashFile = File(filesDir, "last_crash.txt")
-                val crashText = if (crashFile.exists()) {
-                    runCatching { crashFile.readText() }.getOrNull().also { runCatching { crashFile.delete() } }
+                val seenFile = File(filesDir, "last_crash_seen_ts.txt")
+                val crashText = if (crashFile.isFile) {
+                    val mtime = crashFile.lastModified()
+                    val seenTs = if (seenFile.isFile) seenFile.readText().trim().toLongOrNull() ?: 0L else 0L
+                    if (mtime > seenTs) {
+                        runCatching { seenFile.writeText(mtime.toString()) }
+                        runCatching { crashFile.readText() }.getOrNull()
+                    } else {
+                        null
+                    }
                 } else null
                 val pendingFile = File(filesDir, "pending_open_book_id.txt")
                 val crashedId = if (pendingFile.isFile) {
@@ -2269,6 +2272,7 @@ class PrototypeActivity : ComponentActivity() {
                                         }
 
                                         override fun onRendererCrashed(didCrash: Boolean) {
+                                            BookFlowApplication.recordBreadcrumb("renderer_crash", "didCrash=$didCrash ch=$currentChapterIdx")
                                             statusMessage = "Reader view crashed — recovering..."
                                             val container = uiRefs.container ?: return
                                             val owner = uiRefs.owner ?: return
@@ -3370,10 +3374,69 @@ class PrototypeActivity : ComponentActivity() {
                 }
 
                 if (showAboutModal) {
+                    var diagRunning by remember { mutableStateOf(false) }
+                    var diagSummary by remember { mutableStateOf<String?>(null) }
+                    var diagRevision by remember { mutableStateOf(0) }
+                    val crashReports = remember(diagRevision) {
+                        BookFlowApplication.listCrashReports(this@PrototypeActivity)
+                    }
+                    val latestHarnessReport = remember(diagRevision) {
+                        BookFlowApplication.listHarnessReports(this@PrototypeActivity).firstOrNull()
+                    }
                     AboutBookFlowModal(
                         fontCount = fontManifest.size,
                         palette = uiPalette,
                         onOpenFontLicenses = { showFontLicenses = true },
+                        isDebugBuild = BuildConfig.DEBUG,
+                        crashReports = crashReports,
+                        latestHarnessReport = latestHarnessReport,
+                        isDiagnosticsRunning = diagRunning,
+                        diagnosticsSummary = diagSummary,
+                        onRunDiagnostics = {
+                            if (diagRunning) return@AboutBookFlowModal
+                            diagRunning = true
+                            diagSummary = null
+                            scope.launch {
+                                val targetBook = activeBook ?: books.firstOrNull()
+                                val bookFile = targetBook?.filePath?.let { File(it) }?.takeIf { it.isFile }
+                                val expectedSpine = targetBook?.chapterCount?.takeIf { it > 0 }
+                                val summary = withContext(dispatchers.io) {
+                                    val checks = DiagnosticsHarness.runSelfChecks(
+                                        cacheDir = cacheDir,
+                                        activeBookFile = bookFile,
+                                        expectedSpineCount = expectedSpine
+                                    )
+                                    val header = BookFlowApplication.buildReportHeader(
+                                        context = this@PrototypeActivity,
+                                        refreshRateHz = perfRecorder.snapshot().activeRefreshRateHz
+                                    )
+                                    val reportId = "${app.bookflow.core.common.DiagnosticReportWriter.HARNESS_PREFIX}${System.currentTimeMillis()}"
+                                    app.bookflow.core.common.DiagnosticReportWriter.writeRetainedReportFiles(
+                                        dir = BookFlowApplication.diagnosticsDir(this@PrototypeActivity),
+                                        prefix = app.bookflow.core.common.DiagnosticReportWriter.HARNESS_PREFIX,
+                                        baseName = reportId,
+                                        jsonContent = app.bookflow.core.common.DiagnosticReportWriter.formatHarnessJson(
+                                            header = header,
+                                            scenarios = emptyList(),
+                                            selfChecks = checks
+                                        ),
+                                        markdownContent = app.bookflow.core.common.DiagnosticReportWriter.formatHarnessMarkdown(
+                                            header = header,
+                                            scenarios = emptyList(),
+                                            selfChecks = checks
+                                        )
+                                    )
+                                    val passed = checks.count { it.passed }
+                                    "Self-checks: $passed/${checks.size} passed · saved to diagnostics report"
+                                }
+                                diagSummary = summary
+                                diagRevision += 1
+                                diagRunning = false
+                            }
+                        },
+                        onShareDiagnosticFile = { file, subject ->
+                            BookFlowApplication.shareDiagnosticFile(this@PrototypeActivity, file, subject)
+                        },
                         onDismiss = { showAboutModal = false }
                     )
                 }

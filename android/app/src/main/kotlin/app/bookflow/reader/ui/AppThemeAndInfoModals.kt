@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.common.DiagnosticReportWriter
+import app.bookflow.core.common.RetainedReportPair
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.CalendarDayCell
 import app.bookflow.reader.data.LocalBookRecord
@@ -1378,6 +1380,13 @@ fun AboutBookFlowModal(
     fontCount: Int,
     palette: ResolvedUiPalette,
     onOpenFontLicenses: () -> Unit,
+    isDebugBuild: Boolean = false,
+    crashReports: List<RetainedReportPair> = emptyList(),
+    latestHarnessReport: RetainedReportPair? = null,
+    isDiagnosticsRunning: Boolean = false,
+    diagnosticsSummary: String? = null,
+    onRunDiagnostics: (() -> Unit)? = null,
+    onShareDiagnosticFile: ((java.io.File, String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -1441,7 +1450,7 @@ fun AboutBookFlowModal(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Version 2.0.16 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("Version 2.0.17 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     "Strictly offline-first EPUB reader with zero network permissions.",
                                     color = palette.textMuted,
@@ -1473,6 +1482,98 @@ fun AboutBookFlowModal(
                                 text = "Inspect bundled fonts, weights & licenses",
                                 color = palette.textMuted,
                                 fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    SectionLabelText("Diagnostics & Crash Reports", palette)
+                    OpaqueSectionCard(palette = palette) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isDebugBuild && onRunDiagnostics != null) {
+                                Button(
+                                    onClick = onRunDiagnostics,
+                                    enabled = !isDiagnosticsRunning,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primary,
+                                        contentColor = palette.onPrimary
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (isDiagnosticsRunning) "Running Self-Checks..." else "Run Self-Checks (Debug)",
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            if (!diagnosticsSummary.isNullOrBlank()) {
+                                Text(
+                                    text = diagnosticsSummary,
+                                    color = palette.text,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            if (latestHarnessReport != null && onShareDiagnosticFile != null) {
+                                val target = latestHarnessReport.markdownFile ?: latestHarnessReport.jsonFile
+                                OutlinedButton(
+                                    onClick = { onShareDiagnosticFile(target, "BookFlow Diagnostics Report") },
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Share Latest Diagnostics Report", color = palette.text, fontSize = 11.5.sp)
+                                }
+                            }
+                            if (crashReports.isEmpty()) {
+                                Text(
+                                    text = "No crash reports recorded.",
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp
+                                )
+                            } else {
+                                crashReports.forEachIndexed { idx, pair ->
+                                    val shareTarget = pair.markdownFile ?: pair.jsonFile
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = pair.jsonFile.name.removeSuffix(".json"),
+                                            color = palette.text,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (onShareDiagnosticFile != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onShareDiagnosticFile(
+                                                        shareTarget,
+                                                        "BookFlow Crash Report #${idx + 1}"
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, palette.border)
+                                            ) {
+                                                Text("Share", color = palette.primary, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = DiagnosticReportWriter.PRIVACY_NOTICE,
+                                color = palette.textMuted,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
                             )
                         }
                     }
