@@ -1,11 +1,13 @@
 import {
   clampPageIndex,
+  computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
   DurableAnchor,
+  findPageIndexForBreakOffset,
   formatCrispTranslateY,
   isStaleSession,
   normalizeSelectionRect,
@@ -143,6 +145,8 @@ declare global {
   let contentWrapper: HTMLElement | null = null;
   let endSpacerEl: HTMLElement | null = null;
   let currentAnchorTarget: DurableAnchor | null = null;
+  let lastPreservedAnchorEl: Element | null = null;
+  let lastPreservedAnchorTopPx: number | null = null;
   let sharedMeasureRange: Range | null = null;
   let lastReportedSignature = '';
   let lastMarginV = 24;
@@ -1718,7 +1722,12 @@ declare global {
     wrapper.style.transform = formatCrispTranslateY(offsetY, window.devicePixelRatio || 1);
   }
 
-  function measureAndReportLayout(requestedPage?: number, skipIfUnchanged = false, scrollToEnd = false): void {
+  function measureAndReportLayout(
+    requestedPage?: number,
+    skipIfUnchanged = false,
+    scrollToEnd = false,
+    preserveAnchorEl?: Element | null
+  ): void {
     const start = performance.now();
     const { vw, vh } = getExactViewport();
     const wrapper = ensureContentWrapper();
@@ -1733,7 +1742,12 @@ declare global {
       const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
       nextPageCount = computeColumnPageCount(scrollW, vw);
       nextBreaks = [];
-      const effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      let effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      if (requestedPage === undefined && !scrollToEnd && preserveAnchorEl && preserveAnchorEl.isConnected) {
+        const anchorRect = getStableElementRect(preserveAnchorEl);
+        const absLeft = Math.max(0, anchorRect.left + (window.scrollX || 0));
+        effectiveReq = Math.floor((absLeft + 2) / vw);
+      }
       nextPage = clampPageIndex(effectiveReq, nextPageCount);
       endSpacer.style.display = 'block';
       endSpacer.style.left = `${computeColumnEndSpacerLeftPx(nextPageCount, vw)}px`;
@@ -1745,7 +1759,12 @@ declare global {
       const lineBoxes = collectControlledLineBoxes(wrapper);
       nextBreaks = computeControlledPageBreaks(lineBoxes, usableH, totalH);
       nextPageCount = Math.max(1, nextBreaks.length);
-      const effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      let effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);
+      if (requestedPage === undefined && !scrollToEnd && preserveAnchorEl && preserveAnchorEl.isConnected) {
+        const wrapperRect = wrapper.getBoundingClientRect();
+        const relTop = getStableElementRect(preserveAnchorEl).top - wrapperRect.top;
+        effectiveReq = findPageIndexForBreakOffset(nextBreaks, relTop);
+      }
       nextPage = clampPageIndex(effectiveReq, nextPageCount);
       applyControlledPageSlice(nextPage, nextBreaks, vh);
     } else {
@@ -1987,8 +2006,12 @@ declare global {
     return rect;
   }
 
-  function scrollToTargetElement(targetEl: Element) {
-    const { vw } = getExactViewport();
+  function scrollToTargetElement(
+    targetEl: Element,
+    align: 'start' | 'center' = 'center',
+    desiredTopPx?: number
+  ) {
+    const { vw, vh } = getExactViewport();
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
       const rect = getStableElementRect(targetEl);
       const absLeft = Math.max(0, rect.left + (window.scrollX || 0));
@@ -1999,25 +2022,38 @@ declare global {
       wrapper.style.transform = '';
       const wrapperRect = wrapper.getBoundingClientRect();
       const relTop = getStableElementRect(targetEl).top - wrapperRect.top;
-      let chosen = 0;
-      for (let i = 0; i < pageBreaksY.length; i++) {
-        if (pageBreaksY[i] <= relTop + 12) chosen = i;
-        else break;
-      }
-      goToPage(chosen);
+      goToPage(findPageIndexForBreakOffset(pageBreaksY, relTop));
+    } else if (align === 'start') {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+      const targetTop = getStableElementRect(targetEl).top;
+      const targetDesiredTop =
+        typeof desiredTopPx === 'number' && Number.isFinite(desiredTopPx)
+          ? desiredTopPx
+          : Math.max(0, lastMarginT);
+      const nextY = computeAnchoredVerticalScrollY({
+        currentScrollY: window.scrollY || 0,
+        elementTopPx: targetTop,
+        desiredTopPx: targetDesiredTop,
+        maxScrollY: maxScroll,
+      });
+      window.scrollTo({ top: nextY, left: 0, behavior: 'auto' });
+      reportCurrentLocation();
     } else {
       targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
       reportCurrentLocation();
     }
   }
 
-  function goToAnchor(anchor: Partial<DurableAnchor> & { fragment?: string }) {
+  function goToAnchor(anchor: Partial<DurableAnchor> & { fragment?: string; align?: 'start' | 'center' }) {
+    const align: 'start' | 'center' = anchor.align === 'start' ? 'start' : 'center';
     const targetEl =
       (anchor.fragment ? findFragmentTargetElement(anchor.fragment) : null) ||
       (anchor.elementId ? findFragmentTargetElement(anchor.elementId) : null) ||
       (anchor.elementPath ? resolveElementByPath(anchor.elementPath) : null);
 
     if (!targetEl) {
+      lastPreservedAnchorEl = null;
+      lastPreservedAnchorTopPx = null;
       if (typeof anchor.chapterProgress === 'number') {
         if (currentMode === 'VERTICAL_SCROLL') {
           const { vh } = getExactViewport();
@@ -2031,7 +2067,17 @@ declare global {
       return;
     }
 
-    scrollToTargetElement(targetEl);
+    const desiredTopPx =
+      align === 'start' &&
+      lastPreservedAnchorEl &&
+      lastPreservedAnchorEl === targetEl &&
+      typeof lastPreservedAnchorTopPx === 'number' &&
+      Number.isFinite(lastPreservedAnchorTopPx)
+        ? lastPreservedAnchorTopPx
+        : undefined;
+    lastPreservedAnchorEl = null;
+    lastPreservedAnchorTopPx = null;
+    scrollToTargetElement(targetEl, align, desiredTopPx);
   }
 
   function handleIncomingCommand(event: MessageEvent) {
@@ -2041,12 +2087,68 @@ declare global {
       if (isStaleSession(sessionId, data.sessionId)) return;
 
       switch (data.type) {
-        case 'applyStyle':
+        case 'applyStyle': {
           pendingScrollToEnd = Boolean(data.payload?.scrollToEnd);
           userMovedSinceLoad = false;
+          const shouldPreserveAnchor =
+            data.payload?.targetPage == null && !pendingScrollToEnd;
+          const { vw: preVw, vh: preVh } = getExactViewport();
+          const preWrapper = ensureContentWrapper();
+          const preIsVertical = currentMode === 'VERTICAL_SCROLL';
+          const preScrollY = preIsVertical ? window.scrollY || 0 : 0;
+          const preMaxScroll = preIsVertical
+            ? Math.max(0, document.documentElement.scrollHeight - preVh)
+            : 0;
+          const preAnchorEl = shouldPreserveAnchor
+            ? findFirstVisibleLeafBlock(preWrapper, preVw, preVh)
+            : null;
+          const preAnchorTop =
+            preAnchorEl && preIsVertical && preScrollY > 0
+              ? preAnchorEl.getBoundingClientRect().top
+              : undefined;
+
           applyStyleVariables(data.payload || {});
-          measureAndReportLayout(data.payload?.targetPage, false, pendingScrollToEnd);
+
+          const postIsVertical = currentMode === 'VERTICAL_SCROLL';
+          if (
+            shouldPreserveAnchor &&
+            preAnchorEl &&
+            preAnchorEl.isConnected &&
+            postIsVertical &&
+            preIsVertical &&
+            preScrollY > 0
+          ) {
+            const { vh: postVh } = getExactViewport();
+            const postMaxScroll = Math.max(0, document.documentElement.scrollHeight - postVh);
+            const anchorDeltaPx =
+              preAnchorTop !== undefined
+                ? preAnchorEl.getBoundingClientRect().top - preAnchorTop
+                : undefined;
+            const restoredY = computeRestoredVerticalScrollY({
+              oldScrollY: preScrollY,
+              oldMaxScroll: preMaxScroll,
+              newMaxScroll: postMaxScroll,
+              anchorDeltaPx,
+            });
+            window.scrollTo({ top: restoredY, left: 0, behavior: 'auto' });
+            lastPreservedAnchorEl = preAnchorEl;
+            lastPreservedAnchorTopPx = preAnchorTop ?? null;
+          } else if (shouldPreserveAnchor && preAnchorEl && preAnchorEl.isConnected) {
+            lastPreservedAnchorEl = preAnchorEl;
+            lastPreservedAnchorTopPx = null;
+          } else {
+            lastPreservedAnchorEl = null;
+            lastPreservedAnchorTopPx = null;
+          }
+
+          measureAndReportLayout(
+            data.payload?.targetPage,
+            false,
+            pendingScrollToEnd,
+            shouldPreserveAnchor ? preAnchorEl : null
+          );
           break;
+        }
         case 'measure':
           measureAndReportLayout(data.payload?.targetPage);
           break;
@@ -2184,6 +2286,8 @@ declare global {
     () => {
       userMovedSinceLoad = true;
       pendingScrollToEnd = false;
+      lastPreservedAnchorEl = null;
+      lastPreservedAnchorTopPx = null;
     },
     { passive: true }
   );

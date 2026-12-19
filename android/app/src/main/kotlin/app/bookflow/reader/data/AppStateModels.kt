@@ -889,6 +889,26 @@ data class AppReaderPrefs(
     fun effectiveFooterHex(): String = customFooterHex ?: activeCustomTheme()?.footerColor ?: activeThemePreset().footerColor
     fun isDarkReaderTheme(): Boolean = !isLightHexColor(effectiveBgHex())
 
+    fun effectiveMarginPx(rawPx: Int): Int =
+        app.bookflow.core.model.scaleMarginPx(
+            rawPx = rawPx.coerceIn(0, 96),
+            fontScale = snapScale5Pct(fontScale),
+            scaleMarginsWithFont = scaleMarginsWithFont
+        )
+
+    fun hasEffectiveMarginChangeFrom(previous: AppReaderPrefs): Boolean {
+        val prevH = ((previous.marginLeftPx + previous.marginRightPx) / 2).coerceIn(0, 96)
+        val prevV = ((previous.marginTopPx + previous.marginBottomPx) / 2).coerceIn(0, 96)
+        val nextH = ((marginLeftPx + marginRightPx) / 2).coerceIn(0, 96)
+        val nextV = ((marginTopPx + marginBottomPx) / 2).coerceIn(0, 96)
+        return effectiveMarginPx(marginLeftPx) != previous.effectiveMarginPx(previous.marginLeftPx) ||
+            effectiveMarginPx(marginRightPx) != previous.effectiveMarginPx(previous.marginRightPx) ||
+            effectiveMarginPx(marginTopPx) != previous.effectiveMarginPx(previous.marginTopPx) ||
+            effectiveMarginPx(marginBottomPx) != previous.effectiveMarginPx(previous.marginBottomPx) ||
+            effectiveMarginPx(nextH) != previous.effectiveMarginPx(prevH) ||
+            effectiveMarginPx(nextV) != previous.effectiveMarginPx(prevV)
+    }
+
     fun hasWebViewStyleChangeFrom(previous: AppReaderPrefs): Boolean {
         return paginationMode != previous.paginationMode ||
             themePresetId != previous.themePresetId ||
@@ -900,7 +920,7 @@ data class AppReaderPrefs(
             customFonts != previous.customFonts ||
             fontSizePx != previous.fontSizePx ||
             fontScale != previous.fontScale ||
-            scaleMarginsWithFont != previous.scaleMarginsWithFont ||
+            hasEffectiveMarginChangeFrom(previous) ||
             fontWeight != previous.fontWeight ||
             fontItalic != previous.fontItalic ||
             fontUnderline != previous.fontUnderline ||
@@ -914,10 +934,6 @@ data class AppReaderPrefs(
             usePublisherStyles != previous.usePublisherStyles ||
             followEpubCss != previous.followEpubCss ||
             overridePublisherColors != previous.overridePublisherColors ||
-            marginLeftPx != previous.marginLeftPx ||
-            marginRightPx != previous.marginRightPx ||
-            marginTopPx != previous.marginTopPx ||
-            marginBottomPx != previous.marginBottomPx ||
             indentFirstLine != previous.indentFirstLine ||
             trimBlankLines != previous.trimBlankLines ||
             twoColumnOnWide != previous.twoColumnOnWide ||

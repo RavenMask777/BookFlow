@@ -556,6 +556,7 @@ class PrototypeActivity : ComponentActivity() {
                 val pendingDailySeconds = linkedMapOf<String, Long>()
                 var dirtyProgress: Boolean = false
                 var pendingAnchorRestoreOnLayout: Boolean = false
+                var pendingAnchorRestoreTarget: DurableAnchor? = null
             }
         }
 
@@ -737,7 +738,9 @@ class PrototypeActivity : ComponentActivity() {
             val ver = styleVersion
             val engineSettings = buildEngineSettingsForChapter(next, book.id, currentChapterIdx)
             val targetPage = if (!preserveAnchor) currentPage else null
-            uiRefs.pendingAnchorRestoreOnLayout = preserveAnchor
+            val anchorSnapshot = if (preserveAnchor) lastAnchor else null
+            uiRefs.pendingAnchorRestoreTarget = anchorSnapshot
+            uiRefs.pendingAnchorRestoreOnLayout = preserveAnchor && anchorSnapshot != null
             uiRefs.styleDebounceJob?.cancel()
             if (debounceMs <= 0L) {
                 uiRefs.owner?.applyStyle(engineSettings, ver, targetPage, scrollToEnd = false)
@@ -755,6 +758,7 @@ class PrototypeActivity : ComponentActivity() {
             val engineSettings = buildEngineSettingsForChapter(prefs, book.id, currentChapterIdx)
             val targetPage = if (prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) null else currentPage
             uiRefs.pendingAnchorRestoreOnLayout = false
+            uiRefs.pendingAnchorRestoreTarget = null
             uiRefs.owner?.applyStyle(engineSettings, styleVersion, targetPage, scrollToEnd = false)
         }
 
@@ -849,6 +853,7 @@ class PrototypeActivity : ComponentActivity() {
             detectedEpubCss = null
             lastAnchor = null
             uiRefs.pendingAnchorRestoreOnLayout = false
+            uiRefs.pendingAnchorRestoreTarget = null
             selectedText = ""
             selectionBounds = null
             shareTextCandidate = null
@@ -1068,6 +1073,7 @@ class PrototypeActivity : ComponentActivity() {
                     selectionBounds = null
                     selectionParagraph = null
                     uiRefs.pendingAnchorRestoreOnLayout = false
+                    uiRefs.pendingAnchorRestoreTarget = null
                     pullState = PullStateUpdate()
                     searchMatches = emptyList()
                     lastSearchedQuery = ""
@@ -1143,6 +1149,7 @@ class PrototypeActivity : ComponentActivity() {
             selectionBounds = null
             selectionParagraph = null
             uiRefs.pendingAnchorRestoreOnLayout = false
+            uiRefs.pendingAnchorRestoreTarget = null
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
             searchMatches = emptyList()
@@ -2201,16 +2208,18 @@ class PrototypeActivity : ComponentActivity() {
                                             val owner = uiRefs.owner
                                             val container = uiRefs.container
                                             val shouldRestoreAnchor = uiRefs.pendingAnchorRestoreOnLayout
+                                            val anchorToRestore = uiRefs.pendingAnchorRestoreTarget ?: lastAnchor
                                             uiRefs.pendingAnchorRestoreOnLayout = false
+                                            uiRefs.pendingAnchorRestoreTarget = null
                                             if (fragToApply != null && owner != null) {
                                                 owner.goToAnchor(
                                                     DurableAnchor(elementPath = "root", elementId = fragToApply),
                                                     fragment = fragToApply
                                                 )
+                                            } else if (shouldRestoreAnchor && anchorToRestore != null && !hadPendingTarget && owner != null) {
+                                                owner.goToAnchor(anchorToRestore, alignStart = true)
                                             } else if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
                                                 owner.scrollToPageNative(targetIdx, container.width)
-                                            } else if (shouldRestoreAnchor && lastAnchor != null && !hadPendingTarget) {
-                                                owner?.goToAnchor(lastAnchor!!)
                                             }
 
                                             val enterDir = pendingEnterAnimForward
@@ -2342,6 +2351,7 @@ class PrototypeActivity : ComponentActivity() {
                                                 val recreated = owner.createWebView(container.context)
                                                 container.attachWebView(recreated)
                                                 pendingTargetPage = null
+                                                uiRefs.pendingAnchorRestoreTarget = lastAnchor
                                                 uiRefs.pendingAnchorRestoreOnLayout = lastAnchor != null
                                                 owner.loadChapter(currentChapterIdx)
                                             }.onFailure { err ->

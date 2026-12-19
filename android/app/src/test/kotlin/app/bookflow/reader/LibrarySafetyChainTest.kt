@@ -166,5 +166,57 @@ class LibrarySafetyChainTest {
         val explicitTrue = AppReaderPrefs.fromJson(AppReaderPrefs(fontScale = 0.8f, scaleMarginsWithFont = true).toJson())
         assertTrue(explicitTrue.scaleMarginsWithFont)
     }
-}
 
+    @Test
+    fun scaleMarginsWithFontToggleSkipsNoOpWhenEffectiveMarginsUnchanged() {
+        val atFullScaleOff = AppReaderPrefs(fontScale = 1.0f, scaleMarginsWithFont = false)
+        val atFullScaleOn = atFullScaleOff.copy(scaleMarginsWithFont = true)
+        assertFalse(atFullScaleOn.hasEffectiveMarginChangeFrom(atFullScaleOff))
+        assertFalse(atFullScaleOn.hasWebViewStyleChangeFrom(atFullScaleOff))
+
+        val zeroMarginOff = AppReaderPrefs(
+            fontScale = 0.8f,
+            marginLeftPx = 0,
+            marginRightPx = 0,
+            marginTopPx = 0,
+            marginBottomPx = 0,
+            scaleMarginsWithFont = false
+        )
+        val zeroMarginOn = zeroMarginOff.copy(scaleMarginsWithFont = true)
+        assertFalse(zeroMarginOn.hasEffectiveMarginChangeFrom(zeroMarginOff))
+        assertFalse(zeroMarginOn.hasWebViewStyleChangeFrom(zeroMarginOff))
+
+        // At 0.95x, 4px * 0.95 = 3.8 -> rounds to 4px (identical payload -> no-op)
+        val tinyMarginOff = AppReaderPrefs(
+            fontScale = 0.95f,
+            marginLeftPx = 4,
+            marginRightPx = 4,
+            marginTopPx = 4,
+            marginBottomPx = 4,
+            scaleMarginsWithFont = false
+        )
+        val tinyMarginOn = tinyMarginOff.copy(scaleMarginsWithFont = true)
+        assertFalse(tinyMarginOn.hasWebViewStyleChangeFrom(tinyMarginOff))
+
+        // Default 24px margins at 0.8x change from 24px -> 19px, so re-apply IS required
+        val scaledOff = AppReaderPrefs(fontScale = 0.8f, scaleMarginsWithFont = false)
+        val scaledOn = scaledOff.copy(scaleMarginsWithFont = true)
+        assertEquals(24, scaledOff.effectiveMarginPx(24))
+        assertEquals(19, scaledOn.effectiveMarginPx(24))
+        assertEquals(19, app.bookflow.core.model.scaleMarginPx(24, 0.8f, true))
+        assertTrue(scaledOn.hasEffectiveMarginChangeFrom(scaledOff))
+        assertTrue(scaledOn.hasWebViewStyleChangeFrom(scaledOff))
+
+        // Raw margin change at 1.0x still triggers style update
+        val widerMargin = atFullScaleOff.copy(marginLeftPx = 28)
+        assertTrue(widerMargin.hasWebViewStyleChangeFrom(atFullScaleOff))
+    }
+
+    @Test
+    fun scaleMarginPxClampsScaleFactorAndResultBounds() {
+        assertEquals(24, app.bookflow.core.model.scaleMarginPx(24, 0.5f, false))
+        assertEquals(17, app.bookflow.core.model.scaleMarginPx(24, 0.5f, true)) // coerced to 0.7f -> 16.8 -> 17
+        assertEquals(120, app.bookflow.core.model.scaleMarginPx(96, 2.5f, true)) // coerced to 2.0f -> 192 -> 120
+        assertEquals(0, app.bookflow.core.model.scaleMarginPx(0, 1.8f, true))
+    }
+}

@@ -235,3 +235,40 @@ export function computeRestoredVerticalScrollY(params: {
   return Math.min(safeNewMax, Math.max(0, Math.round(ratio * safeNewMax)));
 }
 
+/**
+ * Aligns a target element's viewport top to desiredTopPx without centering
+ * (preventing repeated anchor restores in vertical scroll mode from ratcheting upward).
+ */
+export function computeAnchoredVerticalScrollY(params: {
+  currentScrollY: number;
+  elementTopPx: number;
+  desiredTopPx: number;
+  maxScrollY: number;
+}): number {
+  const safeMax = Math.max(0, Number.isFinite(params.maxScrollY) ? params.maxScrollY : 0);
+  if (safeMax === 0) return 0;
+  const safeCur = Number.isFinite(params.currentScrollY) ? params.currentScrollY : 0;
+  const safeElTop = Number.isFinite(params.elementTopPx) ? params.elementTopPx : 0;
+  const safeDesired = Number.isFinite(params.desiredTopPx) ? params.desiredTopPx : 0;
+  return Math.min(safeMax, Math.max(0, Math.round(safeCur + (safeElTop - safeDesired))));
+}
+
+/**
+ * Finds the 0-based page index containing a block whose top offset relative to the
+ * content wrapper is elementTopPx, given sorted pageBreaksY offsets.
+ */
+export function findPageIndexForBreakOffset(
+  pageBreaksY: number[],
+  elementTopPx: number,
+  tolerancePx = 12
+): number {
+  if (!Array.isArray(pageBreaksY) || pageBreaksY.length === 0) return 0;
+  const safeTop = Number.isFinite(elementTopPx) ? elementTopPx : 0;
+  const safeTol = Number.isFinite(tolerancePx) ? tolerancePx : 12;
+  let chosen = 0;
+  for (let i = 0; i < pageBreaksY.length; i++) {
+    if (pageBreaksY[i] <= safeTop + safeTol) chosen = i;
+    else break;
+  }
+  return clampPageIndex(chosen, pageBreaksY.length);
+}

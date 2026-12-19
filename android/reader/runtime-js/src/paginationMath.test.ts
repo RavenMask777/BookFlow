@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampPageIndex,
+  computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
   escapeCssString,
+  findPageIndexForBreakOffset,
   formatCrispTranslateY,
   isStaleSession,
   normalizeSelectionRect,
@@ -253,4 +255,73 @@ test('snapCssOffsetToPhysicalPixel and formatCrispTranslateY align offsets to ph
   assert.ok(Math.abs(extracted * 2.625 - Math.round(extracted * 2.625)) < 0.002);
 });
 
+test('toggling scaleMarginsWithFont on page 7 of a 19-page chapter keeps page index and first visible text unchanged', () => {
+  const vh = 800;
+  const pageCount = 19;
+  const blockH = 40;
+  const blocksPerPage = vh / blockH; // 20 blocks/page -> 380 blocks total
+  const makeBlocks = (marginPx: number) =>
+    Array.from({ length: pageCount * blocksPerPage }, (_, idx) => ({
+      text: idx === 6 * blocksPerPage ? 'Should... I open it...?' : `Paragraph ${idx + 1}`,
+      docTop: marginPx + idx * blockH,
+      docBottom: marginPx + (idx + 1) * blockH,
+    }));
 
+  const firstVisibleTextAt = (blocks: ReturnType<typeof makeBlocks>, scrollY: number, minY: number) =>
+    blocks.find((b) => b.docBottom - scrollY > minY && b.docTop - scrollY < vh - 4)?.text ?? '';
+
+  // Start on page 7 of 19 (0-based index 6) with scaleMarginsWithFont = true (19px margin at 0.8x)
+  let scaleOn = true;
+  let marginPx = 19;
+  let blocks = makeBlocks(marginPx);
+  let scrollY = 6 * vh;
+  const initialPage = clampPageIndex(Math.round(scrollY / vh), pageCount);
+  const initialFirstText = firstVisibleTextAt(blocks, scrollY, marginPx + 4);
+  assert.equal(initialPage, 6);
+  assert.equal(initialFirstText, 'Should... I open it...?');
+
+  // Toggle repeatedly 10 times between 19px (ON) and 24px (OFF)
+  for (let i = 0; i < 10; i++) {
+    const preAnchor = blocks.find((b) => b.docBottom - scrollY > marginPx + 4)!;
+    const preAnchorTop = preAnchor.docTop - scrollY;
+    const preMaxScroll = blocks.length * blockH + marginPx * 2 - vh;
+
+    // Apply margin change
+    scaleOn = !scaleOn;
+    marginPx = scaleOn ? 19 : 24;
+    blocks = makeBlocks(marginPx);
+    const postAnchor = blocks.find((b) => b.text === preAnchor.text)!;
+    const postMaxScroll = blocks.length * blockH + marginPx * 2 - vh;
+
+    // Step 1: applyStyle restores exact pre-style anchor delta
+    const anchorDeltaPx = postAnchor.docTop - scrollY - preAnchorTop;
+    scrollY = computeRestoredVerticalScrollY({
+      oldScrollY: scrollY,
+      oldMaxScroll: preMaxScroll,
+      newMaxScroll: postMaxScroll,
+      anchorDeltaPx,
+    });
+
+    // Step 2: onLayoutMeasured replays goToAnchor(..., align: 'start') with preserved top
+    scrollY = computeAnchoredVerticalScrollY({
+      currentScrollY: scrollY,
+      elementTopPx: postAnchor.docTop - scrollY,
+      desiredTopPx: preAnchorTop,
+      maxScrollY: postMaxScroll,
+    });
+
+    const pageAfter = clampPageIndex(Math.round(scrollY / vh), pageCount);
+    const firstTextAfter = firstVisibleTextAt(blocks, scrollY, marginPx + 4);
+    assert.equal(pageAfter, 6, `toggle #${i + 1} shifted page index`);
+    assert.equal(firstTextAfter, initialFirstText, `toggle #${i + 1} shifted first visible text`);
+  }
+
+  // Also verify controlled paged mode (19-page break list) keeps page 7 (index 6) across margin changes
+  const breaksScaledOn = Array.from({ length: pageCount }, (_, i) => i * (vh - 19 * 2));
+  const breaksScaledOff = Array.from({ length: pageCount }, (_, i) => i * (vh - 24 * 2));
+  const anchorOffsetOn = breaksScaledOn[6] + 10;
+  assert.equal(findPageIndexForBreakOffset(breaksScaledOn, anchorOffsetOn), 6);
+  // Shift proportional offset as margins grow from 19px -> 24px (line break shifts into page 6)
+  const anchorOffsetOff = breaksScaledOff[6] + 10;
+  assert.equal(findPageIndexForBreakOffset(breaksScaledOff, anchorOffsetOff), 6);
+});

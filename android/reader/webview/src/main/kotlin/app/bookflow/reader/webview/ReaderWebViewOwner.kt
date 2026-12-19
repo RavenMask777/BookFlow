@@ -297,12 +297,13 @@ class ReaderWebViewOwner(
         )
     }
 
-    fun goToAnchor(anchor: DurableAnchor, fragment: String? = null) {
+    fun goToAnchor(anchor: DurableAnchor, fragment: String? = null, alignStart: Boolean = false) {
         val payload = JSONObject().apply {
             put("elementPath", anchor.elementPath)
             if (anchor.elementId != null) put("elementId", anchor.elementId)
             put("chapterProgress", anchor.chapterProgress)
             if (!fragment.isNullOrBlank()) put("fragment", fragment)
+            if (alignStart) put("align", "start")
         }
         sendCommand("goToAnchor", payload)
     }

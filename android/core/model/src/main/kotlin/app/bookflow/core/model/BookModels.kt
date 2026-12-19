@@ -1,5 +1,7 @@
 package app.bookflow.core.model
 
+import kotlin.math.roundToInt
+
 enum class PaginationMode(val wireName: String, val label: String) {
     PROTO_A_NATIVE_SCROLL("PROTO_A_NATIVE_SCROLL", "Proto A · Native Scroll"),
     PROTO_A_JS_SCROLL("PROTO_A_JS_SCROLL", "Proto A · JS Scroll"),
@@ -166,6 +168,15 @@ data class ReaderSettings(
     val glossaryJson: String = "[]",
     val paragraphEditsJson: String = "[]"
 )
+
+/**
+ * Computes the effective CSS margin (px) after optional proportional scaling with fontScale.
+ * Shared by both preference diffing and WebView style payload construction.
+ */
+fun scaleMarginPx(rawPx: Int, fontScale: Float, scaleMarginsWithFont: Boolean): Int {
+    val marginScale = if (scaleMarginsWithFont) fontScale.coerceIn(0.7f, 2.0f) else 1.0f
+    return if (marginScale == 1.0f) rawPx else (rawPx * marginScale).roundToInt().coerceIn(0, 120)
+}
 
 data class BundledFontFamily(
     val id: String,

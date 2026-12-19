@@ -2,6 +2,22 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.14]
+
+### Bug Fixes (`N-2` Margin-Scale Toggle)
+- **Preserve Reading Anchor Across Reflows** (`PrototypeActivity.kt`, `ReaderWebViewOwner.kt`, `readerRuntime.ts`, `paginationMath.ts`):
+  - Snapshotted `lastAnchor` into `uiRefs.pendingAnchorRestoreTarget` at the moment of layout-changing `updateAndApplyPrefs` updates (and renderer crashes), and replayed it in `onLayoutMeasured` ahead of `PROTO_A_NATIVE_SCROLL`.
+  - Added ephemeral `align: "start"` handling on `goToAnchor` so Vertical Scroll anchor restores preserve the block's top offset instead of calling `scrollIntoView({ block: 'center' })` (which previously ratcheted reading position upward on repeated toggles).
+  - Captured pre-style visible anchor offset inside `applyStyle` in `readerRuntime.ts` for both Vertical Scroll (delta restoration) and paged modes (`findPageIndexForBreakOffset` / column left offset).
+- **Skip No-Op Style Re-Applies** (`BookModels.kt`, `BundledFontCatalog.kt`, `AppStateModels.kt`):
+  - Extracted shared `scaleMarginPx(...)` helper into `:core:model`.
+  - Updated `AppReaderPrefs.hasWebViewStyleChangeFrom` to compare effective scaled margins so toggling `scaleMarginsWithFont` at `100%` scale or when rounded margins match persists without bumping `styleVersion` or triggering a re-measure.
+- **Regression Tests** (`LibrarySafetyChainTest.kt`, `paginationMath.test.ts`):
+  - Added Kotlin tests for no-op `scaleMarginsWithFont` toggles and `scaleMarginPx` clamping.
+  - Added JS runtime test covering 10 consecutive toggles on page 7 of a 19-page chapter asserting unchanged page index and first visible text.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.14` (`versionCode 20014`).
+
 ## [2.0.13]
 
 ### Tests, Hardening & Polish (Batch 1)

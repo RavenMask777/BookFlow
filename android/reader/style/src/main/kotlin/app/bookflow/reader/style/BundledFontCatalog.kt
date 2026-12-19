@@ -6,7 +6,6 @@ import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.ReaderSettings
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 data class LegacyFontMigrationResult(
     val sourceFontName: String,
@@ -418,9 +417,8 @@ object ReaderStyleEngine {
         payload.put("lineHeight", settings.lineHeight.toDouble())
         payload.put("paragraphSpacingEm", settings.paragraphSpacingEm.toDouble())
         payload.put("letterSpacingEm", settings.letterSpacingEm.toDouble())
-        val marginScale = if (settings.scaleMarginsWithFont) settings.fontScale.coerceIn(0.7f, 2.0f) else 1.0f
         fun scaleMargin(rawPx: Int): Int =
-            if (marginScale == 1.0f) rawPx else (rawPx * marginScale).roundToInt().coerceIn(0, 120)
+            app.bookflow.core.model.scaleMarginPx(rawPx, settings.fontScale, settings.scaleMarginsWithFont)
         payload.put("marginHorizontalPx", scaleMargin(settings.marginHorizontalPx))
         payload.put("marginVerticalPx", scaleMargin(settings.marginVerticalPx))
         payload.put("marginLeftPx", scaleMargin(settings.marginLeftPx ?: settings.marginHorizontalPx))

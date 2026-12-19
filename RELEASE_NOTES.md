@@ -1,14 +1,23 @@
-# BookFlow v2.0.13 — Safety-Chain Tests, Sanitizer Hardening & List Polish (Public Release)
+# BookFlow v2.0.14 — Margin-Scale Anchor Preservation & No-Op Skip (Public Release)
 
-**BookFlow v2.0.13** (`versionCode 20013`, package `app.bookflow.reader`) lands Batch 1 of the post-v2.0.12 optimisation review succeeding `v1.6.0` and `v2.0.12` (**`BookFlow-v2.0.13-universal.apk`**).
+**BookFlow v2.0.14** (`versionCode 20014`, package `app.bookflow.reader`) fixes the `Scale Margins with Font Scale` toggle bug from `v2.0.13` (**`BookFlow-v2.0.14-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.13-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20013`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.14-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20014`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.13
+## What's New in v2.0.14
 
-### Safety-Chain Tests, Sanitizer & Performance Hygiene
+### Margin-Scale Toggle Fixes (`N-2`)
+- **Preserves Reading Position Across Reflows**: Captures the reading anchor before layout-changing style updates (including `Scale Margins with Font Scale` and renderer-crash recovery) and replays it with top alignment instead of vertical centering—eliminating the upward ratchet toward the chapter heading in Vertical Scroll mode and keeping paged modes anchored on the same text.
+- **Skips No-Op Re-Applies**: `hasWebViewStyleChangeFrom` now compares effective scaled margin pixels via a shared `scaleMarginPx` helper in `:core:model`. Toggling `Scale Margins with Font Scale` at `100%` scale or when rounded margins are unchanged now persists without bumping `styleVersion` or re-measuring the WebView.
+- **Regression Tests**: Added unit tests for `scaleMarginPx` / no-op style diffing in `LibrarySafetyChainTest` and repeated margin-scale toggle anchor preservation on page 7 of a 19-page chapter in `paginationMath.test.ts`.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.13)
+
+### v2.0.13 — Safety-Chain Tests, Sanitizer & Performance Hygiene
 - **Safety-Chain & Sanitizer Unit Tests (`N-3`, `N-5`)**: Added `LibrarySafetyChainTest` covering `.bak` generation, `.corrupt-<ts>` quarantine, fallback recovery, and missing-primary recovery, plus an adversarial table-driven sanitizer test covering quoted `>`, unclosed tags, comments, CDATA, `<pre>`/`<code>` samples, real `<script>` inside `<pre>`, processing instructions, and OPF `lang` validation.
 - **Faster Sanitizer Pre-Check & Zero-Regex Lookup Count (`N-6`, `A-3`)**: Updated `hasInlineEventCandidate` to require `=` after the attribute name so ordinary English words (`one`, `only`, `once`) skip the tag scanner, and replaced the last dynamic `Regex` in `PrototypeActivity` with a zero-allocation `indexOf(..., ignoreCase = true)` loop.
 - **Backwards-Compatible Margin Scaling Toggle (`N-2`)**: Added `scaleMarginsWithFont` (defaults `true` for fresh installs, `false` when absent in migrated prefs so existing readers' margins don't shift unexpectedly) with a toggle right under Font Scale in Visual settings.
@@ -16,8 +25,6 @@
 - **Showcase Meta & Config Cleanup (`S-7`, `S-8`)**: Added `og:image` and `twitter:image` to `index.html`, and removed the unused `@` path alias from both `vite.config.ts` and `tsconfig.json`.
 
 ---
-
-## Earlier Highlights (v2.0.10 – v2.0.12)
 
 ### v2.0.12 — Reader UX & EPUB Conformance
 - **True Page-Scale Font Scaling**: `fontScale` now scales page margins proportionally (clamped `0..120px`) when `fontScale != 1.0`, so adjusting Font Scale feels like a true page scale rather than shrinking glyphs inside fixed margins.
