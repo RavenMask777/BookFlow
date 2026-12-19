@@ -1295,7 +1295,8 @@ data class LocalBookRecord(
     val dailySeconds: Map<String, Long> = emptyMap(),
     val category: String = "",
     val series: String = "",
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val fileSha256: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -1325,6 +1326,7 @@ data class LocalBookRecord(
         if (category.isNotBlank()) put("category", category)
         if (series.isNotBlank()) put("series", series)
         if (tags.isNotEmpty()) put("tags", JSONArray(tags))
+        if (fileSha256.isNotBlank()) put("fileSha256", fileSha256)
     }
 
     companion object {
@@ -1373,7 +1375,8 @@ data class LocalBookRecord(
                 dailySeconds = dailyMap,
                 category = obj.optString("category", "").trim(),
                 series = obj.optString("series", "").trim(),
-                tags = tagsList
+                tags = tagsList,
+                fileSha256 = obj.optString("fileSha256", "").trim()
             )
         }
     }

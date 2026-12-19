@@ -1441,7 +1441,7 @@ fun AboutBookFlowModal(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Version 2.0.9 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("Version 2.0.12 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     "Strictly offline-first EPUB reader with zero network permissions.",
                                     color = palette.textMuted,

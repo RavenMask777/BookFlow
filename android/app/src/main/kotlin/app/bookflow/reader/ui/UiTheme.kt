@@ -49,9 +49,13 @@ import app.bookflow.reader.data.UiStyleMode
 import app.bookflow.reader.data.UiThemeConfig
 import app.bookflow.reader.data.mixHex
 import app.bookflow.reader.data.parseHexColorInt
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 data class ResolvedUiPalette(
     val primary: Color,
@@ -394,10 +398,10 @@ fun ReaderBackgroundTextureLayer(
         return
     }
 
-    val textureBmp by produceState<ImageBitmap?>(initialValue = null, preset, isDarkSurface) {
+    val textureBmp by produceState<ImageBitmap?>(initialValue = null, preset, isDarkSurface, blurDp) {
         value = withContext(Dispatchers.Default) {
-            val cacheKey = "preset_tex_v2:${preset.wireId}:${if (isDarkSurface) "dark" else "light"}"
-            BookFlowBitmapCache.getOrCreateProceduralBitmap(cacheKey, 540, 960) { bitmap ->
+            val cacheKey = "preset_tex_v3:${preset.wireId}:${if (isDarkSurface) "dark" else "light"}:b$blurDp"
+            PresetTextureCache.getOrCreate(cacheKey, 540, 960, blurDp) { bitmap ->
                 renderPresetTextureBitmap(bitmap, preset, isDarkSurface)
             }
         }
@@ -408,10 +412,95 @@ fun ReaderBackgroundTextureLayer(
             bitmap = textureBmp!!,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = blurMod
+            modifier = modifier
                 .fillMaxSize()
                 .alpha((opacity * 1.15f).coerceIn(0.08f, 0.96f))
         )
+    }
+}
+
+private object PresetTextureCache {
+    private val lock = Any()
+    private val cache = object : LruCache<String, ImageBitmap>(2) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = 1
+    }
+
+    fun getOrCreate(
+        cacheKey: String,
+        width: Int,
+        height: Int,
+        blurDp: Int,
+        generator: (Bitmap) -> Unit
+    ): ImageBitmap {
+        synchronized(lock) {
+            cache.get(cacheKey)?.let { return it }
+        }
+        val safeW = width.coerceAtLeast(64)
+        val safeH = height.coerceAtLeast(64)
+        val bmp = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.RGB_565)
+        generator(bmp)
+        val radiusPx = (blurDp * 1.2f).roundToInt().coerceIn(0, 24)
+        if (radiusPx > 0) {
+            applyBoxBlur(bmp, radiusPx)
+        }
+        val img = bmp.asImageBitmap()
+        synchronized(lock) {
+            cache.put(cacheKey, img)
+        }
+        return img
+    }
+
+    private fun applyBoxBlur(bitmap: Bitmap, radius: Int) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        val temp = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val div = radius * 2 + 1
+        repeat(2) {
+            for (y in 0 until h) {
+                val rowOffset = y * w
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (dx in -radius..radius) {
+                    val px = pixels[rowOffset + dx.coerceIn(0, w - 1)]
+                    rSum += (px shr 16) and 0xFF
+                    gSum += (px shr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (x in 0 until w) {
+                    temp[rowOffset + x] =
+                        (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val outPx = pixels[rowOffset + (x - radius).coerceIn(0, w - 1)]
+                    val inPx = pixels[rowOffset + (x + radius + 1).coerceIn(0, w - 1)]
+                    rSum += ((inPx shr 16) and 0xFF) - ((outPx shr 16) and 0xFF)
+                    gSum += ((inPx shr 8) and 0xFF) - ((outPx shr 8) and 0xFF)
+                    bSum += (inPx and 0xFF) - (outPx and 0xFF)
+                }
+            }
+            for (x in 0 until w) {
+                var rSum = 0
+                var gSum = 0
+                var bSum = 0
+                for (dy in -radius..radius) {
+                    val px = temp[dy.coerceIn(0, h - 1) * w + x]
+                    rSum += (px shr 16) and 0xFF
+                    gSum += (px shr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (y in 0 until h) {
+                    pixels[y * w + x] =
+                        (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val outPx = temp[(y - radius).coerceIn(0, h - 1) * w + x]
+                    val inPx = temp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                    rSum += ((inPx shr 16) and 0xFF) - ((outPx shr 16) and 0xFF)
+                    gSum += ((inPx shr 8) and 0xFF) - ((outPx shr 8) and 0xFF)
+                    bSum += (inPx and 0xFF) - (outPx and 0xFF)
+                }
+            }
+        }
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 }
 

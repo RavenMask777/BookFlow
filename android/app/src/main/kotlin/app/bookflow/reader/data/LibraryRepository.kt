@@ -42,12 +42,42 @@ class LibraryRepository(private val rootDir: File) {
     private fun lockFor(file: File): Any =
         fileLocks.computeIfAbsent(file.absolutePath) { Any() }
 
+    private fun backupFileFor(target: File): File = File(target.parentFile ?: rootDir, "${target.name}.bak")
+
+    private fun isSmallDedupeFile(target: File): Boolean =
+        target == prefsFile || target == glossaryFile
+
+    private fun <T> readJsonWithBackup(
+        file: File,
+        defaultValue: T,
+        parser: (String) -> T
+    ): T {
+        if (!file.isFile) {
+            val bak = backupFileFor(file)
+            if (!bak.isFile) return defaultValue
+            return runCatching { parser(bak.readText()) }.getOrDefault(defaultValue)
+        }
+        val primary = runCatching { parser(file.readText()) }
+        if (primary.isSuccess) return primary.getOrThrow()
+
+        // Preserve the unreadable file rather than letting the next save silently erase it.
+        runCatching {
+            val corrupt = File(file.parentFile ?: rootDir, "${file.name}.corrupt-${System.currentTimeMillis()}")
+            file.renameTo(corrupt)
+        }
+        val bak = backupFileFor(file)
+        if (bak.isFile) {
+            val recovered = runCatching { parser(bak.readText()) }
+            if (recovered.isSuccess) return recovered.getOrThrow()
+        }
+        return defaultValue
+    }
+
     fun loadPrefs(): AppReaderPrefs = synchronized(lockFor(prefsFile)) {
         lastWrittenContent.remove(prefsFile.absolutePath)
-        if (!prefsFile.isFile) return AppReaderPrefs()
-        return runCatching {
-            AppReaderPrefs.fromJson(JSONObject(prefsFile.readText()))
-        }.getOrDefault(AppReaderPrefs())
+        return readJsonWithBackup(prefsFile, AppReaderPrefs()) { text ->
+            AppReaderPrefs.fromJson(JSONObject(text))
+        }
     }
 
     fun savePrefs(prefs: AppReaderPrefs) {
@@ -56,9 +86,8 @@ class LibraryRepository(private val rootDir: File) {
 
     fun loadBooks(): List<LocalBookRecord> = synchronized(lockFor(libraryFile)) {
         lastWrittenContent.remove(libraryFile.absolutePath)
-        if (!libraryFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(libraryFile.readText())
+        return readJsonWithBackup(libraryFile, emptyList()) { text ->
+            val arr = JSONArray(text)
             val out = ArrayList<LocalBookRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
@@ -71,7 +100,7 @@ class LibraryRepository(private val rootDir: File) {
                 compareByDescending<LocalBookRecord> { it.lastReadAtMs }
                     .thenByDescending { it.addedAtMs }
             )
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun saveBooks(books: List<LocalBookRecord>) {
@@ -82,16 +111,15 @@ class LibraryRepository(private val rootDir: File) {
 
     fun loadBookmarks(): List<BookmarkRecord> = synchronized(lockFor(bookmarksFile)) {
         lastWrittenContent.remove(bookmarksFile.absolutePath)
-        if (!bookmarksFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(bookmarksFile.readText())
+        return readJsonWithBackup(bookmarksFile, emptyList()) { text ->
+            val arr = JSONArray(text)
             val out = ArrayList<BookmarkRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(BookmarkRecord.fromJson(obj))
             }
             out.sortedByDescending { it.createdAtMs }
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun saveBookmarks(bookmarks: List<BookmarkRecord>) {
@@ -102,16 +130,15 @@ class LibraryRepository(private val rootDir: File) {
 
     fun loadAnnotations(): List<AnnotationRecord> = synchronized(lockFor(annotationsFile)) {
         lastWrittenContent.remove(annotationsFile.absolutePath)
-        if (!annotationsFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(annotationsFile.readText())
+        return readJsonWithBackup(annotationsFile, emptyList()) { text ->
+            val arr = JSONArray(text)
             val out = ArrayList<AnnotationRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(AnnotationRecord.fromJson(obj))
             }
             out.sortedByDescending { it.createdAtMs }
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun saveAnnotations(annotations: List<AnnotationRecord>) {
@@ -122,16 +149,15 @@ class LibraryRepository(private val rootDir: File) {
 
     fun loadGlossary(): List<GlossaryRuleRecord> = synchronized(lockFor(glossaryFile)) {
         lastWrittenContent.remove(glossaryFile.absolutePath)
-        if (!glossaryFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(glossaryFile.readText())
+        return readJsonWithBackup(glossaryFile, emptyList()) { text ->
+            val arr = JSONArray(text)
             val out = ArrayList<GlossaryRuleRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(GlossaryRuleRecord.fromJson(obj))
             }
             out
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun saveGlossary(rules: List<GlossaryRuleRecord>) {
@@ -142,16 +168,15 @@ class LibraryRepository(private val rootDir: File) {
 
     fun loadParagraphEdits(): List<ParagraphEditRecord> = synchronized(lockFor(paragraphEditsFile)) {
         lastWrittenContent.remove(paragraphEditsFile.absolutePath)
-        if (!paragraphEditsFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(paragraphEditsFile.readText())
+        return readJsonWithBackup(paragraphEditsFile, emptyList()) { text ->
+            val arr = JSONArray(text)
             val out = ArrayList<ParagraphEditRecord>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 out.add(ParagraphEditRecord.fromJson(obj))
             }
             out.sortedByDescending { it.updatedAtMs }
-        }.getOrDefault(emptyList())
+        }
     }
 
     fun saveParagraphEdits(edits: List<ParagraphEditRecord>) {
@@ -162,7 +187,7 @@ class LibraryRepository(private val rootDir: File) {
 
     fun saveCustomFontFile(fileName: String, bytes: ByteArray): File {
         fontsDir.mkdirs()
-        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "custom_font.ttf" }
+        val safeName = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "custom_font.ttf" }
         val target = File(fontsDir, "${System.currentTimeMillis()}_$safeName")
         FileOutputStream(target).use { it.write(bytes) }
         return target
@@ -177,7 +202,7 @@ class LibraryRepository(private val rootDir: File) {
 
     fun saveCustomTextureFile(fileName: String, bytes: ByteArray): File {
         texturesDir.mkdirs()
-        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "texture.jpg" }
+        val safeName = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "texture.jpg" }
         val target = File(texturesDir, "bg_${System.currentTimeMillis()}_$safeName")
         FileOutputStream(target).use { it.write(bytes) }
         return target
@@ -351,24 +376,33 @@ class LibraryRepository(private val rootDir: File) {
 
     private fun writeAtomic(target: File, content: String) {
         val key = target.absolutePath
+        val dedupeSmall = isSmallDedupeFile(target)
         synchronized(lockFor(target)) {
-            if (lastWrittenContent[key] == content && target.isFile) {
+            if (dedupeSmall && lastWrittenContent[key] == content && target.isFile) {
                 return
             }
             rootDir.mkdirs()
             val tmp = File(rootDir, "${target.name}.tmp")
+            val bak = backupFileFor(target)
             tmp.writeText(content)
+            if (target.isFile && target.length() > 0L) {
+                runCatching { target.copyTo(bak, overwrite = true) }
+            }
             if (target.exists() && !target.delete()) {
                 target.writeText(content)
                 tmp.delete()
-                lastWrittenContent[key] = content
+                if (dedupeSmall) lastWrittenContent[key] = content
                 return
             }
             if (!tmp.renameTo(target)) {
                 target.writeText(content)
                 tmp.delete()
             }
-            lastWrittenContent[key] = content
+            if (dedupeSmall) lastWrittenContent[key] = content
         }
+    }
+
+    companion object {
+        private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9._-]")
     }
 }

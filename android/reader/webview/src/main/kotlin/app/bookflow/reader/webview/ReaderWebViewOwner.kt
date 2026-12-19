@@ -673,7 +673,8 @@ class ReaderWebViewOwner(
                 sessionId = activeSessionId,
                 nonce = activeNonce,
                 chapterBaseUrl = "${VirtualOriginConfig.ORIGIN}/book/$activeSessionId/$dir",
-                bundledFontsCss = bundledFontsCss
+                bundledFontsCss = bundledFontsCss,
+                language = archive.manifest.language
             )
             return WebResourceResponse(
                 "text/html",

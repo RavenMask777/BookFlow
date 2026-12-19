@@ -8,7 +8,7 @@
 
 BookFlow is an offline EPUB reader for Android built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, send any chapter directly to installed AI apps with **Chapter Sharing to AI**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.0.9-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![Version](https://img.shields.io/badge/version-v2.0.12-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
 [![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
@@ -26,29 +26,29 @@ BookFlow's signature tools work right from the reading selection bar and export 
 <table>
   <tr>
     <td align="center" width="25%">
-      <a href="docs/screenshots/selection-menu.jpg">
-        <img src="docs/screenshots/selection-menu.jpg" alt="BookFlow Selection Context Menu with Edit Para, Replace, Share, Share Ch, Lookup and Quote" width="205" />
+      <a href="public/screenshots/selection-menu.jpg">
+        <img src="public/screenshots/selection-menu.jpg" alt="BookFlow Selection Context Menu with Edit Para, Replace, Share, Share Ch, Lookup and Quote" width="205" />
       </a>
       <br />
       <sub><strong>1. Long-Press Menu</strong><br /><code>Edit Para</code>, <code>Replace</code>, <code>Share Ch</code> &amp; highlights right over the page</sub>
     </td>
     <td align="center" width="25%">
-      <a href="docs/screenshots/term-edits.jpg">
-        <img src="docs/screenshots/term-edits.jpg" alt="BookFlow Term and Paragraph Edits sheet with Find and Replace and Export EPUB Copy" width="205" />
+      <a href="public/screenshots/term-edits.jpg">
+        <img src="public/screenshots/term-edits.jpg" alt="BookFlow Term and Paragraph Edits sheet with Find and Replace and Export EPUB Copy" width="205" />
       </a>
       <br />
       <sub><strong>2. Edit Term &amp; Export</strong><br />Whole-word, case matching, Book/Global scope &amp; <code>Export EPUB Copy</code></sub>
     </td>
     <td align="center" width="25%">
-      <a href="docs/screenshots/edit-paragraph.jpg">
-        <img src="docs/screenshots/edit-paragraph.jpg" alt="BookFlow Edit Whole Paragraph sheet with Original Paragraph untouched alongside Modified Text" width="205" />
+      <a href="public/screenshots/edit-paragraph.jpg">
+        <img src="public/screenshots/edit-paragraph.jpg" alt="BookFlow Edit Whole Paragraph sheet with Original Paragraph untouched alongside Modified Text" width="205" />
       </a>
       <br />
       <sub><strong>3. Edit Whole Paragraph</strong><br />Keep untouched original visible, paste fixed text, reset anytime</sub>
     </td>
     <td align="center" width="25%">
-      <a href="docs/screenshots/share-chapter-ai.jpg">
-        <img src="docs/screenshots/share-chapter-ai.jpg" alt="BookFlow Share Chapter File sheet sending txt or html chapters directly to ChatGPT, Gemini, Claude, Indus, or Grok" width="205" />
+      <a href="public/screenshots/share-chapter-ai.jpg">
+        <img src="public/screenshots/share-chapter-ai.jpg" alt="BookFlow Share Chapter File sheet sending txt or html chapters directly to ChatGPT, Gemini, Claude, Indus, or Grok" width="205" />
       </a>
       <br />
       <sub><strong>4. Share Chapter to AI</strong><br />Send full <code>.txt</code> or <code>.html</code> chapters (with edits) to ChatGPT, Gemini, Claude &amp; Grok</sub>
@@ -57,7 +57,7 @@ BookFlow's signature tools work right from the reading selection bar and export 
 </table>
 
 <div align="center">
-  <img src="docs/screenshots/edit-before-after.png" alt="Before and After preview of BookFlow replacing character and place names inside an EPUB before export" width="100%" />
+  <img src="public/screenshots/edit-before-after.png" alt="Before and After preview of BookFlow replacing character and place names inside an EPUB before export" width="100%" />
 </div>
 
 ### How the three flagship features work together
@@ -83,36 +83,36 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
 <table>
   <tr>
     <td align="center" width="20%">
-      <a href="docs/screenshots/visual-options.png">
-        <img src="docs/screenshots/visual-options.png" alt="BookFlow Visual UI Settings Panel" width="175" />
+      <a href="public/screenshots/visual-options.png">
+        <img src="public/screenshots/visual-options.png" alt="BookFlow Visual UI Settings Panel" width="175" />
       </a>
       <br />
       <sub><strong>Visual Tab</strong><br />Paged / Vertical, 6 animations, font size wheel, 11 OFL + custom fonts, spacing &amp; margins</sub>
     </td>
     <td align="center" width="20%">
-      <a href="docs/screenshots/themes-options.png">
-        <img src="docs/screenshots/themes-options.png" alt="BookFlow Themes UI Settings Panel" width="175" />
+      <a href="public/screenshots/themes-options.png">
+        <img src="public/screenshots/themes-options.png" alt="BookFlow Themes UI Settings Panel" width="175" />
       </a>
       <br />
       <sub><strong>Themes Tab</strong><br />7 built-in presets, HSV color pickers, paper textures, Gallery Photo Picker &amp; 40% default opacity</sub>
     </td>
     <td align="center" width="20%">
-      <a href="docs/screenshots/status-options.png">
-        <img src="docs/screenshots/status-options.png" alt="BookFlow Status Bar UI Settings Panel" width="175" />
+      <a href="public/screenshots/status-options.png">
+        <img src="public/screenshots/status-options.png" alt="BookFlow Status Bar UI Settings Panel" width="175" />
       </a>
       <br />
       <sub><strong>Status Tab</strong><br />Live preview bar, chapter/page/total/%/battery/clock toggles, top or bottom edge &amp; corner taps</sub>
     </td>
     <td align="center" width="20%">
-      <a href="docs/screenshots/focus-options.png">
-        <img src="docs/screenshots/focus-options.png" alt="BookFlow Focus & Eye Care UI Settings Panel" width="175" />
+      <a href="public/screenshots/focus-options.png">
+        <img src="public/screenshots/focus-options.png" alt="BookFlow Focus & Eye Care UI Settings Panel" width="175" />
       </a>
       <br />
       <sub><strong>Focus Tab</strong><br />Bionic Reading, Auto-Scroll, highlight styles, system Auto Brightness, Reading Ruler &amp; Bluelight filter</sub>
     </td>
     <td align="center" width="20%">
-      <a href="docs/screenshots/control-options.png">
-        <img src="docs/screenshots/control-options.png" alt="BookFlow 9-Zone Control UI Settings Panel" width="175" />
+      <a href="public/screenshots/control-options.png">
+        <img src="public/screenshots/control-options.png" alt="BookFlow 9-Zone Control UI Settings Panel" width="175" />
       </a>
       <br />
       <sub><strong>Control Tab</strong><br />Separate Paged vs Vertical 9-zone grids, Swap L/R, left-edge brightness &amp; right-edge font swipes</sub>
@@ -128,22 +128,22 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="docs/screenshots/reader-view.png">
-        <img src="docs/screenshots/reader-view.png" alt="BookFlow Distraction-Free Reader View" width="210" />
+      <a href="public/screenshots/reader-view.png">
+        <img src="public/screenshots/reader-view.png" alt="BookFlow Distraction-Free Reader View" width="210" />
       </a>
       <br />
       <sub><strong>Distraction-Free Reader</strong><br />Relative font scaling keeps headings proportional</sub>
     </td>
     <td align="center" width="33%">
-      <a href="docs/screenshots/library-dark.png">
-        <img src="docs/screenshots/library-dark.png" alt="BookFlow Offline Library in Dark Mode" width="210" />
+      <a href="public/screenshots/library-dark.png">
+        <img src="public/screenshots/library-dark.png" alt="BookFlow Offline Library in Dark Mode" width="210" />
       </a>
       <br />
       <sub><strong>Offline Library (Dynamic Violet)</strong><br />Shelf filters, book search &amp; reading calendar</sub>
     </td>
     <td align="center" width="33%">
-      <a href="docs/screenshots/library-light.png">
-        <img src="docs/screenshots/library-light.png" alt="BookFlow Adaptive Daylight UI" width="210" />
+      <a href="public/screenshots/library-light.png">
+        <img src="public/screenshots/library-light.png" alt="BookFlow Adaptive Daylight UI" width="210" />
       </a>
       <br />
       <sub><strong>Adaptive Daylight UI</strong><br />Customizable Material light &amp; dark UI palettes</sub>
@@ -192,16 +192,16 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 
 *Free and open source (Apache 2.0) · Android 8.0+*
 
-- **Latest Release**: **[BookFlow v2.0.9 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.9-universal.apk`)
-- **Package ID**: `app.bookflow.reader` · **Version Code**: `20009`
+- **Latest Release**: **[BookFlow v2.0.12 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.12-universal.apk`)
+- **Package ID**: `app.bookflow.reader` · **Version Code**: `20012`
 
 ### Fresh Install
-1. Download **`BookFlow-v2.0.9-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
+1. Download **`BookFlow-v2.0.12-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
 2. Allow **Install unknown apps** when Android prompts, then open BookFlow and import any `.epub` file.
 
 ### Updating from BookFlow v1.6.0
-- **Install `BookFlow-v2.0.9-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
-- Because `v2.0.9` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and imports your existing library, progress, bookmarks, annotations, and glossary rules automatically. *(Optional: export a `.json` backup inside v1.6.0 first.)*
+- **Install `BookFlow-v2.0.12-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
+- Because `v2.0.12` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and imports your existing library, progress, bookmarks, annotations, and glossary rules automatically. *(Optional: export a `.json` backup inside v1.6.0 first.)*
 
 ---
 
@@ -229,10 +229,10 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ```
 
 ```text
-├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.9)
+├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.12)
 ├── old-bookflow/             # Archived BookFlow v1.0.0–v1.6.0 React + Capacitor code
 ├── src/                      # GitHub Pages showcase & release portal
-├── docs/                     # Device test guide & screenshots
+├── docs/                     # Device test guide & architecture docs
 ├── LICENSE                   # Apache-2.0 License
 ├── THIRD_PARTY_LICENSES.md   # Bundled OFL-1.1 fonts & dependency notices
 ├── DISCLAIMER.md             # Privacy, EPUB export & sideload disclaimer

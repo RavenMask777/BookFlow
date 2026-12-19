@@ -100,7 +100,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
-        '@': ROOT_DIR,
+        '@': path.resolve(ROOT_DIR, 'src'),
       },
     },
     server: {

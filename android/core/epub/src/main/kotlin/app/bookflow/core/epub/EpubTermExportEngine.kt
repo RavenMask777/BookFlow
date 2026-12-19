@@ -41,7 +41,7 @@ data class EpubTermExportResult(
  */
 object EpubTermExportEngine {
 
-    private val SKIP_TAGS = setOf("head", "title", "script", "style", "svg", "noscript", "template")
+    private val SKIP_TAGS = setOf("head", "title", "script", "style", "svg", "noscript", "template", "pre", "code")
     private val VOID_TAGS = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
     private val PARAGRAPH_LEAF_TAGS = setOf("p", "blockquote", "li", "dd", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "div", "figcaption")
     private val BLOCK_TAGS = PARAGRAPH_LEAF_TAGS + setOf("ol", "ul", "dl", "section", "article", "aside", "header", "footer", "main", "nav", "figure", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "pre")
@@ -730,10 +730,12 @@ object EpubTermExportEngine {
             ZipOutputStream(countingOut).use { zos ->
                 val allEntries = zip.entries().toList().filterNot { it.isDirectory }
                 val mimetypeEntry = allEntries.firstOrNull { it.name.equals("mimetype", ignoreCase = true) }
-                if (mimetypeEntry != null) {
-                    val mimeBytes = zip.getInputStream(mimetypeEntry).use { it.readBytes() }
-                    writeStoredEntry(zos, "mimetype", mimeBytes)
+                val mimeBytes = if (mimetypeEntry != null) {
+                    zip.getInputStream(mimetypeEntry).use { it.readBytes() }
+                } else {
+                    "application/epub+zip".toByteArray(Charsets.US_ASCII)
                 }
+                writeStoredEntry(zos, "mimetype", mimeBytes)
 
                 for (entry in allEntries) {
                     if (entry.name.equals("mimetype", ignoreCase = true)) continue

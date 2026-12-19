@@ -59,7 +59,8 @@ data class SpineItem(
     val id: String,
     val href: String,
     val title: String,
-    val mediaType: String = "application/xhtml+xml"
+    val mediaType: String = "application/xhtml+xml",
+    val linear: Boolean = true
 )
 
 data class TocEntry(
@@ -81,7 +82,8 @@ data class BookManifest(
     val uniqueIdentifier: String? = null,
     val coverHref: String? = null,
     val description: String = "",
-    val language: String = "en"
+    val language: String = "en",
+    val pageProgressionDirection: String = "ltr"
 )
 
 enum class FontObfuscationAlgorithm {

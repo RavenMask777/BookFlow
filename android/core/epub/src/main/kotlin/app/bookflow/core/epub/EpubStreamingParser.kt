@@ -86,8 +86,13 @@ class EpubArchiveSession(
 
 object EpubStreamingParser {
 
-    fun openSession(epubFile: File, bookId: String, sourceUri: String? = null): EpubArchiveSession {
-        val sha256 = computeFileSha256(epubFile)
+    fun openSession(
+        epubFile: File,
+        bookId: String,
+        sourceUri: String? = null,
+        knownSha256: String? = null
+    ): EpubArchiveSession {
+        val sha256 = knownSha256?.trim()?.takeIf { it.length == 64 } ?: computeFileSha256(epubFile)
         val zipFile = ZipFile(epubFile)
         try {
             val lookup = HashMap<String, String>()
@@ -147,7 +152,8 @@ object EpubStreamingParser {
                 uniqueIdentifier = parsedOpf.uniqueIdentifier,
                 coverHref = parsedOpf.coverHref,
                 description = parsedOpf.description,
-                language = parsedOpf.language
+                language = parsedOpf.language,
+                pageProgressionDirection = parsedOpf.pageProgressionDirection
             )
             return EpubArchiveSession(manifest, zipFile, lookup)
         } catch (t: Throwable) {
@@ -293,7 +299,8 @@ object EpubStreamingParser {
         val coverHref: String?,
         val spine: List<SpineItem>,
         val navHref: String?,
-        val ncxHref: String?
+        val ncxHref: String?,
+        val pageProgressionDirection: String
     )
 
     private data class ManifestItem(
@@ -374,6 +381,17 @@ object EpubStreamingParser {
             manifestById[id]?.takeIf { it.mediaType.startsWith("image/", ignoreCase = true) }?.href
         }
 
+        val spineElements = doc.getElementsByTagNameNS("*", "spine")
+        val fallbackSpines = if (spineElements.length > 0) spineElements else doc.getElementsByTagName("spine")
+        val spineEl = if (fallbackSpines.length > 0) fallbackSpines.item(0) as? Element else null
+        val pageProgressionDirection = when (
+            spineEl?.getAttribute("page-progression-direction")?.trim()?.lowercase()
+        ) {
+            "rtl" -> "rtl"
+            "ltr" -> "ltr"
+            else -> "ltr"
+        }
+
         val spineList = mutableListOf<SpineItem>()
         val itemrefs = doc.getElementsByTagNameNS("*", "itemref")
         val fallbackRefs = if (itemrefs.length > 0) itemrefs else doc.getElementsByTagName("itemref")
@@ -382,13 +400,15 @@ object EpubStreamingParser {
             val ref = fallbackRefs.item(i) as? Element ?: continue
             val idref = ref.getAttribute("idref")
             val m = manifestById[idref] ?: continue
+            val isLinear = !ref.getAttribute("linear").trim().equals("no", ignoreCase = true)
             spineList.add(
                 SpineItem(
                     index = idx,
                     id = m.id,
                     href = m.href,
                     title = "Section ${idx + 1}",
-                    mediaType = m.mediaType
+                    mediaType = m.mediaType,
+                    linear = isLinear
                 )
             )
             idx += 1
@@ -403,7 +423,8 @@ object EpubStreamingParser {
             coverHref = resolvedCoverHref,
             spine = spineList,
             navHref = navHref,
-            ncxHref = ncxHref
+            ncxHref = ncxHref,
+            pageProgressionDirection = pageProgressionDirection
         )
     }
 

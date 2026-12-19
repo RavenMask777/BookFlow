@@ -6,6 +6,7 @@ import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.ReaderSettings
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 data class LegacyFontMigrationResult(
     val sourceFontName: String,
@@ -417,12 +418,15 @@ object ReaderStyleEngine {
         payload.put("lineHeight", settings.lineHeight.toDouble())
         payload.put("paragraphSpacingEm", settings.paragraphSpacingEm.toDouble())
         payload.put("letterSpacingEm", settings.letterSpacingEm.toDouble())
-        payload.put("marginHorizontalPx", settings.marginHorizontalPx)
-        payload.put("marginVerticalPx", settings.marginVerticalPx)
-        payload.put("marginLeftPx", settings.marginLeftPx ?: settings.marginHorizontalPx)
-        payload.put("marginRightPx", settings.marginRightPx ?: settings.marginHorizontalPx)
-        payload.put("marginTopPx", settings.marginTopPx ?: settings.marginVerticalPx)
-        payload.put("marginBottomPx", settings.marginBottomPx ?: settings.marginVerticalPx)
+        val marginScale = settings.fontScale.coerceIn(0.7f, 2.0f)
+        fun scaleMargin(rawPx: Int): Int =
+            if (marginScale == 1.0f) rawPx else (rawPx * marginScale).roundToInt().coerceIn(0, 120)
+        payload.put("marginHorizontalPx", scaleMargin(settings.marginHorizontalPx))
+        payload.put("marginVerticalPx", scaleMargin(settings.marginVerticalPx))
+        payload.put("marginLeftPx", scaleMargin(settings.marginLeftPx ?: settings.marginHorizontalPx))
+        payload.put("marginRightPx", scaleMargin(settings.marginRightPx ?: settings.marginHorizontalPx))
+        payload.put("marginTopPx", scaleMargin(settings.marginTopPx ?: settings.marginVerticalPx))
+        payload.put("marginBottomPx", scaleMargin(settings.marginBottomPx ?: settings.marginVerticalPx))
         payload.put("textAlign", settings.textAlign)
         payload.put("backgroundColor", settings.customBgHex ?: settings.themeMode.backgroundHex)
         payload.put("textColor", settings.customTextHex ?: settings.themeMode.textHex)

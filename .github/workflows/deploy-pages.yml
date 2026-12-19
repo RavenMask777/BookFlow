@@ -54,6 +54,12 @@ jobs:
           bun run build
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
+          DIST_KB=$(du -sk dist | awk '{print $1}')
+          echo "Pages dist size: ${DIST_KB} KB"
+          if [[ "$DIST_KB" -gt 4096 ]]; then
+            echo "::error::Pages dist exceeds 4096 KB budget (${DIST_KB} KB)."
+            exit 1
+          fi
 
       - name: Check GitHub Pages enablement
         id: check-pages

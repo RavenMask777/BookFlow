@@ -12,6 +12,8 @@ object XhtmlPreparedDocument {
     private val HEAD_OPEN_REGEX = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val BODY_CLOSE_REGEX = Regex("</body>", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("<html\\b([^>]*)>", RegexOption.IGNORE_CASE)
+    private val HTML_LANG_ATTR_REGEX = Regex("\\b(?:xml:)?lang\\s*=", RegexOption.IGNORE_CASE)
+    private val LANG_TAG_REGEX = Regex("^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
 
     fun buildCspHeader(nonce: String): String =
         "default-src 'none'; " +
@@ -37,6 +39,91 @@ object XhtmlPreparedDocument {
             idx++
         }
         return false
+    }
+
+    private fun sanitizeOpeningTagAttributes(
+        doc: String,
+        stripInlineEvents: Boolean,
+        stripJsUris: Boolean
+    ): String {
+        if (!stripInlineEvents && !stripJsUris) return doc
+        val len = doc.length
+        val out = StringBuilder(len)
+        var i = 0
+        while (i < len) {
+            val lt = doc.indexOf('<', i)
+            if (lt < 0) {
+                out.append(doc, i, len)
+                break
+            }
+            if (lt > i) {
+                out.append(doc, i, lt)
+            }
+            if (lt + 1 >= len) {
+                out.append('<')
+                break
+            }
+            val next = doc[lt + 1]
+            if (next == '!') {
+                if (doc.startsWith("<!--", lt)) {
+                    val endComment = doc.indexOf("-->", lt + 4)
+                    val endIdx = if (endComment >= 0) endComment + 3 else len
+                    out.append(doc, lt, endIdx)
+                    i = endIdx
+                } else {
+                    val gt = doc.indexOf('>', lt + 2)
+                    val endIdx = if (gt >= 0) gt + 1 else len
+                    out.append(doc, lt, endIdx)
+                    i = endIdx
+                }
+                continue
+            }
+            if (next == '?') {
+                val endPi = doc.indexOf("?>", lt + 2)
+                val endIdx = if (endPi >= 0) endPi + 2 else (doc.indexOf('>', lt + 2).let { if (it >= 0) it + 1 else len })
+                out.append(doc, lt, endIdx)
+                i = endIdx
+                continue
+            }
+            if (next == '/' || !next.isLetter()) {
+                val gt = if (next == '/') doc.indexOf('>', lt + 2) else -1
+                if (gt >= 0) {
+                    out.append(doc, lt, gt + 1)
+                    i = gt + 1
+                } else {
+                    out.append('<')
+                    i = lt + 1
+                }
+                continue
+            }
+
+            var j = lt + 1
+            var quote = '\u0000'
+            while (j < len) {
+                val ch = doc[j]
+                if (quote != '\u0000') {
+                    if (ch == quote) quote = '\u0000'
+                } else {
+                    if (ch == '"' || ch == '\'') quote = ch
+                    else if (ch == '>') break
+                }
+                j++
+            }
+            if (j >= len) {
+                out.append(doc, lt, len)
+                break
+            }
+            var tag = doc.substring(lt, j + 1)
+            if (stripInlineEvents && hasInlineEventCandidate(tag)) {
+                tag = tag.replace(INLINE_EVENT_REGEX, "")
+            }
+            if (stripJsUris && (tag.contains("javascript:", ignoreCase = true) || tag.contains("vbscript:", ignoreCase = true))) {
+                tag = tag.replace(JS_URI_REGEX, "$1=$2#$2")
+            }
+            out.append(tag)
+            i = j + 1
+        }
+        return out.toString()
     }
 
     private val HTML_VOID_TAGS = setOf(
@@ -178,7 +265,8 @@ object XhtmlPreparedDocument {
         sessionId: String,
         nonce: String,
         chapterBaseUrl: String,
-        bundledFontsCss: String
+        bundledFontsCss: String,
+        language: String? = null
     ): String {
         var doc = rawXhtml.removePrefix("\uFEFF")
         doc = expandSelfClosingNonVoidHtmlTags(doc)
@@ -199,19 +287,26 @@ object XhtmlPreparedDocument {
         if (doc.contains("viewport", ignoreCase = true)) {
             doc = doc.replace(META_VIEWPORT_REGEX, "")
         }
-        if (hasInlineEventCandidate(doc)) {
-            doc = doc.replace(INLINE_EVENT_REGEX, "")
-        }
-        if (doc.contains("javascript:", ignoreCase = true) || doc.contains("vbscript:", ignoreCase = true)) {
-            doc = doc.replace(JS_URI_REGEX, "$1=$2#$2")
+        val stripEvents = hasInlineEventCandidate(doc)
+        val stripJsUris = doc.contains("javascript:", ignoreCase = true) || doc.contains("vbscript:", ignoreCase = true)
+        if (stripEvents || stripJsUris) {
+            doc = sanitizeOpeningTagAttributes(doc, stripEvents, stripJsUris)
         }
 
+        val safeLang = language?.trim()?.takeIf { LANG_TAG_REGEX.matches(it) }
         // Expose sessionId only via documentElement attribute (readable by our nonce-verified runtime)
         val htmlMatch = HTML_TAG_REGEX.find(doc)
         doc = if (htmlMatch != null) {
-            doc.replaceRange(htmlMatch.range, "<html${htmlMatch.groupValues[1]} data-bf-session=\"$sessionId\">")
+            val attrs = htmlMatch.groupValues[1]
+            val langAttr = if (safeLang != null && !HTML_LANG_ATTR_REGEX.containsMatchIn(attrs)) {
+                " lang=\"$safeLang\""
+            } else {
+                ""
+            }
+            doc.replaceRange(htmlMatch.range, "<html$attrs$langAttr data-bf-session=\"$sessionId\">")
         } else {
-            "<html data-bf-session=\"$sessionId\"><head></head><body>$doc</body></html>"
+            val langAttr = if (safeLang != null) " lang=\"$safeLang\"" else ""
+            "<html$langAttr data-bf-session=\"$sessionId\"><head></head><body>$doc</body></html>"
         }
 
         val cspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"${buildCspHeader(nonce)}\" />"

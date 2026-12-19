@@ -2,6 +2,51 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.12]
+
+### Added & Improved
+- **True Page-Scale Font Scaling (`V-1`)** (`BundledFontCatalog.kt`):
+  - Scaled `marginHorizontalPx`, `marginVerticalPx`, `marginLeftPx`, `marginRightPx`, `marginTopPx`, and `marginBottomPx` by `settings.fontScale` (clamped `0..120px`) when `fontScale != 1.0f`.
+- **EPUB 3.4 Spine Conformance Metadata (`P-5`, `P-6`)** (`BookModels.kt`, `EpubStreamingParser.kt`):
+  - Added `linear: Boolean = true` to `SpineItem` parsed from `<itemref linear="no">`.
+  - Added `pageProgressionDirection: String = "ltr"` to `BookManifest` parsed from `<spine page-progression-direction="rtl|ltr">`.
+  - Intentionally additive only — chapter indices and saved anchors remain unchanged.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.12` (`versionCode 20012`) across Android build configuration, About UI, web showcase, and release metadata.
+
+## [2.0.11]
+
+### Optimized & Fixed
+- **Skip Redundant EPUB Re-Hashing on Open (`P-1`)** (`AppStateModels.kt`, `EpubStreamingParser.kt`, `PrototypeActivity.kt`):
+  - Persisted `fileSha256` on `LocalBookRecord` (optional default `""`, backward-compatible JSON) and added `knownSha256: String? = null` to `EpubStreamingParser.openSession(...)` to skip full-file SHA-256 reads on subsequent opens.
+- **Restore Reading Anchor on Renderer Crash (`W-1`)** (`PrototypeActivity.kt`):
+  - Set `pendingTargetPage = null` and `uiRefs.pendingAnchorRestoreOnLayout = lastAnchor != null` inside `onRendererCrashed` so recovery restores the reader's last position instead of jumping to the chapter start.
+- **OPF Language Injection & Tag-Scoped HTML Sanitization (`Z-1`, `W-2`)** (`XhtmlPreparedDocument.kt`, `ReaderWebViewOwner.kt`):
+  - Passed `archive.manifest.language` into `XhtmlPreparedDocument.sanitizeAndPrepare(...)` and injected a validated `lang="..."` attribute onto `<html>` when absent so Chromium hyphenation selects the right dictionary.
+  - Scoped inline-event (`on*=`) and `javascript:`/`vbscript:` stripping strictly to HTML opening tags so literal code examples inside `<code>`/`<pre>` text content are preserved while real malicious attributes remain blocked.
+- **Dedicated `RGB_565` Preset Texture Cache & Off-Main-Thread Blur (`M-2`, `B-3`)** (`UiTheme.kt`):
+  - Replaced shared `ARGB_8888` cover-cache storage for procedural textures with a dedicated 2-entry `RGB_565` `LruCache`, and baked a 2-pass separable box blur off the main thread (`Dispatchers.Default`) instead of applying runtime `Modifier.blur` on preset textures.
+
+## [2.0.10]
+
+### Security, Safety & Hygiene
+- **Offline Backup & FileProvider Hardening (`Y-1`, `Y-5`, `Y-6`)** (`AndroidManifest.xml`, `file_paths.xml`, `PrototypeActivity.kt`):
+  - Set `android:allowBackup="false"` so private books and edits are not auto-uploaded to cloud backup.
+  - Narrowed `file_paths.xml` strictly to `cacheDir/shared_assets/` and `cacheDir/shared_chapters/`.
+  - Added `clipData = ClipData.newRawUri(null, uri)` to `shareBytesViaFileProvider`.
+  - Kept all three external-EPUB `ACTION_VIEW` intent filters intact (Filter 3 matches `type == null` extension-only `.epub` URIs in AOSP).
+- **Atomic Exports & Recoverable JSON Storage (`D-3`, `D-4`, `D-6`, `D-7`, `M-6`)** (`PrototypeActivity.kt`, `EpubTermExportEngine.kt`, `LibraryRepository.kt`):
+  - Streamed modified EPUB exports to a temp file in `cacheDir` before copying to the SAF destination, deleting the temp file in `finally`.
+  - Unconditionally wrote stored `mimetype` (`application/epub+zip`) first when exporting EPUBs whose source archive lacked one, and added `pre`/`code` to `SKIP_TAGS`.
+  - Added `.bak` backup copies in `writeAtomic`, fallback reads + `.corrupt-<timestamp>` quarantine in `readJsonWithBackup`, and scoped `lastWrittenContent` dedupe retention strictly to `prefsFile` and `glossaryFile`.
+- **Media MIME Types & Hoisted Regexes (`W-3`, `A-3`)** (`VirtualOriginConfig.kt`, `LibraryRepository.kt`, `PrototypeActivity.kt`):
+  - Added `.jp2`, `.tif`/`.tiff`, `.mp3`, `.m4a`, `.oga`/`.ogg`, and `.mp4` MIME mappings.
+  - Hoisted remaining inline regex allocations into companion constants.
+- **Repository, CI & Showcase Hygiene (`R-1`, `R-2`, `J-4`, `C-2`, `C-4`, `S-7`, `S-8`)** (`README.md`, `.github/workflows/*.yml`, `vite.config.ts`, `src/main.tsx`, `index.html`):
+  - Removed unused duplicate `docs/screenshots/` and `android/licenses/fonts/` (keeping `latin-ext` fonts and `old-bookflow/` intact).
+  - Removed `--no-daemon` from CI Gradle commands, added runtime bundle freshness verification (`git diff --exit-code`), and added a `4096 KB` `dist` size budget check to Pages deploy.
+  - Fixed Vite `@` alias to `src/`, wrapped `<App />` in `RootErrorBoundary`, and added `og:url` + canonical `<link>`.
+
 ## [2.0.9]
 
 ### Fixed

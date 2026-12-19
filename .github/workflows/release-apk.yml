@@ -166,7 +166,7 @@ jobs:
         run: |
           set -euo pipefail
           set +x
-          gradle -p android testDebugUnitTest assembleRelease --no-daemon --stacktrace --console=plain
+          gradle -p android testDebugUnitTest assembleRelease --stacktrace --console=plain
           RELEASE_DIR="android/app/build/outputs/apk/release"
           if [[ -f "${RELEASE_DIR}/app-release-unsigned.apk" ]]; then
             echo "::error title=Unsigned Release APK Detected::Build emitted app-release-unsigned.apk instead of a signed release APK."

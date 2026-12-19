@@ -1032,7 +1032,8 @@ class PrototypeActivity : ComponentActivity() {
                         EpubStreamingParser.openSession(
                             epubFile = file,
                             bookId = record.id,
-                            sourceUri = record.sourceUri
+                            sourceUri = record.sourceUri,
+                            knownSha256 = record.fileSha256.takeIf { it.isNotBlank() }
                         )
                     }
                     val updatedRecord = record.copy(
@@ -1040,6 +1041,7 @@ class PrototypeActivity : ComponentActivity() {
                         author = loaded.manifest.author,
                         description = loaded.manifest.description,
                         language = loaded.manifest.language,
+                        fileSha256 = loaded.manifest.fileSha256,
                         chapterCount = loaded.manifest.spine.size.coerceAtLeast(1),
                         lastReadAtMs = System.currentTimeMillis()
                     )
@@ -1188,7 +1190,8 @@ class PrototypeActivity : ComponentActivity() {
                 chapterCount = session.manifest.spine.size.coerceAtLeast(1),
                 fileSizeBytes = target.length(),
                 addedAtMs = System.currentTimeMillis(),
-                lastReadAtMs = 0L
+                lastReadAtMs = 0L,
+                fileSha256 = session.manifest.fileSha256
             )
             session.close()
             rec
@@ -1285,13 +1288,15 @@ class PrototypeActivity : ComponentActivity() {
                                 sourceUri = uri.toString(),
                                 chapterCount = probe.manifest.spine.size.coerceAtLeast(1),
                                 fileSizeBytes = finalFile.length(),
-                                addedAtMs = System.currentTimeMillis()
+                                addedAtMs = System.currentTimeMillis(),
+                                fileSha256 = probe.manifest.fileSha256
                             )).copy(
                                 title = probe.manifest.title,
                                 author = probe.manifest.author,
                                 description = probe.manifest.description,
                                 filePath = finalFile.absolutePath,
-                                coverPath = coverPath ?: prev?.coverPath
+                                coverPath = coverPath ?: prev?.coverPath,
+                                fileSha256 = probe.manifest.fileSha256
                             )
                             probe.close()
                             record
@@ -1343,7 +1348,7 @@ class PrototypeActivity : ComponentActivity() {
                     }
                     val mime = inferFontMimeType(fileName, bytes)
                     val cleanLabel = fileName.substringBeforeLast('.')
-                        .replace(Regex("[_-]+"), " ")
+                        .replace(SEPARATOR_REGEX, " ")
                         .trim()
                         .ifBlank { "Custom Font" }
                         .take(36)
@@ -1538,7 +1543,11 @@ class PrototypeActivity : ComponentActivity() {
                             activeArchive!!.manifest.spine.associate { it.index to it.href }
                         } else if (bookParaEdits.isNotEmpty()) {
                             runCatching {
-                                EpubStreamingParser.openSession(File(targetBook.filePath), targetBook.id).use { sess ->
+                                EpubStreamingParser.openSession(
+                                    epubFile = File(targetBook.filePath),
+                                    bookId = targetBook.id,
+                                    knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
+                                ).use { sess ->
                                     sess.manifest.spine.associate { it.index to it.href }
                                 }
                             }.getOrDefault(emptyMap())
@@ -1548,14 +1557,23 @@ class PrototypeActivity : ComponentActivity() {
                         val paraSpecs = bookParaEdits.map { edit ->
                             edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
                         }
-                        contentResolver.openOutputStream(uri)?.use { out ->
-                            EpubTermExportEngine.exportModifiedEpub(
-                                sourceEpub = File(targetBook.filePath),
-                                outputStream = out,
-                                rules = activeSpecs,
-                                paragraphEdits = paraSpecs
-                            )
-                        } ?: error("Unable to open destination EPUB stream")
+                        val tempExport = File(cacheDir, "export-${System.currentTimeMillis()}.epub.tmp")
+                        try {
+                            val exportResult = FileOutputStream(tempExport).use { out ->
+                                EpubTermExportEngine.exportModifiedEpub(
+                                    sourceEpub = File(targetBook.filePath),
+                                    outputStream = out,
+                                    rules = activeSpecs,
+                                    paragraphEdits = paraSpecs
+                                )
+                            }
+                            contentResolver.openOutputStream(uri)?.use { dest ->
+                                tempExport.inputStream().use { src -> src.copyTo(dest) }
+                            } ?: error("Unable to open destination EPUB stream")
+                            exportResult
+                        } finally {
+                            tempExport.delete()
+                        }
                     }
                     statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
                 }.onFailure { err ->
@@ -1568,7 +1586,7 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch {
                 runCatching {
                     val uri = withContext(dispatchers.io) {
-                        val safe = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "asset.bin" }
+                        val safe = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "asset.bin" }
                         val dir = File(cacheDir, "shared_assets").apply { mkdirs() }
                         val target = File(dir, safe)
                         FileOutputStream(target).use { it.write(bytes) }
@@ -1577,6 +1595,7 @@ class PrototypeActivity : ComponentActivity() {
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = mimeType
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri(null, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(intent, chooserTitle))
@@ -1626,7 +1645,7 @@ class PrototypeActivity : ComponentActivity() {
                             )
                         }
                         val slug = bookOpen.title
-                            .replace(Regex("[^a-zA-Z0-9._-]+"), "_")
+                            .replace(SLUG_REGEX, "_")
                             .trim('_')
                             .take(40)
                             .ifBlank { "chapter" }
@@ -2322,6 +2341,8 @@ class PrototypeActivity : ComponentActivity() {
                                             runCatching {
                                                 val recreated = owner.createWebView(container.context)
                                                 container.attachWebView(recreated)
+                                                pendingTargetPage = null
+                                                uiRefs.pendingAnchorRestoreOnLayout = lastAnchor != null
                                                 owner.loadChapter(currentChapterIdx)
                                             }.onFailure { err ->
                                                 fatalErrorText = err.stackTraceToString().take(1800)
@@ -2711,12 +2732,12 @@ class PrototypeActivity : ComponentActivity() {
                             if (rawOrig.isNotBlank()) {
                                 val elemPath = paraInfo?.elementPath?.takeIf { it.isNotBlank() }
                                     ?: (lastAnchor?.elementPath ?: "root")
-                                val normOrig = rawOrig.replace(Regex("[\\s\\u00A0]+"), " ").trim()
+                                val normOrig = rawOrig.replace(WS_NBSP_REGEX, " ").trim()
                                 val existingPara = paragraphEdits.firstOrNull { rec ->
                                     rec.bookId == bookOpen.id &&
                                         rec.chapterIndex == currentChapterIdx &&
                                         ((elemPath != "root" && rec.elementPath == elemPath) ||
-                                            rec.originalText.replace(Regex("[\\s\\u00A0]+"), " ").trim() == normOrig)
+                                            rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig)
                                 }
                                 val chHref = activeArchive?.manifest?.spine?.getOrNull(currentChapterIdx)?.href.orEmpty()
                                 paragraphDraftState = ParagraphDraftState(
@@ -3021,7 +3042,7 @@ class PrototypeActivity : ComponentActivity() {
                             },
                             onExportModifiedEpub = {
                                 pendingModifiedEpubBook = bookOpen
-                                val slug = bookOpen.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "book" }
+                                val slug = bookOpen.title.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "book" }
                                 exportModifiedEpubLauncher.launch("${slug}_edited.epub")
                             },
                             onDismiss = { showGlossaryDrawer = false }
@@ -3051,7 +3072,7 @@ class PrototypeActivity : ComponentActivity() {
                                 shareBytesViaFileProvider(fileName, mime, bytes, "Share $fileName")
                             },
                             onExportAllImages = {
-                                val slug = bookOpen.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "book" }
+                                val slug = bookOpen.title.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "book" }
                                 exportAllImagesZipLauncher.launch("${slug}-images.zip")
                             },
                             onDismiss = { imageGalleryIndex = null }
@@ -3457,7 +3478,7 @@ class PrototypeActivity : ComponentActivity() {
                         },
                         onExportModifiedEpub = {
                             val slug = fresh.title.lowercase()
-                                .replace(Regex("[^a-z0-9]+"), "_")
+                                .replace(LOWER_SLUG_REGEX, "_")
                                 .trim('_')
                                 .ifBlank { "bookflow_export" }
                             pendingModifiedEpubBook = fresh
@@ -3524,5 +3545,10 @@ class PrototypeActivity : ComponentActivity() {
     companion object {
         private val TAG_STRIPPER_REGEX = Regex("<[^>]+>")
         private val WS_COLLAPSE_REGEX = Regex("\\s+")
+        private val WS_NBSP_REGEX = Regex("[\\s\\u00A0]+")
+        private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9._-]")
+        private val SLUG_REGEX = Regex("[^a-zA-Z0-9._-]+")
+        private val SEPARATOR_REGEX = Regex("[_-]+")
+        private val LOWER_SLUG_REGEX = Regex("[^a-z0-9]+")
     }
 }
