@@ -1,0 +1,170 @@
+package app.bookflow.reader
+
+import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.BookmarkRecord
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.LibraryRepository
+import app.bookflow.reader.data.LocalBookRecord
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class LibrarySafetyChainTest {
+
+    @Test
+    fun writeAtomicKeepsPreviousGenerationInBakFile() {
+        val tempDir = Files.createTempDirectory("bf-safety-bak").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            repo.savePrefs(AppReaderPrefs(fontSizePx = 18))
+            repo.savePrefs(AppReaderPrefs(fontSizePx = 22))
+
+            val primary = File(tempDir, "reader_prefs_v2.json")
+            val bak = File(tempDir, "reader_prefs_v2.json.bak")
+            assertTrue("Expected primary prefs file", primary.isFile)
+            assertTrue("Expected backup prefs file", bak.isFile)
+            assertEquals(22, repo.loadPrefs().fontSizePx)
+
+            val bakPrefs = AppReaderPrefs.fromJson(org.json.JSONObject(bak.readText()))
+            assertEquals(18, bakPrefs.fontSizePx)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptPrimaryPrefsIsQuarantinedAndRecoversFromBak() {
+        val tempDir = Files.createTempDirectory("bf-safety-prefs-corrupt").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            repo.savePrefs(AppReaderPrefs(fontSizePx = 17))
+            repo.savePrefs(AppReaderPrefs(fontSizePx = 24))
+
+            val primary = File(tempDir, "reader_prefs_v2.json")
+            val badPayload = "{not-valid-json"
+            primary.writeText(badPayload)
+
+            val recovered = repo.loadPrefs()
+            assertEquals(17, recovered.fontSizePx)
+            assertFalse("Corrupt primary should be renamed away", primary.exists())
+
+            val quarantined = tempDir.listFiles { _, name ->
+                name.startsWith("reader_prefs_v2.json.corrupt-")
+            }.orEmpty()
+            assertEquals("Expected one quarantined corrupt file", 1, quarantined.size)
+            assertEquals(badPayload, quarantined.first().readText())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptPrimaryLibraryRecoversBooksFromBakAndQuarantinesFile() {
+        val tempDir = Files.createTempDirectory("bf-safety-lib-corrupt").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            val epubFile = File(repo.booksDir, "sample.epub").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val bookV1 = LocalBookRecord(
+                id = "b1",
+                title = "Book V1",
+                author = "Author",
+                filePath = epubFile.absolutePath,
+                lastReadAtMs = 100L
+            )
+            val bookV2 = bookV1.copy(title = "Book V2", lastReadAtMs = 200L)
+
+            repo.saveBooks(listOf(bookV1))
+            repo.saveBooks(listOf(bookV2))
+
+            File(tempDir, "library_v2.json").writeText("[[broken")
+
+            val recovered = repo.loadBooks()
+            assertEquals(1, recovered.size)
+            assertEquals("Book V1", recovered.first().title)
+
+            val quarantined = tempDir.listFiles { _, name ->
+                name.startsWith("library_v2.json.corrupt-")
+            }.orEmpty()
+            assertEquals(1, quarantined.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptBookmarksWithoutBakQuarantinesAndReturnsEmpty() {
+        val tempDir = Files.createTempDirectory("bf-safety-bm-nobak").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            repo.saveBookmarks(
+                listOf(
+                    BookmarkRecord(
+                        id = "bm1",
+                        bookId = "b1",
+                        chapterIndex = 0,
+                        chapterTitle = "Ch 1",
+                        pageIndex = 2,
+                        snippet = "Once upon a time",
+                        createdAtMs = 10L
+                    )
+                )
+            )
+            val bak = File(tempDir, "bookmarks_v2.json.bak")
+            if (bak.exists()) bak.delete()
+            File(tempDir, "bookmarks_v2.json").writeText("{truncated")
+
+            val loaded = repo.loadBookmarks()
+            assertTrue(loaded.isEmpty())
+
+            val quarantined = tempDir.listFiles { _, name ->
+                name.startsWith("bookmarks_v2.json.corrupt-")
+            }.orEmpty()
+            assertEquals(1, quarantined.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun missingPrimaryGlossaryRecoversFromBakFile() {
+        val tempDir = Files.createTempDirectory("bf-safety-missing-primary").toFile()
+        try {
+            val repo = LibraryRepository(tempDir)
+            val v1Rule = GlossaryRuleRecord(
+                id = "g1",
+                bookId = "b1",
+                originalTerm = "teh",
+                replacementTerm = "the",
+                createdAtMs = 1L
+            )
+            val v2Rule = v1Rule.copy(id = "g2", originalTerm = "recieve", replacementTerm = "receive", createdAtMs = 2L)
+            repo.saveGlossary(listOf(v1Rule))
+            repo.saveGlossary(listOf(v2Rule))
+
+            val primary = File(tempDir, "glossary_v2.json")
+            assertTrue(primary.delete())
+
+            val recovered = repo.loadGlossary()
+            assertEquals(1, recovered.size)
+            assertEquals("teh", recovered.first().originalTerm)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun scaleMarginsWithFontDefaultsTrueAndMigratesFalseWhenMissing() {
+        assertTrue(AppReaderPrefs().scaleMarginsWithFont)
+
+        val migrated = AppReaderPrefs.fromJson(org.json.JSONObject().put("fontScale", 0.8))
+        assertEquals(0.8f, migrated.fontScale, 0.001f)
+        assertFalse(migrated.scaleMarginsWithFont)
+
+        val explicitTrue = AppReaderPrefs.fromJson(AppReaderPrefs(fontScale = 0.8f, scaleMarginsWithFont = true).toJson())
+        assertTrue(explicitTrue.scaleMarginsWithFont)
+    }
+}
+

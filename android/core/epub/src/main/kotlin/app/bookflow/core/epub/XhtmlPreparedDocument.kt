@@ -25,15 +25,20 @@ object XhtmlPreparedDocument {
             "base-uri 'self'; " +
             "form-action 'none';"
 
-    private fun hasInlineEventCandidate(doc: String): Boolean {
+    internal fun hasInlineEventCandidate(doc: String): Boolean {
         val len = doc.length
         var idx = 1
-        while (idx < len - 2) {
+        while (idx < len - 3) {
             val c0 = doc[idx]
             if ((c0 == 'o' || c0 == 'O') && (doc[idx + 1] == 'n' || doc[idx + 1] == 'N')) {
                 val prev = doc[idx - 1]
                 if ((prev == '/' || prev.isWhitespace()) && doc[idx + 2].isLetter()) {
-                    return true
+                    var j = idx + 3
+                    while (j < len && doc[j].isLetter()) j++
+                    while (j < len && doc[j].isWhitespace()) j++
+                    if (j < len && doc[j] == '=') {
+                        return true
+                    }
                 }
             }
             idx++

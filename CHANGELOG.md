@@ -2,6 +2,28 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.13]
+
+### Tests, Hardening & Polish (Batch 1)
+- **Safety-Chain Unit Tests (`N-3`)** (`LibrarySafetyChainTest.kt`):
+  - Added tests for `.bak` generation, `.corrupt-<timestamp>` quarantine, corrupt-primary fallback to `.bak` (prefs & library), corrupt-without-backup quarantine, missing-primary recovery from `.bak`, and `scaleMarginsWithFont` migration defaults.
+- **Adversarial Sanitizer Test Table (`N-5`)** (`EpubSecurityAndParserTest.kt`):
+  - Added table-driven coverage for `title="a>b"` with `onclick=`, unclosed tags at EOF, HTML comments containing markup, CDATA sections, literal `<pre>`/`<code>` samples, real `onclick` on `<pre>`, unescaped `<script>` inside `<pre>`, processing instructions, and OPF `lang` injection/validation.
+- **Social Share Preview Image (`S-7`)** (`index.html`):
+  - Added `og:image`, `og:image:width`, `og:image:height`, and `twitter:image` pointing to `pwa-512x512.png` (`og:url` and canonical link were already present).
+- **Remove Unused `@` Alias (`S-8`)** (`vite.config.ts`, `tsconfig.json`):
+  - Removed the unused `@` alias from `vite.config.ts` (along with unused `path`/`fileURLToPath`/`ROOT_DIR`) and removed the matching unused `paths` entry from `tsconfig.json`.
+- **Zero-Regex Term Occurrence Counter (`A-3`)** (`PrototypeActivity.kt`):
+  - Replaced the single remaining dynamic inline `Regex` in `DictionaryLookupDialog` lookup counting with an `indexOf(term, fromIdx, ignoreCase = true)` loop.
+- **Eliminate False-Positive Inline-Event Pre-Checks (`N-6`)** (`XhtmlPreparedDocument.kt`):
+  - Required `=` after the attribute name in `hasInlineEventCandidate` (and marked it `internal` for direct unit testing) so ordinary English prose (`one`, `only`, `once`) skips the tag scanner.
+- **Non-Breaking `scaleMarginsWithFont` Flag (`N-2`)** (`AppStateModels.kt`, `BookModels.kt`, `BundledFontCatalog.kt`, `ReaderSettingsSheet.kt`):
+  - Added `scaleMarginsWithFont: Boolean` defaulting `true` for fresh installs and `false` when absent in migrated JSON so existing readers' margins do not shift silently; exposed as a toggle under **Font Scale** in Visual settings.
+- **Stable Lazy List Keys & Hoisted Grid Chunking (`A-4`)** (`BookDrawers.kt`, `ReaderSettingsSheet.kt`, `ReaderScreen.kt`, `ImageGalleryModal.kt`):
+  - Added stable keys to `displayToc`, `displaySpine`, `imagePathPairs`, `sizes`, `searchMatches`, and `visiblePathPairs`, and hoisted `.indices.toList().chunked(2)` into `remember(...)`.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.13` (`versionCode 20013`) across Android build configuration, About UI, web showcase, and release metadata.
+
 ## [2.0.12]
 
 ### Added & Improved

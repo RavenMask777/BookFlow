@@ -781,6 +781,7 @@ data class AppReaderPrefs(
     val customFonts: List<CustomFontRecord> = emptyList(),
     val fontSizePx: Int = 18,
     val fontScale: Float = 1.0f,
+    val scaleMarginsWithFont: Boolean = true,
     val fontWeight: Int = 400,
     val fontItalic: Boolean = false,
     val fontUnderline: Boolean = false,
@@ -899,6 +900,7 @@ data class AppReaderPrefs(
             customFonts != previous.customFonts ||
             fontSizePx != previous.fontSizePx ||
             fontScale != previous.fontScale ||
+            scaleMarginsWithFont != previous.scaleMarginsWithFont ||
             fontWeight != previous.fontWeight ||
             fontItalic != previous.fontItalic ||
             fontUnderline != previous.fontUnderline ||
@@ -953,6 +955,7 @@ data class AppReaderPrefs(
             hyphenation = hyphenation,
             brightnessFraction = brightnessFraction,
             fontScale = snapScale5Pct(fontScale),
+            scaleMarginsWithFont = scaleMarginsWithFont,
             fontItalic = fontItalic,
             fontUnderline = fontUnderline,
             textShadow = textShadow,
@@ -1066,6 +1069,7 @@ data class AppReaderPrefs(
         put("customFonts", JSONArray(customFonts.map { it.toJson() }))
         put("fontSizePx", fontSizePx)
         put("fontScale", snapScale5Pct(fontScale).toDouble())
+        put("scaleMarginsWithFont", scaleMarginsWithFont)
         put("fontWeight", fontWeight)
         put("fontItalic", fontItalic)
         put("fontUnderline", fontUnderline)
@@ -1220,6 +1224,7 @@ data class AppReaderPrefs(
                 customFonts = customFonts,
                 fontSizePx = obj.optInt("fontSizePx", 18).coerceIn(10, 36),
                 fontScale = snapScale5Pct(obj.optDouble("fontScale", 1.0).toFloat()),
+                scaleMarginsWithFont = obj.optBoolean("scaleMarginsWithFont", false),
                 fontWeight = ((obj.optInt("fontWeight", 400).coerceIn(300, 800) + 50) / 100) * 100,
                 fontItalic = obj.optBoolean("fontItalic", false),
                 fontUnderline = obj.optBoolean("fontUnderline", false),

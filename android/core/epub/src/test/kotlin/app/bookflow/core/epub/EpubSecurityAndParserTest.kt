@@ -357,4 +357,107 @@ class EpubSecurityAndParserTest {
         assertTrue(out.contains("<hr/>"))
         assertTrue(out.contains("<path d=\"M0 0 L10 10\"/>"))
     }
+
+    @Test
+    fun adversarialSanitizerCasesStaySafeAndPreserveTextContent() {
+        data class Case(
+            val name: String,
+            val input: String,
+            val language: String? = null,
+            val mustContain: List<String> = emptyList(),
+            val mustNotContain: List<String> = emptyList()
+        )
+
+        val cases = listOf(
+            Case(
+                name = "quoted-gt-inside-attribute",
+                input = "<html><body><p title=\"a>b\" onclick=\"evil()\">Safe text</p></body></html>",
+                mustContain = listOf("title=\"a>b\"", "Safe text"),
+                mustNotContain = listOf("onclick=")
+            ),
+            Case(
+                name = "unclosed-tag-at-eof",
+                input = "<html><body><div class=\"note\" onclick=\"x\"",
+                mustContain = listOf("<div class=\"note\"")
+            ),
+            Case(
+                name = "comment-containing-markup",
+                input = "<html><body><!-- <script>alert(1)</script> onclick=\"x\" --><p>After comment</p></body></html>",
+                mustContain = listOf("After comment")
+            ),
+            Case(
+                name = "cdata-section-preserved",
+                input = "<html><body><![CDATA[ 1 < 2 && onclick=\"x\" ]]><p>After CDATA</p></body></html>",
+                mustContain = listOf("<![CDATA[", "After CDATA")
+            ),
+            Case(
+                name = "pre-code-literal-examples-preserved",
+                input = "<html><body><pre><code>element.onclick = fn; href=\"javascript:void(0)\"</code></pre></body></html>",
+                mustContain = listOf("element.onclick = fn; href=\"javascript:void(0)\"")
+            ),
+            Case(
+                name = "pre-tag-real-onclick-stripped-escaped-script-kept",
+                input = "<html><body><pre onclick=\"evil()\"><code>&lt;script src=\"x\"&gt;</code></pre></body></html>",
+                mustContain = listOf("&lt;script src=\"x\"&gt;"),
+                mustNotContain = listOf("onclick=")
+            ),
+            Case(
+                name = "unescaped-script-inside-pre-still-stripped",
+                input = "<html><body><pre><script>evil()</script>ok</pre></body></html>",
+                mustContain = listOf("<pre>ok</pre>"),
+                mustNotContain = listOf("evil()")
+            ),
+            Case(
+                name = "processing-instruction-preserved",
+                input = "<?xml version=\"1.0\" encoding=\"utf-8\"?><html><body><p>Hello</p></body></html>",
+                mustContain = listOf("<?xml version=\"1.0\" encoding=\"utf-8\"?>", "Hello")
+            ),
+            Case(
+                name = "injects-valid-opf-lang-when-missing",
+                input = "<html><body><p>Bonjour</p></body></html>",
+                language = "fr-FR",
+                mustContain = listOf("lang=\"fr-FR\"")
+            ),
+            Case(
+                name = "does-not-duplicate-existing-lang",
+                input = "<html lang=\"de\"><body><p>Hallo</p></body></html>",
+                language = "fr-FR",
+                mustContain = listOf("lang=\"de\""),
+                mustNotContain = listOf("lang=\"fr-FR\"")
+            ),
+            Case(
+                name = "rejects-malicious-opf-lang",
+                input = "<html><body><p>Hello</p></body></html>",
+                language = "en\" onclick=\"evil()",
+                mustNotContain = listOf("onclick=")
+            )
+        )
+
+        for (case in cases) {
+            val out = XhtmlPreparedDocument.sanitizeAndPrepare(
+                rawXhtml = case.input,
+                sessionId = "s-adv",
+                nonce = "n-adv",
+                chapterBaseUrl = "https://reader.bookflow.invalid/book/s-adv/",
+                bundledFontsCss = "",
+                language = case.language
+            )
+            for (needle in case.mustContain) {
+                assertTrue("${case.name}: missing '$needle'", out.contains(needle))
+            }
+            for (forbidden in case.mustNotContain) {
+                assertFalse("${case.name}: unexpectedly contained '$forbidden'", out.contains(forbidden, ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun inlineEventPrecheckSkipsOrdinaryEnglishProse() {
+        assertFalse(XhtmlPreparedDocument.hasInlineEventCandidate("<p>The one and only time, once on the hill.</p>"))
+        assertFalse(XhtmlPreparedDocument.hasInlineEventCandidate("<p>Ongoing online honor.</p>"))
+        assertTrue(XhtmlPreparedDocument.hasInlineEventCandidate("<img onload=\"hack()\" src=\"a.png\"/>"))
+        assertTrue(XhtmlPreparedDocument.hasInlineEventCandidate("<svg/onload = hack()>"))
+        assertTrue(XhtmlPreparedDocument.hasInlineEventCandidate("<p onclick=bad()>x</p>"))
+    }
 }
+

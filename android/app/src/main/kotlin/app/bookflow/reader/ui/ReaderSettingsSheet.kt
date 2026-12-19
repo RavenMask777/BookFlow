@@ -699,6 +699,13 @@ private fun VisualSettingsTab(
                 onSliderChange = { onUpdatePrefs(prefs.copy(fontScale = snapScale5Pct(it), followEpubCss = false), true, 60L) },
                 palette = palette
             )
+            SwitchSettingRow(
+                title = "Scale Margins with Font Scale",
+                subtitle = "Keep margins proportional when adjusting Font Scale",
+                checked = prefs.scaleMarginsWithFont,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(scaleMarginsWithFont = it), true, 0L) },
+                palette = palette
+            )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Bold Text",
@@ -926,7 +933,7 @@ private fun FontSizeWheelPickerRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(sizes) { sz ->
+                items(sizes, key = { it }) { sz ->
                     val selected = sz == fontSizePx
                     Surface(
                         onClick = { onSelectFontSize(sz) },

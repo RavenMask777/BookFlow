@@ -3222,7 +3222,17 @@ class PrototypeActivity : ComponentActivity() {
                             if (bytes == null) 0
                             else {
                                 val plain = String(bytes, Charsets.UTF_8).replace(TAG_STRIPPER_REGEX, " ")
-                                Regex(Regex.escape(term), RegexOption.IGNORE_CASE).findAll(plain).count()
+                                var count = 0
+                                var fromIdx = 0
+                                if (term.isNotEmpty()) {
+                                    while (true) {
+                                        val hit = plain.indexOf(term, fromIdx, ignoreCase = true)
+                                        if (hit < 0) break
+                                        count += 1
+                                        fromIdx = hit + term.length
+                                    }
+                                }
+                                count
                             }
                         }
                         DictionaryLookupDialog(

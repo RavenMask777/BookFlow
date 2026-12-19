@@ -85,6 +85,9 @@ fun ImageGalleryModal(
     val visiblePaths = remember(imagePaths, clampedPage) {
         imagePaths.drop(visibleStart).take(pageSize)
     }
+    val visiblePathPairs = remember(visiblePaths) {
+        visiblePaths.indices.toList().chunked(2)
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -144,7 +147,10 @@ fun ImageGalleryModal(
                             contentPadding = PaddingValues(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(visiblePaths.indices.toList().chunked(2)) { pairOffsets ->
+                            items(
+                                items = visiblePathPairs,
+                                key = { pair -> "${visibleStart + pair.first()}:${visiblePaths[pair.first()]}" }
+                            ) { pairOffsets ->
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     pairOffsets.forEach { offset ->
                                         val globalIdx = visibleStart + offset

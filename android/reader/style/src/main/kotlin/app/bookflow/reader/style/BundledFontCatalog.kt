@@ -418,7 +418,7 @@ object ReaderStyleEngine {
         payload.put("lineHeight", settings.lineHeight.toDouble())
         payload.put("paragraphSpacingEm", settings.paragraphSpacingEm.toDouble())
         payload.put("letterSpacingEm", settings.letterSpacingEm.toDouble())
-        val marginScale = settings.fontScale.coerceIn(0.7f, 2.0f)
+        val marginScale = if (settings.scaleMarginsWithFont) settings.fontScale.coerceIn(0.7f, 2.0f) else 1.0f
         fun scaleMargin(rawPx: Int): Int =
             if (marginScale == 1.0f) rawPx else (rawPx * marginScale).roundToInt().coerceIn(0, 120)
         payload.put("marginHorizontalPx", scaleMargin(settings.marginHorizontalPx))

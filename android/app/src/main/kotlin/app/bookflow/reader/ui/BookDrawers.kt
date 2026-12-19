@@ -263,7 +263,10 @@ fun TocAndBookmarksDrawer(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             if (displayToc.isNotEmpty()) {
-                                itemsIndexed(displayToc) { idx, entry ->
+                                itemsIndexed(
+                                    items = displayToc,
+                                    key = { idx, entry -> "${entry.href}#$idx" }
+                                ) { idx, entry ->
                                     val isCurrent = idx == activeTocIndex
                                     Surface(
                                         onClick = {
@@ -289,7 +292,7 @@ fun TocAndBookmarksDrawer(
                                     }
                                 }
                             } else {
-                                items(displaySpine) { item ->
+                                items(displaySpine, key = { it.index }) { item ->
                                     val isCurrent = item.index == currentChapterIndex
                                     Surface(
                                         onClick = {
@@ -536,12 +539,18 @@ fun TocAndBookmarksDrawer(
                                         )
                                     }
                                 }
+                                val imagePathPairs = remember(imagePaths) {
+                                    imagePaths.indices.toList().chunked(2)
+                                }
                                 LazyColumn(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                     contentPadding = PaddingValues(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    items(imagePaths.indices.toList().chunked(2)) { pairIndices ->
+                                    items(
+                                        items = imagePathPairs,
+                                        key = { pair -> "${pair.first()}:${imagePaths[pair.first()]}" }
+                                    ) { pairIndices ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)

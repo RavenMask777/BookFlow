@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -782,7 +783,10 @@ fun ReaderScreen(
                                     modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    items(searchMatches) { hit ->
+                                    itemsIndexed(
+                                        items = searchMatches,
+                                        key = { idx, hit -> "${hit.chapterIndex}:${hit.fragmentId.orEmpty()}:$idx" }
+                                    ) { _, hit ->
                                         Surface(
                                             onClick = {
                                                 onJumpToChapter(hit.chapterIndex, hit.fragmentId)

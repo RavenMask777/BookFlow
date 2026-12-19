@@ -135,6 +135,7 @@ data class ReaderSettings(
     val hyphenation: Boolean = false,
     val brightnessFraction: Float = -1f, // -1f uses system brightness
     val fontScale: Float = 1.0f,
+    val scaleMarginsWithFont: Boolean = true,
     val fontItalic: Boolean = false,
     val fontUnderline: Boolean = false,
     val textShadow: Boolean = false,
