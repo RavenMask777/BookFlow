@@ -741,6 +741,32 @@ class EpubSecurityAndParserTest {
             // Cached result must match
             assertEquals(inv, session.buildFontRoleInventory())
         }
+
+        // D-4: titlepage must not mislabel roles as Headings, and ornament selectors label as Ornament.
+        assertEquals(
+            "Ornament",
+            EpubFontRoleParser.inferRoleLabel(
+                "LOTM Ornament",
+                listOf("h1.chapter-heading .ornament", "p.chapter-end"),
+                isBodyRole = false
+            )
+        )
+        assertEquals(
+            ".calibre1",
+            EpubFontRoleParser.inferRoleLabel(
+                "LOTM Literata",
+                listOf("html.calibre", "body.calibre1", "body.titlepage"),
+                isBodyRole = false
+            )
+        )
+        assertEquals(
+            "Headings",
+            EpubFontRoleParser.inferRoleLabel(
+                "FoglihtenNo07",
+                listOf("h1", "h2", "h1.chapter-heading"),
+                isBodyRole = false
+            )
+        )
     }
 }
 

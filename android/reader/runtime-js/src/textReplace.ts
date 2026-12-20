@@ -335,11 +335,30 @@ function scopeRoleSelector(raw: string): string | null {
     return 'html body #bf-reader-content';
   }
   if (clean.includes('#bf-reader-content')) return clean;
-  if (lower.startsWith('body ')) {
-    return `html body #bf-reader-content ${clean.slice(5).trim()}`;
+
+  // Handle qualified root selectors such as `html.calibre`, `body.calibre1`,
+  // and `body.titlepage p.byline` so #bf-reader-content sits inside <body> rather
+  // than creating impossible `... #bf-reader-content body.titlepage` selectors.
+  const htmlBodyMatch = clean.match(/^(html(?:[.#:\[][^\s>+~]*)?)\s+(body(?:[.#:\[][^\s>+~]*)?)(?:\s+(.+))?$/i);
+  if (htmlBodyMatch) {
+    const [, htmlPart, bodyPart, rest] = htmlBodyMatch;
+    return rest
+      ? `${htmlPart} ${bodyPart} #bf-reader-content ${rest.trim()}`
+      : `${htmlPart} ${bodyPart} #bf-reader-content`;
   }
-  if (lower.startsWith('html body ')) {
-    return `html body #bf-reader-content ${clean.slice(10).trim()}`;
+  const bodyMatch = clean.match(/^(body(?:[.#:\[][^\s>+~]*)?)(?:\s+(.+))?$/i);
+  if (bodyMatch) {
+    const [, bodyPart, rest] = bodyMatch;
+    return rest
+      ? `html ${bodyPart} #bf-reader-content ${rest.trim()}`
+      : `html ${bodyPart} #bf-reader-content`;
+  }
+  const htmlMatch = clean.match(/^(html(?:[.#:\[][^\s>+~]*)?)(?:\s+(.+))?$/i);
+  if (htmlMatch) {
+    const [, htmlPart, rest] = htmlMatch;
+    return rest
+      ? `${htmlPart} body #bf-reader-content ${rest.trim()}`
+      : `${htmlPart} body #bf-reader-content`;
   }
   return `html body #bf-reader-content ${clean}`;
 }
@@ -348,6 +367,10 @@ function scopeRoleSelector(raw: string): string | null {
  * Emits one scoped CSS rule per mapped font role using the parsed selectors from the book's
  * stylesheet (G-3), following the same specificity pattern as buildProseFontOverrideCss and
  * touching nothing else.
+ *
+ * Body roles are emitted first with any selector claimed by a specific non-body role
+ * excluded, and specific non-body roles are emitted last so headings, ornaments, and
+ * semantic blocks never lose a source-order tie to the body font.
  */
 export function buildFontRoleOverrideCss(
   rules: ReadonlyArray<FontRoleMappingRule> | null | undefined,
@@ -355,9 +378,12 @@ export function buildFontRoleOverrideCss(
   publisherBodyFontFamilyCss?: string | null
 ): string {
   if (!Array.isArray(rules) || rules.length === 0) return '';
-  const blocks: string[] = [];
   const safeBodyFallback = sanitizeRoleCssValue(publisherBodyFontFamilyCss);
 
+  const orderedRules: Array<{ rule: FontRoleMappingRule; scoped: string[]; targetValue: string }> = [];
+  const claimedBySpecific = new Set<string>();
+
+  // First pass: resolve each rule and collect selectors claimed by non-body roles.
   for (const rule of rules) {
     if (!rule || !Array.isArray(rule.selectors) || rule.selectors.length === 0) continue;
     let targetValue = '';
@@ -380,11 +406,31 @@ export function buildFontRoleOverrideCss(
       if (next && !seen.has(next)) {
         seen.add(next);
         scoped.push(next);
+        if (!rule.isBodyRole) {
+          claimedBySpecific.add(next.toLowerCase());
+        }
       }
     }
     if (scoped.length === 0) continue;
-    blocks.push(`${scoped.join(',\n      ')} {\n        font-family: ${targetValue} !important;\n      }`);
+    orderedRules.push({ rule, scoped, targetValue });
   }
+
+  // Emit body rules first (excluding selectors claimed by specific roles), then specific rules.
+  const bodyBlocks: string[] = [];
+  const specificBlocks: string[] = [];
+  for (const entry of orderedRules) {
+    const selectors = entry.rule.isBodyRole
+      ? entry.scoped.filter((s) => !claimedBySpecific.has(s.toLowerCase()))
+      : entry.scoped;
+    if (selectors.length === 0) continue;
+    const block = `${selectors.join(',\n      ')} {\n        font-family: ${entry.targetValue} !important;\n      }`;
+    if (entry.rule.isBodyRole) {
+      bodyBlocks.push(block);
+    } else {
+      specificBlocks.push(block);
+    }
+  }
+  const blocks = [...bodyBlocks, ...specificBlocks];
   return blocks.length === 0 ? '' : `\n      ${blocks.join('\n      ')}`;
 }
 

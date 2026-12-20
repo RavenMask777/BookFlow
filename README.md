@@ -8,7 +8,7 @@
 
 BookFlow is an offline EPUB reader for Android built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, send any chapter directly to installed AI apps with **Chapter Sharing to AI**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.0.18-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![Version](https://img.shields.io/badge/version-v2.0.19-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
 [![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
@@ -192,16 +192,16 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 
 *Free and open source (Apache 2.0) · Android 8.0+*
 
-- **Latest Release**: **[BookFlow v2.0.18 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.18-universal.apk`)
-- **Package ID**: `app.bookflow.reader` · **Version Code**: `20018`
+- **Latest Release**: **[BookFlow v2.0.19 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.19-universal.apk`)
+- **Package ID**: `app.bookflow.reader` · **Version Code**: `20019`
 
 ### Fresh Install
-1. Download **`BookFlow-v2.0.18-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
+1. Download **`BookFlow-v2.0.19-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
 2. Allow **Install unknown apps** when Android prompts, then open BookFlow and import any `.epub` file.
 
 ### Updating from BookFlow v1.6.0
-- **Install `BookFlow-v2.0.18-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
-- Because `v2.0.18` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and imports your existing library, progress, bookmarks, annotations, and glossary rules automatically. *(Optional: export a `.json` backup inside v1.6.0 first.)*
+- **Install `BookFlow-v2.0.19-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
+- Because `v2.0.19` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and imports your existing library, progress, bookmarks, annotations, and glossary rules automatically. *(Optional: export a `.json` backup inside v1.6.0 first.)*
 
 ---
 
@@ -229,7 +229,7 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ```
 
 ```text
-├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.18)
+├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.19)
 ├── old-bookflow/             # Archived BookFlow v1.0.0–v1.6.0 React + Capacitor code
 ├── src/                      # GitHub Pages showcase & release portal
 ├── docs/                     # Device test guide & architecture docs

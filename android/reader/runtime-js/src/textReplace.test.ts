@@ -616,6 +616,57 @@ test('buildFontRoleOverrideCss emits one scoped rule per role for replace, body,
   assert.ok(bodyFallbackCss.includes("font-family: 'Open Sans', sans-serif !important;"));
 });
 
+test('buildFontRoleOverrideCss emits body rules before specific roles, excludes claimed selectors, and scopes qualified html/body prefixes', () => {
+  // Specific heading and ornament roles appear AFTER the body role even when listed first in stylesheet order.
+  const css = buildFontRoleOverrideCss(
+    [
+      {
+        familyKey: 'foglihtenno07',
+        selectors: ['h1.chapter-heading', '.chapter-number'],
+        mode: 'keep',
+        originalFontFamilyCss: "'FoglihtenNo07', serif",
+      },
+      {
+        familyKey: 'lotm ornament',
+        selectors: ['h1.chapter-heading .ornament', 'p.chapter-end'],
+        mode: 'keep',
+        originalFontFamilyCss: "'LOTM Ornament', serif",
+      },
+      {
+        familyKey: 'lotm cinzel',
+        selectors: ['body.titlepage p.byline', 'html.calibre body.calibre1'],
+        mode: 'replace',
+        fontFamilyCss: "'Lora', serif",
+      },
+      {
+        familyKey: 'body prose',
+        selectors: ['body', 'p.chapter-end', '.calibre'],
+        mode: 'replace',
+        fontFamilyCss: "'Literata', serif",
+        isBodyRole: true,
+      },
+    ],
+    false
+  );
+
+  // Body role emits first and drops p.chapter-end because it is claimed by LOTM Ornament.
+  const bodyIdx = css.indexOf("'Literata'");
+  const headingIdx = css.indexOf("'FoglihtenNo07'");
+  const ornamentIdx = css.indexOf("'LOTM Ornament'");
+  const cinzelIdx = css.indexOf("'Lora'");
+  assert.ok(bodyIdx >= 0 && headingIdx > bodyIdx && ornamentIdx > bodyIdx && cinzelIdx > bodyIdx);
+
+  const bodyBlock = css.slice(0, headingIdx);
+  assert.ok(!bodyBlock.includes('p.chapter-end'));
+  assert.ok(bodyBlock.includes('html body #bf-reader-content .calibre'));
+
+  // Qualified root selectors keep #bf-reader-content inside <body> rather than nesting body inside #bf-reader-content.
+  assert.ok(css.includes('html body.titlepage #bf-reader-content p.byline'));
+  assert.ok(css.includes('html.calibre body.calibre1 #bf-reader-content'));
+  assert.ok(!css.includes('#bf-reader-content body.titlepage'));
+  assert.ok(!css.includes('#bf-reader-content html.calibre'));
+});
+
 
 
 

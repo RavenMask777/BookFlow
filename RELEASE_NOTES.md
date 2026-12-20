@@ -1,14 +1,24 @@
-# BookFlow v2.0.18 — Ordered Gallery, Non-Destructive Font Overrides & Polish (Public Release)
+# BookFlow v2.0.19 — Per-Role Font Mapping & Preview Fixes (Public Release)
 
-**BookFlow v2.0.18** (`versionCode 20018`, package `app.bookflow.reader`) lands the pre-Batch-5 quality fixes from the v2.0.17 review succeeding `v1.6.0` and `v2.0.17` (**`BookFlow-v2.0.18-universal.apk`**).
+**BookFlow v2.0.19** (`versionCode 20019`, package `app.bookflow.reader`) fixes the device-reported defects from the G-3 build review (`D-1`–`D-4`), succeeding `v2.0.18` (**`BookFlow-v2.0.19-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.18-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20018`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.19-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20019`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.18
+## What's New in v2.0.19
 
-### Ordered Gallery, Font Overrides & Polish
+### Per-Role Font Mapping & Preview Fixes
+- **Offline Font Preview Virtual Origin (`D-2`)**: Served preview HTML and font-face CSS stylesheets (`/_app/preview/...`, `/_app/preview-bundled-fonts.css`, `/_app/preview-custom-fonts.css`, `/_app/preview-pub-fonts.css`) directly via `shouldInterceptRequest` with an HTTP `Content-Security-Policy` header and `/favicon.ico` `204` response, replacing `loadDataWithBaseURL` so bundled WOFF2, imported custom fonts, and publisher fonts render cleanly without broken-resource placeholders or `data:` URL size limits. Switched preview CSS `font-display` to `swap` so sample text paints immediately.
+- **Role Precedence, Heading Protection & Labels (`D-4`)**: Kept publisher fonts on `h1`–`h6` when **"Use the book's styles"** is enabled, emitted `fontRoleOverrideCss` after prose and heading rules, partitioned body roles first with selectors claimed by specific roles removed, fixed `scopeRoleSelector` for qualified `html.<class>` / `body.<class>` selectors, and tightened `inferRoleLabel` so `body.titlepage` is not mislabeled as `Headings` and ornament/chapter-end selectors label as `Ornament`.
+- **Consistent Scrollbar Gutter (`D-3`)**: Added `scrollbar-width: none`, `scrollbar-gutter: stable`, and hidden WebKit scrollbars in Vertical Scroll mode so toggling between Vertical Scroll and Horizontal Paged keeps the exact same horizontal content width.
+- **Release Versioning (`D-1`)**: Incremented app version to **`2.0.19`** (`versionCode 20019`).
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.18)
+
+### v2.0.18 — Ordered Gallery, Non-Destructive Font Overrides & Polish
 - **Position-Based Image Gallery (`G-1`)**: Lazily scans spine XHTML on first gallery open (zero cost on book open), caches reading-order positions with TOC chapter labels (falling back to `Section N`), puts unreferenced archive images in a trailing **"Not in the text"** group, and adds **"Go to chapter"** actions across both the drawer grid and lightbox.
 - **Font Selection Preserves Book Styles (`G-2`)**: Selecting a bundled or imported font no longer disables publisher stylesheets; a targeted prose-only rule (`p, li, dd, blockquote`) overrides the reading face while headings, dividers, captions, and images keep the book's design. **"Use the book's styles"** remains an explicit toggle.
 - **Stronger Typography Overrides (`G-5`)**: Auto-hyphenation applies `!important` on prose while excluding `pre`, `code`, `.mono`, `.bx-terminal`, `.pl-mono`, and `.chatlog`. Alignment tags only prose matching `body`'s default alignment (`data-bf-align-body="1"`), so centered titles and right-aligned blocks stay untouched.

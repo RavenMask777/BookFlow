@@ -1326,6 +1326,8 @@ declare global {
         height: auto !important;
         overflow-y: visible !important;
         overflow-x: clip !important;
+        scrollbar-width: none;
+        scrollbar-gutter: stable;
       }
       body {
         margin: 0 !important;
@@ -1335,6 +1337,7 @@ declare global {
         height: auto !important;
         overflow: visible !important;
       }
+      html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
       #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
@@ -1411,7 +1414,6 @@ declare global {
       }
       ${unifiedInitialProseCss}
       ${proseFontOverrideCss}
-      ${fontRoleOverrideCss}
       ${alignOverrideCss}
       ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
@@ -1419,6 +1421,7 @@ declare global {
         text-wrap: balance;
       }
       ${shadowCssBlock}
+      ${fontRoleOverrideCss}
       `
       : `
       html, body {
@@ -1461,12 +1464,11 @@ declare global {
       }
       ${overrideSpacingCss}
       ${proseFontOverrideCss}
-      ${fontRoleOverrideCss}
       ${alignOverrideCss}
       ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        ${fontFamilyRule}
+        ${!usePublisherStyles ? fontFamilyRule : ''}
         ${italicInlineRule}
         text-wrap: balance;
       }
@@ -1480,6 +1482,7 @@ declare global {
         line-height: 1;
       }
       ${shadowCssBlock}
+      ${fontRoleOverrideCss}
       `;
 
     s.textContent = `

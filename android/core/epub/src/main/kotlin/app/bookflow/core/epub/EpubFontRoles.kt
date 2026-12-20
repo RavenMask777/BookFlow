@@ -292,13 +292,30 @@ object EpubFontRoleParser {
     fun inferRoleLabel(familyName: String, selectors: List<String>, isBodyRole: Boolean): String {
         if (isBodyRole) return "Body"
         val joined = (familyName + " " + selectors.joinToString(" ")).lowercase()
+        val joinedWithoutTitlePage = joined.replace("titlepage", "").replace("title-page", "")
+        val rightMostTargets = selectors.map { raw ->
+            raw.substringBefore(':')
+                .split(Regex("""[\s>+~]+"""))
+                .lastOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.lowercase()
+                .orEmpty()
+        }
+        val targetsHeading = rightMostTargets.any { t ->
+            t in setOf("h1", "h2", "h3", "h4", "h5", "h6") ||
+                t.startsWith("h1.") || t.startsWith("h2.") || t.startsWith("h3.") ||
+                t.startsWith("h4.") || t.startsWith("h5.") || t.startsWith("h6.")
+        }
         return when {
+            joined.contains("ornament") || joined.contains("chapter-end") ||
+                joined.contains("divider") || joined.contains("flourish") ||
+                joined.contains("asterism") -> "Ornament"
             joined.contains("mono") || joined.contains("code") || joined.contains("terminal") ||
-                joined.contains("console") || selectors.any { it.equals("pre", true) || it.equals("code", true) } -> "Monospace"
+                joined.contains("console") || rightMostTargets.any { it == "pre" || it == "code" } -> "Monospace"
             joined.contains("scrawl") || joined.contains("hand") || joined.contains("script") ||
                 joined.contains("cursive") || joined.contains("diary") || joined.contains("note") -> "Handwritten"
-            selectors.any { it.lowercase() in setOf("h1", "h2", "h3", "h4", "h5", "h6") } ||
-                joined.contains("heading") || joined.contains("title") || joined.contains("display") -> "Headings"
+            targetsHeading ||
+                Regex("""\b(heading|display|title)\b""").containsMatchIn(joinedWithoutTitlePage) -> "Headings"
             joined.contains("panel") || joined.contains("system") || joined.contains("stat") ||
                 joined.contains("window") -> "Panel"
             joined.contains("quote") || joined.contains("epigraph") -> "Quote"

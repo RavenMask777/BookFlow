@@ -1061,6 +1061,46 @@ class UiAndLibraryModelTest {
         assertTrue(json.contains("Literata"))
         assertTrue(json.contains("\"mode\":\"keep\""))
     }
+
+    @Test
+    fun previewHtmlUsesExternalSheetsEscapesTextAndSwapsFontDisplay() {
+        val payload = app.bookflow.reader.style.ReaderStyleEngine.buildApplyStylePayload(
+            settings = AppReaderPrefs(
+                fontId = "literata",
+                fontSizePx = 18,
+                customFonts = emptyList()
+            ).toEngineSettings(
+                customFontsCss = "@font-face{font-family:'CustomTest';src:url('data:font/ttf;base64,AAAA');font-display:block;}"
+            ),
+            styleVersion = 0
+        )
+        val html = app.bookflow.reader.webview.FontPreviewWebViewFactory.buildPreviewHtml(
+            stylePayload = payload,
+            samples = listOf(
+                app.bookflow.reader.webview.FontPreviewSample("<b>Chapter 1</b> & \"Crimson\"")
+            ),
+            publisherFontFaceCss = "@font-face{font-family:'Fog';src:url('/book-font/OEBPS/Fonts/fog.ttf');font-display:block;}",
+            useExternalFontSheets = true
+        )
+        assertTrue(html.contains("&lt;b&gt;Chapter 1&lt;/b&gt; &amp; &quot;Crimson&quot;"))
+        assertFalse(html.contains("<b>Chapter 1</b>"))
+        assertTrue(html.contains(app.bookflow.reader.webview.FontPreviewWebViewFactory.BUNDLED_FONTS_CSS_PATH))
+        assertTrue(html.contains(app.bookflow.reader.webview.FontPreviewWebViewFactory.PUB_FONTS_CSS_PATH))
+        assertTrue(html.contains(app.bookflow.reader.webview.FontPreviewWebViewFactory.CUSTOM_FONTS_CSS_PATH))
+        assertFalse(html.contains("base64,AAAA"))
+        assertFalse(html.contains("<img"))
+        assertFalse(html.contains("<script"))
+        assertFalse(html.contains("font-display: block"))
+
+        val inlineHtml = app.bookflow.reader.webview.FontPreviewWebViewFactory.buildPreviewHtml(
+            stylePayload = payload,
+            samples = listOf(app.bookflow.reader.webview.FontPreviewSample("Sample")),
+            publisherFontFaceCss = "@font-face{font-family:'Fog';src:url('/book-font/OEBPS/Fonts/fog.ttf');font-display:block;}",
+            useExternalFontSheets = false
+        )
+        assertTrue(inlineHtml.contains("font-display: swap;"))
+        assertFalse(inlineHtml.contains("font-display:block"))
+    }
 }
 
 

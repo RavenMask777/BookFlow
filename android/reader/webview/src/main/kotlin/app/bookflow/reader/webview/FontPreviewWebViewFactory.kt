@@ -33,8 +33,57 @@ object FontPreviewWebViewFactory {
 
     private val STYLE_CLOSE_REGEX = Regex("""</style""", RegexOption.IGNORE_CASE)
     private val DANGEROUS_CSS_REGEX = Regex("""[;{}<>]""")
+    private val FONT_DISPLAY_BLOCK_REGEX = Regex("""font-display\s*:\s*block\s*;?""", RegexOption.IGNORE_CASE)
 
-    val cachedBundledFontsCss: String by lazy { ReaderStyleEngine.buildFontFaceCss() }
+    const val PREVIEW_CSP =
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'none'; script-src 'none';"
+    const val PREVIEW_PATH_PREFIX = "/_app/preview/"
+    const val BUNDLED_FONTS_CSS_PATH = "/_app/preview-bundled-fonts.css"
+    const val CUSTOM_FONTS_CSS_PATH = "/_app/preview-custom-fonts.css"
+    const val PUB_FONTS_CSS_PATH = "/_app/preview-pub-fonts.css"
+
+    val cachedBundledFontsCss: String by lazy {
+        forPreviewCss(ReaderStyleEngine.buildFontFaceCss())
+    }
+
+    /**
+     * Thread-safe holder backing a single preview WebView so updates swap HTML and CSS
+     * via VirtualOriginConfig interception rather than loadDataWithBaseURL.
+     */
+    class PreviewDocumentHandle internal constructor(
+        private val webView: WebView
+    ) {
+        @Volatile
+        internal var currentHtml: String = ""
+
+        @Volatile
+        internal var customFontsCss: String = ""
+
+        @Volatile
+        internal var publisherFontFaceCss: String = ""
+
+        private var version: Long = 0L
+        private var lastKey: String = ""
+
+        fun load(
+            html: String,
+            customFontsCss: String = "",
+            publisherFontFaceCss: String = ""
+        ) {
+            val safeCustom = forPreviewCss(customFontsCss)
+            val safePub = forPreviewCss(publisherFontFaceCss)
+            val customHash = safeCustom.hashCode()
+            val pubHash = safePub.hashCode()
+            val key = "${html.hashCode()}|${html.length}|$customHash|$pubHash"
+            if (key == lastKey && currentHtml == html) return
+            lastKey = key
+            this.customFontsCss = safeCustom
+            this.publisherFontFaceCss = safePub
+            this.currentHtml = html
+            val nextVersion = ++version
+            webView.loadUrl("${VirtualOriginConfig.ORIGIN}${PREVIEW_PATH_PREFIX}$nextVersion")
+        }
+    }
 
     private fun escapeHtml(raw: String): String {
         val sb = StringBuilder(raw.length + 16)
@@ -54,6 +103,11 @@ object FontPreviewWebViewFactory {
     private fun sanitizeCssBlock(raw: String): String =
         raw.replace(STYLE_CLOSE_REGEX, "")
 
+    internal fun forPreviewCss(raw: String): String {
+        if (raw.isEmpty()) return ""
+        return sanitizeCssBlock(raw).replace(FONT_DISPLAY_BLOCK_REGEX, "font-display: swap;")
+    }
+
     private fun sanitizeCssValue(raw: String, fallback: String): String {
         val clean = raw.replace(STYLE_CLOSE_REGEX, "").replace(DANGEROUS_CSS_REGEX, "").trim()
         return if (clean.isEmpty()) fallback else clean
@@ -62,6 +116,10 @@ object FontPreviewWebViewFactory {
     /**
      * Builds a self-contained HTML+CSS document fed the same style payload JSON as the
      * main reader runtime (`ReaderStyleEngine.buildApplyStylePayload`).
+     *
+     * When [useExternalFontSheets] is true, font-face CSS is loaded via same-origin
+     * `<link rel="stylesheet">` endpoints served by [shouldInterceptRequest] so the HTML
+     * document stays tiny even when large custom fonts are imported.
      */
     fun buildPreviewHtml(
         stylePayload: JSONObject,
@@ -72,7 +130,8 @@ object FontPreviewWebViewFactory {
         paddingHorizontalPx: Int = 10,
         paddingVerticalPx: Int = 8,
         maxLines: Int = 2,
-        fontSizeOverridePx: Float? = null
+        fontSizeOverridePx: Float? = null,
+        useExternalFontSheets: Boolean = false
     ): String {
         val bg = sanitizeCssValue(stylePayload.optString("backgroundColor", "#161922"), "#161922")
         val fg = sanitizeCssValue(stylePayload.optString("textColor", "#E6EAF2"), "#E6EAF2")
@@ -83,9 +142,9 @@ object FontPreviewWebViewFactory {
             stylePayload.optString("fontFamilyCss", "'Literata', 'Noto Serif', Georgia, serif")
         }
         val bodyFont = sanitizeCssValue(rawBodyFont, "serif")
-        val customFontsCss = sanitizeCssBlock(stylePayload.optString("customFontsCss", ""))
-        val safeBundledCss = sanitizeCssBlock(bundledFontsCss)
-        val safePubFaces = sanitizeCssBlock(publisherFontFaceCss)
+        val customFontsCss = forPreviewCss(stylePayload.optString("customFontsCss", ""))
+        val safeBundledCss = forPreviewCss(bundledFontsCss)
+        val safePubFaces = forPreviewCss(publisherFontFaceCss)
 
         val basePx = stylePayload.optDouble("fontSizePx", 18.0)
         val scale = stylePayload.optDouble("fontScale", 1.0).coerceIn(0.7, 2.0)
@@ -128,16 +187,31 @@ object FontPreviewWebViewFactory {
                 .append("</div>")
         }
 
-        val csp = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'none'; script-src 'none';"
-        return buildString(safeBundledCss.length + customFontsCss.length + safePubFaces.length + 1200) {
+        val extraCapacity = if (useExternalFontSheets) 1400 else {
+            safeBundledCss.length + customFontsCss.length + safePubFaces.length + 1200
+        }
+        return buildString(extraCapacity) {
             append("<!DOCTYPE html><html><head>")
             append("<meta charset=\"utf-8\" />")
-            append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(csp).append("\" />")
+            append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(PREVIEW_CSP).append("\" />")
             append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\" />")
+            if (useExternalFontSheets) {
+                append("<link rel=\"stylesheet\" href=\"").append(BUNDLED_FONTS_CSS_PATH).append("\" />")
+                if (safePubFaces.isNotEmpty()) {
+                    append("<link rel=\"stylesheet\" href=\"").append(PUB_FONTS_CSS_PATH)
+                        .append("?v=").append(safePubFaces.hashCode()).append("\" />")
+                }
+                if (customFontsCss.isNotEmpty()) {
+                    append("<link rel=\"stylesheet\" href=\"").append(CUSTOM_FONTS_CSS_PATH)
+                        .append("?v=").append(customFontsCss.hashCode()).append("\" />")
+                }
+            }
             append("<style>")
-            append(safeBundledCss).append('\n')
-            if (safePubFaces.isNotEmpty()) append(safePubFaces).append('\n')
-            if (customFontsCss.isNotEmpty()) append(customFontsCss).append('\n')
+            if (!useExternalFontSheets) {
+                append(safeBundledCss).append('\n')
+                if (safePubFaces.isNotEmpty()) append(safePubFaces).append('\n')
+                if (customFontsCss.isNotEmpty()) append(customFontsCss).append('\n')
+            }
             append("html,body{margin:0;padding:0;background:").append(bg).append(";color:").append(fg)
                 .append(";overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;}\n")
             append("body{padding:").append(padV).append("px ").append(padH).append("px;box-sizing:border-box;}\n")
@@ -160,7 +234,7 @@ object FontPreviewWebViewFactory {
     fun createPreviewWebView(
         context: Context,
         archiveProvider: () -> EpubArchiveSession?
-    ): WebView {
+    ): Pair<WebView, PreviewDocumentHandle> {
         val wv = WebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -173,6 +247,7 @@ object FontPreviewWebViewFactory {
             isFocusable = false
             isFocusableInTouchMode = false
         }
+        val handle = PreviewDocumentHandle(wv)
 
         with(wv.settings) {
             javaScriptEnabled = false
@@ -191,6 +266,10 @@ object FontPreviewWebViewFactory {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = false
+            layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
+            textZoom = 100
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 @Suppress("DEPRECATION")
                 WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_OFF)
@@ -217,6 +296,30 @@ object FontPreviewWebViewFactory {
                 }
                 val encodedPath = uri.encodedPath ?: return notFoundResponse()
                 return when {
+                    encodedPath.startsWith(PREVIEW_PATH_PREFIX) -> WebResourceResponse(
+                        "text/html",
+                        "UTF-8",
+                        200,
+                        "OK",
+                        mapOf(
+                            "Content-Security-Policy" to PREVIEW_CSP,
+                            "Cache-Control" to "no-store"
+                        ),
+                        ByteArrayInputStream(handle.currentHtml.toByteArray(Charsets.UTF_8))
+                    )
+                    encodedPath == BUNDLED_FONTS_CSS_PATH -> serveCss(
+                        cachedBundledFontsCss,
+                        "public, max-age=86400, immutable"
+                    )
+                    encodedPath == CUSTOM_FONTS_CSS_PATH -> serveCss(
+                        handle.customFontsCss,
+                        "private, max-age=3600"
+                    )
+                    encodedPath == PUB_FONTS_CSS_PATH -> serveCss(
+                        handle.publisherFontFaceCss,
+                        "private, max-age=3600"
+                    )
+                    encodedPath == "/favicon.ico" -> noContentResponse()
                     encodedPath.startsWith("/_app/fonts/") -> {
                         val fontFile = encodedPath.removePrefix("/_app/fonts/")
                         if (fontFile.contains("..") || fontFile.contains('/')) {
@@ -261,8 +364,17 @@ object FontPreviewWebViewFactory {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean = true
         }
-        return wv
+        return wv to handle
     }
+
+    private fun serveCss(css: String, cacheControl: String): WebResourceResponse = WebResourceResponse(
+        "text/css",
+        "UTF-8",
+        200,
+        "OK",
+        mapOf("Cache-Control" to cacheControl),
+        ByteArrayInputStream(css.toByteArray(Charsets.UTF_8))
+    )
 
     private fun serveAppFont(context: Context, assetPath: String): WebResourceResponse {
         return try {
@@ -279,6 +391,15 @@ object FontPreviewWebViewFactory {
             notFoundResponse()
         }
     }
+
+    private fun noContentResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        204,
+        "No Content",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0))
+    )
 
     private fun blockedResponse(): WebResourceResponse = WebResourceResponse(
         "text/plain",

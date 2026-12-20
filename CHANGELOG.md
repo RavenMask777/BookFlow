@@ -2,6 +2,21 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.19]
+
+### G-3 Build-Review Fixes (Per-Role Font Mapping & Preview)
+- **Offline Font Preview Virtual Origin (`D-2`)** (`FontPreviewWebViewFactory.kt`, `FontPreviewWebView.kt`, `UiAndLibraryModelTest.kt`):
+  - Replaced `loadDataWithBaseURL` with virtual-origin `loadUrl` interception (`/_app/preview/<version>`) returning an HTTP `Content-Security-Policy` header and `204` for `/favicon.ico`, matching `ReaderWebViewOwner` and fixing broken-resource placeholders.
+  - Served bundled, custom, and publisher `@font-face` CSS via same-origin stylesheet endpoints (`/_app/preview-*-fonts.css`) with `font-display: swap;` so previews paint immediately without hitting `data:` URL size limits.
+- **Role Precedence, Heading Protection & Labels (`D-4`)** (`EpubFontRoles.kt`, `textReplace.ts`, `readerRuntime.ts`, `textReplace.test.ts`, `EpubSecurityAndParserTest.kt`):
+  - Stopped forcing `--bf-font-family` on `h1`–`h6` when publisher styles remain enabled and emitted `fontRoleOverrideCss` after prose and heading rules in both typography branches.
+  - Updated `buildFontRoleOverrideCss` to emit body roles before specific roles and drop selectors claimed by specific non-body roles; fixed `scopeRoleSelector` for qualified `html.<class>` and `body.<class>` selectors.
+  - Tightened `inferRoleLabel` so `body.titlepage` is not mislabeled `Headings` and ornament/chapter-end selectors label as `Ornament`.
+- **Scrollbar Gutter Stability (`D-3`)** (`readerRuntime.ts`):
+  - Added `scrollbar-width: none`, `scrollbar-gutter: stable`, and hidden WebKit scrollbars on Vertical Scroll so toggling between Vertical Scroll and Horizontal Paged keeps the content box width identical.
+- **Version Bump (`D-1`)** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.19` (`versionCode 20019`).
+
 ## [2.0.18]
 
 ### Ordered Gallery, Font Overrides & Polish (Pre-Batch-5)
