@@ -405,9 +405,13 @@ object EpubFontRoleParser {
 
     private data class ElementSelectorMatcher(
         val tagName: String?,
-        val classes: Set<String>
+        val classes: Set<String>,
+        val bodyProseOnly: Boolean = false
     ) {
         fun matches(tag: String, classAttr: Set<String>): Boolean {
+            if (bodyProseOnly) {
+                return tag.equals("p", ignoreCase = true) && classAttr.isEmpty()
+            }
             if (tagName != null && !tagName.equals(tag, ignoreCase = true)) return false
             if (classes.isNotEmpty() && !classes.all { it in classAttr }) return false
             return tagName != null || classes.isNotEmpty()
@@ -431,7 +435,10 @@ object EpubFontRoleParser {
             } else {
                 CLASS_SPLIT_REGEX.findAll(classPart).map { it.groupValues[1].lowercase() }.toSet()
             }
-            if (tag != null || classes.isNotEmpty()) {
+            if (tag == "body" && classes.isEmpty()) {
+                // Scanning starts inside <body>, so sample ordinary unclassed prose paragraphs.
+                out.add(ElementSelectorMatcher(tagName = "p", classes = emptySet(), bodyProseOnly = true))
+            } else if (tag != null || classes.isNotEmpty()) {
                 out.add(ElementSelectorMatcher(tag, classes))
             }
         }
