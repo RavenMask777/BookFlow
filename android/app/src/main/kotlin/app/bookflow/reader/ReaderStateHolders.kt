@@ -5,7 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.epub.EpubBookFontInventory
@@ -89,24 +90,30 @@ internal class ReaderUiRefs {
 
 /**
  * Library-level state (shelf inventory, bundled font manifest, and bookshelf-wide modals).
- * Extracted as A-1 step 1 with zero behavior change; ready for A-5 saveable wiring in a follow-up.
+ * Cheap modal visibility flags survive process death via `rememberSaveable` (A-5).
  */
 @Stable
 internal class LibraryState(
     initialHydrating: Boolean = true,
-    initialFontManifest: List<BundledFontFamily> = BundledFontCatalog.bundledFamilies
+    initialFontManifest: List<BundledFontFamily> = BundledFontCatalog.bundledFamilies,
+    initialShowAppThemeModal: Boolean = false,
+    initialShowLibrarySettingsModal: Boolean = false,
+    initialShowAboutModal: Boolean = false,
+    initialShowCalendarModal: Boolean = false,
+    initialShowFontLicenses: Boolean = false,
+    initialShowCustomFontsModal: Boolean = false
 ) {
     var isHydratingInitialState by mutableStateOf(initialHydrating)
     var fontManifest by mutableStateOf(initialFontManifest)
     var books by mutableStateOf<List<LocalBookRecord>>(emptyList())
     var isImporting by mutableStateOf(false)
 
-    var showAppThemeModal by mutableStateOf(false)
-    var showLibrarySettingsModal by mutableStateOf(false)
-    var showAboutModal by mutableStateOf(false)
-    var showCalendarModal by mutableStateOf(false)
-    var showFontLicenses by mutableStateOf(false)
-    var showCustomFontsModal by mutableStateOf(false)
+    var showAppThemeModal by mutableStateOf(initialShowAppThemeModal)
+    var showLibrarySettingsModal by mutableStateOf(initialShowLibrarySettingsModal)
+    var showAboutModal by mutableStateOf(initialShowAboutModal)
+    var showCalendarModal by mutableStateOf(initialShowCalendarModal)
+    var showFontLicenses by mutableStateOf(initialShowFontLicenses)
+    var showCustomFontsModal by mutableStateOf(initialShowCustomFontsModal)
     var infoModalBook by mutableStateOf<LocalBookRecord?>(null)
     var removeConfirmBook by mutableStateOf<LocalBookRecord?>(null)
 
@@ -119,11 +126,36 @@ internal class LibraryState(
             showCustomFontsModal ||
             infoModalBook != null ||
             removeConfirmBook != null
+
+    companion object {
+        val Saver = listSaver<LibraryState, Boolean>(
+            save = { state ->
+                listOf(
+                    state.showAppThemeModal,
+                    state.showLibrarySettingsModal,
+                    state.showAboutModal,
+                    state.showCalendarModal,
+                    state.showFontLicenses,
+                    state.showCustomFontsModal
+                )
+            },
+            restore = { saved ->
+                LibraryState(
+                    initialShowAppThemeModal = saved.getOrElse(0) { false },
+                    initialShowLibrarySettingsModal = saved.getOrElse(1) { false },
+                    initialShowAboutModal = saved.getOrElse(2) { false },
+                    initialShowCalendarModal = saved.getOrElse(3) { false },
+                    initialShowFontLicenses = saved.getOrElse(4) { false },
+                    initialShowCustomFontsModal = saved.getOrElse(5) { false }
+                )
+            }
+        )
+    }
 }
 
 /**
  * Reader style/preferences draft and settings sheet state.
- * Optional initial tab/open parameters keep A-5 (`rememberSaveable`) localized to the factory.
+ * Open sheet flag and active tab enum survive process death via `rememberSaveable` (A-5).
  */
 @Stable
 internal class SettingsDraft(
@@ -140,11 +172,31 @@ internal class SettingsDraft(
 
     fun hasOpenOverlay(): Boolean =
         settingsSheetOpen || activeColorPickerTarget != null
+
+    companion object {
+        val Saver = listSaver<SettingsDraft, Any>(
+            save = { state ->
+                listOf(
+                    state.settingsSheetOpen,
+                    state.settingsTab.name
+                )
+            },
+            restore = { saved ->
+                val tabName = saved.getOrNull(1) as? String
+                val tab = SettingsTabId.entries.firstOrNull { it.name == tabName } ?: SettingsTabId.VISUAL
+                SettingsDraft(
+                    initialSheetOpen = (saved.getOrNull(0) as? Boolean) ?: false,
+                    initialTab = tab
+                )
+            }
+        )
+    }
 }
 
 /**
  * Active-book reading session, overlay, selection, search, and telemetry state.
- * Extracted as A-1 step 1 with zero behavior change; optional initial parameters prepare A-5.
+ * Cheap user-visible UI state (open drawers, tab index, search query, share mode) survives
+ * process death via `rememberSaveable` (A-5).
  */
 @Stable
 internal class ReaderUiState(
@@ -152,7 +204,8 @@ internal class ReaderUiState(
     initialTocDrawerOpen: Boolean = false,
     initialTocDrawerTab: Int = 0,
     initialShowGlossaryDrawer: Boolean = false,
-    initialLastSearchedQuery: String = ""
+    initialLastSearchedQuery: String = "",
+    initialShareSheetMode: ShareSheetMode = ShareSheetMode.SELECTION
 ) {
     var bookmarks by mutableStateOf<List<BookmarkRecord>>(emptyList())
     var annotations by mutableStateOf<List<AnnotationRecord>>(emptyList())
@@ -179,7 +232,7 @@ internal class ReaderUiState(
     var pendingModifiedEpubBook by mutableStateOf<LocalBookRecord?>(null)
     var quoteShareText by mutableStateOf<String?>(null)
     var shareTextCandidate by mutableStateOf<String?>(null)
-    var shareSheetInitialMode by mutableStateOf(ShareSheetMode.SELECTION)
+    var shareSheetInitialMode by mutableStateOf(initialShareSheetMode)
     var activeFootnote by mutableStateOf<FootnotePopupState?>(null)
     var lookupTerm by mutableStateOf<String?>(null)
 
@@ -223,15 +276,46 @@ internal class ReaderUiState(
             lookupTerm != null ||
             libraryState.hasOpenModal() ||
             fatalErrorText != null
+
+    companion object {
+        fun saver(initialMetricsSnap: () -> FrameLatencySnapshot) = listSaver<ReaderUiState, Any>(
+            save = { state ->
+                listOf(
+                    state.tocDrawerOpen,
+                    state.tocDrawerTab,
+                    state.showGlossaryDrawer,
+                    state.lastSearchedQuery,
+                    state.shareSheetInitialMode.name
+                )
+            },
+            restore = { saved ->
+                val modeName = saved.getOrNull(4) as? String
+                val shareMode = ShareSheetMode.entries.firstOrNull { it.name == modeName }
+                    ?: ShareSheetMode.SELECTION
+                ReaderUiState(
+                    initialMetricsSnap = initialMetricsSnap(),
+                    initialTocDrawerOpen = (saved.getOrNull(0) as? Boolean) ?: false,
+                    initialTocDrawerTab = (saved.getOrNull(1) as? Int) ?: 0,
+                    initialShowGlossaryDrawer = (saved.getOrNull(2) as? Boolean) ?: false,
+                    initialLastSearchedQuery = (saved.getOrNull(3) as? String).orEmpty(),
+                    initialShareSheetMode = shareMode
+                )
+            }
+        )
+    }
 }
 
 @Composable
-internal fun rememberLibraryState(): LibraryState = remember { LibraryState() }
+internal fun rememberLibraryState(): LibraryState =
+    rememberSaveable(saver = LibraryState.Saver) { LibraryState() }
 
 @Composable
-internal fun rememberSettingsDraft(): SettingsDraft = remember { SettingsDraft() }
+internal fun rememberSettingsDraft(): SettingsDraft =
+    rememberSaveable(saver = SettingsDraft.Saver) { SettingsDraft() }
 
 @Composable
 internal fun rememberReaderUiState(
     initialMetricsSnap: () -> FrameLatencySnapshot
-): ReaderUiState = remember { ReaderUiState(initialMetricsSnap = initialMetricsSnap()) }
+): ReaderUiState = rememberSaveable(saver = ReaderUiState.saver(initialMetricsSnap)) {
+    ReaderUiState(initialMetricsSnap = initialMetricsSnap())
+}
