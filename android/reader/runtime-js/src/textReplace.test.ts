@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyGlossaryToPlainText,
   buildChapterEnterAnimationName,
+  buildFontRoleOverrideCss,
   buildFontSmoothingCssRules,
   buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
@@ -539,6 +540,82 @@ test('buildHyphenationCssRules forces prose hyphenation with !important while pr
   assert.ok(off.includes('hyphens: none !important;'));
   assert.ok(off.includes('-webkit-hyphens: none !important;'));
 });
+
+test('buildFontRoleOverrideCss emits one scoped rule per role for replace, body, and keep modes', () => {
+  // With EPUB Default body, keep emits nothing
+  assert.equal(
+    buildFontRoleOverrideCss(
+      [
+        {
+          familyKey: 'jetbrains mono',
+          selectors: ['.mono', '.bx-terminal'],
+          mode: 'keep',
+          originalFontFamilyCss: "'JetBrains Mono', monospace",
+        },
+      ],
+      true,
+      "'Open Sans', sans-serif"
+    ),
+    ''
+  );
+
+  // With chosen body font, keep preserves non-body roles while skipping body role
+  const keptCss = buildFontRoleOverrideCss(
+    [
+      {
+        familyKey: 'open sans',
+        selectors: ['body', 'p'],
+        mode: 'keep',
+        originalFontFamilyCss: "'Open Sans', sans-serif",
+        isBodyRole: true,
+      },
+      {
+        familyKey: 'jetbrains mono',
+        selectors: ['.mono', '.bx-terminal'],
+        mode: 'keep',
+        originalFontFamilyCss: "'JetBrains Mono', monospace",
+      },
+    ],
+    false
+  );
+  assert.ok(!keptCss.includes("'Open Sans'"));
+  assert.ok(keptCss.includes('html body #bf-reader-content .mono,'));
+  assert.ok(keptCss.includes('html body #bf-reader-content .bx-terminal {'));
+  assert.ok(keptCss.includes("font-family: 'JetBrains Mono', monospace !important;"));
+
+  // Replace and map-to-body work cleanly and sanitize unsafe selectors/values
+  const mappedCss = buildFontRoleOverrideCss(
+    [
+      {
+        familyKey: 'patrick hand',
+        selectors: ['.scrawl', ':root', 'html', '.bad}body{color:red'],
+        mode: 'replace',
+        fontFamilyCss: "'Literata', serif;</style>",
+      },
+      {
+        familyKey: 'gothic a1',
+        selectors: ['.ko', '.dossier'],
+        mode: 'body',
+      },
+    ],
+    false
+  );
+  assert.ok(mappedCss.includes("font-family: 'Literata', serif !important;"));
+  assert.ok(!mappedCss.includes(':root'));
+  assert.ok(!mappedCss.includes('</style'));
+  assert.ok(!mappedCss.includes('color:red'));
+  assert.ok(mappedCss.includes('html body #bf-reader-content .ko,'));
+  assert.ok(mappedCss.includes('font-family: var(--bf-font-family) !important;'));
+
+  // Map-to-body under EPUB Default uses detected publisher body font fallback
+  const bodyFallbackCss = buildFontRoleOverrideCss(
+    [{ familyKey: 'patrick hand', selectors: ['.scrawl'], mode: 'body' }],
+    true,
+    "'Open Sans', sans-serif"
+  );
+  assert.ok(bodyFallbackCss.includes("font-family: 'Open Sans', sans-serif !important;"));
+});
+
 
 
 

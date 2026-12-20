@@ -88,6 +88,7 @@ import app.bookflow.migration.MigrationPhase
 import app.bookflow.reader.data.TapZoneChoice
 import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
+import app.bookflow.reader.data.buildFontRoleOverridesJson
 import app.bookflow.reader.data.computeOverallPercent
 import app.bookflow.reader.data.inferFontMimeType
 import app.bookflow.reader.data.isValidFontBinary
@@ -467,6 +468,7 @@ class PrototypeActivity : ComponentActivity() {
         var imageGalleryIndex by readerUiState::imageGalleryIndex
         var bookImagePaths by readerUiState::bookImagePaths
         var bookImageRefs by readerUiState::bookImageRefs
+        var bookFontInventory by readerUiState::bookFontInventory
         var pendingExportImage by readerUiState::pendingExportImage
         var pendingModifiedEpubBook by readerUiState::pendingModifiedEpubBook
         var quoteShareText by readerUiState::quoteShareText
@@ -597,8 +599,20 @@ class PrototypeActivity : ComponentActivity() {
             } else {
                 ""
             }
+            val bookKey = activeBook?.let { it.fileSha256.ifBlank { it.id } }?.lowercase().orEmpty()
+            val roleOverridesJson = if (bookKey.isNotEmpty()) {
+                buildFontRoleOverridesJson(
+                    inventory = bookFontInventory,
+                    mappings = p.fontRoleMappingsForBook(bookKey),
+                    customFonts = p.customFonts,
+                    fontManifest = fontManifest
+                )
+            } else {
+                "[]"
+            }
             return p.toEngineSettings(
                 customFontsCss = resolvedFontsCss,
+                fontRoleOverridesJson = roleOverridesJson,
                 annotationsJson = annArr.toString(),
                 glossaryJson = glossArr.toString(),
                 paragraphEditsJson = paraArr.toString(),
@@ -1030,6 +1044,7 @@ class PrototypeActivity : ComponentActivity() {
 
                     // Lightweight entry-name listing; full reading-order scan runs lazily on gallery open (G-1)
                     bookImageRefs = emptyList()
+                    bookFontInventory = null
                     bookImagePaths = withContext(dispatchers.io) { loaded.listImagePaths() }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
@@ -1077,6 +1092,7 @@ class PrototypeActivity : ComponentActivity() {
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
             bookImageRefs = emptyList()
+            bookFontInventory = null
             searchMatches = emptyList()
             lastSearchedQuery = ""
             applyWindowBrightness(-1f)
@@ -2067,6 +2083,9 @@ class PrototypeActivity : ComponentActivity() {
                         palette = uiPalette,
                         fontManifest = fontManifest,
                         detectedEpubCss = detectedEpubCss,
+                        bookFontInventory = bookFontInventory,
+                        customFontsCss = if (prefs.customFonts == uiRefs.cachedCustomFontsList) uiRefs.cachedCustomFontsCss else "",
+                        activeArchive = activeArchive,
                         currentChapterIndex = currentChapterIdx,
                         currentChapterTitle = chapterTitle,
                         chapterCount = chapterCount,
@@ -2876,6 +2895,24 @@ class PrototypeActivity : ComponentActivity() {
                             bookImageRefs = indexed
                             if (indexed.isNotEmpty()) {
                                 bookImagePaths = indexed.map { it.path }
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(activeArchive, settingsSheetOpen, settingsTab, bookOpen.fileSha256, bookOpen.id) {
+                        val archive = activeArchive ?: return@LaunchedEffect
+                        if (bookFontInventory != null) return@LaunchedEffect
+                        val bookKey = bookOpen.fileSha256.ifBlank { bookOpen.id }.lowercase()
+                        val hasSavedMappings = prefs.fontRoleMappingsForBook(bookKey).isNotEmpty()
+                        val needsRoles = (settingsSheetOpen && settingsTab == SettingsTabId.VISUAL) || hasSavedMappings
+                        if (!needsRoles) return@LaunchedEffect
+                        val inventory = withContext(dispatchers.io) {
+                            archive.buildFontRoleInventory()
+                        }
+                        if (activeArchive === archive) {
+                            bookFontInventory = inventory
+                            if (hasSavedMappings && inventory.roles.isNotEmpty()) {
+                                reapplyCurrentChapterDecorations()
                             }
                         }
                     }

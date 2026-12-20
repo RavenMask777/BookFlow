@@ -35,6 +35,7 @@ class EpubArchiveSession(
 
     private val zipLock = Any()
     private val imageGalleryLock = Any()
+    private val fontRoleInventoryLock = Any()
     private val leaseCount = AtomicInteger(1)
     private val ownerClosed = AtomicBoolean(false)
 
@@ -43,6 +44,9 @@ class EpubArchiveSession(
 
     @Volatile
     private var cachedImageGalleryIndex: List<EpubImageRef>? = null
+
+    @Volatile
+    private var cachedFontRoleInventory: EpubBookFontInventory? = null
 
     val isClosed: Boolean
         get() = closed
@@ -312,6 +316,57 @@ class EpubArchiveSession(
                 cachedImageGalleryIndex = ordered
             }
             return ordered
+        }
+    }
+
+    fun listCssPaths(): List<String> {
+        if (closed) return emptyList()
+        return entryLookup.values
+            .distinct()
+            .filter { it.substringAfterLast('.', "").equals("css", ignoreCase = true) }
+            .sorted()
+    }
+
+    /**
+     * Lazily scans book stylesheets and early spine documents to discover declared font families,
+     * rewrite embedded `@font-face` URLs for the offline preview WebView, and collect real text
+     * samples per role (G-3). Zero work happens during book open.
+     */
+    fun buildFontRoleInventory(): EpubBookFontInventory {
+        if (closed) return EpubBookFontInventory.EMPTY
+        cachedFontRoleInventory?.let { return it }
+        synchronized(fontRoleInventoryLock) {
+            cachedFontRoleInventory?.let { return it }
+            if (closed) return EpubBookFontInventory.EMPTY
+
+            val stylesheets = listCssPaths().mapNotNull { path ->
+                val text = readEntryBytes(path)?.decodeToString() ?: return@mapNotNull null
+                if (text.isBlank()) null else EpubFontRoleParser.CssStylesheetInput(path, text)
+            }
+
+            val spineDocs = ArrayList<Pair<String, String>>()
+            var scanned = 0
+            for (item in manifest.spine) {
+                if (closed || scanned >= 30) break
+                val media = item.mediaType.lowercase()
+                if (!media.contains("html") && !media.contains("xml")) continue
+                val html = readSpineItemText(item.index)
+                if (html.isEmpty()) continue
+                val baseDir = if (item.href.contains('/')) item.href.substringBeforeLast('/') else ""
+                spineDocs.add(baseDir to html)
+                scanned++
+            }
+
+            val inventory = EpubFontRoleParser.parseInventory(
+                stylesheets = stylesheets,
+                spineHtmlDocs = spineDocs,
+                resolveEntry = { normalized -> resolveNormalizedEntryName(normalized) },
+                obfuscatedEntries = manifest.obfuscatedFonts.keys
+            )
+            if (!closed) {
+                cachedFontRoleInventory = inventory
+            }
+            return inventory
         }
     }
 

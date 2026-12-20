@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
@@ -68,6 +70,8 @@ import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DEFAULT_TAP_ZONES
 import app.bookflow.reader.data.DetectedEpubCss
+import app.bookflow.reader.data.FontRoleAction
+import app.bookflow.reader.data.FontRoleMappingRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.PreferredLookupApp
 import app.bookflow.reader.data.READER_THEME_PRESETS
@@ -78,10 +82,13 @@ import app.bookflow.reader.data.TapZoneScreenKey
 import app.bookflow.reader.data.normalizeHex
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
+import app.bookflow.reader.data.resolveFontFamilyCssForId
 import app.bookflow.reader.data.snapScale5Pct
 import app.bookflow.reader.data.snapStep
 import app.bookflow.reader.data.swapTapZonesLeftRightGrid
 import app.bookflow.reader.readSystemBrightnessFraction
+import app.bookflow.reader.style.ReaderStyleEngine
+import app.bookflow.reader.webview.FontPreviewSample
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -112,6 +119,10 @@ fun ReaderSettingsSheet(
     batteryPercent: Int,
     initialTab: SettingsTabId = SettingsTabId.VISUAL,
     detectedEpubCss: DetectedEpubCss? = null,
+    bookKey: String = "",
+    bookFontInventory: EpubBookFontInventory? = null,
+    customFontsCss: String = "",
+    archive: EpubArchiveSession? = null,
     onUpdatePrefs: (next: AppReaderPrefs, preserveAnchor: Boolean, debounceMs: Long) -> Unit,
     onToggleAutoScroll: (Boolean) -> Unit,
     onImportCustomFontClick: () -> Unit,
@@ -279,6 +290,10 @@ fun ReaderSettingsSheet(
                                 prefs = prefs,
                                 fontManifest = fontManifest,
                                 detectedEpubCss = detectedEpubCss,
+                                bookKey = bookKey,
+                                bookFontInventory = bookFontInventory,
+                                customFontsCss = customFontsCss,
+                                archive = archive,
                                 palette = palette,
                                 showFontList = showFontList,
                                 onToggleFontList = { showFontList = !showFontList },
@@ -346,6 +361,10 @@ private fun VisualSettingsTab(
     prefs: AppReaderPrefs,
     fontManifest: List<BundledFontFamily>,
     detectedEpubCss: DetectedEpubCss?,
+    bookKey: String,
+    bookFontInventory: EpubBookFontInventory?,
+    customFontsCss: String,
+    archive: EpubArchiveSession?,
     palette: ResolvedUiPalette,
     showFontList: Boolean,
     onToggleFontList: () -> Unit,
@@ -529,24 +548,47 @@ private fun VisualSettingsTab(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Live font preview card
+                    val previewStylePayload = remember(
+                        prefs.fontId,
+                        prefs.fontSizePx,
+                        prefs.fontScale,
+                        prefs.fontWeight,
+                        prefs.fontItalic,
+                        prefs.fontUnderline,
+                        prefs.textShadow,
+                        prefs.fontSmoothing,
+                        prefs.letterSpacingEm,
+                        prefs.lineHeight,
+                        prefs.themePresetId,
+                        prefs.customBgHex,
+                        prefs.customTextHex,
+                        prefs.customLinkHex,
+                        prefs.customFonts,
+                        customFontsCss
+                    ) {
+                        ReaderStyleEngine.buildApplyStylePayload(
+                            settings = prefs.toEngineSettings(customFontsCss = customFontsCss),
+                            styleVersion = 0
+                        )
+                    }
+                    // Live font preview rendered by WebView using the same style payload (fixes dead Compose preview)
                     Surface(
                         color = Color(parseHexColorInt(prefs.effectiveBgHex())),
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val previewPx = (prefs.fontSizePx * snapScale5Pct(prefs.fontScale)).coerceIn(11f, 22f)
-                        Text(
-                            text = "AaBbCc 123 · The quick brown fox jumps over the lazy dog.",
-                            color = Color(parseHexColorInt(prefs.effectiveTextHex())),
-                            fontSize = previewPx.sp,
-                            fontWeight = if (prefs.fontWeight >= 600) FontWeight.Bold else if (prefs.fontWeight >= 500) FontWeight.Medium else FontWeight.Normal,
-                            fontStyle = if (prefs.fontItalic) FontStyle.Italic else FontStyle.Normal,
-                            textDecoration = if (prefs.fontUnderline) TextDecoration.Underline else TextDecoration.None,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        FontPreviewWebView(
+                            stylePayload = previewStylePayload,
+                            samples = remember {
+                                listOf(FontPreviewSample("AaBbCc 123 · The quick brown fox jumps over the lazy dog."))
+                            },
+                            publisherFontFaceCss = bookFontInventory?.publisherFontFaceCss.orEmpty(),
+                            publisherBodyFontFamilyCss = bookFontInventory?.bodyFontFamilyCss.orEmpty(),
+                            archive = archive,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
                         )
                     }
 
@@ -640,6 +682,235 @@ private fun VisualSettingsTab(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("OFL Licenses", color = palette.textMuted, fontSize = 11.sp)
+                        }
+                    }
+
+                    // G-3: Per-role font mapping using the same shared WebView preview renderer
+                    val roles = bookFontInventory?.roles.orEmpty()
+                    if (roles.isNotEmpty() && bookKey.isNotBlank()) {
+                        var expandedRoleKey by remember(bookKey) { mutableStateOf<String?>(null) }
+                        val savedMappings = prefs.fontRoleMappingsForBook(bookKey)
+                        val mappingsByKey = savedMappings.associateBy { it.familyKey }
+                        val hasCustomMappings = savedMappings.isNotEmpty()
+                        val bodyFontCss = resolveFontFamilyCssForId(prefs.fontId, prefs.customFonts, fontManifest)
+                            ?: bookFontInventory?.bodyFontFamilyCss.orEmpty()
+
+                        HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Book Font Roles (${roles.size})",
+                                    color = palette.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Map each stylesheet font independently without flattening the rest of the book.",
+                                    color = palette.textMuted,
+                                    fontSize = 9.5.sp
+                                )
+                            }
+                            if (hasCustomMappings) {
+                                Surface(
+                                    onClick = {
+                                        expandedRoleKey = null
+                                        onUpdatePrefs(prefs.clearFontRoleMappingsForBook(bookKey), true, 0L)
+                                    },
+                                    color = palette.surfaceCard,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Text(
+                                        "Reset",
+                                        color = palette.textMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        roles.forEach { role ->
+                            val current = mappingsByKey[role.familyKey]
+                            val action = current?.action ?: FontRoleAction.KEEP
+                            val repFontId = current?.replacementFontId
+                            val repLabel = if (action == FontRoleAction.REPLACE && !repFontId.isNullOrBlank()) {
+                                prefs.customFonts.firstOrNull { it.id == repFontId }?.name
+                                    ?: fontManifest.firstOrNull { it.id.equals(repFontId, ignoreCase = true) }?.familyName
+                                    ?: repFontId
+                            } else {
+                                "Replace…"
+                            }
+                            val effectiveRoleFontCss = when (action) {
+                                FontRoleAction.KEEP -> role.rawFontFamily
+                                FontRoleAction.BODY -> bodyFontCss.ifBlank { role.rawFontFamily }
+                                FontRoleAction.REPLACE -> {
+                                    repFontId?.let { resolveFontFamilyCssForId(it, prefs.customFonts, fontManifest) }
+                                        ?: role.rawFontFamily
+                                }
+                            }
+                            val selectorSummary = role.selectors.take(3).joinToString(", ") +
+                                if (role.selectors.size > 3) " +${role.selectors.size - 3}" else ""
+
+                            Surface(
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (action != FontRoleAction.KEEP) palette.primaryBorder else palette.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(
+                                                "${role.roleLabel} · ${role.familyName}",
+                                                color = palette.text,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                selectorSummary,
+                                                color = palette.textMuted,
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        color = Color(parseHexColorInt(prefs.effectiveBgHex())),
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        FontPreviewWebView(
+                                            stylePayload = previewStylePayload,
+                                            samples = remember(role.sampleText, effectiveRoleFontCss) {
+                                                listOf(FontPreviewSample(role.sampleText, effectiveRoleFontCss))
+                                            },
+                                            publisherFontFaceCss = bookFontInventory?.publisherFontFaceCss.orEmpty(),
+                                            publisherBodyFontFamilyCss = bookFontInventory?.bodyFontFamilyCss.orEmpty(),
+                                            archive = archive,
+                                            paddingHorizontalPx = 8,
+                                            paddingVerticalPx = 6,
+                                            maxLines = 2,
+                                            fontSizeOverridePx = 13f,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(44.dp)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        val chipOptions = listOf(
+                                            FontRoleAction.KEEP to "Keep",
+                                            FontRoleAction.BODY to "Body font",
+                                            FontRoleAction.REPLACE to repLabel
+                                        )
+                                        chipOptions.forEach { (chipAction, chipText) ->
+                                            val isSelected = action == chipAction
+                                            Surface(
+                                                onClick = {
+                                                    if (chipAction == FontRoleAction.REPLACE) {
+                                                        expandedRoleKey = if (expandedRoleKey == role.familyKey) null else role.familyKey
+                                                    } else {
+                                                        expandedRoleKey = null
+                                                        onUpdatePrefs(
+                                                            prefs.withFontRoleMapping(
+                                                                bookKey,
+                                                                FontRoleMappingRecord(role.familyKey, chipAction)
+                                                            ),
+                                                            true,
+                                                            0L
+                                                        )
+                                                    }
+                                                },
+                                                color = if (isSelected) palette.primarySoft else palette.surfaceInput,
+                                                shape = RoundedCornerShape(6.dp),
+                                                border = BorderStroke(1.dp, if (isSelected) palette.primaryBorder else palette.border),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = chipText,
+                                                    color = if (isSelected) palette.primary else palette.textMuted,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (expandedRoleKey == role.familyKey) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(palette.surfaceInput, RoundedCornerShape(6.dp))
+                                                .padding(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            val choices = prefs.customFonts.map { it.id to "${it.name} (Custom)" } +
+                                                fontManifest.map { it.id to "${it.familyName} (${it.category})" }
+                                            choices.forEach { (choiceId, choiceLabel) ->
+                                                val chosen = action == FontRoleAction.REPLACE && repFontId == choiceId
+                                                Surface(
+                                                    onClick = {
+                                                        expandedRoleKey = null
+                                                        onUpdatePrefs(
+                                                            prefs.withFontRoleMapping(
+                                                                bookKey,
+                                                                FontRoleMappingRecord(role.familyKey, FontRoleAction.REPLACE, choiceId)
+                                                            ),
+                                                            true,
+                                                            0L
+                                                        )
+                                                    },
+                                                    color = if (chosen) palette.primarySoft else palette.surfaceCard,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(1.dp, if (chosen) palette.primaryBorder else palette.border),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            choiceLabel,
+                                                            color = if (chosen) palette.primary else palette.text,
+                                                            fontSize = 10.5.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (chosen) BfCheckIcon(tint = palette.primary, size = 12.dp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

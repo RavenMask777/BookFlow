@@ -1,5 +1,7 @@
 package app.bookflow.reader
 
+import app.bookflow.core.epub.EpubBookFontInventory
+import app.bookflow.core.epub.EpubFontRole
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
@@ -10,6 +12,8 @@ import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.CustomThemePreset
 import app.bookflow.reader.data.DetectedEpubCss
+import app.bookflow.reader.data.FontRoleAction
+import app.bookflow.reader.data.FontRoleMappingRecord
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.InBookSearchMatch
@@ -26,7 +30,9 @@ import app.bookflow.reader.data.UiThemeConfig
 import app.bookflow.reader.data.buildAnnualReadingSummary
 import app.bookflow.reader.data.buildCustomFontsCss
 import app.bookflow.reader.data.buildEngineTapZoneGrid
+import app.bookflow.reader.data.buildFontRoleOverridesJson
 import app.bookflow.reader.data.buildReadingCalendarMonth
+import app.bookflow.reader.style.BundledFontCatalog
 import app.bookflow.reader.data.computeAnchoredBubblePlacement
 import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
@@ -1017,6 +1023,43 @@ class UiAndLibraryModelTest {
             arrowHalfWidthPx = 18f
         )
         assertFalse(fallback.showArrow)
+    }
+
+    @Test
+    fun bookFontRoleMappingsRoundTripByFileHashAndBuildRuntimeJson() {
+        val hashA = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
+        val prefs = AppReaderPrefs()
+            .withFontRoleMapping(hashA, FontRoleMappingRecord("jetbrains mono", FontRoleAction.REPLACE, "literata"))
+            .withFontRoleMapping(hashA, FontRoleMappingRecord("patrick hand", FontRoleAction.BODY))
+
+        assertTrue(prefs.hasWebViewStyleChangeFrom(AppReaderPrefs()))
+        val restored = AppReaderPrefs.fromJson(prefs.toJson())
+        assertEquals(2, restored.fontRoleMappingsForBook(hashA.uppercase()).size)
+
+        // Setting back to KEEP removes the override entry cleanly
+        val clearedMono = restored.withFontRoleMapping(hashA, FontRoleMappingRecord("jetbrains mono", FontRoleAction.KEEP))
+        assertEquals(1, clearedMono.fontRoleMappingsForBook(hashA).size)
+
+        val inv = EpubBookFontInventory(
+            roles = listOf(
+                EpubFontRole("open sans", "Open Sans", "'Open Sans', sans-serif", listOf("body"), "Body text", "Body", isBodyRole = true),
+                EpubFontRole("jetbrains mono", "JetBrains Mono", "'JetBrains Mono', monospace", listOf(".mono"), "[SYS]", "Monospace"),
+                EpubFontRole("patrick hand", "Patrick Hand", "'Patrick Hand', cursive", listOf(".scrawl"), "Note", "Handwritten")
+            ),
+            publisherFontFaceCss = "",
+            bodyFamilyName = "Open Sans",
+            bodyFontFamilyCss = "'Open Sans', sans-serif"
+        )
+        val json = buildFontRoleOverridesJson(
+            inventory = inv,
+            mappings = restored.fontRoleMappingsForBook(hashA),
+            customFonts = emptyList(),
+            fontManifest = BundledFontCatalog.bundledFamilies
+        )
+        assertTrue(json.contains("\"mode\":\"replace\""))
+        assertTrue(json.contains("\"mode\":\"body\""))
+        assertTrue(json.contains("Literata"))
+        assertTrue(json.contains("\"mode\":\"keep\""))
     }
 }
 

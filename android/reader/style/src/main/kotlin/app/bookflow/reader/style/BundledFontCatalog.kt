@@ -407,6 +407,7 @@ object ReaderStyleEngine {
         payload.put("systemFontScale", settings.systemFontScale.coerceIn(0.75f, 1.35f).toDouble())
         payload.put("fontFamilyCss", resolvedFontCss)
         payload.put("customFontsCss", settings.customFontsCss)
+        payload.put("fontRoleOverridesJson", settings.fontRoleOverridesJson)
         payload.put("fontSizePx", settings.fontSizePx)
         payload.put("fontScale", settings.fontScale.toDouble())
         payload.put("fontWeight", settings.fontWeight)

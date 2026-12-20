@@ -670,5 +670,77 @@ class EpubSecurityAndParserTest {
             assertEquals(refs, session.buildImageGalleryIndex())
         }
     }
+
+    @Test
+    fun buildFontRoleInventoryGroupsByFamilyExtractsRealSamplesAndRewritesFontFaces() {
+        val tmp = File.createTempFile("bf-font-roles", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Multi Font</dc:title></metadata><manifest>
+                    <item id="css" href="Styles/book.css" media-type="text/css"/>
+                    <item id="f1" href="Fonts/Mono.woff2" media-type="font/woff2"/>
+                    <item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                </manifest><spine><itemref idref="c1"/></spine></package>"""
+            )
+            add("OEBPS/Fonts/Mono.woff2", "wOF2dummy")
+            add(
+                "OEBPS/Styles/book.css",
+                """
+                /* comment with font-family: Fake; */
+                @font-face { font-family: 'JetBrains Mono'; src: url('../Fonts/Mono.woff2') format('woff2'); }
+                @font-face { font-family: 'RemoteBad'; src: url('https://evil.example/font.woff2'); }
+                :root { font-family: inherit; }
+                body { font-family: "Open Sans", sans-serif; }
+                .mono, .bx-terminal { font-family: 'JetBrains Mono', monospace; }
+                .scrawl { font-family: 'Patrick Hand', cursive; }
+                """.trimIndent()
+            )
+            add(
+                "OEBPS/Text/ch1.xhtml",
+                """<html><head><style>.note { font-family: 'JetBrains Mono', monospace; }</style></head><body>
+                    <p>This is ordinary narrative prose from the opening scene.</p>
+                    <div class="bx-terminal">[SYSTEM] Objective updated: escape the corridor.</div>
+                    <p class="scrawl">Don't open the basement door after midnight.</p>
+                </body></html>"""
+            )
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-roles").use { session ->
+            val inv = session.buildFontRoleInventory()
+            assertEquals(3, inv.roles.size)
+            assertEquals("Open Sans", inv.bodyFamilyName)
+            assertTrue(inv.publisherFontFaceCss.contains("/book-font/OEBPS/Fonts/Mono.woff2"))
+            assertFalse(inv.publisherFontFaceCss.contains("evil.example"))
+
+            val body = inv.roles.first { it.familyKey == "open sans" }
+            assertTrue(body.isBodyRole)
+            assertEquals("Body", body.roleLabel)
+            assertTrue(body.sampleText.contains("ordinary narrative prose"))
+
+            val mono = inv.roles.first { it.familyKey == "jetbrains mono" }
+            assertEquals(listOf(".mono", ".bx-terminal", ".note"), mono.selectors)
+            assertEquals("Monospace", mono.roleLabel)
+            assertTrue(mono.sampleText.contains("[SYSTEM] Objective updated"))
+
+            val scrawl = inv.roles.first { it.familyKey == "patrick hand" }
+            assertEquals("Handwritten", scrawl.roleLabel)
+            assertTrue(scrawl.sampleText.contains("basement door after midnight"))
+
+            // Cached result must match
+            assertEquals(inv, session.buildFontRoleInventory())
+        }
+    }
 }
 

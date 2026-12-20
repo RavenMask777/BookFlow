@@ -164,6 +164,7 @@ data class ReaderSettings(
     val hasBackgroundTexture: Boolean = false,
     val customFontsCss: String = "",
     val customFontFamilyCss: String? = null,
+    val fontRoleOverridesJson: String = "[]",
     val annotationsJson: String = "[]",
     val glossaryJson: String = "[]",
     val paragraphEditsJson: String = "[]"

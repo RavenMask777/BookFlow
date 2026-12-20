@@ -305,6 +305,89 @@ export function buildProseFontOverrideCss(isEpubDefaultFont: boolean): string {
       }`;
 }
 
+export type FontRoleMappingMode = 'keep' | 'body' | 'replace';
+
+export interface FontRoleMappingRule {
+  familyKey?: string;
+  selectors: string[];
+  mode: FontRoleMappingMode;
+  fontFamilyCss?: string;
+  originalFontFamilyCss?: string;
+  isBodyRole?: boolean;
+}
+
+function sanitizeRoleCssValue(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/\s*!important\s*$/i, '')
+    .replace(/<\/style/gi, '')
+    .replace(/[;{}<>]/g, '')
+    .trim();
+}
+
+function scopeRoleSelector(raw: string): string | null {
+  const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  if (/[{};<>]/.test(clean) || clean.startsWith('@')) return null;
+  const lower = clean.toLowerCase();
+  if (lower === 'html' || lower === ':root') return null;
+  if (lower === 'body' || lower === 'html body') {
+    return 'html body #bf-reader-content';
+  }
+  if (clean.includes('#bf-reader-content')) return clean;
+  if (lower.startsWith('body ')) {
+    return `html body #bf-reader-content ${clean.slice(5).trim()}`;
+  }
+  if (lower.startsWith('html body ')) {
+    return `html body #bf-reader-content ${clean.slice(10).trim()}`;
+  }
+  return `html body #bf-reader-content ${clean}`;
+}
+
+/**
+ * Emits one scoped CSS rule per mapped font role using the parsed selectors from the book's
+ * stylesheet (G-3), following the same specificity pattern as buildProseFontOverrideCss and
+ * touching nothing else.
+ */
+export function buildFontRoleOverrideCss(
+  rules: ReadonlyArray<FontRoleMappingRule> | null | undefined,
+  isEpubDefaultBodyFont: boolean,
+  publisherBodyFontFamilyCss?: string | null
+): string {
+  if (!Array.isArray(rules) || rules.length === 0) return '';
+  const blocks: string[] = [];
+  const safeBodyFallback = sanitizeRoleCssValue(publisherBodyFontFamilyCss);
+
+  for (const rule of rules) {
+    if (!rule || !Array.isArray(rule.selectors) || rule.selectors.length === 0) continue;
+    let targetValue = '';
+    if (rule.mode === 'keep') {
+      // With EPUB Default body, leaving the role untouched preserves the publisher CSS.
+      // With a chosen body font, preserve non-body roles explicitly so prose overrides do not flatten them.
+      if (isEpubDefaultBodyFont || rule.isBodyRole) continue;
+      targetValue = sanitizeRoleCssValue(rule.originalFontFamilyCss);
+    } else if (rule.mode === 'body') {
+      targetValue = isEpubDefaultBodyFont ? safeBodyFallback : 'var(--bf-font-family)';
+    } else if (rule.mode === 'replace') {
+      targetValue = sanitizeRoleCssValue(rule.fontFamilyCss);
+    }
+    if (!targetValue) continue;
+
+    const seen = new Set<string>();
+    const scoped: string[] = [];
+    for (const sel of rule.selectors) {
+      const next = scopeRoleSelector(sel);
+      if (next && !seen.has(next)) {
+        seen.add(next);
+        scoped.push(next);
+      }
+    }
+    if (scoped.length === 0) continue;
+    blocks.push(`${scoped.join(',\n      ')} {\n        font-family: ${targetValue} !important;\n      }`);
+  }
+  return blocks.length === 0 ? '' : `\n      ${blocks.join('\n      ')}`;
+}
+
 /**
  * Builds targeted hyphenation override CSS on prose elements while protecting
  * preformatted, code, monospace, terminal, and chatlog blocks from hyphenation.

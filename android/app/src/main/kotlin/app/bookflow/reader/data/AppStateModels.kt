@@ -1,6 +1,8 @@
 package app.bookflow.reader.data
 
+import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.epub.ParagraphReplacementSpec
+import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
@@ -542,6 +544,90 @@ data class CustomFontRecord(
     }
 }
 
+enum class FontRoleAction(val wireId: String, val label: String) {
+    KEEP("keep", "Keep"),
+    BODY("body", "Body font"),
+    REPLACE("replace", "Replace");
+
+    companion object {
+        fun fromWire(raw: String?): FontRoleAction =
+            entries.firstOrNull { it.wireId.equals(raw, ignoreCase = true) } ?: KEEP
+    }
+}
+
+data class FontRoleMappingRecord(
+    val familyKey: String,
+    val action: FontRoleAction = FontRoleAction.KEEP,
+    val replacementFontId: String? = null
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("familyKey", familyKey)
+        put("action", action.wireId)
+        if (!replacementFontId.isNullOrBlank()) put("replacementFontId", replacementFontId)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): FontRoleMappingRecord? {
+            val key = obj.optString("familyKey", "").trim().lowercase()
+            if (key.isEmpty()) return null
+            val rep = obj.optString("replacementFontId", "").trim().takeIf { it.isNotEmpty() }
+            return FontRoleMappingRecord(
+                familyKey = key,
+                action = FontRoleAction.fromWire(obj.optString("action", "keep")),
+                replacementFontId = rep
+            )
+        }
+    }
+}
+
+fun resolveFontFamilyCssForId(
+    fontId: String,
+    customFonts: List<CustomFontRecord>,
+    fontManifest: List<BundledFontFamily>
+): String? {
+    if (fontId.isBlank() || fontId.equals("epub-default", ignoreCase = true)) return null
+    val custom = customFonts.firstOrNull { it.id == fontId }
+    if (custom != null) {
+        val safeName = custom.name.replace("'", "").replace("\"", "").ifBlank { "CustomFont" }
+        return "'$safeName', serif"
+    }
+    val bundled = fontManifest.firstOrNull {
+        it.id.equals(fontId, ignoreCase = true) || it.familyName.equals(fontId, ignoreCase = true)
+    }
+    return bundled?.cssStack
+}
+
+fun buildFontRoleOverridesJson(
+    inventory: EpubBookFontInventory?,
+    mappings: List<FontRoleMappingRecord>,
+    customFonts: List<CustomFontRecord>,
+    fontManifest: List<BundledFontFamily>
+): String {
+    if (inventory == null || inventory.roles.isEmpty()) return "[]"
+    val byKey = mappings.associateBy { it.familyKey.trim().lowercase() }
+    val arr = JSONArray()
+    val bodyFallback = inventory.bodyFontFamilyCss.orEmpty()
+    for (role in inventory.roles) {
+        val mapping = byKey[role.familyKey]
+        val action = mapping?.action ?: FontRoleAction.KEEP
+        val replacementCss = if (action == FontRoleAction.REPLACE && !mapping?.replacementFontId.isNullOrBlank()) {
+            resolveFontFamilyCssForId(mapping!!.replacementFontId!!, customFonts, fontManifest).orEmpty()
+        } else {
+            ""
+        }
+        val obj = JSONObject()
+        obj.put("familyKey", role.familyKey)
+        obj.put("selectors", JSONArray(role.selectors))
+        obj.put("mode", if (action == FontRoleAction.REPLACE && replacementCss.isBlank()) "keep" else action.wireId)
+        obj.put("originalFontFamilyCss", role.rawFontFamily)
+        obj.put("isBodyRole", role.isBodyRole)
+        if (replacementCss.isNotBlank()) obj.put("fontFamilyCss", replacementCss)
+        if (bodyFallback.isNotBlank()) obj.put("bodyFontFamilyCss", bodyFallback)
+        arr.put(obj)
+    }
+    return arr.toString()
+}
+
 data class AnnotationRecord(
     val id: String,
     val bookId: String,
@@ -826,8 +912,39 @@ data class AppReaderPrefs(
     val shelfIsGridView: Boolean = true,
     val statusBar: StatusBarConfig = StatusBarConfig(),
     val uiTheme: UiThemeConfig = UiThemeConfig(),
+    val bookFontRoleMappings: Map<String, List<FontRoleMappingRecord>> = emptyMap(),
     val developerBenchmarkMode: Boolean = false
 ) {
+    fun fontRoleMappingsForBook(bookKey: String): List<FontRoleMappingRecord> {
+        val cleanKey = bookKey.trim().lowercase()
+        if (cleanKey.isEmpty()) return emptyList()
+        return bookFontRoleMappings[cleanKey].orEmpty()
+    }
+
+    fun withFontRoleMapping(bookKey: String, mapping: FontRoleMappingRecord): AppReaderPrefs {
+        val cleanKey = bookKey.trim().lowercase()
+        val roleKey = mapping.familyKey.trim().lowercase()
+        if (cleanKey.isEmpty() || roleKey.isEmpty()) return this
+        val nextMap = bookFontRoleMappings.toMutableMap()
+        val updated = nextMap[cleanKey].orEmpty().filterNot { it.familyKey.equals(roleKey, ignoreCase = true) }.toMutableList()
+        if (mapping.action != FontRoleAction.KEEP) {
+            updated.add(mapping.copy(familyKey = roleKey))
+        }
+        if (updated.isEmpty()) {
+            nextMap.remove(cleanKey)
+        } else {
+            nextMap[cleanKey] = updated.toList()
+        }
+        return copy(bookFontRoleMappings = nextMap.toMap())
+    }
+
+    fun clearFontRoleMappingsForBook(bookKey: String): AppReaderPrefs {
+        val cleanKey = bookKey.trim().lowercase()
+        if (cleanKey.isEmpty() || !bookFontRoleMappings.containsKey(cleanKey)) return this
+        val nextMap = bookFontRoleMappings.toMutableMap()
+        nextMap.remove(cleanKey)
+        return copy(bookFontRoleMappings = nextMap.toMap())
+    }
     fun tapZonesForScreen(screen: TapZoneScreenKey): List<TapZoneChoice> {
         if (screen == TapZoneScreenKey.GLOBAL || !tapZoneCustomPerMode) {
             return normalizeTapZonesList(tapZones)
@@ -941,11 +1058,13 @@ data class AppReaderPrefs(
             highlightFirstWord != previous.highlightFirstWord ||
             invertImageInDarkMode != previous.invertImageInDarkMode ||
             transparentImageBackground != previous.transparentImageBackground ||
+            bookFontRoleMappings != previous.bookFontRoleMappings ||
             (backgroundTexture != BackgroundTexturePreset.NONE) != (previous.backgroundTexture != BackgroundTexturePreset.NONE)
     }
 
     fun toEngineSettings(
         customFontsCss: String = "",
+        fontRoleOverridesJson: String = "[]",
         annotationsJson: String = "[]",
         glossaryJson: String = "[]",
         paragraphEditsJson: String = "[]",
@@ -998,6 +1117,7 @@ data class AppReaderPrefs(
             hasBackgroundTexture = backgroundTexture != BackgroundTexturePreset.NONE,
             customFontsCss = customFontsCss,
             customFontFamilyCss = customFamilyCss,
+            fontRoleOverridesJson = fontRoleOverridesJson,
             annotationsJson = annotationsJson,
             glossaryJson = glossaryJson,
             paragraphEditsJson = paragraphEditsJson
@@ -1138,6 +1258,17 @@ data class AppReaderPrefs(
         put("shelfIsGridView", shelfIsGridView)
         put("statusBar", statusBar.toJson())
         put("uiTheme", uiTheme.toJson())
+        if (bookFontRoleMappings.isNotEmpty()) {
+            val roleMapObj = JSONObject()
+            bookFontRoleMappings.forEach { (bookKey, list) ->
+                if (bookKey.isNotBlank() && list.isNotEmpty()) {
+                    roleMapObj.put(bookKey, JSONArray(list.map { it.toJson() }))
+                }
+            }
+            if (roleMapObj.length() > 0) {
+                put("bookFontRoleMappings", roleMapObj)
+            }
+        }
         put("developerBenchmarkMode", developerBenchmarkMode)
     }
 
@@ -1219,6 +1350,23 @@ data class AppReaderPrefs(
             } else {
                 obj.optBoolean("followEpubCss", resolvedFontId.equals("epub-default", ignoreCase = true) && resolvedUsePubStyles)
             }
+            val parsedRoleMappings = linkedMapOf<String, List<FontRoleMappingRecord>>()
+            val roleMapObj = obj.optJSONObject("bookFontRoleMappings")
+            if (roleMapObj != null) {
+                val keys = roleMapObj.keys()
+                while (keys.hasNext()) {
+                    val bookKey = keys.next().trim().lowercase()
+                    val arr = roleMapObj.optJSONArray(bookKey) ?: continue
+                    val list = buildList {
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { FontRoleMappingRecord.fromJson(it)?.let(::add) }
+                        }
+                    }
+                    if (bookKey.isNotEmpty() && list.isNotEmpty()) {
+                        parsedRoleMappings[bookKey] = list
+                    }
+                }
+            }
             return AppReaderPrefs(
                 paginationMode = mode,
                 transitionMode = transition,
@@ -1285,6 +1433,7 @@ data class AppReaderPrefs(
                 shelfIsGridView = obj.optBoolean("shelfIsGridView", true),
                 statusBar = StatusBarConfig.fromJson(obj.optJSONObject("statusBar")),
                 uiTheme = UiThemeConfig.fromJson(obj.optJSONObject("uiTheme")),
+                bookFontRoleMappings = parsedRoleMappings.toMap(),
                 developerBenchmarkMode = obj.optBoolean("developerBenchmarkMode", false)
             )
         }

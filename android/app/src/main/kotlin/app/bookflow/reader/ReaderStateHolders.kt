@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.bookflow.core.common.FrameLatencySnapshot
+import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
@@ -173,6 +174,7 @@ internal class ReaderUiState(
     var imageGalleryIndex by mutableStateOf<Int?>(null)
     var bookImagePaths by mutableStateOf<List<String>>(emptyList())
     var bookImageRefs by mutableStateOf<List<EpubImageRef>>(emptyList())
+    var bookFontInventory by mutableStateOf<EpubBookFontInventory?>(null)
     var pendingExportImage by mutableStateOf<Pair<String, ByteArray>?>(null)
     var pendingModifiedEpubBook by mutableStateOf<LocalBookRecord?>(null)
     var quoteShareText by mutableStateOf<String?>(null)

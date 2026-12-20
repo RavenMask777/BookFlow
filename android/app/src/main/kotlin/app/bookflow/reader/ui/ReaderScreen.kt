@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bookflow.core.common.FrameLatencySnapshot
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.reader.controller.PullDirection
@@ -99,6 +101,9 @@ fun ReaderScreen(
     palette: ResolvedUiPalette,
     fontManifest: List<BundledFontFamily>,
     detectedEpubCss: DetectedEpubCss? = null,
+    bookFontInventory: EpubBookFontInventory? = null,
+    customFontsCss: String = "",
+    activeArchive: EpubArchiveSession? = null,
     currentChapterIndex: Int,
     currentChapterTitle: String,
     chapterCount: Int,
@@ -958,6 +963,10 @@ fun ReaderScreen(
                 batteryPercent = batteryPercent,
                 initialTab = settingsTab,
                 detectedEpubCss = detectedEpubCss,
+                bookKey = book.fileSha256.ifBlank { book.id },
+                bookFontInventory = bookFontInventory,
+                customFontsCss = customFontsCss,
+                archive = activeArchive,
                 onUpdatePrefs = onUpdatePrefs,
                 onToggleAutoScroll = onToggleAutoScroll,
                 onImportCustomFontClick = onImportCustomFontClick,

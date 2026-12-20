@@ -18,6 +18,7 @@ import {
 import { processInlineImagesInContainer } from './imageTransform';
 import {
   buildChapterEnterAnimationName,
+  buildFontRoleOverrideCss,
   buildFontSmoothingCssRules,
   buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
@@ -59,6 +60,7 @@ interface StylePayload {
   systemFontScale?: number;
   fontFamilyCss: string;
   customFontsCss?: string;
+  fontRoleOverridesJson?: string;
   fontSizePx: number;
   fontScale: number;
   fontWeight: number;
@@ -1348,6 +1350,25 @@ declare global {
       : 'background-color: var(--bf-bg) !important;';
     const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family) !important;';
     const proseFontOverrideCss = buildProseFontOverrideCss(isEpubDefaultFont);
+    let fontRoleOverrideCss = '';
+    if (style.fontRoleOverridesJson && style.fontRoleOverridesJson !== '[]') {
+      try {
+        const parsedRoles = JSON.parse(style.fontRoleOverridesJson);
+        if (Array.isArray(parsedRoles)) {
+          const bodyFallback =
+            typeof parsedRoles[0]?.bodyFontFamilyCss === 'string'
+              ? parsedRoles[0].bodyFontFamilyCss
+              : '';
+          fontRoleOverrideCss = buildFontRoleOverrideCss(
+            parsedRoles,
+            isEpubDefaultFont,
+            bodyFallback
+          );
+        }
+      } catch {
+        fontRoleOverrideCss = '';
+      }
+    }
     const alignOverrideCss = hasAlignOverride
       ? '#bf-reader-content [data-bf-align-body="1"] { text-align: var(--bf-text-align) !important; }'
       : '';
@@ -1390,6 +1411,7 @@ declare global {
       }
       ${unifiedInitialProseCss}
       ${proseFontOverrideCss}
+      ${fontRoleOverrideCss}
       ${alignOverrideCss}
       ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
@@ -1439,6 +1461,7 @@ declare global {
       }
       ${overrideSpacingCss}
       ${proseFontOverrideCss}
+      ${fontRoleOverrideCss}
       ${alignOverrideCss}
       ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
