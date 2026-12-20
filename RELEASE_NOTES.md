@@ -1,22 +1,29 @@
-# BookFlow v2.0.19 — Per-Role Font Mapping & Preview Fixes (Public Release)
+# BookFlow v2.0.20 — Font Panel Polish & Numeric First-Line Indent (Public Release)
 
-**BookFlow v2.0.19** (`versionCode 20019`, package `app.bookflow.reader`) fixes the device-reported defects from the G-3 build review (`D-1`–`D-4`), succeeding `v2.0.18` (**`BookFlow-v2.0.19-universal.apk`**).
+**BookFlow v2.0.20** (`versionCode 20020`, package `app.bookflow.reader`) lands the font role panel polish (`U-1`–`U-4`) and numeric first-line indent (`D-5`) ahead of Batch 5, succeeding `v2.0.19` (**`BookFlow-v2.0.20-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.19-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20019`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.20-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20020`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.19
+## What's New in v2.0.20
 
-### Per-Role Font Mapping & Preview Fixes
+### Font Panel Polish & Numeric First-Line Indent
+- **Roles Above the Catalogue (`U-1`)**: Placed **Book Font Roles** directly below the live font preview and above the eleven-font catalogue so per-role controls lead the panel.
+- **Clearer Action Labels (`U-2`)**: Renamed the three role actions to **Book's font**, **Use body font**, and **Change…** so each row reads as a plain sentence.
+- **Instant Action Previews (`U-3`)**: Computed each role card's preview font family directly from the pending action (with a reliable body-font fallback) so all three actions update the preview immediately.
+- **Decorative Glyph Protection (`U-4`)**: Labeled ornament/chapter-end/asterism families **Decorative**, grouped them at the end of the role list, and excluded them from body mapping both in the UI and in `buildFontRoleOverridesJson`.
+- **Numeric First-Line Indent (`D-5`)**: Replaced the boolean toggle with **0 / 1 / 2 / 3 em** chips (`0` = off) backed by `indentFirstLineEm` across Kotlin, migration, and the reader runtime, migrating legacy `true` to **`1.5 em`** and `false` to **`0`**.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.19)
+
+### v2.0.19 — Per-Role Font Mapping & Preview Fixes
 - **Offline Font Preview Virtual Origin (`D-2`)**: Served preview HTML and font-face CSS stylesheets (`/_app/preview/...`, `/_app/preview-bundled-fonts.css`, `/_app/preview-custom-fonts.css`, `/_app/preview-pub-fonts.css`) directly via `shouldInterceptRequest` with an HTTP `Content-Security-Policy` header and `/favicon.ico` `204` response, replacing `loadDataWithBaseURL` so bundled WOFF2, imported custom fonts, and publisher fonts render cleanly without broken-resource placeholders or `data:` URL size limits. Switched preview CSS `font-display` to `swap` so sample text paints immediately.
 - **Role Precedence, Heading Protection & Labels (`D-4`)**: Kept publisher fonts on `h1`–`h6` when **"Use the book's styles"** is enabled, emitted `fontRoleOverrideCss` after prose and heading rules, partitioned body roles first with selectors claimed by specific roles removed, fixed `scopeRoleSelector` for qualified `html.<class>` / `body.<class>` selectors, and tightened `inferRoleLabel` so `body.titlepage` is not mislabeled as `Headings` and ornament/chapter-end selectors label as `Ornament`.
 - **Consistent Scrollbar Gutter (`D-3`)**: Added `scrollbar-width: none`, `scrollbar-gutter: stable`, and hidden WebKit scrollbars in Vertical Scroll mode so toggling between Vertical Scroll and Horizontal Paged keeps the exact same horizontal content width.
 - **Release Versioning (`D-1`)**: Incremented app version to **`2.0.19`** (`versionCode 20019`).
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.18)
 
 ### v2.0.18 — Ordered Gallery, Non-Destructive Font Overrides & Polish
 - **Position-Based Image Gallery (`G-1`)**: Lazily scans spine XHTML on first gallery open (zero cost on book open), caches reading-order positions with TOC chapter labels (falling back to `Section N`), puts unreferenced archive images in a trailing **"Not in the text"** group, and adds **"Go to chapter"** actions across both the drawer grid and lightbox.

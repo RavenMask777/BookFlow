@@ -290,7 +290,7 @@ export interface ControlledLayoutKeyInput {
   letterSpacingEm: number;
   textAlign: string;
   hyphenation: boolean;
-  indentFirstLine: boolean;
+  indentFirstLineEm: number;
   trimBlankLines: boolean;
   twoColumnOnWide: boolean;
   usePublisherStyles: boolean;
@@ -320,7 +320,7 @@ export function buildControlledLayoutSignature(input: ControlledLayoutKeyInput):
     Math.round(input.letterSpacingEm * 1000),
     input.textAlign,
     input.hyphenation ? 1 : 0,
-    input.indentFirstLine ? 1 : 0,
+    Math.round(input.indentFirstLineEm * 100),
     input.trimBlankLines ? 1 : 0,
     input.twoColumnOnWide ? 1 : 0,
     input.usePublisherStyles ? 1 : 0,

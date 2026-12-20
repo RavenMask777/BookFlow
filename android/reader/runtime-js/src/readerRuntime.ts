@@ -84,7 +84,8 @@ interface StylePayload {
   isDarkTheme: boolean;
   overridePublisherColors: boolean;
   hyphenation: boolean;
-  indentFirstLine: boolean;
+  indentFirstLine?: boolean;
+  indentFirstLineEm?: number;
   trimBlankLines: boolean;
   twoColumnOnWide: boolean;
   bionicReading: boolean;
@@ -1202,7 +1203,12 @@ declare global {
     const isDarkTheme = Boolean(style.isDarkTheme ?? false);
     const overrideColors = Boolean(style.overridePublisherColors ?? true);
     const hyphenation = Boolean(style.hyphenation ?? false);
-    const indentFirstLine = Boolean(style.indentFirstLine ?? false);
+    const indentFirstLineEm = (() => {
+      if (typeof style.indentFirstLineEm === 'number' && Number.isFinite(style.indentFirstLineEm)) {
+        return Math.max(0, Math.min(3, style.indentFirstLineEm));
+      }
+      return style.indentFirstLine ? 1.5 : 0;
+    })();
     const trimBlankLines = Boolean(style.trimBlankLines ?? false);
     const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? false);
     const invertImages = Boolean(style.invertImageInDarkMode ?? false);
@@ -1381,7 +1387,9 @@ declare global {
     const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : 'text-decoration: none;';
     const shadowCssBlock = buildTextShadowCssRules(textShadow, isDarkTheme);
     const smoothingDecls = buildFontSmoothingCssRules(fontSmoothing);
-    const indentRule = indentFirstLine ? '#bf-reader-content p { text-indent: 1.6em !important; }' : '';
+    const indentRule = indentFirstLineEm > 0
+      ? `#bf-reader-content p { text-indent: ${Number(indentFirstLineEm.toFixed(2))}em !important; }`
+      : '';
     const trimRule = trimBlankLines
       ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'
       : '';
@@ -1648,7 +1656,7 @@ declare global {
       letterSpacingEm,
       textAlign: rawAlign,
       hyphenation,
-      indentFirstLine,
+      indentFirstLineEm,
       trimBlankLines,
       twoColumnOnWide,
       usePublisherStyles,

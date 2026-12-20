@@ -742,9 +742,9 @@ class EpubSecurityAndParserTest {
             assertEquals(inv, session.buildFontRoleInventory())
         }
 
-        // D-4: titlepage must not mislabel roles as Headings, and ornament selectors label as Ornament.
+        // U-4 / D-4: titlepage must not mislabel roles as Headings, and ornament selectors label as Decorative.
         assertEquals(
-            "Ornament",
+            "Decorative",
             EpubFontRoleParser.inferRoleLabel(
                 "LOTM Ornament",
                 listOf("h1.chapter-heading .ornament", "p.chapter-end"),
@@ -767,6 +767,22 @@ class EpubSecurityAndParserTest {
                 isBodyRole = false
             )
         )
+        val groupedInv = EpubFontRoleParser.parseInventory(
+            stylesheets = listOf(
+                EpubFontRoleParser.CssStylesheetInput(
+                    "book.css",
+                    """
+                    .ornament { font-family: 'LOTM Ornament', serif; }
+                    body { font-family: 'Literata', serif; }
+                    .mono { font-family: 'JetBrains Mono', monospace; }
+                    """.trimIndent()
+                )
+            ),
+            spineHtmlDocs = emptyList()
+        )
+        assertTrue(groupedInv.roles.last().isDecorative)
+        assertEquals("Decorative", groupedInv.roles.last().roleLabel)
+        assertFalse(groupedInv.roles.first().isDecorative)
     }
 }
 

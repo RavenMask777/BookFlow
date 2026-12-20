@@ -2,6 +2,22 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.20]
+
+### Font Panel Polish & Numeric First-Line Indent (Pre-Batch-5)
+- **Book Font Roles Above Catalogue (`U-1`)** (`ReaderSettingsSheet.kt`):
+  - Reordered the expanded Font Family panel so **Book Font Roles** render above the eleven-font catalogue and custom fonts.
+- **Clearer Role Actions & Instant Previews (`U-2`, `U-3`)** (`AppStateModels.kt`, `ReaderSettingsSheet.kt`):
+  - Renamed role action buttons to **Book's font**, **Use body font**, and **Change…**.
+  - Added pending role mapping state in the panel so previews update immediately from the pending action, with a reliable body-font fallback.
+- **Decorative Role Grouping & Exclusion (`U-4`)** (`EpubFontRoles.kt`, `AppStateModels.kt`, `ReaderSettingsSheet.kt`, `EpubSecurityAndParserTest.kt`, `UiAndLibraryModelTest.kt`):
+  - Added `isDecorative` on `EpubFontRole`, renamed the label from `Ornament` to `Decorative`, sorted decorative roles last, and excluded them from body mapping both in the UI and in `buildFontRoleOverridesJson`.
+- **Numeric First-Line Indent (`D-5`)** (`BookModels.kt`, `AppStateModels.kt`, `BundledFontCatalog.kt`, `MigrationJournalAndBuilder.kt`, `ReaderSettingsSheet.kt`, `paginationMath.ts`, `readerRuntime.ts`, tests):
+  - Replaced boolean `indentFirstLine` with float `indentFirstLineEm` and **0 / 1 / 2 / 3 em** chips (`0` = off), migrating legacy `true` → `1.5 em` and `false` → `0`.
+  - Updated `ControlledLayoutKeyInput` so indent changes invalidate memoized page breaks cleanly.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.20` (`versionCode 20020`).
+
 ## [2.0.19]
 
 ### G-3 Build-Review Fixes (Per-Role Font Mapping & Preview)

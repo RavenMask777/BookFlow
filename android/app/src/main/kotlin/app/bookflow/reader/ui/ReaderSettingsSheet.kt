@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -592,6 +593,266 @@ private fun VisualSettingsTab(
                         )
                     }
 
+                    // G-3 / U-1: Book Font Roles appear ABOVE the eleven-font catalogue so roles lead the panel.
+                    val roles = bookFontInventory?.roles.orEmpty()
+                    if (roles.isNotEmpty() && bookKey.isNotBlank()) {
+                        val readingRoles = roles.filterNot { it.isDecorative }
+                        val decorativeRoles = roles.filter { it.isDecorative }
+                        val orderedRoles = readingRoles + decorativeRoles
+                        var expandedRoleKey by remember(bookKey) { mutableStateOf<String?>(null) }
+                        val pendingRoleMappings = remember(bookKey) { mutableStateMapOf<String, FontRoleMappingRecord>() }
+                        val savedMappings = prefs.fontRoleMappingsForBook(bookKey)
+                        val mappingsByKey = savedMappings.associateBy { it.familyKey }
+                        LaunchedEffect(savedMappings) {
+                            val staleKeys = pendingRoleMappings.keys.filter { key ->
+                                val pending = pendingRoleMappings[key]
+                                val saved = mappingsByKey[key]
+                                (pending?.action == FontRoleAction.KEEP && saved == null) || pending == saved
+                            }
+                            staleKeys.forEach { pendingRoleMappings.remove(it) }
+                        }
+                        val hasCustomMappings = savedMappings.isNotEmpty() ||
+                            pendingRoleMappings.values.any { it.action != FontRoleAction.KEEP }
+                        val bodyFontCss = resolveFontFamilyCssForId(prefs.fontId, prefs.customFonts, fontManifest)
+                            ?: bookFontInventory?.bodyFontFamilyCss?.takeIf { it.isNotBlank() }
+                            ?: readingRoles.firstOrNull { it.isBodyRole }?.rawFontFamily
+                            ?: readingRoles.firstOrNull()?.rawFontFamily.orEmpty()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Book Font Roles (${orderedRoles.size})",
+                                    color = palette.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Map each stylesheet font independently without flattening the rest of the book.",
+                                    color = palette.textMuted,
+                                    fontSize = 9.5.sp
+                                )
+                            }
+                            if (hasCustomMappings) {
+                                Surface(
+                                    onClick = {
+                                        expandedRoleKey = null
+                                        pendingRoleMappings.clear()
+                                        onUpdatePrefs(prefs.clearFontRoleMappingsForBook(bookKey), true, 0L)
+                                    },
+                                    color = palette.surfaceCard,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Text(
+                                        "Reset",
+                                        color = palette.textMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        orderedRoles.forEach { role ->
+                            val isDecorative = role.isDecorative
+                            val current = if (isDecorative) null else (pendingRoleMappings[role.familyKey] ?: mappingsByKey[role.familyKey])
+                            val action = if (isDecorative) FontRoleAction.KEEP else (current?.action ?: FontRoleAction.KEEP)
+                            val repFontId = current?.replacementFontId
+                            val repLabel = if (action == FontRoleAction.REPLACE && !repFontId.isNullOrBlank()) {
+                                prefs.customFonts.firstOrNull { it.id == repFontId }?.name
+                                    ?: fontManifest.firstOrNull { it.id.equals(repFontId, ignoreCase = true) }?.familyName
+                                    ?: repFontId
+                            } else {
+                                "Change…"
+                            }
+                            // U-3: Compute preview family directly from the pending action so every tap updates immediately.
+                            val effectiveRoleFontCss = if (isDecorative) {
+                                role.rawFontFamily
+                            } else {
+                                when (action) {
+                                    FontRoleAction.KEEP -> role.rawFontFamily
+                                    FontRoleAction.BODY -> bodyFontCss.ifBlank { role.rawFontFamily }
+                                    FontRoleAction.REPLACE -> {
+                                        repFontId?.let { resolveFontFamilyCssForId(it, prefs.customFonts, fontManifest) }
+                                            ?: role.rawFontFamily
+                                    }
+                                }
+                            }
+                            val selectorSummary = role.selectors.take(3).joinToString(", ") +
+                                if (role.selectors.size > 3) " +${role.selectors.size - 3}" else ""
+
+                            Surface(
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (action != FontRoleAction.KEEP) palette.primaryBorder else palette.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                            Text(
+                                                "${role.roleLabel} · ${role.familyName}",
+                                                color = palette.text,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                selectorSummary,
+                                                color = palette.textMuted,
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        color = Color(parseHexColorInt(prefs.effectiveBgHex())),
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        FontPreviewWebView(
+                                            stylePayload = previewStylePayload,
+                                            samples = remember(role.sampleText, action, repFontId, effectiveRoleFontCss) {
+                                                listOf(FontPreviewSample(role.sampleText, effectiveRoleFontCss))
+                                            },
+                                            publisherFontFaceCss = bookFontInventory?.publisherFontFaceCss.orEmpty(),
+                                            publisherBodyFontFamilyCss = bookFontInventory?.bodyFontFamilyCss.orEmpty(),
+                                            archive = archive,
+                                            paddingHorizontalPx = 8,
+                                            paddingVerticalPx = 6,
+                                            maxLines = 2,
+                                            fontSizeOverridePx = 13f,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(44.dp)
+                                        )
+                                    }
+
+                                    if (isDecorative) {
+                                        // U-4: Decorative glyph families stay mapped to the book and are excluded from body mapping.
+                                        Text(
+                                            "Decorative glyphs — kept from the book.",
+                                            color = palette.textMuted,
+                                            fontSize = 9.5.sp,
+                                            fontStyle = FontStyle.Italic
+                                        )
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            val chipOptions = listOf(
+                                                FontRoleAction.KEEP to "Book's font",
+                                                FontRoleAction.BODY to "Use body font",
+                                                FontRoleAction.REPLACE to repLabel
+                                            )
+                                            chipOptions.forEach { (chipAction, chipText) ->
+                                                val isSelected = action == chipAction
+                                                Surface(
+                                                    onClick = {
+                                                        if (chipAction == FontRoleAction.REPLACE) {
+                                                            expandedRoleKey = if (expandedRoleKey == role.familyKey) null else role.familyKey
+                                                        } else {
+                                                            expandedRoleKey = null
+                                                            val nextRecord = FontRoleMappingRecord(role.familyKey, chipAction)
+                                                            pendingRoleMappings[role.familyKey] = nextRecord
+                                                            onUpdatePrefs(
+                                                                prefs.withFontRoleMapping(bookKey, nextRecord),
+                                                                true,
+                                                                0L
+                                                            )
+                                                        }
+                                                    },
+                                                    color = if (isSelected) palette.primarySoft else palette.surfaceInput,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(1.dp, if (isSelected) palette.primaryBorder else palette.border),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(
+                                                        text = chipText,
+                                                        color = if (isSelected) palette.primary else palette.textMuted,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 5.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (expandedRoleKey == role.familyKey) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(palette.surfaceInput, RoundedCornerShape(6.dp))
+                                                    .padding(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                val choices = prefs.customFonts.map { it.id to "${it.name} (Custom)" } +
+                                                    fontManifest.map { it.id to "${it.familyName} (${it.category})" }
+                                                choices.forEach { (choiceId, choiceLabel) ->
+                                                    val chosen = action == FontRoleAction.REPLACE && repFontId == choiceId
+                                                    Surface(
+                                                        onClick = {
+                                                            expandedRoleKey = null
+                                                            val nextRecord = FontRoleMappingRecord(role.familyKey, FontRoleAction.REPLACE, choiceId)
+                                                            pendingRoleMappings[role.familyKey] = nextRecord
+                                                            onUpdatePrefs(
+                                                                prefs.withFontRoleMapping(bookKey, nextRecord),
+                                                                true,
+                                                                0L
+                                                            )
+                                                        },
+                                                        color = if (chosen) palette.primarySoft else palette.surfaceCard,
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        border = BorderStroke(1.dp, if (chosen) palette.primaryBorder else palette.border),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                choiceLabel,
+                                                                color = if (chosen) palette.primary else palette.text,
+                                                                fontSize = 10.5.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            if (chosen) BfCheckIcon(tint = palette.primary, size = 12.dp)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 4.dp))
+                    }
+
                     // Custom user-imported fonts
                     if (prefs.customFonts.isNotEmpty()) {
                         Text("Imported Custom Fonts", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
@@ -682,235 +943,6 @@ private fun VisualSettingsTab(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("OFL Licenses", color = palette.textMuted, fontSize = 11.sp)
-                        }
-                    }
-
-                    // G-3: Per-role font mapping using the same shared WebView preview renderer
-                    val roles = bookFontInventory?.roles.orEmpty()
-                    if (roles.isNotEmpty() && bookKey.isNotBlank()) {
-                        var expandedRoleKey by remember(bookKey) { mutableStateOf<String?>(null) }
-                        val savedMappings = prefs.fontRoleMappingsForBook(bookKey)
-                        val mappingsByKey = savedMappings.associateBy { it.familyKey }
-                        val hasCustomMappings = savedMappings.isNotEmpty()
-                        val bodyFontCss = resolveFontFamilyCssForId(prefs.fontId, prefs.customFonts, fontManifest)
-                            ?: bookFontInventory?.bodyFontFamilyCss.orEmpty()
-
-                        HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Book Font Roles (${roles.size})",
-                                    color = palette.primary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Map each stylesheet font independently without flattening the rest of the book.",
-                                    color = palette.textMuted,
-                                    fontSize = 9.5.sp
-                                )
-                            }
-                            if (hasCustomMappings) {
-                                Surface(
-                                    onClick = {
-                                        expandedRoleKey = null
-                                        onUpdatePrefs(prefs.clearFontRoleMappingsForBook(bookKey), true, 0L)
-                                    },
-                                    color = palette.surfaceCard,
-                                    shape = RoundedCornerShape(6.dp),
-                                    border = BorderStroke(1.dp, palette.border)
-                                ) {
-                                    Text(
-                                        "Reset",
-                                        color = palette.textMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        roles.forEach { role ->
-                            val current = mappingsByKey[role.familyKey]
-                            val action = current?.action ?: FontRoleAction.KEEP
-                            val repFontId = current?.replacementFontId
-                            val repLabel = if (action == FontRoleAction.REPLACE && !repFontId.isNullOrBlank()) {
-                                prefs.customFonts.firstOrNull { it.id == repFontId }?.name
-                                    ?: fontManifest.firstOrNull { it.id.equals(repFontId, ignoreCase = true) }?.familyName
-                                    ?: repFontId
-                            } else {
-                                "Replace…"
-                            }
-                            val effectiveRoleFontCss = when (action) {
-                                FontRoleAction.KEEP -> role.rawFontFamily
-                                FontRoleAction.BODY -> bodyFontCss.ifBlank { role.rawFontFamily }
-                                FontRoleAction.REPLACE -> {
-                                    repFontId?.let { resolveFontFamilyCssForId(it, prefs.customFonts, fontManifest) }
-                                        ?: role.rawFontFamily
-                                }
-                            }
-                            val selectorSummary = role.selectors.take(3).joinToString(", ") +
-                                if (role.selectors.size > 3) " +${role.selectors.size - 3}" else ""
-
-                            Surface(
-                                color = palette.surfaceCard,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (action != FontRoleAction.KEEP) palette.primaryBorder else palette.border),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                            Text(
-                                                "${role.roleLabel} · ${role.familyName}",
-                                                color = palette.text,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                selectorSummary,
-                                                color = palette.textMuted,
-                                                fontSize = 9.5.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        color = Color(parseHexColorInt(prefs.effectiveBgHex())),
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, palette.border),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        FontPreviewWebView(
-                                            stylePayload = previewStylePayload,
-                                            samples = remember(role.sampleText, effectiveRoleFontCss) {
-                                                listOf(FontPreviewSample(role.sampleText, effectiveRoleFontCss))
-                                            },
-                                            publisherFontFaceCss = bookFontInventory?.publisherFontFaceCss.orEmpty(),
-                                            publisherBodyFontFamilyCss = bookFontInventory?.bodyFontFamilyCss.orEmpty(),
-                                            archive = archive,
-                                            paddingHorizontalPx = 8,
-                                            paddingVerticalPx = 6,
-                                            maxLines = 2,
-                                            fontSizeOverridePx = 13f,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(44.dp)
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        val chipOptions = listOf(
-                                            FontRoleAction.KEEP to "Keep",
-                                            FontRoleAction.BODY to "Body font",
-                                            FontRoleAction.REPLACE to repLabel
-                                        )
-                                        chipOptions.forEach { (chipAction, chipText) ->
-                                            val isSelected = action == chipAction
-                                            Surface(
-                                                onClick = {
-                                                    if (chipAction == FontRoleAction.REPLACE) {
-                                                        expandedRoleKey = if (expandedRoleKey == role.familyKey) null else role.familyKey
-                                                    } else {
-                                                        expandedRoleKey = null
-                                                        onUpdatePrefs(
-                                                            prefs.withFontRoleMapping(
-                                                                bookKey,
-                                                                FontRoleMappingRecord(role.familyKey, chipAction)
-                                                            ),
-                                                            true,
-                                                            0L
-                                                        )
-                                                    }
-                                                },
-                                                color = if (isSelected) palette.primarySoft else palette.surfaceInput,
-                                                shape = RoundedCornerShape(6.dp),
-                                                border = BorderStroke(1.dp, if (isSelected) palette.primaryBorder else palette.border),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(
-                                                    text = chipText,
-                                                    color = if (isSelected) palette.primary else palette.textMuted,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.Center,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (expandedRoleKey == role.familyKey) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(palette.surfaceInput, RoundedCornerShape(6.dp))
-                                                .padding(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            val choices = prefs.customFonts.map { it.id to "${it.name} (Custom)" } +
-                                                fontManifest.map { it.id to "${it.familyName} (${it.category})" }
-                                            choices.forEach { (choiceId, choiceLabel) ->
-                                                val chosen = action == FontRoleAction.REPLACE && repFontId == choiceId
-                                                Surface(
-                                                    onClick = {
-                                                        expandedRoleKey = null
-                                                        onUpdatePrefs(
-                                                            prefs.withFontRoleMapping(
-                                                                bookKey,
-                                                                FontRoleMappingRecord(role.familyKey, FontRoleAction.REPLACE, choiceId)
-                                                            ),
-                                                            true,
-                                                            0L
-                                                        )
-                                                    },
-                                                    color = if (chosen) palette.primarySoft else palette.surfaceCard,
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    border = BorderStroke(1.dp, if (chosen) palette.primaryBorder else palette.border),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            choiceLabel,
-                                                            color = if (chosen) palette.primary else palette.text,
-                                                            fontSize = 10.5.sp,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f)
-                                                        )
-                                                        if (chosen) BfCheckIcon(tint = palette.primary, size = 12.dp)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -2273,12 +2305,61 @@ private fun FocusSettingsTab(
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
-            SwitchSettingRow(
-                title = "Indent First Line",
-                checked = prefs.indentFirstLine,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(indentFirstLine = it), true, 0L) },
-                palette = palette
-            )
+            // D-5: Numeric first-line indent chips (0 = off, 1 / 2 / 3 em). Migrated true -> 1.5 em is preserved.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val activeIndentText = when {
+                    prefs.indentFirstLineEm <= 0.001f -> "Off"
+                    prefs.indentFirstLineEm % 1f == 0f -> "${prefs.indentFirstLineEm.toInt()} em"
+                    else -> "${String.format(java.util.Locale.US, "%.1f", prefs.indentFirstLineEm)} em"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "First-Line Indent",
+                        color = palette.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        activeIndentText,
+                        color = palette.primary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0f to "0", 1f to "1 em", 2f to "2 em", 3f to "3 em").forEach { (emVal, label) ->
+                        val selected = kotlin.math.abs(prefs.indentFirstLineEm - emVal) < 0.01f
+                        Surface(
+                            onClick = { onUpdatePrefs(prefs.copy(indentFirstLineEm = emVal), true, 0L) },
+                            color = if (selected) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) palette.primary else palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Trim Extra Blank Lines",
@@ -2308,7 +2389,7 @@ private fun FocusSettingsTab(
                     readingRuler = false,
                     bluelightFilter = 0,
                     screenDimmer = 0,
-                    indentFirstLine = false,
+                    indentFirstLineEm = 0f,
                     trimBlankLines = false,
                     twoColumnOnWide = false
                 ),

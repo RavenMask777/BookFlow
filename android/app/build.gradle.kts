@@ -15,8 +15,8 @@ android {
         applicationId = "app.bookflow.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("BOOKFLOW_VERSION_CODE")?.trim()?.toIntOrNull() ?: 20019
-        versionName = System.getenv("BOOKFLOW_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "2.0.19"
+        versionCode = System.getenv("BOOKFLOW_VERSION_CODE")?.trim()?.toIntOrNull() ?: 20020
+        versionName = System.getenv("BOOKFLOW_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "2.0.20"
     }
 
     androidResources {

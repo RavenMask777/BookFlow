@@ -661,7 +661,11 @@ object LegacyDataMapper {
         if (legacy.has("marginRight")) out.put("marginRightPx", legacy.optInt("marginRight", 24))
         if (legacy.has("marginTop")) out.put("marginTopPx", legacy.optInt("marginTop", 24))
         if (legacy.has("marginBottom")) out.put("marginBottomPx", legacy.optInt("marginBottom", 24))
-        if (legacy.has("indentFirstLine")) out.put("indentFirstLine", legacy.optBoolean("indentFirstLine", false))
+        if (legacy.has("indentFirstLineEm")) {
+            out.put("indentFirstLineEm", legacy.optDouble("indentFirstLineEm", 0.0).coerceIn(0.0, 3.0))
+        } else if (legacy.has("indentFirstLine")) {
+            out.put("indentFirstLineEm", if (legacy.optBoolean("indentFirstLine", false)) 1.5 else 0.0)
+        }
         if (legacy.has("trimBlankLines")) out.put("trimBlankLines", legacy.optBoolean("trimBlankLines", false))
         if (legacy.has("twoColumnOnWide")) out.put("twoColumnOnWide", legacy.optBoolean("twoColumnOnWide", false))
         if (legacy.has("bionicReading")) out.put("bionicReading", legacy.optBoolean("bionicReading", false))

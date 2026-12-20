@@ -545,9 +545,9 @@ data class CustomFontRecord(
 }
 
 enum class FontRoleAction(val wireId: String, val label: String) {
-    KEEP("keep", "Keep"),
-    BODY("body", "Body font"),
-    REPLACE("replace", "Replace");
+    KEEP("keep", "Book's font"),
+    BODY("body", "Use body font"),
+    REPLACE("replace", "Change…");
 
     companion object {
         fun fromWire(raw: String?): FontRoleAction =
@@ -608,9 +608,9 @@ fun buildFontRoleOverridesJson(
     val arr = JSONArray()
     val bodyFallback = inventory.bodyFontFamilyCss.orEmpty()
     for (role in inventory.roles) {
-        val mapping = byKey[role.familyKey]
-        val action = mapping?.action ?: FontRoleAction.KEEP
-        val replacementCss = if (action == FontRoleAction.REPLACE && !mapping?.replacementFontId.isNullOrBlank()) {
+        val mapping = if (role.isDecorative) null else byKey[role.familyKey]
+        val action = if (role.isDecorative) FontRoleAction.KEEP else (mapping?.action ?: FontRoleAction.KEEP)
+        val replacementCss = if (!role.isDecorative && action == FontRoleAction.REPLACE && !mapping?.replacementFontId.isNullOrBlank()) {
             resolveFontFamilyCssForId(mapping!!.replacementFontId!!, customFonts, fontManifest).orEmpty()
         } else {
             ""
@@ -621,6 +621,7 @@ fun buildFontRoleOverridesJson(
         obj.put("mode", if (action == FontRoleAction.REPLACE && replacementCss.isBlank()) "keep" else action.wireId)
         obj.put("originalFontFamilyCss", role.rawFontFamily)
         obj.put("isBodyRole", role.isBodyRole)
+        if (role.isDecorative) obj.put("isDecorative", true)
         if (replacementCss.isNotBlank()) obj.put("fontFamilyCss", replacementCss)
         if (bodyFallback.isNotBlank()) obj.put("bodyFontFamilyCss", bodyFallback)
         arr.put(obj)
@@ -886,7 +887,7 @@ data class AppReaderPrefs(
     val marginRightPx: Int = 24,
     val marginTopPx: Int = 24,
     val marginBottomPx: Int = 24,
-    val indentFirstLine: Boolean = false,
+    val indentFirstLineEm: Float = 0f,
     val trimBlankLines: Boolean = false,
     val twoColumnOnWide: Boolean = false,
     val bionicReading: Boolean = false,
@@ -1051,7 +1052,7 @@ data class AppReaderPrefs(
             usePublisherStyles != previous.usePublisherStyles ||
             followEpubCss != previous.followEpubCss ||
             overridePublisherColors != previous.overridePublisherColors ||
-            indentFirstLine != previous.indentFirstLine ||
+            kotlin.math.abs(indentFirstLineEm - previous.indentFirstLineEm) > 0.001f ||
             trimBlankLines != previous.trimBlankLines ||
             twoColumnOnWide != previous.twoColumnOnWide ||
             bionicReading != previous.bionicReading ||
@@ -1096,7 +1097,7 @@ data class AppReaderPrefs(
             textShadow = textShadow,
             fontSmoothing = fontSmoothing,
             letterSpacingEm = letterSpacingEm.coerceIn(-0.05f, 0.5f),
-            indentFirstLine = indentFirstLine,
+            indentFirstLineEm = indentFirstLineEm.coerceIn(0f, 3f),
             trimBlankLines = trimBlankLines,
             twoColumnOnWide = twoColumnOnWide,
             usePublisherStyles = usePublisherStyles,
@@ -1162,7 +1163,7 @@ data class AppReaderPrefs(
             marginRightPx = 24,
             marginTopPx = 24,
             marginBottomPx = 24,
-            indentFirstLine = false,
+            indentFirstLineEm = 0f,
             trimBlankLines = false
         )
         return if (detected != null && detected.hasProse) {
@@ -1224,7 +1225,7 @@ data class AppReaderPrefs(
         put("marginRightPx", marginRightPx)
         put("marginTopPx", marginTopPx)
         put("marginBottomPx", marginBottomPx)
-        put("indentFirstLine", indentFirstLine)
+        put("indentFirstLineEm", indentFirstLineEm.coerceIn(0f, 3f).toDouble())
         put("trimBlankLines", trimBlankLines)
         put("twoColumnOnWide", twoColumnOnWide)
         put("bionicReading", bionicReading)
@@ -1407,7 +1408,11 @@ data class AppReaderPrefs(
                 marginRightPx = obj.optInt("marginRightPx", 24).coerceIn(0, 96),
                 marginTopPx = obj.optInt("marginTopPx", 24).coerceIn(0, 96),
                 marginBottomPx = obj.optInt("marginBottomPx", 24).coerceIn(0, 96),
-                indentFirstLine = obj.optBoolean("indentFirstLine", false),
+                indentFirstLineEm = when {
+                    obj.has("indentFirstLineEm") -> obj.optDouble("indentFirstLineEm", 0.0).toFloat().coerceIn(0f, 3f)
+                    obj.optBoolean("indentFirstLine", false) -> 1.5f
+                    else -> 0f
+                },
                 trimBlankLines = obj.optBoolean("trimBlankLines", false),
                 twoColumnOnWide = obj.optBoolean("twoColumnOnWide", false),
                 bionicReading = obj.optBoolean("bionicReading", false),

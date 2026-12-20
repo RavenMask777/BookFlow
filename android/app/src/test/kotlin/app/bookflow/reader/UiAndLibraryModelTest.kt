@@ -84,7 +84,7 @@ class UiAndLibraryModelTest {
             marginRightPx = 28,
             marginTopPx = 32,
             marginBottomPx = 26,
-            indentFirstLine = true,
+            indentFirstLineEm = 2f,
             trimBlankLines = true,
             twoColumnOnWide = true,
             hideNotificationPanel = false,
@@ -121,7 +121,7 @@ class UiAndLibraryModelTest {
         assertTrue(decoded.fontItalic)
         assertTrue(decoded.fontUnderline)
         assertTrue(decoded.textShadow)
-        assertTrue(decoded.indentFirstLine)
+        assertEquals(2f, decoded.indentFirstLineEm, 0.001f)
         assertTrue(decoded.trimBlankLines)
         assertEquals(ReadingRulerStyle.SPOTLIGHT, decoded.readingRulerStyle)
         assertEquals(TapZoneChoice.PREV_CHAPTER, decoded.tapZones[0])
@@ -133,7 +133,13 @@ class UiAndLibraryModelTest {
         assertEquals("#112233", engine.customBgHex)
         assertEquals(30, engine.marginLeftPx)
         assertEquals(28, engine.marginRightPx)
-        assertTrue(engine.indentFirstLine)
+        assertEquals(2f, engine.indentFirstLineEm, 0.001f)
+
+        // D-5 legacy boolean migration: true -> 1.5 em, false -> 0 em
+        val legacyTrue = AppReaderPrefs.fromJson(org.json.JSONObject().put("indentFirstLine", true))
+        val legacyFalse = AppReaderPrefs.fromJson(org.json.JSONObject().put("indentFirstLine", false))
+        assertEquals(1.5f, legacyTrue.indentFirstLineEm, 0.001f)
+        assertEquals(0f, legacyFalse.indentFirstLineEm, 0.001f)
     }
 
     @Test
@@ -143,7 +149,7 @@ class UiAndLibraryModelTest {
             fontSizePx = 26,
             fontWeight = 700,
             fontItalic = true,
-            indentFirstLine = true,
+            indentFirstLineEm = 2f,
             overridePublisherColors = true,
             textAlign = "justify"
         )
@@ -152,7 +158,7 @@ class UiAndLibraryModelTest {
         assertEquals(18, reset.fontSizePx)
         assertEquals(400, reset.fontWeight)
         assertFalse(reset.fontItalic)
-        assertFalse(reset.indentFirstLine)
+        assertEquals(0f, reset.indentFirstLineEm, 0.001f)
         assertFalse(reset.overridePublisherColors)
         assertEquals("epub-default", reset.textAlign)
         assertTrue(reset.usePublisherStyles)
@@ -712,7 +718,7 @@ class UiAndLibraryModelTest {
             base.copy(followEpubCss = !base.followEpubCss),
             base.copy(overridePublisherColors = !base.overridePublisherColors),
             base.copy(marginLeftPx = base.marginLeftPx + 4),
-            base.copy(indentFirstLine = !base.indentFirstLine),
+            base.copy(indentFirstLineEm = 1f),
             base.copy(trimBlankLines = !base.trimBlankLines),
             base.copy(twoColumnOnWide = !base.twoColumnOnWide),
             base.copy(paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL),
@@ -1044,15 +1050,18 @@ class UiAndLibraryModelTest {
             roles = listOf(
                 EpubFontRole("open sans", "Open Sans", "'Open Sans', sans-serif", listOf("body"), "Body text", "Body", isBodyRole = true),
                 EpubFontRole("jetbrains mono", "JetBrains Mono", "'JetBrains Mono', monospace", listOf(".mono"), "[SYS]", "Monospace"),
-                EpubFontRole("patrick hand", "Patrick Hand", "'Patrick Hand', cursive", listOf(".scrawl"), "Note", "Handwritten")
+                EpubFontRole("patrick hand", "Patrick Hand", "'Patrick Hand', cursive", listOf(".scrawl"), "Note", "Handwritten"),
+                EpubFontRole("lotm ornament", "LOTM Ornament", "'LOTM Ornament', serif", listOf(".ornament"), "—◇—", "Decorative", isDecorative = true)
             ),
             publisherFontFaceCss = "",
             bodyFamilyName = "Open Sans",
             bodyFontFamilyCss = "'Open Sans', sans-serif"
         )
+        val mappingsWithDeco = restored.fontRoleMappingsForBook(hashA) +
+            FontRoleMappingRecord("lotm ornament", FontRoleAction.BODY)
         val json = buildFontRoleOverridesJson(
             inventory = inv,
-            mappings = restored.fontRoleMappingsForBook(hashA),
+            mappings = mappingsWithDeco,
             customFonts = emptyList(),
             fontManifest = BundledFontCatalog.bundledFamilies
         )
@@ -1060,6 +1069,10 @@ class UiAndLibraryModelTest {
         assertTrue(json.contains("\"mode\":\"body\""))
         assertTrue(json.contains("Literata"))
         assertTrue(json.contains("\"mode\":\"keep\""))
+        val arr = org.json.JSONArray(json)
+        val decoObj = (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getString("familyKey") == "lotm ornament" }
+        assertEquals("keep", decoObj.getString("mode"))
+        assertTrue(decoObj.getBoolean("isDecorative"))
     }
 
     @Test

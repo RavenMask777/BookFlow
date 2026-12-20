@@ -9,7 +9,8 @@ data class EpubFontRole(
     val selectors: List<String>,
     val sampleText: String,
     val roleLabel: String,
-    val isBodyRole: Boolean = false
+    val isBodyRole: Boolean = false,
+    val isDecorative: Boolean = false
 )
 
 data class EpubBookFontInventory(
@@ -309,7 +310,7 @@ object EpubFontRoleParser {
         return when {
             joined.contains("ornament") || joined.contains("chapter-end") ||
                 joined.contains("divider") || joined.contains("flourish") ||
-                joined.contains("asterism") -> "Ornament"
+                joined.contains("asterism") -> "Decorative"
             joined.contains("mono") || joined.contains("code") || joined.contains("terminal") ||
                 joined.contains("console") || rightMostTargets.any { it == "pre" || it == "code" } -> "Monospace"
             joined.contains("scrawl") || joined.contains("hand") || joined.contains("script") ||
@@ -396,21 +397,25 @@ object EpubFontRoleParser {
                 r.selectors.any { it.equals("p", ignoreCase = true) }
             }
 
-        val roles = rolesByKey.values.map { r ->
+        val rawRoles = rolesByKey.values.map { r ->
             val sample = samplesByKey[r.familyKey]
                 ?: fallbackShortSamples[r.familyKey]
                 ?: DEFAULT_SAMPLE_TEXT
             val isBody = r === bodyRole
+            val label = inferRoleLabel(r.familyName, r.selectors.toList(), isBody)
+            val decorative = !isBody && label == "Decorative"
             EpubFontRole(
                 familyKey = r.familyKey,
                 familyName = r.familyName,
                 rawFontFamily = r.rawFontFamily,
                 selectors = r.selectors.toList(),
                 sampleText = sample,
-                roleLabel = inferRoleLabel(r.familyName, r.selectors.toList(), isBody),
-                isBodyRole = isBody
+                roleLabel = label,
+                isBodyRole = isBody,
+                isDecorative = decorative
             )
         }
+        val roles = rawRoles.filterNot { it.isDecorative } + rawRoles.filter { it.isDecorative }
 
         return EpubBookFontInventory(
             roles = roles,

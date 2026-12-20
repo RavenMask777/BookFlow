@@ -345,7 +345,7 @@ test('buildControlledLayoutSignature stays stable for visual-only updates and ch
     letterSpacingEm: 0,
     textAlign: 'left',
     hyphenation: false,
-    indentFirstLine: false,
+    indentFirstLineEm: 0,
     trimBlankLines: false,
     twoColumnOnWide: false,
     usePublisherStyles: true,
@@ -359,6 +359,7 @@ test('buildControlledLayoutSignature stays stable for visual-only updates and ch
   assert.notEqual(buildControlledLayoutSignature({ ...base, effectiveFontPx: 20 }), baseKey);
   assert.notEqual(buildControlledLayoutSignature({ ...base, viewportHeightPx: 760 }), baseKey);
   assert.notEqual(buildControlledLayoutSignature({ ...base, lineHeight: 1.5 }), baseKey);
+  assert.notEqual(buildControlledLayoutSignature({ ...base, indentFirstLineEm: 1.5 }), baseKey);
   assert.notEqual(buildControlledLayoutSignature({ ...base, contentEpoch: 2 }), baseKey);
 });
 

@@ -143,7 +143,7 @@ data class ReaderSettings(
     val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
     val letterSpacingEm: Float = 0f,
-    val indentFirstLine: Boolean = false,
+    val indentFirstLineEm: Float = 0f,
     val trimBlankLines: Boolean = false,
     val twoColumnOnWide: Boolean = false,
     val usePublisherStyles: Boolean = true,

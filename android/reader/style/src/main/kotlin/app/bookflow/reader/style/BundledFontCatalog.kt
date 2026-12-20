@@ -433,7 +433,7 @@ object ReaderStyleEngine {
         payload.put("isDarkTheme", settings.isDarkTheme)
         payload.put("overridePublisherColors", settings.overridePublisherColors)
         payload.put("hyphenation", settings.hyphenation)
-        payload.put("indentFirstLine", settings.indentFirstLine)
+        payload.put("indentFirstLineEm", settings.indentFirstLineEm.coerceIn(0f, 3f).toDouble())
         payload.put("trimBlankLines", settings.trimBlankLines)
         payload.put("twoColumnOnWide", settings.twoColumnOnWide)
         payload.put("bionicReading", settings.bionicReading)
