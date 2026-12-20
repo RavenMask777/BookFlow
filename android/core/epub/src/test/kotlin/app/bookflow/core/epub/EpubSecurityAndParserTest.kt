@@ -752,7 +752,7 @@ class EpubSecurityAndParserTest {
             )
         )
         assertEquals(
-            ".calibre1",
+            ".calibre",
             EpubFontRoleParser.inferRoleLabel(
                 "LOTM Literata",
                 listOf("html.calibre", "body.calibre1", "body.titlepage"),
