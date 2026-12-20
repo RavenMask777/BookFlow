@@ -556,7 +556,7 @@ private fun VisualSettingsTab(
                         prefs.customFonts.forEach { cf ->
                             val selected = prefs.fontId == cf.id
                             Surface(
-                                onClick = { onUpdatePrefs(prefs.copy(fontId = cf.id, usePublisherStyles = false, followEpubCss = false), true, 0L) },
+                                onClick = { onUpdatePrefs(prefs.copy(fontId = cf.id, followEpubCss = false), true, 0L) },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
                                 border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
@@ -600,7 +600,6 @@ private fun VisualSettingsTab(
                                 onUpdatePrefs(
                                     prefs.copy(
                                         fontId = id,
-                                        usePublisherStyles = id.equals("epub-default", ignoreCase = true),
                                         followEpubCss = false
                                     ),
                                     true,
@@ -1193,8 +1192,8 @@ private fun ThemeSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
-                title = "Use Publisher Styles",
-                subtitle = "Keep embedded EPUB CSS layout hints alongside overrides",
+                title = "Use the book's styles",
+                subtitle = "Keep embedded EPUB CSS stylesheets alongside font & color overrides",
                 checked = prefs.usePublisherStyles,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(usePublisherStyles = it), true, 0L) },
                 palette = palette

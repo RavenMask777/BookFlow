@@ -2,6 +2,27 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.18]
+
+### Ordered Gallery, Font Overrides & Polish (Pre-Batch-5)
+- **Position-Based Image Gallery (`G-1`)** (`EpubStreamingParser.kt`, `BookDrawers.kt`, `ImageGalleryModal.kt`, `ReaderStateHolders.kt`, `PrototypeActivity.kt`, `EpubSecurityAndParserTest.kt`):
+  - Added `EpubImageRef` and lazily cached `EpubArchiveSession.buildImageGalleryIndex()` (zero work added to book open), percent-decoding and resolving paths in spine reading order with first-occurrence-wins deduplication, TOC chapter labels (fallback `Section N`), and a trailing **"Not in the text"** group for unreferenced images.
+  - Wired **"Go to chapter"** actions across both the drawer grid and lightbox modal, plus unit tests covering duplicates, unreferenced images, percent-encoding, and subdirectories.
+- **Font Selection Preserves Book Styles (`G-2`)** (`ReaderSettingsSheet.kt`, `PrototypeActivity.kt`, `textReplace.ts`, `readerRuntime.ts`):
+  - Removed `usePublisherStyles = false` mutations from bundled/custom font pickers and font import; renamed the explicit toggle to **"Use the book's styles"**.
+  - Added `buildProseFontOverrideCss` targeting `p, li, dd, blockquote` with `!important` even when publisher styles remain enabled.
+- **Typography Overrides on Publisher-Declared Books (`G-5`)** (`textReplace.ts`, `textReplace.test.ts`, `readerRuntime.ts`):
+  - Added `shouldTagAlignBody` tagging prose blocks that match `body`'s computed alignment (`data-bf-align-body="1"`) while preserving headings, centered, and right-aligned blocks.
+  - Added `buildHyphenationCssRules` emitting `!important` on prose while excluding `pre`, `code`, `.mono`, `.bx-terminal`, `.pl-mono`, and `.chatlog`, and applied font smoothing declarations inside the `!preservePubTypography` prose rule.
+- **Font Import Hardening & Library Fonts Modal (`G-4`)** (`PrototypeActivity.kt`, `BookshelfScreen.kt`, `AppThemeAndInfoModals.kt`, `ReaderStateHolders.kt`):
+  - Switched font picker launch to font MIME types + `application/octet-stream`, validated extensions (`.ttf`, `.otf`, `.woff`, `.woff2`), enforced a 30 MB cap before reading bytes (keeping `isValidFontBinary`), and added a library-level **Fonts** drawer entry opening `CustomFontsModal`.
+- **Diagnostics, Debug Gate & UI Polish (`N-9`, `V-3`, `N-7`)** (`DiagnosticReports.kt`, `DiagnosticReportsTest.kt`, `BookFlowApplication.kt`, `AppThemeAndInfoModals.kt`, `BookshelfScreen.kt`, `docs/testing/BENCHMARKS_v2.0.17.md`):
+  - Split `REASON_LOW_MEMORY` into `LOW_MEM_PREFIX = "lowmem-"` with a quieter low-memory exit line in `AboutBookFlowModal` and real display refresh rate in `buildReportHeader`.
+  - Gated **Developer Benchmark HUD** in `LibrarySettingsModal` behind `BuildConfig.DEBUG`.
+  - Replaced hardcoded `"v2.0 Native Reader"` with `BuildConfig.VERSION_NAME`, displayed the readable theme preset name in the drawer, and committed the v2.0.17 transition benchmark results.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.18` (`versionCode 20018`).
+
 ## [2.0.17]
 
 ### Observability, Self-Checks & Crash Reports (Batch 4)

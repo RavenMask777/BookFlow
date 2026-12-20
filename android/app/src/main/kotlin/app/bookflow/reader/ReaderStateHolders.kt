@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.bookflow.core.common.FrameLatencySnapshot
+import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.reader.controller.PullStateUpdate
@@ -104,6 +105,7 @@ internal class LibraryState(
     var showAboutModal by mutableStateOf(false)
     var showCalendarModal by mutableStateOf(false)
     var showFontLicenses by mutableStateOf(false)
+    var showCustomFontsModal by mutableStateOf(false)
     var infoModalBook by mutableStateOf<LocalBookRecord?>(null)
     var removeConfirmBook by mutableStateOf<LocalBookRecord?>(null)
 
@@ -113,6 +115,7 @@ internal class LibraryState(
             showAboutModal ||
             showCalendarModal ||
             showFontLicenses ||
+            showCustomFontsModal ||
             infoModalBook != null ||
             removeConfirmBook != null
 }
@@ -169,6 +172,7 @@ internal class ReaderUiState(
     var glossaryPrefill by mutableStateOf("")
     var imageGalleryIndex by mutableStateOf<Int?>(null)
     var bookImagePaths by mutableStateOf<List<String>>(emptyList())
+    var bookImageRefs by mutableStateOf<List<EpubImageRef>>(emptyList())
     var pendingExportImage by mutableStateOf<Pair<String, ByteArray>?>(null)
     var pendingModifiedEpubBook by mutableStateOf<LocalBookRecord?>(null)
     var quoteShareText by mutableStateOf<String?>(null)

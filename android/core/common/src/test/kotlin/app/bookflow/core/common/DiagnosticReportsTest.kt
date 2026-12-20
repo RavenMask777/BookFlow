@@ -114,4 +114,35 @@ class DiagnosticReportsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun lowMemoryExitsStaySeparateFromCrashReports() {
+        val dir = Files.createTempDirectory("bf-lowmem-test").toFile()
+        try {
+            DiagnosticReportWriter.writeRetainedReportFiles(
+                dir = dir,
+                prefix = DiagnosticReportWriter.CRASH_PREFIX,
+                baseName = "${DiagnosticReportWriter.CRASH_PREFIX}exit-100",
+                jsonContent = "{\"kind\":\"exit_anr\"}",
+                markdownContent = "# anr"
+            )
+            DiagnosticReportWriter.writeRetainedReportFiles(
+                dir = dir,
+                prefix = DiagnosticReportWriter.LOW_MEM_PREFIX,
+                baseName = "${DiagnosticReportWriter.LOW_MEM_PREFIX}exit-200",
+                jsonContent = "{\"kind\":\"exit_low_memory\"}",
+                markdownContent = "# lowmem"
+            )
+
+            val crashes = DiagnosticReportWriter.listRetainedReports(dir, DiagnosticReportWriter.CRASH_PREFIX)
+            val lowMem = DiagnosticReportWriter.listRetainedReports(dir, DiagnosticReportWriter.LOW_MEM_PREFIX)
+            assertEquals(1, crashes.size)
+            assertEquals(1, lowMem.size)
+            assertTrue(crashes.first().jsonFile.name.startsWith("crash-"))
+            assertTrue(lowMem.first().jsonFile.name.startsWith("lowmem-"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
+

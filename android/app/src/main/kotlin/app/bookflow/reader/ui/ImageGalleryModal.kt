@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.epub.EpubImageRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,31 +65,55 @@ private fun formatImageByteCount(bytes: Int): String {
 fun ImageGalleryModal(
     bookTitle: String,
     imagePaths: List<String>,
+    imageRefs: List<EpubImageRef> = emptyList(),
     initialIndex: Int,
     palette: ResolvedUiPalette,
     readImageBytes: suspend (String) -> ByteArray?,
     openImageStream: ((String) -> InputStream?)? = null,
+    onGoToChapter: ((Int) -> Unit)? = null,
     onSaveImage: (fileName: String, bytes: ByteArray) -> Unit,
     onShareImage: (fileName: String, bytes: ByteArray) -> Unit,
     onExportAllImages: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val hasOrderedScan = imageRefs.isNotEmpty()
+    val effectiveRefs = remember(imageRefs, imagePaths) {
+        if (imageRefs.isNotEmpty()) {
+            imageRefs
+        } else {
+            imagePaths.map { EpubImageRef(path = it, spineIndex = null, chapterTitle = null, indexInChapter = 0) }
+        }
+    }
     val pageSize = 16
-    val totalPages = ((imagePaths.size - 1).coerceAtLeast(0) / pageSize) + 1
-    var selectedIndex by remember(initialIndex, imagePaths.size) {
-        mutableStateOf(if (initialIndex in imagePaths.indices) initialIndex else null)
+    val totalPages = ((effectiveRefs.size - 1).coerceAtLeast(0) / pageSize) + 1
+    var selectedIndex by remember(initialIndex, effectiveRefs.size) {
+        mutableStateOf(if (initialIndex in effectiveRefs.indices) initialIndex else null)
     }
     var page by remember(initialIndex) {
-        mutableIntStateOf(if (initialIndex in imagePaths.indices) initialIndex / pageSize else 0)
+        mutableIntStateOf(if (initialIndex in effectiveRefs.indices) initialIndex / pageSize else 0)
     }
     val clampedPage = page.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
     val visibleStart = clampedPage * pageSize
-    val visiblePaths = remember(imagePaths, clampedPage) {
-        imagePaths.drop(visibleStart).take(pageSize)
+    val visibleRefs = remember(effectiveRefs, clampedPage) {
+        effectiveRefs.drop(visibleStart).take(pageSize)
     }
-    val visiblePathPairs = remember(visiblePaths) {
-        visiblePaths.indices.toList().chunked(2)
+    val firstUnrefOffset = remember(visibleRefs, hasOrderedScan) {
+        if (!hasOrderedScan) -1 else visibleRefs.indexOfFirst { it.spineIndex == null }
+    }
+    val visibleRefPairs = remember(visibleRefs, firstUnrefOffset) {
+        if (firstUnrefOffset >= 0) {
+            (0 until firstUnrefOffset).toList().chunked(2)
+        } else {
+            visibleRefs.indices.toList().chunked(2)
+        }
+    }
+    val visibleUnrefPairs = remember(visibleRefs, firstUnrefOffset) {
+        if (firstUnrefOffset >= 0) {
+            (firstUnrefOffset until visibleRefs.size).toList().chunked(2)
+        } else {
+            emptyList()
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -110,7 +135,7 @@ fun ImageGalleryModal(
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("EPUB Illustration Gallery", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                "$bookTitle · ${imagePaths.size} extracted visual assets",
+                                "$bookTitle · ${effectiveRefs.size} extracted visual assets",
                                 color = palette.textMuted,
                                 fontSize = 10.5.sp,
                                 maxLines = 1,
@@ -118,7 +143,7 @@ fun ImageGalleryModal(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (imagePaths.isNotEmpty()) {
+                            if (effectiveRefs.isNotEmpty()) {
                                 Button(
                                     onClick = onExportAllImages,
                                     shape = RoundedCornerShape(8.dp),
@@ -139,7 +164,7 @@ fun ImageGalleryModal(
                     }
                     HorizontalDivider(color = palette.border)
 
-                    if (imagePaths.isEmpty()) {
+                    if (effectiveRefs.isEmpty()) {
                         Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
                             Text("No embedded images found in this EPUB.", color = palette.textMuted, fontSize = 13.sp)
                         }
@@ -150,14 +175,21 @@ fun ImageGalleryModal(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(
-                                items = visiblePathPairs,
-                                key = { pair -> "${visibleStart + pair.first()}:${visiblePaths[pair.first()]}" }
+                                items = visibleRefPairs,
+                                key = { pair -> "ref:${visibleStart + pair.first()}:${visibleRefs[pair.first()].path}" }
                             ) { pairOffsets ->
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     pairOffsets.forEach { offset ->
                                         val globalIdx = visibleStart + offset
-                                        val path = visiblePaths[offset]
+                                        val ref = visibleRefs[offset]
+                                        val path = ref.path
                                         val fileName = path.substringAfterLast('/')
+                                        val chapterIdx = ref.spineIndex
+                                        val caption = if (chapterIdx != null) {
+                                            "${ref.chapterTitle ?: "Section ${chapterIdx + 1}"} · Illustration ${ref.indexInChapter}"
+                                        } else {
+                                            fileName
+                                        }
                                         Surface(
                                             onClick = { selectedIndex = globalIdx },
                                             color = palette.surfaceCard,
@@ -165,7 +197,7 @@ fun ImageGalleryModal(
                                             border = BorderStroke(1.dp, palette.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 EpubLazyThumbnail(
                                                     path = path,
                                                     cacheScope = bookTitle,
@@ -183,9 +215,9 @@ fun ImageGalleryModal(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        fileName,
+                                                        caption,
                                                         color = palette.text,
-                                                        fontSize = 10.5.sp,
+                                                        fontSize = 10.sp,
                                                         fontWeight = FontWeight.Medium,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -208,10 +240,99 @@ fun ImageGalleryModal(
                                                         BfImportIcon(tint = palette.primary, size = 13.dp)
                                                     }
                                                 }
+                                                if (chapterIdx != null && onGoToChapter != null) {
+                                                    Text(
+                                                        "Go to chapter",
+                                                        color = palette.primary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.clickable {
+                                                            onDismiss()
+                                                            onGoToChapter(chapterIdx)
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                     if (pairOffsets.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                            if (visibleUnrefPairs.isNotEmpty()) {
+                                item(key = "not-in-text-header-$clampedPage") {
+                                    Text(
+                                        "Not in the text",
+                                        color = palette.textMuted,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
+                                    )
+                                }
+                                items(
+                                    items = visibleUnrefPairs,
+                                    key = { pair -> "unref:${visibleStart + pair.first()}:${visibleRefs[pair.first()].path}" }
+                                ) { pairOffsets ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pairOffsets.forEach { offset ->
+                                            val globalIdx = visibleStart + offset
+                                            val ref = visibleRefs[offset]
+                                            val path = ref.path
+                                            val fileName = path.substringAfterLast('/')
+                                            Surface(
+                                                onClick = { selectedIndex = globalIdx },
+                                                color = palette.surfaceCard,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, palette.border),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    EpubLazyThumbnail(
+                                                        path = path,
+                                                        cacheScope = bookTitle,
+                                                        readImageBytes = readImageBytes,
+                                                        openImageStream = openImageStream,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(118.dp)
+                                                            .clip(RoundedCornerShape(7.dp))
+                                                            .background(palette.surfaceInput)
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            fileName,
+                                                            color = palette.textMuted,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(24.dp)
+                                                                .clip(CircleShape)
+                                                                .clickable {
+                                                                    scope.launch {
+                                                                        val bytes = withContext(Dispatchers.IO) { readImageBytes(path) }
+                                                                        if (bytes != null && bytes.isNotEmpty()) {
+                                                                            onSaveImage(fileName, bytes)
+                                                                        }
+                                                                    }
+                                                                },
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            BfImportIcon(tint = palette.primary, size = 13.dp)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (pairOffsets.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -255,7 +376,8 @@ fun ImageGalleryModal(
                 }
             } else {
                 // Fullscreen Lightbox View with Metadata, Share & Lossless Save
-                val path = imagePaths[activeIdx]
+                val ref = effectiveRefs[activeIdx]
+                val path = ref.path
                 val fileName = path.substringAfterLast('/')
                 val isSvg = remember(path) { path.substringAfterLast('.', "").equals("svg", ignoreCase = true) }
                 val assetState = produceState<Triple<ByteArray?, ImageBitmap?, Pair<Int, Int>>?>(
@@ -308,7 +430,7 @@ fun ImageGalleryModal(
                                 }
                             }
                             Text(
-                                "Image ${activeIdx + 1} of ${imagePaths.size}",
+                                "Image ${activeIdx + 1} of ${effectiveRefs.size}",
                                 color = palette.text,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
@@ -351,11 +473,27 @@ fun ImageGalleryModal(
                             }
                         }
 
-                        // Image metadata (dimensions, file size, archive path)
+                        // Image metadata (chapter location, dimensions, file size, archive path)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            val chapterIdx = ref.spineIndex
+                            val locationLabel = when {
+                                chapterIdx != null -> "${ref.chapterTitle ?: "Section ${chapterIdx + 1}"} · Illustration ${ref.indexInChapter}"
+                                hasOrderedScan -> "Not in the text"
+                                else -> null
+                            }
+                            if (locationLabel != null) {
+                                Text(
+                                    locationLabel,
+                                    color = if (chapterIdx != null) palette.primary else palette.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(fileName, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val dimStr = when {
                                 isSvg -> "Vector SVG"
@@ -370,6 +508,20 @@ fun ImageGalleryModal(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (chapterIdx != null && onGoToChapter != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onGoToChapter(chapterIdx)
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.primaryBorder),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text("Go to chapter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
 
                         Row(
@@ -411,8 +563,8 @@ fun ImageGalleryModal(
                                 Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
-                                onClick = { if (activeIdx + 1 < imagePaths.size) selectedIndex = activeIdx + 1 },
-                                enabled = activeIdx + 1 < imagePaths.size,
+                                onClick = { if (activeIdx + 1 < effectiveRefs.size) selectedIndex = activeIdx + 1 },
+                                enabled = activeIdx + 1 < effectiveRefs.size,
                                 shape = RoundedCornerShape(8.dp),
                                 border = BorderStroke(1.dp, palette.border),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)

@@ -99,6 +99,7 @@ object DiagnosticReportWriter {
     const val SCHEMA_VERSION = 1
     const val DEFAULT_MAX_RETAINED = 5
     const val CRASH_PREFIX = "crash-"
+    const val LOW_MEM_PREFIX = "lowmem-"
     const val HARNESS_PREFIX = "diag-"
     const val PRIVACY_NOTICE =
         "Contains no book text, no library JSON, and no paths outside BookFlow's app directory. " +

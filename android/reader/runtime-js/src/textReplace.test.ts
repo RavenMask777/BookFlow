@@ -4,7 +4,9 @@ import {
   applyGlossaryToPlainText,
   buildChapterEnterAnimationName,
   buildFontSmoothingCssRules,
+  buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
+  buildProseFontOverrideCss,
   buildTextShadowCssRules,
   buildUnifiedInitialProseFontCss,
   compileGlossaryMatcher,
@@ -22,6 +24,7 @@ import {
   normalizeDetectedAlign,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
+  shouldTagAlignBody,
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
@@ -497,6 +500,46 @@ test('extractSameChapterFragment handles bare hashes, encoded filenames, and rej
   assert.equal(extractSameChapterFragment('https://example.com/page#fn1', cur), null);
   assert.equal(extractSameChapterFragment('#', cur), null);
 });
+
+test('shouldTagAlignBody preserves centered, right-aligned, and heading blocks while tagging body-matching prose', () => {
+  assert.equal(shouldTagAlignBody('left', 'left', false), true);
+  assert.equal(shouldTagAlignBody('start', 'left', false), true);
+  assert.equal(shouldTagAlignBody('justify', 'justify', false), true);
+  assert.equal(shouldTagAlignBody('center', 'left', false), false);
+  assert.equal(shouldTagAlignBody('right', 'left', false), false);
+  assert.equal(shouldTagAlignBody('end', 'justify', false), false);
+  assert.equal(shouldTagAlignBody('left', 'left', true), false);
+  assert.equal(shouldTagAlignBody('', 'left', false), true);
+  assert.equal(shouldTagAlignBody('left', '', false), true);
+  assert.equal(shouldTagAlignBody('center', '', false), false);
+});
+
+test('buildProseFontOverrideCss targets prose only and preserves headings when a non-default font is chosen', () => {
+  assert.equal(buildProseFontOverrideCss(true), '');
+  const css = buildProseFontOverrideCss(false);
+  assert.ok(css.includes('html body #bf-reader-content p'));
+  assert.ok(css.includes('html body #bf-reader-content li'));
+  assert.ok(css.includes('html body #bf-reader-content dd'));
+  assert.ok(css.includes('html body #bf-reader-content blockquote'));
+  assert.ok(css.includes('font-family: var(--bf-font-family) !important;'));
+  assert.ok(!css.includes('h1'));
+  assert.ok(!css.includes('h2'));
+});
+
+test('buildHyphenationCssRules forces prose hyphenation with !important while protecting code and terminal classes', () => {
+  const on = buildHyphenationCssRules(true);
+  assert.ok(on.includes('hyphens: auto !important;'));
+  assert.ok(on.includes('-webkit-hyphens: auto !important;'));
+  assert.ok(on.includes(':not(pre):not(code):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog)'));
+  assert.ok(on.includes('#bf-reader-content pre'));
+  assert.ok(on.includes('#bf-reader-content .chatlog'));
+  assert.ok(on.includes('hyphens: none !important;'));
+
+  const off = buildHyphenationCssRules(false);
+  assert.ok(off.includes('hyphens: none !important;'));
+  assert.ok(off.includes('-webkit-hyphens: none !important;'));
+});
+
 
 
 

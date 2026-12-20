@@ -20,6 +20,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 
+data class EpubImageRef(
+    val path: String,
+    val spineIndex: Int?,
+    val chapterTitle: String?,
+    val indexInChapter: Int
+)
+
 class EpubArchiveSession(
     val manifest: BookManifest,
     private val zipFile: ZipFile,
@@ -27,11 +34,15 @@ class EpubArchiveSession(
 ) : Closeable {
 
     private val zipLock = Any()
+    private val imageGalleryLock = Any()
     private val leaseCount = AtomicInteger(1)
     private val ownerClosed = AtomicBoolean(false)
 
     @Volatile
     private var closed = false
+
+    @Volatile
+    private var cachedImageGalleryIndex: List<EpubImageRef>? = null
 
     val isClosed: Boolean
         get() = closed
@@ -218,10 +229,103 @@ class EpubArchiveSession(
             .sorted()
     }
 
+    /**
+     * Lazily scans spine documents in reading order to map embedded images to their first
+     * appearance (chapter + 1-based illustration index). Unreferenced archive images
+     * (cover, decorative, CSS-only) are appended in a trailing group with `spineIndex = null`.
+     */
+    fun buildImageGalleryIndex(): List<EpubImageRef> {
+        if (closed) return emptyList()
+        cachedImageGalleryIndex?.let { return it }
+        synchronized(imageGalleryLock) {
+            cachedImageGalleryIndex?.let { return it }
+            if (closed) return emptyList()
+            val allPaths = listImagePaths()
+            if (allPaths.isEmpty()) {
+                cachedImageGalleryIndex = emptyList()
+                return emptyList()
+            }
+            val validImagePaths = allPaths.toSet()
+            val seen = HashSet<String>(allPaths.size * 2)
+            val ordered = ArrayList<EpubImageRef>(allPaths.size)
+
+            for (item in manifest.spine) {
+                if (closed) break
+                val media = item.mediaType.lowercase()
+                if (!media.contains("html") && !media.contains("xml") && !media.contains("svg")) {
+                    continue
+                }
+                val html = readSpineItemText(item.index)
+                if (html.isEmpty()) continue
+                val baseDir = if (item.href.contains('/')) item.href.substringBeforeLast('/') else ""
+                val chapterLabel = item.title.trim().ifBlank { "Section ${item.index + 1}" }
+                var chapterImgCounter = 0
+
+                val matches = IMAGE_REF_REGEX.findAll(html)
+                for (m in matches) {
+                    val rawSrc = (m.groupValues[1].ifEmpty {
+                        m.groupValues[2].ifEmpty { m.groupValues[3] }
+                    }).trim()
+                    if (rawSrc.isEmpty()) continue
+                    val lower = rawSrc.lowercase()
+                    if (
+                        lower.startsWith("data:") ||
+                        lower.startsWith("http://") ||
+                        lower.startsWith("https://") ||
+                        lower.startsWith("mailto:") ||
+                        lower.startsWith("//") ||
+                        lower.startsWith("#")
+                    ) {
+                        continue
+                    }
+                    val normalized = runCatching { ArchivePathGuard.normalize(rawSrc, baseDir) }.getOrNull() ?: continue
+                    val canonical = resolveNormalizedEntryName(normalized) ?: continue
+                    if (canonical !in validImagePaths) continue
+                    if (seen.add(canonical)) {
+                        chapterImgCounter += 1
+                        ordered.add(
+                            EpubImageRef(
+                                path = canonical,
+                                spineIndex = item.index,
+                                chapterTitle = chapterLabel,
+                                indexInChapter = chapterImgCounter
+                            )
+                        )
+                    }
+                }
+            }
+
+            for (path in allPaths) {
+                if (seen.add(path)) {
+                    ordered.add(
+                        EpubImageRef(
+                            path = path,
+                            spineIndex = null,
+                            chapterTitle = null,
+                            indexInChapter = 0
+                        )
+                    )
+                }
+            }
+
+            if (!closed) {
+                cachedImageGalleryIndex = ordered
+            }
+            return ordered
+        }
+    }
+
     override fun close() {
         if (ownerClosed.compareAndSet(false, true)) {
             release()
         }
+    }
+
+    private companion object {
+        val IMAGE_REF_REGEX = Regex(
+            """<(?:img\b[^>]*?[\s/]src|image\b[^>]*?[\s/](?:xlink:)?href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""",
+            setOf(RegexOption.IGNORE_CASE)
+        )
     }
 }
 

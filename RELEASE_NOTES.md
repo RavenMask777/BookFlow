@@ -1,21 +1,28 @@
-# BookFlow v2.0.17 — Diagnostics Harness & Retained Crash Reports (Public Release)
+# BookFlow v2.0.18 — Ordered Gallery, Non-Destructive Font Overrides & Polish (Public Release)
 
-**BookFlow v2.0.17** (`versionCode 20017`, package `app.bookflow.reader`) lands Batch 4 of the post-v2.0.15 optimisation review succeeding `v1.6.0` and `v2.0.16` (**`BookFlow-v2.0.17-universal.apk`**).
+**BookFlow v2.0.18** (`versionCode 20018`, package `app.bookflow.reader`) lands the pre-Batch-5 quality fixes from the v2.0.17 review succeeding `v1.6.0` and `v2.0.17` (**`BookFlow-v2.0.18-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.17-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20017`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.18-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20018`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.17
+## What's New in v2.0.18
 
-### Observability, Self-Checks & Crash Reports (Batch 4)
+### Ordered Gallery, Font Overrides & Polish
+- **Position-Based Image Gallery (`G-1`)**: Lazily scans spine XHTML on first gallery open (zero cost on book open), caches reading-order positions with TOC chapter labels (falling back to `Section N`), puts unreferenced archive images in a trailing **"Not in the text"** group, and adds **"Go to chapter"** actions across both the drawer grid and lightbox.
+- **Font Selection Preserves Book Styles (`G-2`)**: Selecting a bundled or imported font no longer disables publisher stylesheets; a targeted prose-only rule (`p, li, dd, blockquote`) overrides the reading face while headings, dividers, captions, and images keep the book's design. **"Use the book's styles"** remains an explicit toggle.
+- **Stronger Typography Overrides (`G-5`)**: Auto-hyphenation applies `!important` on prose while excluding `pre`, `code`, `.mono`, `.bx-terminal`, `.pl-mono`, and `.chatlog`. Alignment tags only prose matching `body`'s default alignment (`data-bf-align-body="1"`), so centered titles and right-aligned blocks stay untouched.
+- **Font Import Hardening & Library Manager (`G-4`)**: Launches the document picker with font MIME filters, validates extensions (`.ttf`, `.otf`, `.woff`, `.woff2`), enforces a **30 MB cap before reading bytes** alongside magic-byte verification, and adds a library-level **Fonts** entry to inspect, import, and delete custom fonts.
+- **Diagnostics & UI Fixes (`N-9`, `V-3`, `N-7`)**: Splits `REASON_LOW_MEMORY` out of crash reports (`lowmem-`), passes the real display refresh rate into report headers, gates the **Developer Benchmark HUD** behind `BuildConfig.DEBUG`, displays `BuildConfig.VERSION_NAME` and readable theme preset labels in the library drawer, and commits the Xiaomi M2103K19I transition benchmark tables (`docs/testing/BENCHMARKS_v2.0.17.md`).
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.17)
+
+### v2.0.17 — Diagnostics Harness & Retained Crash Reports (Batch 4)
 - **Shared Report Writer & Breadcrumbs (`core:common`)**: Added pure-Kotlin `DiagnosticBreadcrumbs` (30-entry ring buffer of non-sensitive action tags) and `DiagnosticReportWriter` producing schema-versioned JSON + Markdown reports for both diagnostics runs and crash reports. Retained reports are written atomically (last 5 kept per kind) and **never deleted on read**.
-- **Earlier Crash Capture & Process Exits (`8.7`)**: Added `BookFlowApplication` (registered in `AndroidManifest.xml`) to install the uncaught exception handler before any activity runs, capture API 30+ `ApplicationExitInfo` records (ANR, native crash, low-memory kill, crash), and attach WebView package version, free RAM, thermal status, and recent breadcrumbs. Startup crash notices no longer delete `last_crash.txt`.
-- **Self-Check & Guarded Benchmark Harness (`8.1`–`8.4`)**: Added `DiagnosticsHarness` with read-only self-checks (`backup_recovery`, `sanitized_output`, `anchor_round_trip`, `export_validity`, `page_count_stability`) and a guarded suite with warm-up pass, per-scenario timeouts, abort-on-touch flag, and `J-2` theme-toggle cache assertion. Self-checks are debug-gated inside **About BookFlow**, alongside retained crash-report sharing via `shared_assets/diagnostics/` and an explicit zero-network privacy notice.
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.16)
+- **Earlier Crash Capture & Process Exits (`8.7`)**: Added `BookFlowApplication` (registered in `AndroidManifest.xml`) to install the uncaught exception handler before any activity runs, capture API 30+ `ApplicationExitInfo` records, and attach WebView package version, free RAM, thermal status, and recent breadcrumbs. Startup crash notices no longer delete `last_crash.txt`.
+- **Self-Check & Guarded Benchmark Harness (`8.1`–`8.4`)**: Added `DiagnosticsHarness` with read-only self-checks (`backup_recovery`, `sanitized_output`, `anchor_round_trip`, `export_validity`, `page_count_stability`) and a guarded suite with warm-up pass, per-scenario timeouts, abort-on-touch flag, and `J-2` theme-toggle cache assertion.
 
 ### v2.0.16 — Streaming Archive Reads & State Holders
 - **Streaming Archive Reads (`P-2`)**: Added zip-bomb-guarded `EpubArchiveSession.openEntryStream(...)` with idempotent lease release, wired directly into `WebResourceResponse` and two-pass `BitmapFactory.decodeStream` thumbnails.

@@ -67,9 +67,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.bookflow.reader.BuildConfig
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.LocalBookRecord
+import app.bookflow.reader.data.MATERIAL_UI_PRESETS
 import app.bookflow.reader.data.ShelfFilter
 import app.bookflow.reader.data.formatDurationShort
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +95,7 @@ fun BookshelfScreen(
     onRequestRemoveBook: (LocalBookRecord) -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenAppTheme: () -> Unit,
+    onOpenFonts: () -> Unit = {},
     onOpenLibrarySettings: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenFontLicenses: () -> Unit,
@@ -647,7 +650,7 @@ fun BookshelfScreen(
                                 }
                                 Column {
                                     Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("v2.0 Native Reader", color = palette.textMuted, fontSize = 11.sp)
+                                    Text("v${BuildConfig.VERSION_NAME} Native Reader", color = palette.textMuted, fontSize = 11.sp)
                                 }
                             }
                             Surface(
@@ -684,14 +687,45 @@ fun BookshelfScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     BfPaletteIcon(tint = palette.primary, size = 18.dp)
+                                    val presetLabel = MATERIAL_UI_PRESETS.firstOrNull { it.id == prefs.uiTheme.presetId }?.name ?: "Custom"
                                     Column {
                                         Text("Theme", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${prefs.uiTheme.style.label} · ${prefs.uiTheme.presetId}", color = palette.textMuted, fontSize = 11.sp)
+                                        Text("${prefs.uiTheme.style.label} · $presetLabel", color = palette.textMuted, fontSize = 11.sp)
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(Modifier.size(12.dp).clip(CircleShape).background(palette.primary))
                                     Box(Modifier.size(12.dp).clip(CircleShape).background(palette.background))
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                showDrawer = false
+                                onOpenFonts()
+                            },
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Aa",
+                                    color = palette.primary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.width(20.dp),
+                                    textAlign = TextAlign.Center
+                                )
+                                Column {
+                                    Text("Fonts", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${prefs.customFonts.size} custom · import & manage", color = palette.textMuted, fontSize = 11.sp)
                                 }
                             }
                         }
@@ -737,7 +771,7 @@ fun BookshelfScreen(
                                 BfInfoIcon(tint = palette.primary, size = 18.dp)
                                 Column {
                                     Text("About", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("BookFlow v2.0.17 · Fonts & offline info", color = palette.textMuted, fontSize = 11.sp)
+                                    Text("BookFlow v${BuildConfig.VERSION_NAME} · Offline info & reports", color = palette.textMuted, fontSize = 11.sp)
                                 }
                             }
                         }

@@ -19,7 +19,9 @@ import { processInlineImagesInContainer } from './imageTransform';
 import {
   buildChapterEnterAnimationName,
   buildFontSmoothingCssRules,
+  buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
+  buildProseFontOverrideCss,
   buildTextShadowCssRules,
   buildUnifiedInitialProseFontCss,
   compileGlossaryMatcher,
@@ -40,6 +42,7 @@ import {
   RuntimeGlossaryRule,
   RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
+  shouldTagAlignBody,
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
@@ -303,6 +306,7 @@ declare global {
     const records: BaselineFontRecord[] = [];
     const capturedOrigMap = new WeakMap<HTMLElement, number>();
     const els = wrapper.querySelectorAll(FONT_BASELINE_SELECTOR);
+    const bodyAlign = document.body ? (window.getComputedStyle(document.body).textAlign || '') : '';
 
     for (let i = 0; i < els.length; i++) {
       const hEl = els[i] as HTMLElement;
@@ -329,6 +333,18 @@ declare global {
 
       if (BLOCK_FONT_TAGS.has(tag)) {
         const isLeafBlock = !hEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img');
+        if (
+          !hEl.closest('h1, h2, h3, h4, h5, h6, pre, code, .mono, .bx-terminal, .pl-mono, .chatlog') &&
+          (tag === 'p' || tag === 'li' || tag === 'dd' || tag === 'blockquote' || (tag === 'div' && isLeafBlock))
+        ) {
+          if (shouldTagAlignBody(cs.textAlign, bodyAlign, false)) {
+            hEl.setAttribute('data-bf-align-body', '1');
+          } else {
+            hEl.removeAttribute('data-bf-align-body');
+          }
+        } else {
+          hEl.removeAttribute('data-bf-align-body');
+        }
         const textLength = (hEl.textContent || '').replace(/\s+/g, ' ').trim().length;
         const semanticHints = collectSemanticHints(hEl, wrapper);
         const isUnifiedProse = shouldUnifyAsProseBlock(
@@ -1331,7 +1347,11 @@ declare global {
       ? 'background-color: transparent !important;'
       : 'background-color: var(--bf-bg) !important;';
     const fontFamilyRule = isEpubDefaultFont ? '' : 'font-family: var(--bf-font-family) !important;';
-    const alignRule = hasAlignOverride ? 'text-align: var(--bf-text-align) !important;' : '';
+    const proseFontOverrideCss = buildProseFontOverrideCss(isEpubDefaultFont);
+    const alignOverrideCss = hasAlignOverride
+      ? '#bf-reader-content [data-bf-align-body="1"] { text-align: var(--bf-text-align) !important; }'
+      : '';
+    const hyphenationCss = buildHyphenationCssRules(hyphenation);
     const italicBlockRule = fontItalic ? 'font-style: italic !important;' : 'font-style: normal !important;';
     const italicInlineRule = fontItalic ? 'font-style: italic !important;' : '';
     const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : 'text-decoration: none;';
@@ -1363,17 +1383,17 @@ declare global {
         ${smoothingDecls}
         -webkit-text-size-adjust: 100% !important;
         text-size-adjust: 100% !important;
-        ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : ''}
       }
       ${layoutModeCss}
       #bf-reader-content {
         ${smoothingDecls}
-        ${alignRule}
       }
       ${unifiedInitialProseCss}
+      ${proseFontOverrideCss}
+      ${alignOverrideCss}
+      ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        ${alignRule}
         text-wrap: balance;
       }
       ${shadowCssBlock}
@@ -1390,7 +1410,6 @@ declare global {
         ${smoothingDecls}
         -webkit-text-size-adjust: 100% !important;
         text-size-adjust: 100% !important;
-        ${hyphenation ? 'hyphens: auto; -webkit-hyphens: auto;' : 'hyphens: none; -webkit-hyphens: none;'}
       }
       ${layoutModeCss}
       #bf-reader-content {
@@ -1400,7 +1419,6 @@ declare global {
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
         ${smoothingDecls}
-        ${alignRule}
         ${underlineRule}
       }
       #bf-reader-content p,
@@ -1415,15 +1433,17 @@ declare global {
         font-weight: var(--bf-font-weight) !important;
         line-height: var(--bf-line-height) !important;
         letter-spacing: var(--bf-letter-spacing) !important;
-        ${alignRule}
+        ${smoothingDecls}
         ${italicBlockRule}
         ${underlineRule}
       }
       ${overrideSpacingCss}
+      ${proseFontOverrideCss}
+      ${alignOverrideCss}
+      ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
       #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
         ${fontFamilyRule}
-        ${alignRule}
         ${italicInlineRule}
         text-wrap: balance;
       }

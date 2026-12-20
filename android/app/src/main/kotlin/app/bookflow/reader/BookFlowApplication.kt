@@ -5,8 +5,10 @@ import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.PowerManager
+import android.view.Display
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import app.bookflow.core.common.CrashReportPayload
@@ -43,7 +45,7 @@ class BookFlowApplication : Application() {
             runCatching {
                 val now = System.currentTimeMillis()
                 val reportId = "${DiagnosticReportWriter.CRASH_PREFIX}$now"
-                val header = buildReportHeader(this, refreshRateHz = 0f, nowMs = now)
+                val header = buildReportHeader(this, refreshRateHz = readCurrentRefreshRateHz(this), nowMs = now)
                 val payload = CrashReportPayload(
                     reportId = reportId,
                     kind = "uncaught_exception",
@@ -85,15 +87,15 @@ class BookFlowApplication : Application() {
             for (exit in exits.sortedBy { it.timestamp }) {
                 if (exit.timestamp <= lastSeenTs) continue
                 newestTs = maxOf(newestTs, exit.timestamp)
-                val kind = when (exit.reason) {
-                    ApplicationExitInfo.REASON_ANR -> "exit_anr"
-                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "exit_native_crash"
-                    ApplicationExitInfo.REASON_LOW_MEMORY -> "exit_low_memory"
-                    ApplicationExitInfo.REASON_CRASH -> "exit_crash"
+                val (kind, reportPrefix) = when (exit.reason) {
+                    ApplicationExitInfo.REASON_ANR -> "exit_anr" to DiagnosticReportWriter.CRASH_PREFIX
+                    ApplicationExitInfo.REASON_CRASH_NATIVE -> "exit_native_crash" to DiagnosticReportWriter.CRASH_PREFIX
+                    ApplicationExitInfo.REASON_LOW_MEMORY -> "exit_low_memory" to DiagnosticReportWriter.LOW_MEM_PREFIX
+                    ApplicationExitInfo.REASON_CRASH -> "exit_crash" to DiagnosticReportWriter.CRASH_PREFIX
                     else -> continue
                 }
-                val reportId = "${DiagnosticReportWriter.CRASH_PREFIX}exit-${exit.timestamp}"
-                val header = buildReportHeader(this, refreshRateHz = 0f, nowMs = exit.timestamp)
+                val reportId = "${reportPrefix}exit-${exit.timestamp}"
+                val header = buildReportHeader(this, refreshRateHz = readCurrentRefreshRateHz(this), nowMs = exit.timestamp)
                 val traceDetail = buildString {
                     append("reason=").append(exit.reason)
                     append(" status=").append(exit.status)
@@ -121,7 +123,7 @@ class BookFlowApplication : Application() {
                 )
                 DiagnosticReportWriter.writeRetainedReportFiles(
                     dir = dir,
-                    prefix = DiagnosticReportWriter.CRASH_PREFIX,
+                    prefix = reportPrefix,
                     baseName = reportId,
                     jsonContent = DiagnosticReportWriter.formatCrashReportJson(payload),
                     markdownContent = DiagnosticReportWriter.formatCrashReportMarkdown(payload)
@@ -152,12 +154,21 @@ class BookFlowApplication : Application() {
         fun listCrashReports(context: Context): List<RetainedReportPair> =
             DiagnosticReportWriter.listRetainedReports(diagnosticsDir(context), DiagnosticReportWriter.CRASH_PREFIX)
 
+        fun listLowMemoryExits(context: Context): List<RetainedReportPair> =
+            DiagnosticReportWriter.listRetainedReports(diagnosticsDir(context), DiagnosticReportWriter.LOW_MEM_PREFIX)
+
         fun listHarnessReports(context: Context): List<RetainedReportPair> =
             DiagnosticReportWriter.listRetainedReports(diagnosticsDir(context), DiagnosticReportWriter.HARNESS_PREFIX)
 
+        fun readCurrentRefreshRateHz(context: Context): Float = runCatching {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+            display?.refreshRate?.takeIf { it.isFinite() && it > 0f } ?: 0f
+        }.getOrDefault(0f)
+
         fun buildReportHeader(
             context: Context,
-            refreshRateHz: Float,
+            refreshRateHz: Float = readCurrentRefreshRateHz(context),
             nowMs: Long = System.currentTimeMillis()
         ): DiagnosticReportHeader {
             val webViewPkg = runCatching {

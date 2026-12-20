@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.SpineItem
 import app.bookflow.core.model.TocEntry
 import app.bookflow.reader.data.AnnotationRecord
@@ -85,6 +86,7 @@ fun TocAndBookmarksDrawer(
     bookmarks: List<BookmarkRecord>,
     annotations: List<AnnotationRecord>,
     imagePaths: List<String>,
+    imageRefs: List<EpubImageRef> = emptyList(),
     readImageBytes: suspend (String) -> ByteArray?,
     openImageStream: ((String) -> InputStream?)? = null,
     palette: ResolvedUiPalette,
@@ -97,6 +99,7 @@ fun TocAndBookmarksDrawer(
     onEditAnnotation: (AnnotationRecord) -> Unit,
     onDeleteAnnotation: (String) -> Unit,
     onOpenImageGallery: (Int) -> Unit,
+    onGoToChapter: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
@@ -497,7 +500,17 @@ fun TocAndBookmarksDrawer(
                     }
 
                     else -> {
-                        if (imagePaths.isEmpty()) {
+                        val hasOrderedScan = imageRefs.isNotEmpty()
+                        val effectiveRefs = remember(imageRefs, imagePaths) {
+                            if (imageRefs.isNotEmpty()) {
+                                imageRefs
+                            } else {
+                                imagePaths.map { path ->
+                                    EpubImageRef(path = path, spineIndex = null, chapterTitle = null, indexInChapter = 0)
+                                }
+                            }
+                        }
+                        if (effectiveRefs.isEmpty()) {
                             Box(
                                 modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
                                 contentAlignment = Alignment.Center
@@ -510,6 +523,23 @@ fun TocAndBookmarksDrawer(
                                 )
                             }
                         } else {
+                            val firstUnreferencedIndex = remember(effectiveRefs, hasOrderedScan) {
+                                if (!hasOrderedScan) -1 else effectiveRefs.indexOfFirst { it.spineIndex == null }
+                            }
+                            val referencedPairs = remember(effectiveRefs, firstUnreferencedIndex) {
+                                if (firstUnreferencedIndex >= 0) {
+                                    (0 until firstUnreferencedIndex).toList().chunked(2)
+                                } else {
+                                    effectiveRefs.indices.toList().chunked(2)
+                                }
+                            }
+                            val unreferencedPairs = remember(effectiveRefs, firstUnreferencedIndex) {
+                                if (firstUnreferencedIndex >= 0) {
+                                    (firstUnreferencedIndex until effectiveRefs.size).toList().chunked(2)
+                                } else {
+                                    emptyList()
+                                }
+                            }
                             Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier
@@ -519,7 +549,7 @@ fun TocAndBookmarksDrawer(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        "${imagePaths.size} illustrations & assets",
+                                        "${effectiveRefs.size} illustrations & assets",
                                         color = palette.textMuted,
                                         fontSize = 11.sp
                                     )
@@ -541,24 +571,27 @@ fun TocAndBookmarksDrawer(
                                         )
                                     }
                                 }
-                                val imagePathPairs = remember(imagePaths) {
-                                    imagePaths.indices.toList().chunked(2)
-                                }
                                 LazyColumn(
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                     contentPadding = PaddingValues(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(
-                                        items = imagePathPairs,
-                                        key = { pair -> "${pair.first()}:${imagePaths[pair.first()]}" }
+                                        items = referencedPairs,
+                                        key = { pair -> "ref:${pair.first()}:${effectiveRefs[pair.first()].path}" }
                                     ) { pairIndices ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             pairIndices.forEach { idx ->
-                                                val imgPath = imagePaths[idx]
+                                                val ref = effectiveRefs[idx]
+                                                val chapterIdx = ref.spineIndex
+                                                val caption = if (chapterIdx != null) {
+                                                    "${ref.chapterTitle ?: "Section ${chapterIdx + 1}"} · Illustration ${ref.indexInChapter}"
+                                                } else {
+                                                    ref.path.substringAfterLast('/')
+                                                }
                                                 Surface(
                                                     onClick = {
                                                         onDismiss()
@@ -571,7 +604,7 @@ fun TocAndBookmarksDrawer(
                                                 ) {
                                                     Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                         EpubLazyThumbnail(
-                                                            path = imgPath,
+                                                            path = ref.path,
                                                             cacheScope = bookTitle,
                                                             readImageBytes = readImageBytes,
                                                             openImageStream = openImageStream,
@@ -582,16 +615,85 @@ fun TocAndBookmarksDrawer(
                                                                 .background(palette.surfaceInput)
                                                         )
                                                         Text(
-                                                            imgPath.substringAfterLast('/'),
-                                                            color = palette.textMuted,
+                                                            caption,
+                                                            color = if (chapterIdx != null) palette.text else palette.textMuted,
                                                             fontSize = 10.sp,
+                                                            fontWeight = if (chapterIdx != null) FontWeight.Medium else FontWeight.Normal,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
+                                                        if (chapterIdx != null && onGoToChapter != null) {
+                                                            Text(
+                                                                "Go to chapter",
+                                                                color = palette.primary,
+                                                                fontSize = 9.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier.clickable {
+                                                                    onDismiss()
+                                                                    onGoToChapter(chapterIdx)
+                                                                }
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                             if (pairIndices.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                    if (unreferencedPairs.isNotEmpty()) {
+                                        item(key = "not-in-text-header") {
+                                            Text(
+                                                "Not in the text",
+                                                color = palette.textMuted,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
+                                            )
+                                        }
+                                        items(
+                                            items = unreferencedPairs,
+                                            key = { pair -> "unref:${pair.first()}:${effectiveRefs[pair.first()].path}" }
+                                        ) { pairIndices ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                pairIndices.forEach { idx ->
+                                                    val ref = effectiveRefs[idx]
+                                                    Surface(
+                                                        onClick = {
+                                                            onDismiss()
+                                                            onOpenImageGallery(idx)
+                                                        },
+                                                        color = palette.surfaceCard,
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        border = BorderStroke(1.dp, palette.border),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            EpubLazyThumbnail(
+                                                                path = ref.path,
+                                                                cacheScope = bookTitle,
+                                                                readImageBytes = readImageBytes,
+                                                                openImageStream = openImageStream,
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(108.dp)
+                                                                    .clip(RoundedCornerShape(6.dp))
+                                                                    .background(palette.surfaceInput)
+                                                            )
+                                                            Text(
+                                                                ref.path.substringAfterLast('/'),
+                                                                color = palette.textMuted,
+                                                                fontSize = 10.sp,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                if (pairIndices.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }

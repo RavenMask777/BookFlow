@@ -269,6 +269,71 @@ export function normalizeDetectedAlign(rawAlign: string | null | undefined): str
   }
 }
 
+export const NON_HYPHENATED_PROSE_EXCLUDE =
+  ':not(pre):not(code):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog)';
+
+/**
+ * Returns true when an element inherits/matches the book's body default alignment
+ * and is therefore safe to override without flattening semantic center/right blocks
+ * or headings.
+ */
+export function shouldTagAlignBody(
+  elementAlign: string | null | undefined,
+  bodyAlign: string | null | undefined,
+  isHeading: boolean
+): boolean {
+  if (isHeading) return false;
+  const normEl = normalizeDetectedAlign(elementAlign);
+  const normBody = normalizeDetectedAlign(bodyAlign);
+  if (normEl === 'epub-default') return true;
+  if (normBody === 'epub-default') return normEl === 'left';
+  return normEl === normBody;
+}
+
+/**
+ * Builds a prose-only font-family override rule that wins over publisher declarations
+ * without disabling the book's stylesheets or flattening headings, dividers, and captions.
+ */
+export function buildProseFontOverrideCss(isEpubDefaultFont: boolean): string {
+  if (isEpubDefaultFont) return '';
+  return `
+      html body #bf-reader-content p,
+      html body #bf-reader-content li,
+      html body #bf-reader-content dd,
+      html body #bf-reader-content blockquote {
+        font-family: var(--bf-font-family) !important;
+      }`;
+}
+
+/**
+ * Builds targeted hyphenation override CSS on prose elements while protecting
+ * preformatted, code, monospace, terminal, and chatlog blocks from hyphenation.
+ */
+export function buildHyphenationCssRules(enabled: boolean): string {
+  const value = enabled ? 'auto' : 'none';
+  const excl = NON_HYPHENATED_PROSE_EXCLUDE;
+  return `
+      html body #bf-reader-content p${excl},
+      html body #bf-reader-content li${excl},
+      html body #bf-reader-content dd${excl},
+      html body #bf-reader-content blockquote${excl},
+      html body #bf-reader-content [data-bf-align-body="1"]${excl} {
+        hyphens: ${value} !important;
+        -webkit-hyphens: ${value} !important;
+      }
+      #bf-reader-content pre,
+      #bf-reader-content code,
+      #bf-reader-content .mono,
+      #bf-reader-content .bx-terminal,
+      #bf-reader-content .pl-mono,
+      #bf-reader-content .chatlog,
+      #bf-reader-content pre *,
+      #bf-reader-content code * {
+        hyphens: none !important;
+        -webkit-hyphens: none !important;
+      }`;
+}
+
 export interface EpubCssSampleInput {
   chars: number;
   fontSizePx: number;

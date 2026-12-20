@@ -583,4 +583,92 @@ class EpubSecurityAndParserTest {
         assertTrue(session.isClosed)
         assertEquals(null, session.openEntryStream("OEBPS/cover.bin"))
     }
+
+    @Test
+    fun buildImageGalleryIndexOrdersBySpineDeduplicatesDecodesAndAppendsUnreferenced() {
+        val tmp = File.createTempFile("bf-gallery-order", ".epub")
+        tmp.deleteOnExit()
+        ZipOutputStream(FileOutputStream(tmp)).use { zos ->
+            fun add(name: String, content: String) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            add("mimetype", "application/epub+zip")
+            add(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"""
+            )
+            add(
+                "OEBPS/content.opf",
+                """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Gallery Order</dc:title></metadata><manifest>
+                    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                    <item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="c2" href="Text/sub/ch2.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="img_z" href="Images/z-first.png" media-type="image/png"/>
+                    <item id="img_space" href="Images/my art.jpg" media-type="image/jpeg"/>
+                    <item id="img_sub" href="Images/nested/a-second.webp" media-type="image/webp"/>
+                    <item id="img_un" href="Images/cover-unused.png" media-type="image/png"/>
+                </manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>"""
+            )
+            add(
+                "OEBPS/nav.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+                    <li><a href="Text/ch1.xhtml">Chapter One</a></li>
+                </ol></nav></body></html>"""
+            )
+            add(
+                "OEBPS/Text/ch1.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+                    <img src="../Images/z-first.png" alt="first"/>
+                    <img data-src="../Images/cover-unused.png" src="../Images/my%20art.jpg" alt="spaced"/>
+                </body></html>"""
+            )
+            add(
+                "OEBPS/Text/sub/ch2.xhtml",
+                """<html xmlns="http://www.w3.org/1999/xhtml"><body>
+                    <img src="../../Images/z-first.png" alt="duplicate"/>
+                    <svg><image xlink:href="../../Images/nested/a-second.webp"/></svg>
+                </body></html>"""
+            )
+            add("OEBPS/Images/z-first.png", "png1")
+            add("OEBPS/Images/my art.jpg", "jpg2")
+            add("OEBPS/Images/nested/a-second.webp", "webp3")
+            add("OEBPS/Images/cover-unused.png", "png-unused")
+        }
+
+        EpubStreamingParser.openSession(tmp, "b-gallery").use { session ->
+            val refs = session.buildImageGalleryIndex()
+            assertEquals(
+                listOf(
+                    "OEBPS/Images/z-first.png",
+                    "OEBPS/Images/my art.jpg",
+                    "OEBPS/Images/nested/a-second.webp",
+                    "OEBPS/Images/cover-unused.png"
+                ),
+                refs.map { it.path }
+            )
+            assertEquals(0, refs[0].spineIndex)
+            assertEquals("Chapter One", refs[0].chapterTitle)
+            assertEquals(1, refs[0].indexInChapter)
+
+            assertEquals(0, refs[1].spineIndex)
+            assertEquals("Chapter One", refs[1].chapterTitle)
+            assertEquals(2, refs[1].indexInChapter)
+
+            // Duplicate z-first.png stayed in ch1; ch2's first unique image is a-second.webp with fallback label
+            assertEquals(1, refs[2].spineIndex)
+            assertEquals("Section 2", refs[2].chapterTitle)
+            assertEquals(1, refs[2].indexInChapter)
+
+            // data-src must not cause cover-unused.png to be treated as referenced
+            assertEquals(null, refs[3].spineIndex)
+            assertEquals(null, refs[3].chapterTitle)
+            assertEquals(0, refs[3].indexInChapter)
+
+            // Cached result should return identical list on repeat call
+            assertEquals(refs, session.buildImageGalleryIndex())
+        }
+    }
 }
+

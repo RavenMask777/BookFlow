@@ -101,6 +101,7 @@ import app.bookflow.reader.ui.BookFlowBitmapCache
 import app.bookflow.reader.ui.BookInfoModal
 import app.bookflow.reader.ui.BookshelfScreen
 import app.bookflow.reader.ui.ColorSlotTarget
+import app.bookflow.reader.ui.CustomFontsModal
 import app.bookflow.reader.ui.DictionaryLookupDialog
 import app.bookflow.reader.ui.ErrorDetailDialog
 import app.bookflow.reader.ui.FontLicensesDialog
@@ -437,6 +438,7 @@ class PrototypeActivity : ComponentActivity() {
         var showAboutModal by libraryState::showAboutModal
         var showCalendarModal by libraryState::showCalendarModal
         var showFontLicenses by libraryState::showFontLicenses
+        var showCustomFontsModal by libraryState::showCustomFontsModal
         var infoModalBook by libraryState::infoModalBook
         var removeConfirmBook by libraryState::removeConfirmBook
 
@@ -464,6 +466,7 @@ class PrototypeActivity : ComponentActivity() {
         var glossaryPrefill by readerUiState::glossaryPrefill
         var imageGalleryIndex by readerUiState::imageGalleryIndex
         var bookImagePaths by readerUiState::bookImagePaths
+        var bookImageRefs by readerUiState::bookImageRefs
         var pendingExportImage by readerUiState::pendingExportImage
         var pendingModifiedEpubBook by readerUiState::pendingModifiedEpubBook
         var quoteShareText by readerUiState::quoteShareText
@@ -1025,7 +1028,8 @@ class PrototypeActivity : ComponentActivity() {
                     previousArchive?.close()
                     owner?.loadChapter(targetCh)
 
-                    // Enumerate all embedded image paths lazily (no artificial count or 3MB cap)
+                    // Lightweight entry-name listing; full reading-order scan runs lazily on gallery open (G-1)
+                    bookImageRefs = emptyList()
                     bookImagePaths = withContext(dispatchers.io) { loaded.listImagePaths() }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
@@ -1072,6 +1076,7 @@ class PrototypeActivity : ComponentActivity() {
             uiRefs.pendingAnchorRestoreTarget = null
             pullState = PullStateUpdate()
             bookImagePaths = emptyList()
+            bookImageRefs = emptyList()
             searchMatches = emptyList()
             lastSearchedQuery = ""
             applyWindowBrightness(-1f)
@@ -1255,6 +1260,15 @@ class PrototypeActivity : ComponentActivity() {
             }
         }
 
+        val fontPickerMimeTypes = remember {
+            arrayOf(
+                "font/*",
+                "application/font-sfnt",
+                "application/x-font-ttf",
+                "application/x-font-opentype",
+                "application/octet-stream"
+            )
+        }
         val customFontLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument()
         ) { uri: Uri? ->
@@ -1262,12 +1276,37 @@ class PrototypeActivity : ComponentActivity() {
             scope.launch {
                 runCatching {
                     val fileName = queryUriDisplayName(this@PrototypeActivity, uri, "CustomFont.ttf")
+                    val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext !in setOf("ttf", "otf", "woff", "woff2")) {
+                        statusMessage = "Unsupported font file (select .ttf, .otf, .woff, or .woff2)"
+                        return@runCatching
+                    }
+                    val maxFontBytes = 30L * 1024L * 1024L
                     val bytes = withContext(dispatchers.io) {
-                        contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: error("Unable to read font file")
+                        val declaredLen = runCatching {
+                            contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                        }.getOrDefault(-1L)
+                        if (declaredLen > maxFontBytes) {
+                            error("Font file exceeds 30 MB limit")
+                        }
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxFontBytes) {
+                                    error("Font file exceeds 30 MB limit")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        } ?: error("Unable to read font file")
                     }
                     if (!isValidFontBinary(bytes)) {
-                        statusMessage = "Unsupported font format (select .ttf, .otf, .woff, or .woff2)"
+                        statusMessage = "Invalid or corrupted font binary (select a valid .ttf, .otf, .woff, or .woff2)"
                         return@runCatching
                     }
                     val savedFile = withContext(dispatchers.io) {
@@ -1296,7 +1335,6 @@ class PrototypeActivity : ComponentActivity() {
                         prefs.copy(
                             customFonts = nextFonts,
                             fontId = fontId,
-                            usePublisherStyles = false,
                             followEpubCss = false
                         ),
                         preserveAnchor = true,
@@ -1923,6 +1961,7 @@ class PrototypeActivity : ComponentActivity() {
                 removeConfirmBook != null -> removeConfirmBook = null
                 infoModalBook != null -> infoModalBook = null
                 showFontLicenses -> showFontLicenses = false
+                showCustomFontsModal -> showCustomFontsModal = false
                 showAppThemeModal -> showAppThemeModal = false
                 showLibrarySettingsModal -> showLibrarySettingsModal = false
                 showAboutModal -> showAboutModal = false
@@ -1980,6 +2019,7 @@ class PrototypeActivity : ComponentActivity() {
                             showCalendarModal = true
                         },
                         onOpenAppTheme = { showAppThemeModal = true },
+                        onOpenFonts = { showCustomFontsModal = true },
                         onOpenLibrarySettings = { showLibrarySettingsModal = true },
                         onOpenAbout = { showAboutModal = true },
                         onOpenFontLicenses = { showFontLicenses = true },
@@ -2557,7 +2597,7 @@ class PrototypeActivity : ComponentActivity() {
                         },
                         onToggleAutoScrollPaused = { autoScrollPaused = !autoScrollPaused },
                         onImportCustomFontClick = {
-                            customFontLauncher.launch(arrayOf("*/*"))
+                            customFontLauncher.launch(fontPickerMimeTypes)
                         },
                         onDeleteCustomFont = { fontId ->
                             val victim = prefs.customFonts.firstOrNull { it.id == fontId }
@@ -2824,6 +2864,22 @@ class PrototypeActivity : ComponentActivity() {
                         onDismissFootnote = { activeFootnote = null }
                     )
 
+                    LaunchedEffect(activeArchive, tocDrawerOpen, tocDrawerTab, imageGalleryIndex) {
+                        val archive = activeArchive ?: return@LaunchedEffect
+                        if (bookImageRefs.isNotEmpty()) return@LaunchedEffect
+                        val needsOrderedGallery = (tocDrawerOpen && tocDrawerTab == 3) || imageGalleryIndex != null
+                        if (!needsOrderedGallery) return@LaunchedEffect
+                        val indexed = withContext(dispatchers.io) {
+                            archive.buildImageGalleryIndex()
+                        }
+                        if (activeArchive === archive) {
+                            bookImageRefs = indexed
+                            if (indexed.isNotEmpty()) {
+                                bookImagePaths = indexed.map { it.path }
+                            }
+                        }
+                    }
+
                     if (tocDrawerOpen) {
                         val bookBookmarks = remember(bookmarks, bookOpen.id) {
                             bookmarks.filter { it.bookId == bookOpen.id }
@@ -2839,6 +2895,7 @@ class PrototypeActivity : ComponentActivity() {
                             bookmarks = bookBookmarks,
                             annotations = bookAnnotations,
                             imagePaths = bookImagePaths,
+                            imageRefs = bookImageRefs,
                             readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
                             openImageStream = { imgPath -> activeArchive?.openEntryStream(imgPath) },
                             palette = uiPalette,
@@ -2896,6 +2953,9 @@ class PrototypeActivity : ComponentActivity() {
                             },
                             onOpenImageGallery = { imgIdx ->
                                 imageGalleryIndex = imgIdx
+                            },
+                            onGoToChapter = { chIdx ->
+                                navigateChapter(chIdx, startAtLastPage = false)
                             },
                             onDismiss = { tocDrawerOpen = false }
                         )
@@ -2994,10 +3054,14 @@ class PrototypeActivity : ComponentActivity() {
                         ImageGalleryModal(
                             bookTitle = bookOpen.title,
                             imagePaths = bookImagePaths,
+                            imageRefs = bookImageRefs,
                             initialIndex = startIdx,
                             palette = uiPalette,
                             readImageBytes = { imgPath -> activeArchive?.readEntryBytes(imgPath) },
                             openImageStream = { imgPath -> activeArchive?.openEntryStream(imgPath) },
+                            onGoToChapter = { chIdx ->
+                                navigateChapter(chIdx, startAtLastPage = false)
+                            },
                             onSaveImage = { fileName, bytes ->
                                 pendingExportImage = fileName to bytes
                                 saveGalleryImageLauncher.launch(fileName)
@@ -3338,6 +3402,7 @@ class PrototypeActivity : ComponentActivity() {
                     LibrarySettingsModal(
                         prefs = prefs,
                         palette = uiPalette,
+                        isDebugBuild = BuildConfig.DEBUG,
                         onExportBackupClick = {
                             flushActiveBookSession(persistToDisk = false)
                             val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -3380,6 +3445,9 @@ class PrototypeActivity : ComponentActivity() {
                     val crashReports = remember(diagRevision) {
                         BookFlowApplication.listCrashReports(this@PrototypeActivity)
                     }
+                    val lowMemoryExits = remember(diagRevision) {
+                        BookFlowApplication.listLowMemoryExits(this@PrototypeActivity)
+                    }
                     val latestHarnessReport = remember(diagRevision) {
                         BookFlowApplication.listHarnessReports(this@PrototypeActivity).firstOrNull()
                     }
@@ -3389,6 +3457,7 @@ class PrototypeActivity : ComponentActivity() {
                         onOpenFontLicenses = { showFontLicenses = true },
                         isDebugBuild = BuildConfig.DEBUG,
                         crashReports = crashReports,
+                        lowMemoryExitCount = lowMemoryExits.size,
                         latestHarnessReport = latestHarnessReport,
                         isDiagnosticsRunning = diagRunning,
                         diagnosticsSummary = diagSummary,
@@ -3530,6 +3599,39 @@ class PrototypeActivity : ComponentActivity() {
                             }
                         },
                         onDismiss = { removeConfirmBook = null }
+                    )
+                }
+
+                if (showCustomFontsModal) {
+                    CustomFontsModal(
+                        customFonts = prefs.customFonts,
+                        bundledFontCount = fontManifest.size,
+                        palette = uiPalette,
+                        onImportFontClick = {
+                            customFontLauncher.launch(fontPickerMimeTypes)
+                        },
+                        onDeleteCustomFont = { fontId ->
+                            val victim = prefs.customFonts.firstOrNull { it.id == fontId }
+                            if (victim != null) {
+                                scope.launch {
+                                    val nextFonts = prefs.customFonts.filterNot { it.id == fontId }
+                                    val rebuiltCss = withContext(dispatchers.io) {
+                                        repository.deleteCustomFontFile(victim.localPath)
+                                        buildCustomFontsCss(nextFonts)
+                                    }
+                                    uiRefs.cachedCustomFontsList = nextFonts
+                                    uiRefs.cachedCustomFontsCss = rebuiltCss
+                                    val nextFontId = if (prefs.fontId == fontId) "epub-default" else prefs.fontId
+                                    updateAndApplyPrefs(
+                                        prefs.copy(customFonts = nextFonts, fontId = nextFontId),
+                                        preserveAnchor = true,
+                                        debounceMs = 0L
+                                    )
+                                }
+                            }
+                        },
+                        onOpenFontLicenses = { showFontLicenses = true },
+                        onDismiss = { showCustomFontsModal = false }
                     )
                 }
 

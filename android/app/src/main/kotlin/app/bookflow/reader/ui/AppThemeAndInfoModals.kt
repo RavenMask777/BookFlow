@@ -60,6 +60,7 @@ import app.bookflow.core.common.DiagnosticReportWriter
 import app.bookflow.core.common.RetainedReportPair
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.CalendarDayCell
+import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.MATERIAL_UI_PRESETS
 import app.bookflow.reader.data.UiColors
@@ -1267,6 +1268,7 @@ fun ReadingCalendarModal(
 fun LibrarySettingsModal(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
+    isDebugBuild: Boolean = false,
     onExportBackupClick: () -> Unit,
     onImportBackupClick: () -> Unit,
     onRunLegacyMigration: () -> Unit,
@@ -1359,15 +1361,153 @@ fun LibrarySettingsModal(
                         }
                     }
 
-                    SectionLabelText("Diagnostics", palette)
-                    OpaqueSectionCard(palette = palette) {
-                        SwitchSettingRow(
-                            title = "Developer Benchmark HUD",
-                            subtitle = "Show frame & page-turn telemetry",
-                            checked = prefs.developerBenchmarkMode,
-                            onCheckedChange = onToggleDeveloperHud,
-                            palette = palette
+                    if (isDebugBuild) {
+                        SectionLabelText("Diagnostics (Debug)", palette)
+                        OpaqueSectionCard(palette = palette) {
+                            SwitchSettingRow(
+                                title = "Developer Benchmark HUD",
+                                subtitle = "Show frame & page-turn telemetry",
+                                checked = prefs.developerBenchmarkMode,
+                                onCheckedChange = onToggleDeveloperHud,
+                                palette = palette
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomFontsModal(
+    customFonts: List<CustomFontRecord>,
+    bundledFontCount: Int,
+    palette: ResolvedUiPalette,
+    onImportFontClick: () -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
+    onOpenFontLicenses: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 560.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Fonts", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${customFonts.size} imported · $bundledFontCount bundled offline fonts",
+                            color = palette.textMuted,
+                            fontSize = 11.sp
                         )
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 16.dp)
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onImportFontClick,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BfUploadIcon(tint = palette.onPrimary, size = 15.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Import Font (.ttf, .otf, .woff, .woff2)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    SectionLabelText("Imported Fonts (${customFonts.size})", palette)
+                    if (customFonts.isEmpty()) {
+                        OpaqueSectionCard(palette = palette) {
+                            Text(
+                                "No custom fonts imported yet. Import a .ttf, .otf, .woff, or .woff2 file (up to 30 MB).",
+                                color = palette.textMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    } else {
+                        OpaqueSectionCard(palette = palette) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                customFonts.forEachIndexed { idx, cf ->
+                                    if (idx > 0) HorizontalDivider(color = palette.border)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                            Text(
+                                                cf.name,
+                                                color = palette.text,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                cf.fileName,
+                                                color = palette.textMuted,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .clickable { onDeleteCustomFont(cf.id) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            BfTrashIcon(tint = Color(0xFFF87171), size = 15.dp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenFontLicenses()
+                        },
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Inspect $bundledFontCount Bundled OFL Fonts", color = palette.text, fontSize = 12.sp)
                     }
                 }
             }
@@ -1382,6 +1522,7 @@ fun AboutBookFlowModal(
     onOpenFontLicenses: () -> Unit,
     isDebugBuild: Boolean = false,
     crashReports: List<RetainedReportPair> = emptyList(),
+    lowMemoryExitCount: Int = 0,
     latestHarnessReport: RetainedReportPair? = null,
     isDiagnosticsRunning: Boolean = false,
     diagnosticsSummary: String? = null,
@@ -1450,7 +1591,7 @@ fun AboutBookFlowModal(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Version 2.0.17 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("Version 2.0.18 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     "Strictly offline-first EPUB reader with zero network permissions.",
                                     color = palette.textMuted,
@@ -1568,6 +1709,14 @@ fun AboutBookFlowModal(
                                         }
                                     }
                                 }
+                            }
+                            if (lowMemoryExitCount > 0) {
+                                Text(
+                                    text = "Last session ended: reclaimed by the system (low memory) · $lowMemoryExitCount recorded",
+                                    color = palette.textMuted,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
+                                )
                             }
                             Text(
                                 text = DiagnosticReportWriter.PRIVACY_NOTICE,
