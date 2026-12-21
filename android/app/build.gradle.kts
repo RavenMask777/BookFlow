@@ -1,4 +1,8 @@
+import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.TaskAction
 import java.io.File
 
 plugins {
@@ -80,26 +84,46 @@ android {
     }
 }
 
+abstract class VerifyReleaseSigningTask : DefaultTask() {
+    @get:Input
+    abstract val keystorePath: Property<String>
+
+    @get:Input
+    abstract val keystorePasswordPresent: Property<Boolean>
+
+    @get:Input
+    abstract val keyAliasPresent: Property<Boolean>
+
+    @TaskAction
+    fun verify() {
+        val ksPath = keystorePath.get().trim()
+        if (ksPath.isEmpty() || !keystorePasswordPresent.get() || !keyAliasPresent.get() || !File(ksPath).exists()) {
+            throw GradleException(
+                "Release builds require permanent BookFlow release signing env vars " +
+                    "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            )
+        }
+    }
+}
+
 val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
 val releaseKeystorePass = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS")
 
+val verifyReleaseSigning = tasks.register<VerifyReleaseSigningTask>("verifyReleaseSigning") {
+    keystorePath.set(releaseKeystorePath.orNull?.trim().orEmpty())
+    keystorePasswordPresent.set(!releaseKeystorePass.orNull.isNullOrBlank())
+    keyAliasPresent.set(!releaseKeyAlias.orNull.isNullOrBlank())
+    doNotTrackState("Checks live keystore file presence on disk.")
+}
+
 tasks.configureEach {
     val taskNameLower = name.lowercase()
     val isReleasePackageTask = taskNameLower.contains("release") &&
-        (taskNameLower.startsWith("assemble") || taskNameLower.startsWith("bundle") || taskNameLower.startsWith("package"))
+        (taskNameLower.startsWith("assemble") || taskNameLower.startsWith("bundle") ||
+            (taskNameLower.startsWith("package") && !taskNameLower.endsWith("resources")))
     if (isReleasePackageTask) {
-        doFirst {
-            val ksPath = releaseKeystorePath.orNull?.trim().orEmpty()
-            val ksPass = releaseKeystorePass.orNull?.trim().orEmpty()
-            val keyAliasVal = releaseKeyAlias.orNull?.trim().orEmpty()
-            if (ksPath.isEmpty() || ksPass.isEmpty() || keyAliasVal.isEmpty() || !File(ksPath).exists()) {
-                throw GradleException(
-                    "Release builds require permanent BookFlow release signing env vars " +
-                        "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
-                )
-            }
-        }
+        dependsOn(verifyReleaseSigning)
     }
 }
 
