@@ -51,6 +51,7 @@ import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveFontFamilyCssForId
 import app.bookflow.reader.style.ReaderStyleEngine
 import app.bookflow.reader.webview.FontPreviewSample
+import org.json.JSONObject
 
 @Composable
 internal fun FontSizeWheelPickerRow(
@@ -274,7 +275,7 @@ private fun BookFontRolesSection(
     fontManifest: List<BundledFontFamily>,
     bookKey: String,
     bookFontInventory: EpubBookFontInventory?,
-    previewStylePayload: String,
+    previewStylePayload: JSONObject,
     archive: EpubArchiveSession?,
     palette: ResolvedUiPalette,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
