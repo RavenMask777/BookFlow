@@ -475,8 +475,7 @@ class ReaderWebViewOwner(
             }
             "layout" -> {
                 val modeStr = payload.optString("mode", PaginationMode.VERTICAL_SCROLL.wireName)
-                val mode = PaginationMode.entries.firstOrNull { it.wireName == modeStr }
-                    ?: PaginationMode.VERTICAL_SCROLL
+                val mode = PaginationMode.fromWireName(modeStr)
                 val breaksArr: JSONArray? = payload.optJSONArray("pageBreaksY")
                 val breaks = mutableListOf<Int>()
                 if (breaksArr != null) {

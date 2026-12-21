@@ -2,6 +2,20 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.23]
+
+### Retire Controlled Layout Engine, Config-Cache Fix & v2.0.22 Benchmarks
+- **Retired `PROTO_B_CONTROLLED_LAYOUT`** (`BookModels.kt`, `AppStateModels.kt`, `ReaderWebViewOwner.kt`, `ReaderSessionController.kt`, `paginationMath.ts`, `readerRuntime.ts`, `reader_runtime.js`, `PHASE1_DEVICE_PROTOCOL.md`, tests):
+  - Removed the enum case, Kotlin switch arms, UI/benchmark selector entry (via `PaginationMode.entries`), TypeScript CSS path, `collectControlledLineBoxes`, `applyControlledPageSlice`, `bfChapterEnterOpacity`, and layout-signature plumbing.
+  - Added `PaginationMode.fromWireName(...)` to silently migrate any saved `"PROTO_B_CONTROLLED_LAYOUT"` preference to `PROTO_A_NATIVE_SCROLL` on load (plus runtime fallback), with regression tests in `UiAndLibraryModelTest.kt`.
+  - Rebuilt bundled `reader_runtime.js` (`63,427` bytes).
+- **Gradle Configuration Cache Signing Guard** (`android/app/build.gradle.kts`):
+  - Replaced the script-capturing `doFirst` closure with `VerifyReleaseSigningTask` wired via `dependsOn` using plain `String`/`Boolean` inputs and `doNotTrackState`.
+- **Committed `v2.0.22` Benchmark Report** (`docs/testing/BENCHMARKS_v2.0.22.md`):
+  - Recorded all 7 Xiaomi M2103K19I runs (`CURL`, `COVER`, `VERTICAL_SCROLL`) and the `v2.0.21 → v2.0.22` delta.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.23` (`versionCode 20023`).
+
 ## [2.0.22]
 
 ### Transition Frame-Loop Fix, Batch 6 Gaps & Benchmarks

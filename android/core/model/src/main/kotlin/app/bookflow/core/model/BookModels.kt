@@ -5,8 +5,15 @@ import kotlin.math.roundToInt
 enum class PaginationMode(val wireName: String, val label: String) {
     PROTO_A_NATIVE_SCROLL("PROTO_A_NATIVE_SCROLL", "Proto A · Native Scroll"),
     PROTO_A_JS_SCROLL("PROTO_A_JS_SCROLL", "Proto A · JS Scroll"),
-    PROTO_B_CONTROLLED_LAYOUT("PROTO_B_CONTROLLED_LAYOUT", "Proto B · Controlled"),
-    VERTICAL_SCROLL("VERTICAL_SCROLL", "Vertical Scroll")
+    VERTICAL_SCROLL("VERTICAL_SCROLL", "Vertical Scroll");
+
+    companion object {
+        /** Maps retired PROTO_B_CONTROLLED_LAYOUT silently to PROTO_A_NATIVE_SCROLL. */
+        fun fromWireName(value: String?): PaginationMode = when (value) {
+            "PROTO_B_CONTROLLED_LAYOUT" -> PROTO_A_NATIVE_SCROLL
+            else -> entries.firstOrNull { it.wireName == value } ?: VERTICAL_SCROLL
+        }
+    }
 }
 
 enum class PageTransitionMode(val label: String, val wireId: String) {

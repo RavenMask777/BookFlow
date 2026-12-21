@@ -149,7 +149,7 @@ class ControllerInputTest {
             NineZoneAction.PREV_PAGE,
             InputPriorityEngine.mapHardwareKeyToAction(
                 InputPriorityEngine.AndroidKeyCodes.VOLUME_UP,
-                PaginationMode.PROTO_B_CONTROLLED_LAYOUT
+                PaginationMode.PROTO_A_JS_SCROLL
             )
         )
         // Up/Down D-pad scrolls naturally in vertical reading mode instead of overriding page turns
@@ -167,7 +167,7 @@ class ControllerInputTest {
             NineZoneAction.NEXT_PAGE,
             InputPriorityEngine.shouldInterceptHardwareKey(
                 keyCode = InputPriorityEngine.AndroidKeyCodes.SPACE,
-                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
                 isOverlayOpen = false,
                 hasModifierKey = false
             )
@@ -175,7 +175,7 @@ class ControllerInputTest {
         assertNull(
             InputPriorityEngine.shouldInterceptHardwareKey(
                 keyCode = InputPriorityEngine.AndroidKeyCodes.SPACE,
-                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
                 isOverlayOpen = true,
                 hasModifierKey = false
             )
@@ -183,7 +183,7 @@ class ControllerInputTest {
         assertNull(
             InputPriorityEngine.shouldInterceptHardwareKey(
                 keyCode = InputPriorityEngine.AndroidKeyCodes.DPAD_RIGHT,
-                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                mode = PaginationMode.PROTO_A_JS_SCROLL,
                 isOverlayOpen = false,
                 hasModifierKey = true
             )

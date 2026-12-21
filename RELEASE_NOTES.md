@@ -1,14 +1,24 @@
-# BookFlow v2.0.22 — Transition Frame-Loop Fix & Batch 6 Gaps (Public Release)
+# BookFlow v2.0.23 — Retire Controlled Layout Engine & v2.0.22 Benchmarks (Public Release)
 
-**BookFlow v2.0.22** (`versionCode 20022`, package `app.bookflow.reader`) eliminates per-frame transition overlay allocations and closes the remaining unblocked Batch 6 gaps (`C-1`, `Y-4`, `S-1`, `R-3`), succeeding `v2.0.21` (**`BookFlow-v2.0.22-universal.apk`**).
+**BookFlow v2.0.23** (`versionCode 20023`, package `app.bookflow.reader`) retires the slow `PROTO_B_CONTROLLED_LAYOUT` pagination engine with silent migration to `PROTO_A_NATIVE_SCROLL`, commits the `v2.0.22` Xiaomi M2103K19I benchmark data, and includes the Gradle configuration-cache signing task fix, succeeding `v2.0.22` (**`BookFlow-v2.0.23-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.22-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20022`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.23-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20023`), and the same permanent release signing certificate. Any saved `PROTO_B_CONTROLLED_LAYOUT` preference migrates automatically to `PROTO_A_NATIVE_SCROLL`.
 
 ---
 
-## What's New in v2.0.22
+## What's New in v2.0.23
 
-### Transition Frame-Loop Optimization & Real Batch 6 Gaps
+### Engine Retirement, Migration & CI Fix
+- **Retired `PROTO_B_CONTROLLED_LAYOUT`**: Removed the enum value, Kotlin transition branches, benchmark/UI option, TypeScript runtime CSS/slicing/line-box collector/transition path, and rebuilt `reader_runtime.js` (`63,427` bytes).
+- **Silent Prefs Migration**: Added `PaginationMode.fromWireName(...)` mapping `"PROTO_B_CONTROLLED_LAYOUT"` to `PROTO_A_NATIVE_SCROLL` across `AppReaderPrefs.fromJson` and `ReaderWebViewOwner`, with unit-test coverage and runtime fallback.
+- **Configuration-Cache-Safe Signing Guard**: Replaced the script-capturing `doFirst` closure in `android/app/build.gradle.kts` with `VerifyReleaseSigningTask` wired via `dependsOn` (`doNotTrackState`), fixing the CI configuration-cache failure.
+- **Committed `v2.0.22` Benchmarks**: Added `docs/testing/BENCHMARKS_v2.0.22.md` recording all seven Xiaomi M2103K19I runs and confirming `v2.0.22` reduced `PROTO_A_NATIVE_SCROLL` COVER P99 by `32.6 ms` and Turn P99 by `42.2 ms`.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.22)
+
+### v2.0.22 — Transition Frame-Loop Optimization & Real Batch 6 Gaps
 - **Zero-Allocation Transition Draw Loop (`PageTransitionCoordinator.kt`)**: Removed `LAYER_TYPE_HARDWARE` from the full-screen `TransitionOverlayView` (avoiding redundant offscreen GPU FBO copies on every invalidated frame), replaced per-frame `LinearGradient` allocations in `SLIDE`, `COVER`, and `CURL` with reusable unit-width shaders transformed via `Matrix`, and switched the second snapshot slot to lazy allocation only when slot 0 is actively in use.
 - **Gradle Configuration Cache (`C-1`)**: Enabled `org.gradle.configuration-cache=true` and `android.nonFinalResIds=true` in `android/gradle.properties`, converted `BOOKFLOW_VERSION_*` and signing lookups to `providers.environmentVariable(...)`, and moved the release signing check out of `gradle.taskGraph.whenReady` into `tasks.configureEach { doFirst { ... } }`.
 - **Edge-to-Edge IME Insets (`Y-4`)**: Applied `Modifier.imePadding()` around `BookFlowAppRoot()` in `PrototypeActivity.kt` so text inputs stay above the soft keyboard under `setDecorFitsSystemWindows(window, false)`.

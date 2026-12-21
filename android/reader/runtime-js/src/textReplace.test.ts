@@ -387,7 +387,7 @@ test('buildChapterEnterAnimationName uses vertical bottom-to-top in VERTICAL_SCR
   assert.equal(buildChapterEnterAnimationName('VERTICAL_SCROLL', true), 'bfChapterEnterVerticalNext');
   assert.equal(buildChapterEnterAnimationName('VERTICAL_SCROLL', false), 'bfChapterEnterVerticalPrev');
   assert.equal(buildChapterEnterAnimationName('PROTO_A_NATIVE_SCROLL', true), 'bfChapterEnterNext');
-  assert.equal(buildChapterEnterAnimationName('PROTO_B_CONTROLLED_LAYOUT', false), 'bfChapterEnterPrev');
+  assert.equal(buildChapterEnterAnimationName('PROTO_A_JS_SCROLL', false), 'bfChapterEnterPrev');
 });
 
 test('paragraph edit match key normalizes EPUB whitespace and prefers structural path before text fallback', () => {

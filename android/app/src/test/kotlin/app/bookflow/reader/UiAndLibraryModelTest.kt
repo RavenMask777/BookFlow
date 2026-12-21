@@ -622,8 +622,8 @@ class UiAndLibraryModelTest {
         // Switching to Vertical edits must keep Paged untouched
         val verticalCustom = legacyGlobal.toMutableList().apply { set(0, TapZoneChoice.PREV_PAGE); set(2, TapZoneChoice.NEXT_PAGE) }
         customPrefs = customPrefs.withTapZonesForScreen(app.bookflow.reader.data.TapZoneScreenKey.VERTICAL, verticalCustom)
-        assertEquals(TapZoneChoice.TOC, customPrefs.tapZonesForMode(PaginationMode.PROTO_B_CONTROLLED_LAYOUT)[4])
-        assertEquals(TapZoneChoice.PREV_CHAPTER, customPrefs.tapZonesForMode(PaginationMode.PROTO_B_CONTROLLED_LAYOUT)[0])
+        assertEquals(TapZoneChoice.TOC, customPrefs.tapZonesForMode(PaginationMode.PROTO_A_JS_SCROLL)[4])
+        assertEquals(TapZoneChoice.PREV_CHAPTER, customPrefs.tapZonesForMode(PaginationMode.PROTO_A_JS_SCROLL)[0])
         assertEquals(TapZoneChoice.PREV_PAGE, customPrefs.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[0])
 
         // JSON persistence roundtrip
@@ -631,6 +631,17 @@ class UiAndLibraryModelTest {
         assertTrue(decoded.tapZoneCustomPerMode)
         assertEquals(TapZoneChoice.TOC, decoded.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL)[4])
         assertEquals(TapZoneChoice.PREV_PAGE, decoded.tapZonesForMode(PaginationMode.VERTICAL_SCROLL)[0])
+
+        // Retired PROTO_B_CONTROLLED_LAYOUT silently migrates to PROTO_A_NATIVE_SCROLL
+        val retiredPrefs = AppReaderPrefs.fromJson(
+            org.json.JSONObject().put("paginationMode", "PROTO_B_CONTROLLED_LAYOUT")
+        )
+        assertEquals(PaginationMode.PROTO_A_NATIVE_SCROLL, retiredPrefs.paginationMode)
+        assertEquals(
+            PaginationMode.PROTO_A_NATIVE_SCROLL,
+            PaginationMode.fromWireName("PROTO_B_CONTROLLED_LAYOUT")
+        )
+        assertEquals(PaginationMode.VERTICAL_SCROLL, PaginationMode.fromWireName("UNKNOWN_FUTURE_MODE"))
 
         // Lossless engine grid preserves chapter/TOC/options actions
         val engineGrid = buildEngineTapZoneGrid(decoded.tapZonesForMode(PaginationMode.PROTO_A_NATIVE_SCROLL))

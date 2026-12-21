@@ -1,7 +1,6 @@
 export type PaginationMode =
   | 'PROTO_A_NATIVE_SCROLL'
   | 'PROTO_A_JS_SCROLL'
-  | 'PROTO_B_CONTROLLED_LAYOUT'
   | 'VERTICAL_SCROLL';
 
 export interface ReaderBridgeMessage {

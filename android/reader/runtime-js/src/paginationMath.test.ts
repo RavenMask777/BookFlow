@@ -329,7 +329,7 @@ test('toggling scaleMarginsWithFont on page 7 of a 19-page chapter keeps page in
 
 test('buildControlledLayoutSignature stays stable for visual-only updates and changes on layout inputs', () => {
   const base = {
-    mode: 'PROTO_B_CONTROLLED_LAYOUT' as const,
+    mode: 'PROTO_A_NATIVE_SCROLL' as const,
     viewportWidthPx: 360,
     viewportHeightPx: 800,
     marginLeftPx: 24,

@@ -530,8 +530,7 @@ internal class AppReaderControllerListener(
         when (settingsDraft.prefs.paginationMode) {
             PaginationMode.PROTO_A_NATIVE_SCROLL ->
                 uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
-            PaginationMode.PROTO_A_JS_SCROLL,
-            PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+            PaginationMode.PROTO_A_JS_SCROLL ->
                 owner.goToPageJs(clamped)
             PaginationMode.VERTICAL_SCROLL -> Unit
         }
@@ -545,8 +544,7 @@ internal class AppReaderControllerListener(
         when (settingsDraft.prefs.paginationMode) {
             PaginationMode.PROTO_A_NATIVE_SCROLL ->
                 uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
-            PaginationMode.PROTO_A_JS_SCROLL,
-            PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+            PaginationMode.PROTO_A_JS_SCROLL ->
                 owner.goToPageJs(clamped)
             PaginationMode.VERTICAL_SCROLL -> Unit
         }
@@ -878,8 +876,7 @@ internal class ReaderSessionController(
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
                             owner.scrollToPageNative(target, container.width)
-                        PaginationMode.PROTO_A_JS_SCROLL,
-                        PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+                        PaginationMode.PROTO_A_JS_SCROLL ->
                             owner.goToPageJs(target)
                         PaginationMode.VERTICAL_SCROLL -> Unit
                     }
@@ -896,8 +893,7 @@ internal class ReaderSessionController(
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
                             owner.scrollToPageNative(target, container.width)
-                        PaginationMode.PROTO_A_JS_SCROLL,
-                        PaginationMode.PROTO_B_CONTROLLED_LAYOUT ->
+                        PaginationMode.PROTO_A_JS_SCROLL ->
                             owner.goToPageJs(target)
                         PaginationMode.VERTICAL_SCROLL -> Unit
                     }

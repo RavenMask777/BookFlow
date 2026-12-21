@@ -9,7 +9,7 @@
 1. Install the debug or release APK built from `android/` (via `.github/workflows/android-ci.yml` or `.github/workflows/release-apk.yml`).
 2. Open Corpus II (`02-stress-long-chapter.epub`) or a real large `.epub` via **Open EPUB (SAF)**.
 3. Set Redmi Note 10T 5G display refresh rate to **60 Hz** in Android Display Settings.
-4. For each mode (`Proto A · Native Scroll`, `Proto A · JS Scroll`, `Proto B · Controlled`):
+4. For each paged mode (`Proto A · Native Scroll`, `Proto A · JS Scroll`) plus `Vertical Scroll`:
    - Open Controls → **Run 25-Turn Bench**
    - Open Controls → **Copy Bench JSON**
 5. Switch display refresh rate to **90 Hz** and repeat step 4.

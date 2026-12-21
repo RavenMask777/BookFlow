@@ -1276,9 +1276,7 @@ data class AppReaderPrefs(
     companion object {
         fun fromJson(obj: JSONObject?): AppReaderPrefs {
             if (obj == null) return AppReaderPrefs()
-            val mode = PaginationMode.entries.firstOrNull {
-                it.wireName == obj.optString("paginationMode")
-            } ?: PaginationMode.VERTICAL_SCROLL
+            val mode = PaginationMode.fromWireName(obj.optString("paginationMode"))
             val transition = PageTransitionMode.fromRaw(
                 obj.optString("transitionMode", PageTransitionMode.CURL.name)
             )
