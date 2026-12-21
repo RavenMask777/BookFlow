@@ -97,6 +97,14 @@ export function classifyTextLikeImagePixels(
 }
 
 /**
+ * Only white/light paper backgrounds should be stripped when "Transparent Image Background"
+ * is enabled so dark illustrations, silhouettes, and shadows are never turned transparent.
+ */
+export function shouldTransparentizeForStats(stats: PixelImageStats): boolean {
+  return stats.isTextLikeLightBg;
+}
+
+/**
  * Removes uniform paper background (making it transparent) and adapts ink luminance for
  * dark/light reading themes while preserving chromatic hues (e.g. red horror callouts).
  */
@@ -196,10 +204,25 @@ const MAX_PROCESSED_CACHE_CHARS = 12 * 1024 * 1024;
 const processedImageCache = new Map<string, string>();
 let processedImageCacheChars = 0;
 
+function revokeIfBlobUrl(value: string): void {
+  if (
+    value.startsWith('blob:') &&
+    typeof URL !== 'undefined' &&
+    typeof URL.revokeObjectURL === 'function'
+  ) {
+    try {
+      URL.revokeObjectURL(value);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+}
+
 export function setProcessedImageCacheEntry(key: string, value: string): void {
   const existing = processedImageCache.get(key);
   if (existing !== undefined) {
     processedImageCacheChars = Math.max(0, processedImageCacheChars - existing.length);
+    if (existing !== value) revokeIfBlobUrl(existing);
     processedImageCache.delete(key);
   }
   if (value.length > MAX_PROCESSED_CACHE_CHARS) {
@@ -213,6 +236,7 @@ export function setProcessedImageCacheEntry(key: string, value: string): void {
     if (oldestKey === undefined) break;
     const oldestVal = processedImageCache.get(oldestKey) || '';
     processedImageCache.delete(oldestKey);
+    revokeIfBlobUrl(oldestVal);
     processedImageCacheChars = Math.max(0, processedImageCacheChars - oldestVal.length);
   }
   processedImageCache.set(key, value);
@@ -224,6 +248,9 @@ export function getProcessedImageCacheStats(): { entries: number; totalChars: nu
 }
 
 export function clearProcessedImageCache(): void {
+  for (const val of processedImageCache.values()) {
+    revokeIfBlobUrl(val);
+  }
   processedImageCache.clear();
   processedImageCacheChars = 0;
 }
@@ -246,6 +273,25 @@ export function shouldSkipImageSrc(src: string): boolean {
   return /^data:image\/svg\+xml/i.test(src) || /\.svg(?:[?#].*)?$/i.test(src);
 }
 
+function canvasToPreferredUrl(canvas: HTMLCanvasElement): Promise<string> {
+  if (
+    typeof canvas.toBlob === 'function' &&
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function'
+  ) {
+    return new Promise<string>((resolve) => {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(URL.createObjectURL(blob));
+        } else {
+          resolve(canvas.toDataURL('image/png'));
+        }
+      }, 'image/png');
+    });
+  }
+  return Promise.resolve(canvas.toDataURL('image/png'));
+}
+
 export async function processImageSrcForReader(
   src: string,
   options: ImageTransformOptions
@@ -255,6 +301,14 @@ export async function processImageSrcForReader(
   }
   if (shouldSkipImageSrc(src)) {
     return { src, mode: 'original' };
+  }
+
+  // Fast path: when only CSS dark-mode inversion is requested, skip loading into a canvas entirely.
+  if (!options.transparentImageBackground) {
+    return {
+      src,
+      mode: options.isDarkTheme && options.invertImageInDarkMode ? 'css-invert' : 'original',
+    };
   }
 
   const cacheKey = computeImageCacheKey(src, options);
@@ -286,28 +340,34 @@ export async function processImageSrcForReader(
       return { src, mode: 'original' };
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return { src, mode: 'original' };
+    // Cheap 64x64 probe canvas avoids reading back megabytes for photos/illustrations.
+    const probeW = Math.min(w, 64);
+    const probeH = Math.min(h, 64);
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = probeW;
+    probeCanvas.height = probeH;
+    const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+    if (!probeCtx) return { src, mode: 'original' };
+    probeCtx.drawImage(img, 0, 0, probeW, probeH);
+    const probeData = probeCtx.getImageData(0, 0, probeW, probeH);
+    const stats = classifyTextLikeImagePixels(probeData.data, probeW, probeH);
 
-    ctx.drawImage(img, 0, 0);
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const stats = classifyTextLikeImagePixels(imgData.data, w, h);
-
-    if (
-      options.transparentImageBackground &&
-      (stats.isTextLikeLightBg || stats.isTextLikeDarkBg)
-    ) {
+    if (shouldTransparentizeForStats(stats)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return { src, mode: 'original' };
+      ctx.drawImage(img, 0, 0);
+      const imgData = ctx.getImageData(0, 0, w, h);
       const transformed = transformTextImagePixels(imgData.data, {
         targetDarkBg: options.isDarkTheme,
         transparentBg: true,
-        sourceBgMode: stats.isTextLikeLightBg ? 'light' : 'dark',
+        sourceBgMode: 'light',
       });
       imgData.data.set(transformed);
       ctx.putImageData(imgData, 0, 0);
-      const outUrl = canvas.toDataURL('image/png');
+      const outUrl = await canvasToPreferredUrl(canvas);
       setProcessedImageCacheEntry(cacheKey, outUrl);
       return { src: outUrl, mode: 'transparent-text' };
     }
@@ -326,7 +386,7 @@ let activeProcessGeneration = 0;
 
 /**
  * Processes inline <img> elements in the WebView DOM non-destructively (preserving data-bf-orig-src
- * so toggling themes or options re-evaluates cleanly without re-processing data URLs).
+ * so toggling themes or options re-evaluates cleanly without re-processing data/blob URLs).
  */
 export function processInlineImagesInContainer(
   wrapper: HTMLElement,
@@ -344,6 +404,9 @@ export function processInlineImagesInContainer(
 
   let pending = 0;
   for (const imgEl of imgs) {
+    if (!imgEl.hasAttribute('decoding')) {
+      imgEl.decoding = 'async';
+    }
     if (
       imgEl.getAttribute('data-bf-cover') === 'true' ||
       Boolean(imgEl.closest('.bf-cover-page'))
@@ -369,7 +432,7 @@ export function processInlineImagesInContainer(
     }
 
     const resolvedSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
-    if (resolvedSrc && !resolvedSrc.startsWith('data:image/png')) {
+    if (resolvedSrc && !resolvedSrc.startsWith('data:image/png') && !resolvedSrc.startsWith('blob:')) {
       imgEl.dataset.bfResolvedUrl = resolvedSrc;
     }
     const fetchUrl = imgEl.dataset.bfResolvedUrl || origSrc;

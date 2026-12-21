@@ -1894,25 +1894,14 @@ private fun StatusSettingsTab(
                     if (showCenter) PreviewCenter(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
                     PreviewRight()
                 }
-                else -> Row(
+                else -> CenteredStatusBarLayout(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PreviewLeft()
-                    if (showCenter) {
-                        PreviewCenter(
-                            centerAligned = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                    PreviewRight()
-                }
+                    left = { PreviewLeft() },
+                    center = { if (showCenter) PreviewCenter(centerAligned = true) },
+                    right = { PreviewRight() }
+                )
             }
         }
     }

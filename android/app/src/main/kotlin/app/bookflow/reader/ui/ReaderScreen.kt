@@ -61,12 +61,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1370,25 +1372,69 @@ private fun MiniStatusBar(
             if (showCenterGroup) CenterSlot(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
             if (showRightGroup || sb.tapRightAction != StatusBarTapAction.NONE) RightSlot()
         }
-        else -> Row(
+        else -> CenteredStatusBarLayout(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(readerBg)
                 .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LeftSlot()
-            if (showCenterGroup) {
-                CenterSlot(
-                    centerAligned = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
+            left = { LeftSlot() },
+            center = { if (showCenterGroup) CenterSlot(centerAligned = true) },
+            right = { RightSlot() }
+        )
+    }
+}
+
+/**
+ * Places [center] at the exact horizontal center of the status bar whenever it fits
+ * between [left] and [right], and clamps cleanly into the remaining gap on very long
+ * chapter titles so slots never overlap.
+ */
+@Composable
+internal fun CenteredStatusBarLayout(
+    modifier: Modifier = Modifier,
+    minGap: Dp = 8.dp,
+    left: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    right: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(contentAlignment = Alignment.CenterStart) { left() }
+            Box(contentAlignment = Alignment.Center) { center() }
+            Box(contentAlignment = Alignment.CenterEnd) { right() }
+        }
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val gapPx = minGap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leftPlaceable = measurables[0].measure(loose)
+        val rightPlaceable = measurables[2].measure(loose)
+        val leftPad = if (leftPlaceable.width > 0) leftPlaceable.width + gapPx else 0
+        val rightPad = if (rightPlaceable.width > 0) rightPlaceable.width + gapPx else 0
+        val maxCenterWidth = (totalWidth - leftPad - rightPad).coerceAtLeast(0)
+        val centerPlaceable = measurables[1].measure(
+            loose.copy(maxWidth = maxCenterWidth)
+        )
+        val height = maxOf(
+            constraints.minHeight,
+            leftPlaceable.height,
+            centerPlaceable.height,
+            rightPlaceable.height
+        )
+        layout(totalWidth, height) {
+            leftPlaceable.placeRelative(0, (height - leftPlaceable.height) / 2)
+            rightPlaceable.placeRelative(
+                (totalWidth - rightPlaceable.width).coerceAtLeast(0),
+                (height - rightPlaceable.height) / 2
+            )
+            if (centerPlaceable.width > 0) {
+                val idealX = (totalWidth - centerPlaceable.width) / 2
+                val minX = leftPad
+                val maxX = (totalWidth - rightPad - centerPlaceable.width).coerceAtLeast(minX)
+                val centerX = idealX.coerceIn(minX, maxX)
+                centerPlaceable.placeRelative(centerX, (height - centerPlaceable.height) / 2)
             }
-            RightSlot()
         }
     }
 }

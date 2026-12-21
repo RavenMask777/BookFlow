@@ -146,6 +146,7 @@ export interface CondenseLayoutSpec {
   scale: number;
   invScale: number;
   wrapperWidthPct: number;
+  layoutContainerWidthPx: number;
   layoutPaddingLeftPx: number;
   layoutPaddingRightPx: number;
   layoutColumnWidthPx: number;
@@ -157,10 +158,12 @@ export interface CondenseLayoutSpec {
  * Two-step horizontal glyph-width scaling (G-6 Condense, matching Moon+ "Font Scale"):
  * widens layout boxes by 1/scale so more characters fit per line at unchanged glyph height
  * and line height, then compresses visually with scaleX(scale). Counter-scales media inside
- * the wrapper with clamped max-width so images keep natural aspect ratio without clipping.
+ * the wrapper with percentage max-width so images keep natural aspect ratio and exact margins
+ * even inside padded border boxes in both Vertical Scroll and Paged multi-column modes.
  */
 export function computeCondenseLayoutSpec(params: {
   condensePercent?: number;
+  viewportWidthPx?: number;
   marginLeftPx: number;
   marginRightPx: number;
   columnWidthPx: number;
@@ -172,23 +175,30 @@ export function computeCondenseLayoutSpec(params: {
   const scale = clamped / 100;
   const invScale = 1 / scale;
   const active = clamped !== 100;
+  const fallbackVw = params.columnWidthPx + params.marginLeftPx + params.marginRightPx;
+  const safeVw = Number.isFinite(params.viewportWidthPx) && Number(params.viewportWidthPx) > 0
+    ? Number(params.viewportWidthPx)
+    : fallbackVw;
   const layoutColumnWidthPx = active
     ? Math.round(params.columnWidthPx * invScale * 1000) / 1000
     : params.columnWidthPx;
   const layoutColumnGapPx = active
     ? Math.round(params.columnGapPx * invScale * 1000) / 1000
     : params.columnGapPx;
-  const mediaMaxWidthCss = params.isColumnPaged
-    ? `${active ? Math.min(params.columnWidthPx, layoutColumnWidthPx) : params.columnWidthPx}px`
-    : active && scale < 1
-      ? `${(scale * 100).toFixed(4)}%`
-      : '100%';
+  const layoutContainerWidthPx = active
+    ? Math.round(safeVw * invScale * 1000) / 1000
+    : safeVw;
+  // Use scale*100% in both modes when condensing so media inside padded borders never exceeds its container.
+  const mediaMaxWidthCss = active && scale < 1
+    ? `${(scale * 100).toFixed(4)}%`
+    : '100%';
   return {
     active,
     condensePercent: clamped,
     scale,
     invScale,
     wrapperWidthPct: active ? Math.round((100 / scale) * 10000) / 10000 : 100,
+    layoutContainerWidthPx,
     layoutPaddingLeftPx: active ? Math.round(params.marginLeftPx * invScale * 1000) / 1000 : params.marginLeftPx,
     layoutPaddingRightPx: active ? Math.round(params.marginRightPx * invScale * 1000) / 1000 : params.marginRightPx,
     layoutColumnWidthPx,

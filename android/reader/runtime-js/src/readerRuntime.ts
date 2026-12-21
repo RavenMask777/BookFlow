@@ -1236,6 +1236,7 @@ declare global {
       currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
     const condenseSpec = computeCondenseLayoutSpec({
       condensePercent,
+      viewportWidthPx: vw,
       marginLeftPx: marginL,
       marginRightPx: marginR,
       columnWidthPx: colSpec.columnWidthPx,
@@ -1248,14 +1249,29 @@ declare global {
       : '';
     const condenseCounterScaleCss = condenseSpec.active
       ? `
-      #bf-reader-content img:not(picture img),
-      #bf-reader-content svg:not(svg svg),
-      #bf-reader-content picture,
-      #bf-reader-content video,
-      #bf-reader-content canvas {
+      #bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),
+      #bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),
+      #bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),
+      #bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),
+      #bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas) {
         transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
         transform-origin: center center !important;
+        min-width: 0 !important;
         max-width: ${condenseSpec.mediaMaxWidthCss} !important;
+      }
+      #bf-reader-content > img,
+      #bf-reader-content > svg,
+      #bf-reader-content > picture,
+      #bf-reader-content figure img:not(picture img):not(svg img),
+      #bf-reader-content figure svg:not(svg svg):not(picture svg),
+      #bf-reader-content figure picture,
+      #bf-reader-content p > img:only-child,
+      #bf-reader-content div > img:only-child,
+      #bf-reader-content div > a > img:only-child,
+      #bf-reader-content p > a > img:only-child {
+        display: block !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
       }
       #bf-reader-content .dropcap,
       #bf-reader-content .drop-cap,
@@ -1266,6 +1282,15 @@ declare global {
       #bf-reader-content .scene-break {
         transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
         transform-origin: center center !important;
+        min-width: 0 !important;
+        max-width: ${condenseSpec.mediaMaxWidthCss} !important;
+      }
+      #bf-reader-content .ornament,
+      #bf-reader-content .asterism,
+      #bf-reader-content .dinkus,
+      #bf-reader-content .scene-break {
+        margin-left: auto !important;
+        margin-right: auto !important;
       }
       #bf-reader-content .dropcap,
       #bf-reader-content .drop-cap,
@@ -1330,7 +1355,7 @@ declare global {
         column-width: ${condenseSpec.layoutColumnWidthPx}px !important;
         column-gap: ${condenseSpec.layoutColumnGapPx}px !important;
         column-fill: auto !important;
-        width: auto !important;
+        width: ${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'} !important;
         max-width: none !important;
         min-width: 0 !important;
         margin: 0 !important;
@@ -1709,6 +1734,9 @@ declare global {
     const imgs = wrapper.querySelectorAll('img');
     imgs.forEach((imgEl) => {
       const img = imgEl as HTMLImageElement;
+      if (!img.hasAttribute('decoding')) {
+        img.decoding = 'async';
+      }
       if (img.complete || img.dataset.bfLoadBound === '1') return;
       img.dataset.bfLoadBound = '1';
       const onSettled = () => {
@@ -2275,10 +2303,12 @@ declare global {
 
   // Debounced scroll location sync (keeps native scroll / vertical scroll page counters & anchor fresh)
   let scrollSyncTimer: number | null = null;
+  let lastReportedScrollY = -1;
   window.addEventListener(
     'scroll',
     () => {
       if (scrollSyncTimer !== null) window.clearTimeout(scrollSyncTimer);
+      const delayMs = currentMode === 'VERTICAL_SCROLL' ? 200 : 120;
       scrollSyncTimer = window.setTimeout(() => {
         scrollSyncTimer = null;
         const { vw, vh } = getExactViewport();
@@ -2293,13 +2323,18 @@ declare global {
             reportCurrentLocation();
           }
         } else if (currentMode === 'VERTICAL_SCROLL') {
-          const next = clampPageIndex(Math.round((window.scrollY || 0) / vh), pageCount);
-          if (next !== currentPage) {
+          const curY = Math.round(window.scrollY || 0);
+          const next = clampPageIndex(Math.round(curY / vh), pageCount);
+          const pageChanged = next !== currentPage;
+          if (pageChanged) {
             currentPage = next;
           }
-          reportCurrentLocation();
+          if (pageChanged || Math.abs(curY - lastReportedScrollY) >= 8) {
+            lastReportedScrollY = curY;
+            reportCurrentLocation();
+          }
         }
-      }, 120);
+      }, delayMs);
     },
     { passive: true }
   );

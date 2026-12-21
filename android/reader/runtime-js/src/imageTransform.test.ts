@@ -7,6 +7,7 @@ import {
   getProcessedImageCacheStats,
   setProcessedImageCacheEntry,
   shouldSkipImageSrc,
+  shouldTransparentizeForStats,
   transformTextImagePixels,
 } from './imageTransform';
 
@@ -37,8 +38,9 @@ test('classifyTextLikeImagePixels distinguishes paper callout cards from colorfu
   const lightStats = classifyTextLikeImagePixels(lightCard, w, h);
   assert.equal(lightStats.isTextLikeLightBg, true);
   assert.equal(lightStats.isTextLikeDarkBg, false);
+  assert.equal(shouldTransparentizeForStats(lightStats), true);
 
-  // Dark paper card
+  // Dark paper card / dark shadow illustration must NOT be stripped transparent
   const darkCard = createSolidRgba(w, h, 14, 15, 18, 255);
   for (let y = 30; y < 70; y++) {
     for (let x = 25; x < 75; x++) {
@@ -51,12 +53,14 @@ test('classifyTextLikeImagePixels distinguishes paper callout cards from colorfu
   const darkStats = classifyTextLikeImagePixels(darkCard, w, h);
   assert.equal(darkStats.isTextLikeDarkBg, true);
   assert.equal(darkStats.isTextLikeLightBg, false);
+  assert.equal(shouldTransparentizeForStats(darkStats), false);
 
   // Colorful photo / illustration (saturated midtones throughout)
   const photo = createSolidRgba(w, h, 42, 138, 210, 255);
   const photoStats = classifyTextLikeImagePixels(photo, w, h);
   assert.equal(photoStats.isTextLikeLightBg, false);
   assert.equal(photoStats.isTextLikeDarkBg, false);
+  assert.equal(shouldTransparentizeForStats(photoStats), false);
 });
 
 test('transformTextImagePixels strips uniform background, adapts neutral ink, and keeps chromatic hues', () => {

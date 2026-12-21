@@ -331,6 +331,7 @@ test('toggling scaleMarginsWithFont on page 7 of a 19-page chapter keeps page in
 test('computeCondenseLayoutSpec widens layout box, preserves visual margins, clamps range, and counter-scales media', () => {
   const neutral = computeCondenseLayoutSpec({
     condensePercent: 100,
+    viewportWidthPx: 400,
     marginLeftPx: 24,
     marginRightPx: 24,
     columnWidthPx: 352,
@@ -340,13 +341,15 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   assert.equal(neutral.active, false);
   assert.equal(neutral.scale, 1);
   assert.equal(neutral.wrapperWidthPct, 100);
+  assert.equal(neutral.layoutContainerWidthPx, 400);
   assert.equal(neutral.layoutColumnWidthPx, 352);
   assert.equal(neutral.layoutColumnGapPx, 48);
-  assert.equal(neutral.mediaMaxWidthCss, '352px');
+  assert.equal(neutral.mediaMaxWidthCss, '100%');
 
-  // 90% condense => layout box is 111.11% wide, visual margins stay exact after scaleX(0.9)
+  // 90% condense => container width expands to vw/0.9 so Chromium never shrinks column-width to auto!
   const condensed = computeCondenseLayoutSpec({
     condensePercent: 90,
+    viewportWidthPx: 400,
     marginLeftPx: 24,
     marginRightPx: 24,
     columnWidthPx: 352,
@@ -356,14 +359,20 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   assert.equal(condensed.active, true);
   assert.equal(condensed.scale, 0.9);
   assert.ok(Math.abs(condensed.wrapperWidthPct - 111.1111) < 0.01);
+  assert.ok(Math.abs(condensed.layoutContainerWidthPx * condensed.scale - 400) < 0.05);
+  assert.ok(Math.abs(
+    (condensed.layoutContainerWidthPx - condensed.layoutPaddingLeftPx - condensed.layoutPaddingRightPx)
+    - condensed.layoutColumnWidthPx
+  ) < 0.05);
   assert.ok(Math.abs(condensed.layoutPaddingLeftPx * condensed.scale - 24) < 0.05);
   assert.ok(Math.abs(condensed.layoutPaddingRightPx * condensed.scale - 24) < 0.05);
   assert.ok(Math.abs((condensed.layoutColumnWidthPx + condensed.layoutColumnGapPx) * condensed.scale - 400) < 0.05);
-  assert.equal(condensed.mediaMaxWidthCss, '352px');
+  assert.equal(condensed.mediaMaxWidthCss, '90.0000%');
 
   // Vertical scroll clamps media max-width to scale*100% when condensing so counter-scaled images never overflow
   const verticalCondensed = computeCondenseLayoutSpec({
     condensePercent: 80,
+    viewportWidthPx: 400,
     marginLeftPx: 24,
     marginRightPx: 24,
     columnWidthPx: 352,
@@ -372,9 +381,10 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   });
   assert.equal(verticalCondensed.mediaMaxWidthCss, '80.0000%');
 
-  // Expand (>100%) shrinks layout column and clamps media max-width to the smaller layout column width
+  // Expand (>100%) shrinks layout column and keeps media max-width at 100% of the smaller layout column
   const expanded = computeCondenseLayoutSpec({
     condensePercent: 120,
+    viewportWidthPx: 400,
     marginLeftPx: 24,
     marginRightPx: 24,
     columnWidthPx: 352,
@@ -384,7 +394,8 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   assert.equal(expanded.condensePercent, 120);
   assert.equal(expanded.scale, 1.2);
   assert.ok(expanded.layoutColumnWidthPx < 352);
-  assert.equal(expanded.mediaMaxWidthCss, `${expanded.layoutColumnWidthPx}px`);
+  assert.ok(Math.abs(expanded.layoutContainerWidthPx * expanded.scale - 400) < 0.05);
+  assert.equal(expanded.mediaMaxWidthCss, '100%');
 
   // Clamping & 5% rounding
   assert.equal(computeCondenseLayoutSpec({ condensePercent: 50, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 75);
