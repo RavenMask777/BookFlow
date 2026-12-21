@@ -297,20 +297,28 @@ object BundledFontCatalog {
         )
     }
 
+    @Volatile
+    private var cachedManifestFamilies: List<BundledFontFamily>? = null
+    private val cachedLicenseTexts = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     fun loadManifestFromAssets(context: Context): List<BundledFontFamily> {
+        cachedManifestFamilies?.let { return it }
         return try {
             val jsonText = context.assets.open("licenses/fonts/font-manifest.json")
                 .bufferedReader()
                 .use { it.readText() }
-            parseManifestJson(jsonText)
+            parseManifestJson(jsonText).also { cachedManifestFamilies = it }
         } catch (_: Throwable) {
             bundledFamilies
         }
     }
 
     fun readLicenseText(context: Context, family: BundledFontFamily): String {
+        cachedLicenseTexts[family.licenseAssetPath]?.let { return it }
         return try {
-            context.assets.open(family.licenseAssetPath).bufferedReader().use { it.readText() }
+            context.assets.open(family.licenseAssetPath).bufferedReader().use { it.readText() }.also {
+                cachedLicenseTexts[family.licenseAssetPath] = it
+            }
         } catch (_: Throwable) {
             "SIL Open Font License 1.1 (${family.familyName})"
         }
@@ -358,11 +366,17 @@ object BundledFontCatalog {
 
 object ReaderStyleEngine {
 
+    @Volatile
+    private var cachedDefaultFontFaceCss: String? = null
+
     /**
      * Generates @font-face declarations referencing only the virtual origin `/_app/fonts/...`
      * so offline WOFF2 typography never triggers any external network request.
      */
     fun buildFontFaceCss(families: List<BundledFontFamily> = BundledFontCatalog.bundledFamilies): String {
+        if (families === BundledFontCatalog.bundledFamilies) {
+            cachedDefaultFontFaceCss?.let { return it }
+        }
         val sb = StringBuilder()
         for (family in families) {
             for (face in family.woff2Files) {
@@ -384,7 +398,11 @@ object ReaderStyleEngine {
                 sb.append("}\n")
             }
         }
-        return sb.toString()
+        return sb.toString().also {
+            if (families === BundledFontCatalog.bundledFamilies) {
+                cachedDefaultFontFaceCss = it
+            }
+        }
     }
 
     fun buildApplyStylePayload(

@@ -162,6 +162,43 @@ class ControllerInputTest {
     }
 
     @Test
+    fun hardwareKeyInterceptionRespectsOverlaysAndModifiers() {
+        assertEquals(
+            NineZoneAction.NEXT_PAGE,
+            InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.SPACE,
+                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                isOverlayOpen = false,
+                hasModifierKey = false
+            )
+        )
+        assertNull(
+            InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.SPACE,
+                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                isOverlayOpen = true,
+                hasModifierKey = false
+            )
+        )
+        assertNull(
+            InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.DPAD_RIGHT,
+                mode = PaginationMode.PROTO_B_CONTROLLED_LAYOUT,
+                isOverlayOpen = false,
+                hasModifierKey = true
+            )
+        )
+        assertNull(
+            InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.ENTER,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                isOverlayOpen = true,
+                hasModifierKey = false
+            )
+        )
+    }
+
+    @Test
     fun systemBarPolicyControlsNotificationAndNavBarsIndependently() {
         // Outside reader: both bars always visible
         val bookshelf = SystemBarPolicy.computeVisibility(

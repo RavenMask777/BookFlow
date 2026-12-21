@@ -25,21 +25,117 @@ object XhtmlPreparedDocument {
             "base-uri 'self'; " +
             "form-action 'none';"
 
+    private data class StageAScanFlags(
+        val hasSelfClosingSlash: Boolean,
+        val hasScriptTag: Boolean,
+        val hasEmbedFrameOrBase: Boolean,
+        val hasHttpEquiv: Boolean,
+        val hasViewport: Boolean,
+        val hasInlineEvent: Boolean,
+        val hasScriptUri: Boolean
+    )
+
+    private fun matchesIgnoreCase(text: String, start: Int, lowerNeedle: String): Boolean {
+        val needleLen = lowerNeedle.length
+        if (start + needleLen > text.length) return false
+        for (k in 0 until needleLen) {
+            val c = text[start + k]
+            val lc = if (c in 'A'..'Z') (c.code + 32).toChar() else c
+            if (lc != lowerNeedle[k]) return false
+        }
+        return true
+    }
+
+    private fun isInlineEventAt(doc: String, idx: Int): Boolean {
+        val len = doc.length
+        if (idx < 1 || idx >= len - 3) return false
+        val prev = doc[idx - 1]
+        if (prev != '/' && !prev.isWhitespace()) return false
+        if (!matchesIgnoreCase(doc, idx, "on") || !doc[idx + 2].isLetter()) return false
+        var j = idx + 3
+        while (j < len && doc[j].isLetter()) j++
+        while (j < len && doc[j].isWhitespace()) j++
+        return j < len && doc[j] == '='
+    }
+
+    private fun scanStageACandidates(doc: String): StageAScanFlags {
+        val len = doc.length
+        var hasSelfClosingSlash = false
+        var hasScriptTag = false
+        var hasEmbedFrameOrBase = false
+        var hasHttpEquiv = false
+        var hasViewport = false
+        var hasInlineEvent = false
+        var hasScriptUri = false
+
+        var i = 0
+        while (i < len) {
+            val c = doc[i]
+            val lc = if (c in 'A'..'Z') (c.code + 32).toChar() else c
+            when (lc) {
+                '/' -> {
+                    if (!hasSelfClosingSlash && i + 1 < len && doc[i + 1] == '>') {
+                        hasSelfClosingSlash = true
+                    }
+                }
+                '<' -> {
+                    if (!hasScriptTag && matchesIgnoreCase(doc, i, "<script")) {
+                        hasScriptTag = true
+                    } else if (
+                        !hasEmbedFrameOrBase && (
+                            matchesIgnoreCase(doc, i, "<iframe") ||
+                                matchesIgnoreCase(doc, i, "<object") ||
+                                matchesIgnoreCase(doc, i, "<embed") ||
+                                matchesIgnoreCase(doc, i, "<applet") ||
+                                matchesIgnoreCase(doc, i, "<base")
+                            )
+                    ) {
+                        hasEmbedFrameOrBase = true
+                    }
+                }
+                'h' -> {
+                    if (!hasHttpEquiv && matchesIgnoreCase(doc, i, "http-equiv")) {
+                        hasHttpEquiv = true
+                    }
+                }
+                'v' -> {
+                    if (!hasViewport && matchesIgnoreCase(doc, i, "viewport")) {
+                        hasViewport = true
+                    } else if (!hasScriptUri && matchesIgnoreCase(doc, i, "vbscript:")) {
+                        hasScriptUri = true
+                    }
+                }
+                'j' -> {
+                    if (!hasScriptUri && matchesIgnoreCase(doc, i, "javascript:")) {
+                        hasScriptUri = true
+                    }
+                }
+                'o' -> {
+                    if (!hasInlineEvent && isInlineEventAt(doc, i)) {
+                        hasInlineEvent = true
+                    }
+                }
+            }
+            i++
+        }
+        return StageAScanFlags(
+            hasSelfClosingSlash = hasSelfClosingSlash,
+            hasScriptTag = hasScriptTag,
+            hasEmbedFrameOrBase = hasEmbedFrameOrBase,
+            hasHttpEquiv = hasHttpEquiv,
+            hasViewport = hasViewport,
+            hasInlineEvent = hasInlineEvent,
+            hasScriptUri = hasScriptUri
+        )
+    }
+
     internal fun hasInlineEventCandidate(doc: String): Boolean {
         val len = doc.length
         var idx = 1
         while (idx < len - 3) {
             val c0 = doc[idx]
-            if ((c0 == 'o' || c0 == 'O') && (doc[idx + 1] == 'n' || doc[idx + 1] == 'N')) {
-                val prev = doc[idx - 1]
-                if ((prev == '/' || prev.isWhitespace()) && doc[idx + 2].isLetter()) {
-                    var j = idx + 3
-                    while (j < len && doc[j].isLetter()) j++
-                    while (j < len && doc[j].isWhitespace()) j++
-                    if (j < len && doc[j] == '=') {
-                        return true
-                    }
-                }
+            if ((c0 == 'o' || c0 == 'O') && isInlineEventAt(doc, idx)) {
+                return true
             }
             idx++
         }
@@ -275,28 +371,24 @@ object XhtmlPreparedDocument {
         language: String? = null
     ): String {
         var doc = rawXhtml.removePrefix("\uFEFF")
-        doc = expandSelfClosingNonVoidHtmlTags(doc)
-        if (doc.contains("<script", ignoreCase = true)) {
+        val flags = scanStageACandidates(doc)
+        if (flags.hasSelfClosingSlash) {
+            doc = expandSelfClosingNonVoidHtmlTags(doc)
+        }
+        if (flags.hasScriptTag) {
             doc = doc.replace(SCRIPT_TAG_REGEX, "").replace(SELF_CLOSING_SCRIPT_REGEX, "")
         }
-        if (doc.contains("<iframe", ignoreCase = true) ||
-            doc.contains("<object", ignoreCase = true) ||
-            doc.contains("<embed", ignoreCase = true) ||
-            doc.contains("<applet", ignoreCase = true) ||
-            doc.contains("<base", ignoreCase = true)
-        ) {
+        if (flags.hasEmbedFrameOrBase) {
             doc = doc.replace(EMBED_FRAME_REGEX, "")
         }
-        if (doc.contains("http-equiv", ignoreCase = true)) {
+        if (flags.hasHttpEquiv) {
             doc = doc.replace(META_HTTP_EQUIV_REGEX, "")
         }
-        if (doc.contains("viewport", ignoreCase = true)) {
+        if (flags.hasViewport) {
             doc = doc.replace(META_VIEWPORT_REGEX, "")
         }
-        val stripEvents = hasInlineEventCandidate(doc)
-        val stripJsUris = doc.contains("javascript:", ignoreCase = true) || doc.contains("vbscript:", ignoreCase = true)
-        if (stripEvents || stripJsUris) {
-            doc = sanitizeOpeningTagAttributes(doc, stripEvents, stripJsUris)
+        if (flags.hasInlineEvent || flags.hasScriptUri) {
+            doc = sanitizeOpeningTagAttributes(doc, flags.hasInlineEvent, flags.hasScriptUri)
         }
 
         val safeLang = language?.trim()?.takeIf { LANG_TAG_REGEX.matches(it) }
@@ -313,7 +405,11 @@ object XhtmlPreparedDocument {
             "<html$langAttr><head></head><body>$doc</body></html>"
         }
 
-        return doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
+        return if (flags.hasSelfClosingSlash) {
+            doc.replace(HEAD_SELF_CLOSING_REGEX, "<head></head>")
+        } else {
+            doc
+        }
     }
 
     /**

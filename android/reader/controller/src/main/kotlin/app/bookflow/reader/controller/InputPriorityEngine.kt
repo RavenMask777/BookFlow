@@ -126,4 +126,14 @@ object InputPriorityEngine {
             else -> null
         }
     }
+
+    fun shouldInterceptHardwareKey(
+        keyCode: Int,
+        mode: PaginationMode,
+        isOverlayOpen: Boolean,
+        hasModifierKey: Boolean
+    ): NineZoneAction? {
+        if (isOverlayOpen || hasModifierKey) return null
+        return mapHardwareKeyToAction(keyCode, mode)
+    }
 }

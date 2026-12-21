@@ -461,6 +461,32 @@ class EpubSecurityAndParserTest {
     }
 
     @Test
+    fun stageASinglePassPreScanHandlesMixedCaseAndLeavesCleanChaptersIntact() {
+        val clean = "<html><head></head><body><p>Plain prose with javascript words and viewport mention.</p></body></html>"
+        val cleanOut = XhtmlPreparedDocument.sanitizeStageA(clean, language = "en")
+        assertTrue(cleanOut.contains("lang=\"en\""))
+        assertTrue(cleanOut.contains("Plain prose with javascript words and viewport mention."))
+
+        val mixed = "\uFEFF<html><HEAD/><body>" +
+            "<IFRAME src=\"https://evil.example\"></IFRAME>" +
+            "<ScRiPt>bad()</ScRiPt>" +
+            "<META HTTP-EQUIV=\"refresh\" CONTENT=\"0;url=http://bad\">" +
+            "<META NAME=\"VIEWPORT\" CONTENT=\"width=999\">" +
+            "<a HREF='JaVaScRiPt:alert(1)' ONCLICK=\"evil()\">Click</a>" +
+            "<span class=\"note\"/>" +
+            "</body></html>"
+        val mixedOut = XhtmlPreparedDocument.sanitizeStageA(mixed)
+        assertFalse(mixedOut.contains("evil.example", ignoreCase = true))
+        assertFalse(mixedOut.contains("bad()", ignoreCase = true))
+        assertFalse(mixedOut.contains("http-equiv", ignoreCase = true))
+        assertFalse(mixedOut.contains("width=999", ignoreCase = true))
+        assertFalse(mixedOut.contains("javascript:", ignoreCase = true))
+        assertFalse(mixedOut.contains("onclick=", ignoreCase = true))
+        assertTrue(mixedOut.contains("<span class=\"note\"></span>"))
+        assertFalse(mixedOut.contains("<HEAD/>", ignoreCase = true))
+    }
+
+    @Test
     fun stageAIsSessionAndNonceFreeAndStageBInjectsFreshEnvelopePerLoad() {
         val raw = "<html><head/><body onload=\"evil()\"><script>bad()</script><p>Chapter text</p></body></html>"
         val stageA = XhtmlPreparedDocument.sanitizeStageA(rawXhtml = raw, language = "ja")

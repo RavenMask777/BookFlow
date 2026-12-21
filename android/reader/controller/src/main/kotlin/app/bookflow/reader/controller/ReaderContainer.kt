@@ -92,6 +92,7 @@ class ReaderContainer(
     private var pullState = PullStateUpdate()
 
     private var lastHardwareKeyActionMs = 0L
+    private var interceptedHardwareKeyCode = KeyEvent.KEYCODE_UNKNOWN
 
     private val frameCallback = Choreographer.FrameCallback {
         choreographerScheduled = false
@@ -464,12 +465,16 @@ class ReaderContainer(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val hasModifier = event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val mapped = InputPriorityEngine.mapHardwareKeyToAction(
-                event.keyCode,
-                listener.currentPaginationMode()
+            val mapped = InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = event.keyCode,
+                mode = listener.currentPaginationMode(),
+                isOverlayOpen = listener.isOverlayOpen(),
+                hasModifierKey = hasModifier
             )
             if (mapped != null) {
+                interceptedHardwareKeyCode = event.keyCode
                 val now = SystemClock.uptimeMillis()
                 // Throttle key repeat so held D-pad/Volume keys cannot flood transitions or JS
                 val minIntervalMs = if (event.repeatCount > 0) 140L else 0L
@@ -480,10 +485,17 @@ class ReaderContainer(
                 }
                 return true
             }
+            interceptedHardwareKeyCode = KeyEvent.KEYCODE_UNKNOWN
         } else if (event.action == KeyEvent.ACTION_UP) {
-            val mapped = InputPriorityEngine.mapHardwareKeyToAction(
-                event.keyCode,
-                listener.currentPaginationMode()
+            if (interceptedHardwareKeyCode == event.keyCode) {
+                interceptedHardwareKeyCode = KeyEvent.KEYCODE_UNKNOWN
+                return true
+            }
+            val mapped = InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = event.keyCode,
+                mode = listener.currentPaginationMode(),
+                isOverlayOpen = listener.isOverlayOpen(),
+                hasModifierKey = hasModifier
             )
             if (mapped != null) return true
         }

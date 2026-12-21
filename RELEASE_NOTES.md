@@ -1,23 +1,29 @@
-# BookFlow v2.0.20 — Font Panel Polish & Numeric First-Line Indent (Public Release)
+# BookFlow v2.0.21 — Batch 6 Under-the-Hood Hardening (Public Release)
 
-**BookFlow v2.0.20** (`versionCode 20020`, package `app.bookflow.reader`) lands the font role panel polish (`U-1`–`U-4`) and numeric first-line indent (`D-5`) ahead of Batch 5, succeeding `v2.0.19` (**`BookFlow-v2.0.20-universal.apk`**).
+**BookFlow v2.0.21** (`versionCode 20021`, package `app.bookflow.reader`) delivers the four unblocked under-the-hood Batch 6 items (`E-3`, `C-1`, `E-1`, `Y-4`) with zero user-facing visual changes, succeeding `v2.0.20` (**`BookFlow-v2.0.21-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.20-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20020`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.21-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20021`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.20
+## What's New in v2.0.21
 
-### Font Panel Polish & Numeric First-Line Indent
+### Batch 6 Performance, Snapshot & Input Hardening
+- **Single-Pass Chapter Sanitizer Pre-Scan (`E-3`)**: Replaced repeated full-document `contains(..., ignoreCase = true)` and precheck scans in `XhtmlPreparedDocument.sanitizeStageA` with one linear-time character scan and skipped the redundant `<head/>` regex when no `/>` token exists. Sanitization output, CSP, and WebView security rules are unchanged.
+- **Cached Config & Asset Lookups (`C-1`)**: Cached `config_screenBrightnessSettingMaximum` (`ReaderActivityHelpers.kt`), parsed `licenses/fonts/font-manifest.json`, bundled OFL license texts, and the default `@font-face` CSS string (`BundledFontCatalog.kt` / `ReaderStyleEngine`).
+- **Dual Page-Turn Snapshot Surfaces (`E-1`)**: Replaced the single reusable bitmap in `PageTransitionCoordinator` with a pre-allocated 2-slot bitmap pool and a single reusable `Canvas`, avoiding mid-transition allocations and preventing overlapping drag/hold/animation snapshots from overwriting one another.
+- **Keyboard & IME Handling (`Y-4`)**: Added `android:windowSoftInputMode="adjustResize"` and `keyboard` configChange handling on `PrototypeActivity`. Updated `ReaderContainer.dispatchKeyEvent` (via pure helper `InputPriorityEngine.shouldInterceptHardwareKey`) to pass keys through when overlays/dialogs are open or `Ctrl`/`Alt`/`Meta` modifiers are held, while still consuming matched `ACTION_UP` events.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.20)
+
+### v2.0.20 — Font Panel Polish & Numeric First-Line Indent
 - **Roles Above the Catalogue (`U-1`)**: Placed **Book Font Roles** directly below the live font preview and above the eleven-font catalogue so per-role controls lead the panel.
 - **Clearer Action Labels (`U-2`)**: Renamed the three role actions to **Book's font**, **Use body font**, and **Change…** so each row reads as a plain sentence.
 - **Instant Action Previews (`U-3`)**: Computed each role card's preview font family directly from the pending action (with a reliable body-font fallback) so all three actions update the preview immediately.
 - **Decorative Glyph Protection (`U-4`)**: Labeled ornament/chapter-end/asterism families **Decorative**, grouped them at the end of the role list, and excluded them from body mapping both in the UI and in `buildFontRoleOverridesJson`.
 - **Numeric First-Line Indent (`D-5`)**: Replaced the boolean toggle with **0 / 1 / 2 / 3 em** chips (`0` = off) backed by `indentFirstLineEm` across Kotlin, migration, and the reader runtime, migrating legacy `true` to **`1.5 em`** and `false` to **`0`**.
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.19)
 
 ### v2.0.19 — Per-Role Font Mapping & Preview Fixes
 - **Offline Font Preview Virtual Origin (`D-2`)**: Served preview HTML and font-face CSS stylesheets (`/_app/preview/...`, `/_app/preview-bundled-fonts.css`, `/_app/preview-custom-fonts.css`, `/_app/preview-pub-fonts.css`) directly via `shouldInterceptRequest` with an HTTP `Content-Security-Policy` header and `/favicon.ico` `204` response, replacing `loadDataWithBaseURL` so bundled WOFF2, imported custom fonts, and publisher fonts render cleanly without broken-resource placeholders or `data:` URL size limits. Switched preview CSS `font-display` to `swap` so sample text paints immediately.

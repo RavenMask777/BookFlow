@@ -2,6 +2,23 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.21]
+
+### Batch 6 Under-the-Hood Hardening (No Visual Changes)
+- **Single-Pass Chapter Sanitizer Pre-Scan (`E-3`)** (`XhtmlPreparedDocument.kt`, `EpubSecurityAndParserTest.kt`):
+  - Replaced repeated full-document `contains(..., ignoreCase = true)` checks in `sanitizeStageA` with a single linear-time `scanStageACandidates` pass and skipped redundant `HEAD_SELF_CLOSING_REGEX` when no `/>` token exists. CSP, nonce, session binding, and sanitization semantics are unchanged.
+- **Cached Config & Font Metadata (`C-1`)** (`ReaderActivityHelpers.kt`, `BundledFontCatalog.kt`):
+  - Cached `config_screenBrightnessSettingMaximum`, parsed `licenses/fonts/font-manifest.json`, bundled OFL license texts, and the default `ReaderStyleEngine.buildFontFaceCss()` output.
+- **Dual Page-Turn Snapshot Surfaces (`E-1`)** (`PageTransitionCoordinator.kt`):
+  - Replaced the single `reusableBitmap` with a pre-allocated 2-slot `snapshotPool` and a single reusable `captureCanvas`, tracking active animation/drag/pending-chapter bitmaps so overlapping transitions do not overwrite or reallocate live surfaces.
+- **Keyboard & IME Behaviour (`Y-4`)** (`AndroidManifest.xml`, `InputPriorityEngine.kt`, `ReaderContainer.kt`, `ControllerInputTest.kt`):
+  - Added `android:windowSoftInputMode="adjustResize"` and `keyboard` to `android:configChanges` on `PrototypeActivity`.
+  - Added `InputPriorityEngine.shouldInterceptHardwareKey` so hardware keys pass through when overlays/dialogs are open or `Ctrl`/`Alt`/`Meta` modifiers are held, while still consuming matching `ACTION_UP` events when `ACTION_DOWN` triggered a reader action.
+- **Deferred / Blocked Batch 6 Items**:
+  - `S-1` (site screenshots), `R-3` (font subsetting — missing `fonttools`/`pyftsubset`), `R-4` (`v1-legacy` git tag + `old-bookflow/` removal — no `.git` available in workspace), and `Z-4` (oversized spine chunking — deferred as it impacts spine indices, anchors, and pagination slicing).
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.21` (`versionCode 20021`).
+
 ## [2.0.20]
 
 ### Font Panel Polish & Numeric First-Line Indent (Pre-Batch-5)

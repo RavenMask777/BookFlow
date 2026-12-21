@@ -41,6 +41,26 @@ internal fun isSystemAutoBrightnessEnabled(context: Context): Boolean =
         ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
     }.getOrDefault(false)
 
+@Volatile
+private var cachedConfigBrightnessMax: Int = -1
+
+private fun readConfigBrightnessMax(context: Context): Int {
+    val cached = cachedConfigBrightnessMax
+    if (cached > 0) return cached
+    val resId = context.resources.getIdentifier(
+        "config_screenBrightnessSettingMaximum",
+        "integer",
+        "android"
+    )
+    val resolved = if (resId != 0) {
+        runCatching { context.resources.getInteger(resId) }.getOrDefault(255)
+    } else {
+        255
+    }.coerceAtLeast(1)
+    cachedConfigBrightnessMax = resolved
+    return resolved
+}
+
 internal fun readSystemBrightnessFraction(context: Context): Float =
     runCatching {
         val raw = Settings.System.getInt(
@@ -48,16 +68,7 @@ internal fun readSystemBrightnessFraction(context: Context): Float =
             Settings.System.SCREEN_BRIGHTNESS,
             128
         )
-        val resId = context.resources.getIdentifier(
-            "config_screenBrightnessSettingMaximum",
-            "integer",
-            "android"
-        )
-        val configMax = if (resId != 0) {
-            runCatching { context.resources.getInteger(resId) }.getOrDefault(255)
-        } else {
-            255
-        }
+        val configMax = readConfigBrightnessMax(context)
         val effectiveMax = when {
             configMax > 0 && raw <= configMax -> configMax.toFloat()
             raw > 255 -> 4095f

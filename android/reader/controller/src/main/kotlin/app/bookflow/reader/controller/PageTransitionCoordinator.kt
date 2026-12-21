@@ -351,7 +351,10 @@ class TransitionOverlayView(context: Context) : View(context) {
  */
 class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var reusableBitmap: Bitmap? = null
+    private val snapshotPool = arrayOfNulls<Bitmap>(2)
+    private var nextSnapshotSlot = 0
+    private val captureCanvas = Canvas()
+    private var activeAnimationBitmap: Bitmap? = null
     private var activeFrameCallback: Choreographer.FrameCallback? = null
 
     // Interactive drag session state
@@ -687,6 +690,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val choreographer = Choreographer.getInstance()
         activeFrameCallback?.let { choreographer.removeFrameCallback(it) }
         activeFrameCallback = null
+        activeAnimationBitmap = bmp
 
         // Draw initial frame immediately so the outgoing sheet covers the new page before next vsync
         overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor, backingColor)
@@ -704,6 +708,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 val elapsedMs = ((frameTimeNanos - startNanos) / 1_000_000L).coerceAtLeast(0L)
                 if (elapsedMs >= durationMs) {
                     activeFrameCallback = null
+                    activeAnimationBitmap = null
                     overlayView.updateFrame(bmp, mode, forward, toProgress, touchYRatio, paperBgColor, backingColor)
                     onEnd()
                 } else {
@@ -730,23 +735,53 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             } else {
                 Bitmap.Config.ARGB_8888
             }
+            ensureSnapshotPool(w, h, config)
             val bmp = acquireBitmap(w, h, config)
             bmp.eraseColor(paperBgColor)
-            val canvas = Canvas(bmp)
-            contentView.draw(canvas)
+            captureCanvas.setBitmap(bmp)
+            try {
+                contentView.draw(captureCanvas)
+            } finally {
+                captureCanvas.setBitmap(null)
+            }
             bmp
         }.getOrNull()
 
-    private fun acquireBitmap(w: Int, h: Int, config: Bitmap.Config): Bitmap {
-        val existing = reusableBitmap
-        if (existing != null && !existing.isRecycled &&
-            existing.width == w && existing.height == h && existing.config == config
-        ) {
-            return existing
+    private fun ensureSnapshotPool(w: Int, h: Int, config: Bitmap.Config) {
+        if (w <= 0 || h <= 0) return
+        for (i in snapshotPool.indices) {
+            val existing = snapshotPool[i]
+            val matches = existing != null && !existing.isRecycled &&
+                existing.width == w && existing.height == h && existing.config == config
+            if (!matches && !isBitmapInUse(existing)) {
+                existing?.recycle()
+                snapshotPool[i] = Bitmap.createBitmap(w, h, config)
+            }
         }
-        existing?.recycle()
+    }
+
+    private fun isBitmapInUse(bmp: Bitmap?): Boolean =
+        bmp != null && (bmp === dragBitmap || bmp === pendingChapterBitmap || bmp === activeAnimationBitmap)
+
+    private fun acquireBitmap(w: Int, h: Int, config: Bitmap.Config): Bitmap {
+        for (offset in snapshotPool.indices) {
+            val idx = (nextSnapshotSlot + offset) % snapshotPool.size
+            val candidate = snapshotPool[idx]
+            if (!isBitmapInUse(candidate) && candidate != null && !candidate.isRecycled &&
+                candidate.width == w && candidate.height == h && candidate.config == config
+            ) {
+                nextSnapshotSlot = (idx + 1) % snapshotPool.size
+                return candidate
+            }
+        }
+        val slot = nextSnapshotSlot % snapshotPool.size
+        val previous = snapshotPool[slot]
+        if (!isBitmapInUse(previous)) {
+            previous?.recycle()
+        }
         return Bitmap.createBitmap(w, h, config).also {
-            reusableBitmap = it
+            snapshotPool[slot] = it
+            nextSnapshotSlot = (slot + 1) % snapshotPool.size
         }
     }
 
@@ -756,6 +791,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             Choreographer.getInstance().removeFrameCallback(it)
         }
         activeFrameCallback = null
+        activeAnimationBitmap = null
         pendingChapterActive = false
         pendingChapterBitmap = null
         pendingChapterComplete = null
@@ -778,7 +814,12 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         cancel()
         dragBitmap = null
         pendingChapterBitmap = null
-        reusableBitmap?.recycle()
-        reusableBitmap = null
+        activeAnimationBitmap = null
+        captureCanvas.setBitmap(null)
+        for (i in snapshotPool.indices) {
+            snapshotPool[i]?.recycle()
+            snapshotPool[i] = null
+        }
+        nextSnapshotSlot = 0
     }
 }
