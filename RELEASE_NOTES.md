@@ -1,22 +1,30 @@
-# BookFlow v2.0.21 — Batch 6 Under-the-Hood Hardening (Public Release)
+# BookFlow v2.0.22 — Transition Frame-Loop Fix & Batch 6 Gaps (Public Release)
 
-**BookFlow v2.0.21** (`versionCode 20021`, package `app.bookflow.reader`) delivers the four unblocked under-the-hood Batch 6 items (`E-3`, `C-1`, `E-1`, `Y-4`) with zero user-facing visual changes, succeeding `v2.0.20` (**`BookFlow-v2.0.21-universal.apk`**).
+**BookFlow v2.0.22** (`versionCode 20022`, package `app.bookflow.reader`) eliminates per-frame transition overlay allocations and closes the remaining unblocked Batch 6 gaps (`C-1`, `Y-4`, `S-1`, `R-3`), succeeding `v2.0.21` (**`BookFlow-v2.0.22-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.21-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20021`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.22-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20022`), and the same permanent release signing certificate. Upgrading directly from `v1.6.0` automatically runs the read-only IndexedDB migrator to move books, reading positions, bookmarks, highlights/notes, glossary rules, custom fonts, and preferences safely.
 
 ---
 
-## What's New in v2.0.21
+## What's New in v2.0.22
 
-### Batch 6 Performance, Snapshot & Input Hardening
+### Transition Frame-Loop Optimization & Real Batch 6 Gaps
+- **Zero-Allocation Transition Draw Loop (`PageTransitionCoordinator.kt`)**: Removed `LAYER_TYPE_HARDWARE` from the full-screen `TransitionOverlayView` (avoiding redundant offscreen GPU FBO copies on every invalidated frame), replaced per-frame `LinearGradient` allocations in `SLIDE`, `COVER`, and `CURL` with reusable unit-width shaders transformed via `Matrix`, and switched the second snapshot slot to lazy allocation only when slot 0 is actively in use.
+- **Gradle Configuration Cache (`C-1`)**: Enabled `org.gradle.configuration-cache=true` and `android.nonFinalResIds=true` in `android/gradle.properties`, converted `BOOKFLOW_VERSION_*` and signing lookups to `providers.environmentVariable(...)`, and moved the release signing check out of `gradle.taskGraph.whenReady` into `tasks.configureEach { doFirst { ... } }`.
+- **Edge-to-Edge IME Insets (`Y-4`)**: Applied `Modifier.imePadding()` around `BookFlowAppRoot()` in `PrototypeActivity.kt` so text inputs stay above the soft keyboard under `setDecorFitsSystemWindows(window, false)`.
+- **Responsive WebP Site Screenshots (`S-1`)**: Generated responsive WebP assets in `public/screenshots/webp/` (`811.7 KB` total across all widths vs `2,132.7 KB` originals), wired `srcSet`/`sizes`, explicit `width`/`height`, and `decoding="async"` in `ScreenshotGallery.tsx` with PNG/JPG fallback.
+- **Bundled Font Pruning (`R-3`)**: Removed `noto-sans-latin-ext` (normal/italic) and `opendyslexic` (400/700 italic), saving **585,684 bytes (~572 KB)** while keeping all 11 families and all serif `latin-ext` subsets intact.
+- **Committed `v2.0.21` Benchmarks**: Added `docs/testing/BENCHMARKS_v2.0.21.md` capturing all six Xiaomi M2103K19I runs (`CURL` and `COVER` across `PROTO_A_NATIVE_SCROLL`, `PROTO_A_JS_SCROLL`, and `PROTO_B_CONTROLLED_LAYOUT`) plus engine recommendations.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.21)
+
+### v2.0.21 — Batch 6 Under-the-Hood Hardening
 - **Single-Pass Chapter Sanitizer Pre-Scan (`E-3`)**: Replaced repeated full-document `contains(..., ignoreCase = true)` and precheck scans in `XhtmlPreparedDocument.sanitizeStageA` with one linear-time character scan and skipped the redundant `<head/>` regex when no `/>` token exists. Sanitization output, CSP, and WebView security rules are unchanged.
-- **Cached Config & Asset Lookups (`C-1`)**: Cached `config_screenBrightnessSettingMaximum` (`ReaderActivityHelpers.kt`), parsed `licenses/fonts/font-manifest.json`, bundled OFL license texts, and the default `@font-face` CSS string (`BundledFontCatalog.kt` / `ReaderStyleEngine`).
+- **Cached Config & Asset Lookups (`C-1` runtime)**: Cached `config_screenBrightnessSettingMaximum` (`ReaderActivityHelpers.kt`), parsed `licenses/fonts/font-manifest.json`, bundled OFL license texts, and the default `@font-face` CSS string (`BundledFontCatalog.kt` / `ReaderStyleEngine`).
 - **Dual Page-Turn Snapshot Surfaces (`E-1`)**: Replaced the single reusable bitmap in `PageTransitionCoordinator` with a pre-allocated 2-slot bitmap pool and a single reusable `Canvas`, avoiding mid-transition allocations and preventing overlapping drag/hold/animation snapshots from overwriting one another.
-- **Keyboard & IME Handling (`Y-4`)**: Added `android:windowSoftInputMode="adjustResize"` and `keyboard` configChange handling on `PrototypeActivity`. Updated `ReaderContainer.dispatchKeyEvent` (via pure helper `InputPriorityEngine.shouldInterceptHardwareKey`) to pass keys through when overlays/dialogs are open or `Ctrl`/`Alt`/`Meta` modifiers are held, while still consuming matched `ACTION_UP` events.
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.20)
+- **Keyboard & IME Handling (`Y-4` manifest & keys)**: Added `android:windowSoftInputMode="adjustResize"` and `keyboard` configChange handling on `PrototypeActivity`. Updated `ReaderContainer.dispatchKeyEvent` (via pure helper `InputPriorityEngine.shouldInterceptHardwareKey`) to pass keys through when overlays/dialogs are open or `Ctrl`/`Alt`/`Meta` modifiers are held, while still consuming matched `ACTION_UP` events.
 
 ### v2.0.20 — Font Panel Polish & Numeric First-Line Indent
 - **Roles Above the Catalogue (`U-1`)**: Placed **Book Font Roles** directly below the live font preview and above the eleven-font catalogue so per-role controls lead the panel.

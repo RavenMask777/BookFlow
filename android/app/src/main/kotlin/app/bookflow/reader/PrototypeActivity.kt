@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -144,7 +145,9 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         setContent {
-            BookFlowAppRoot()
+            Box(modifier = Modifier.fillMaxSize().imePadding()) {
+                BookFlowAppRoot()
+            }
         }
     }
 

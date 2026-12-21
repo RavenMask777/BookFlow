@@ -15,8 +15,8 @@ android {
         applicationId = "app.bookflow.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("BOOKFLOW_VERSION_CODE")?.trim()?.toIntOrNull() ?: 20021
-        versionName = System.getenv("BOOKFLOW_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "2.0.21"
+        versionCode = providers.environmentVariable("BOOKFLOW_VERSION_CODE").orNull?.trim()?.toIntOrNull() ?: 20022
+        versionName = providers.environmentVariable("BOOKFLOW_VERSION_NAME").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "2.0.22"
     }
 
     androidResources {
@@ -25,10 +25,10 @@ android {
 
     signingConfigs {
         maybeCreate("release").apply {
-            val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()
-            val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim()
-            val keyAliasEnv = System.getenv("ANDROID_KEY_ALIAS")?.trim()
-            val keyPass = System.getenv("ANDROID_KEY_PASSWORD")?.trim()
+            val ksPath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull?.trim()
+            val ksPass = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull?.trim()
+            val keyAliasEnv = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull?.trim()
+            val keyPass = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull?.trim()
             if (!ksPath.isNullOrEmpty() && !ksPass.isNullOrEmpty() && !keyAliasEnv.isNullOrEmpty()) {
                 val f = File(ksPath)
                 if (f.exists()) {
@@ -80,21 +80,25 @@ android {
     }
 }
 
-val appProjectPath = project.path
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH")
+val releaseKeystorePass = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS")
 
-gradle.taskGraph.whenReady {
-    val needsReleaseSigning = allTasks.any {
-        it.project.path == appProjectPath &&
-            it.name.lowercase().contains("release") &&
-            (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
-    }
-    if (needsReleaseSigning) {
-        val sc = android.signingConfigs.getByName("release")
-        if (sc.storeFile == null || !sc.storeFile!!.exists()) {
-            throw GradleException(
-                "Release builds require permanent BookFlow release signing env vars " +
-                    "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
-            )
+tasks.configureEach {
+    val taskNameLower = name.lowercase()
+    val isReleasePackageTask = taskNameLower.contains("release") &&
+        (taskNameLower.startsWith("assemble") || taskNameLower.startsWith("bundle") || taskNameLower.startsWith("package"))
+    if (isReleasePackageTask) {
+        doFirst {
+            val ksPath = releaseKeystorePath.orNull?.trim().orEmpty()
+            val ksPass = releaseKeystorePass.orNull?.trim().orEmpty()
+            val keyAliasVal = releaseKeyAlias.orNull?.trim().orEmpty()
+            if (ksPath.isEmpty() || ksPass.isEmpty() || keyAliasVal.isEmpty() || !File(ksPath).exists()) {
+                throw GradleException(
+                    "Release builds require permanent BookFlow release signing env vars " +
+                        "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+                )
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
@@ -80,9 +81,26 @@ class TransitionOverlayView(context: Context) : View(context) {
         strokeWidth = 2f
     }
 
+    private val shadowForwardShader = LinearGradient(
+        0f, 0f, 1f, 0f,
+        intArrayOf(Color.BLACK, Color.TRANSPARENT),
+        null,
+        Shader.TileMode.CLAMP
+    )
+    private val shadowBackwardShader = LinearGradient(
+        0f, 0f, 1f, 0f,
+        intArrayOf(Color.TRANSPARENT, Color.BLACK),
+        null,
+        Shader.TileMode.CLAMP
+    )
+    private val shaderMatrix = Matrix()
+    private var cachedFlapShaderKey: Long = Long.MIN_VALUE
+    private var cachedFlapShader: LinearGradient? = null
+
     private fun ensurePaperShades(color: Int) {
         if (cachedShadeSourceColor == color) return
         cachedShadeSourceColor = color
+        cachedFlapShaderKey = Long.MIN_VALUE
         val r = Color.red(color)
         val g = Color.green(color)
         val b = Color.blue(color)
@@ -95,9 +113,45 @@ class TransitionOverlayView(context: Context) : View(context) {
         cachedBaseTone = Color.rgb((r * 0.88f).toInt(), (g * 0.88f).toInt(), (b * 0.88f).toInt())
     }
 
+    private fun applyHorizontalShadowGradient(startX: Float, endX: Float, isForward: Boolean, alpha: Int) {
+        val span = (endX - startX).coerceAtLeast(1f)
+        val shader = if (isForward) shadowForwardShader else shadowBackwardShader
+        shaderMatrix.setScale(span, 1f)
+        shaderMatrix.postTranslate(startX, 0f)
+        shader.setLocalMatrix(shaderMatrix)
+        shadowPaint.shader = shader
+        shadowPaint.alpha = alpha.coerceIn(0, 255)
+    }
+
+    private fun applyFlapGradient(startX: Float, span: Float, paperColor: Int, isForward: Boolean) {
+        ensurePaperShades(paperColor)
+        val key = (paperColor.toLong() shl 1) or (if (isForward) 1L else 0L)
+        var shader = cachedFlapShader
+        if (shader == null || cachedFlapShaderKey != key) {
+            flapColors[0] = cachedDarkCrease
+            if (isForward) {
+                flapColors[1] = cachedHighlight
+                flapColors[2] = cachedBaseTone
+            } else {
+                flapColors[1] = cachedBaseTone
+                flapColors[2] = cachedHighlight
+            }
+            flapColors[3] = cachedDarkCrease
+            shader = LinearGradient(0f, 0f, 1f, 0f, flapColors, flapStops, Shader.TileMode.CLAMP)
+            cachedFlapShader = shader
+            cachedFlapShaderKey = key
+        }
+        shaderMatrix.setScale(span.coerceAtLeast(2f), 1f)
+        shaderMatrix.postTranslate(startX, 0f)
+        shader.setLocalMatrix(shaderMatrix)
+        flapPaint.shader = shader
+        flapPaint.alpha = 255
+    }
+
     init {
         setWillNotDraw(false)
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // Draw directly to the window surface: TransitionOverlayView invalidates every frame
+        // while animating, so LAYER_TYPE_HARDWARE would force a full-screen FBO copy every frame.
         visibility = GONE
     }
 
@@ -165,16 +219,11 @@ class TransitionOverlayView(context: Context) : View(context) {
                 val shadowW = (w * 0.05f).coerceIn(10f, 28f)
                 val sx0 = if (forward) edgeX else edgeX - shadowW
                 val sx1 = if (forward) edgeX + shadowW else edgeX
-                val edgeShadow = Color.argb((48 * (1f - p)).toInt().coerceIn(0, 48), 0, 0, 0)
-                if (forward) {
-                    twoColors[0] = edgeShadow
-                    twoColors[1] = Color.TRANSPARENT
-                } else {
-                    twoColors[0] = Color.TRANSPARENT
-                    twoColors[1] = edgeShadow
+                val edgeShadowAlpha = (48 * (1f - p)).toInt().coerceIn(0, 48)
+                if (edgeShadowAlpha > 0) {
+                    applyHorizontalShadowGradient(sx0, sx1, forward, edgeShadowAlpha)
+                    canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
                 }
-                shadowPaint.shader = LinearGradient(sx0, 0f, sx1, 0f, twoColors, null, Shader.TileMode.CLAMP)
-                canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
             }
             PageTransitionMode.COVER -> {
                 val tx = if (forward) -p * w else p * w
@@ -204,16 +253,10 @@ class TransitionOverlayView(context: Context) : View(context) {
                 val sx0 = if (forward) edgeX else edgeX - shadowW
                 val sx1 = if (forward) edgeX + shadowW else edgeX
                 val shadowAlpha = (145 * (1f - p)).toInt().coerceIn(0, 145)
-                val edgeShadow = Color.argb(shadowAlpha, 0, 0, 0)
-                if (forward) {
-                    twoColors[0] = edgeShadow
-                    twoColors[1] = Color.TRANSPARENT
-                } else {
-                    twoColors[0] = Color.TRANSPARENT
-                    twoColors[1] = edgeShadow
+                if (shadowAlpha > 0) {
+                    applyHorizontalShadowGradient(sx0, sx1, forward, shadowAlpha)
+                    canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
                 }
-                shadowPaint.shader = LinearGradient(sx0, 0f, sx1, 0f, twoColors, null, Shader.TileMode.CLAMP)
-                canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
             }
             PageTransitionMode.SHIFT -> {
                 val tx = if (forward) -p * w else p * w
@@ -267,15 +310,7 @@ class TransitionOverlayView(context: Context) : View(context) {
             val castWidth = (w * 0.14f).coerceIn(24f, 76f)
             val gradStartX = if (forward) foldMidX else foldMidX - castWidth
             val gradEndX = if (forward) foldMidX + castWidth else foldMidX
-            val edgeShadow = Color.argb(shadowAlpha, 0, 0, 0)
-            if (forward) {
-                twoColors[0] = edgeShadow
-                twoColors[1] = Color.TRANSPARENT
-            } else {
-                twoColors[0] = Color.TRANSPARENT
-                twoColors[1] = edgeShadow
-            }
-            shadowPaint.shader = LinearGradient(gradStartX, 0f, gradEndX, 0f, twoColors, null, Shader.TileMode.CLAMP)
+            applyHorizontalShadowGradient(gradStartX, gradEndX, forward, shadowAlpha)
             canvas.save()
             // Clip shadow only to revealed region (outside frontPath)
             revPath.reset()
@@ -316,23 +351,7 @@ class TransitionOverlayView(context: Context) : View(context) {
             val flapEndX = max(outerTopX, max(topFoldX, max(outerBottomX, bottomFoldX)))
             val span = (flapEndX - flapStartX).coerceAtLeast(2f)
 
-            ensurePaperShades(paperBgColor)
-            flapColors[0] = cachedDarkCrease
-            if (forward) {
-                flapColors[1] = cachedHighlight
-                flapColors[2] = cachedBaseTone
-            } else {
-                flapColors[1] = cachedBaseTone
-                flapColors[2] = cachedHighlight
-            }
-            flapColors[3] = cachedDarkCrease
-
-            flapPaint.shader = LinearGradient(
-                flapStartX, 0f, flapStartX + span, 0f,
-                flapColors,
-                flapStops,
-                Shader.TileMode.CLAMP
-            )
+            applyFlapGradient(flapStartX, span, paperBgColor, forward)
             canvas.drawPath(flapPath, flapPaint)
 
             seamPaint.color = Color.argb((65 * geom.shadowOpacity).toInt().coerceIn(0, 90), 0, 0, 0)
@@ -735,7 +754,6 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             } else {
                 Bitmap.Config.ARGB_8888
             }
-            ensureSnapshotPool(w, h, config)
             val bmp = acquireBitmap(w, h, config)
             bmp.eraseColor(paperBgColor)
             captureCanvas.setBitmap(bmp)
@@ -746,19 +764,6 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             }
             bmp
         }.getOrNull()
-
-    private fun ensureSnapshotPool(w: Int, h: Int, config: Bitmap.Config) {
-        if (w <= 0 || h <= 0) return
-        for (i in snapshotPool.indices) {
-            val existing = snapshotPool[i]
-            val matches = existing != null && !existing.isRecycled &&
-                existing.width == w && existing.height == h && existing.config == config
-            if (!matches && !isBitmapInUse(existing)) {
-                existing?.recycle()
-                snapshotPool[i] = Bitmap.createBitmap(w, h, config)
-            }
-        }
-    }
 
     private fun isBitmapInUse(bmp: Bitmap?): Boolean =
         bmp != null && (bmp === dragBitmap || bmp === pendingChapterBitmap || bmp === activeAnimationBitmap)

@@ -2,6 +2,28 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.22]
+
+### Transition Frame-Loop Fix, Batch 6 Gaps & Benchmarks
+- **Zero-Allocation Transition Draw Loop** (`PageTransitionCoordinator.kt`):
+  - Removed `LAYER_TYPE_HARDWARE` from `TransitionOverlayView`, eliminating redundant per-frame offscreen GPU FBO copies on full-screen invalidation.
+  - Replaced per-frame `LinearGradient` allocations in `SLIDE`, `COVER`, and `CURL` with reusable unit-width shaders transformed via `Matrix`, and switched the second snapshot slot to lazy allocation only when slot 0 is actively in use.
+- **Gradle Configuration Cache (`C-1`)** (`android/gradle.properties`, `android/app/build.gradle.kts`):
+  - Enabled `android.nonFinalResIds=true` and `org.gradle.configuration-cache=true`.
+  - Switched `BOOKFLOW_VERSION_*` and signing lookups to `providers.environmentVariable(...)` and replaced `gradle.taskGraph.whenReady` with configuration-cache-safe `tasks.configureEach { doFirst { ... } }`.
+- **Edge-to-Edge IME Insets (`Y-4`)** (`PrototypeActivity.kt`):
+  - Wrapped `BookFlowAppRoot()` in `Box(modifier = Modifier.fillMaxSize().imePadding())` so text inputs stay visible above the soft keyboard under edge-to-edge rendering.
+- **Responsive WebP Screenshots (`S-1`)** (`public/screenshots/webp/`, `src/data/bookflowShowcase.ts`, `src/components/ScreenshotGallery.tsx`):
+  - Generated 28 responsive WebP files (`811.7 KB` total across all widths vs `2,132.7 KB` originals), wired `srcSet`/`sizes`, explicit dimensions, and `decoding="async"` with original PNG/JPG fallback.
+- **Bundled Font Pruning (`R-3`)** (`android/reader/style/src/main/assets/fonts/`, `font-manifest.json`, `BundledFontCatalog.kt`):
+  - Removed `noto-sans-latin-ext-wght-normal.woff2`, `noto-sans-latin-ext-wght-italic.woff2`, `opendyslexic-latin-400-italic.woff2`, and `opendyslexic-latin-700-italic.woff2` (**585,684 bytes / ~572 KB saved**); kept all 11 families and all serif `latin-ext` subsets (`50` files, `1,956,312` bytes total).
+- **Committed Benchmark Report** (`docs/testing/BENCHMARKS_v2.0.21.md`):
+  - Added all 6 Xiaomi M2103K19I runs (`CURL` and `COVER` across `PROTO_A_NATIVE_SCROLL`, `PROTO_A_JS_SCROLL`, and `PROTO_B_CONTROLLED_LAYOUT`) with root-cause analysis and engine recommendation.
+- **Still Blocked / Deferred**:
+  - `R-4` (`old-bookflow/` removal requires tagging `v1-legacy` in git first) and `Z-4` (oversized spine chunking deferred).
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.22` (`versionCode 20022`).
+
 ## [2.0.21]
 
 ### Batch 6 Under-the-Hood Hardening (No Visual Changes)

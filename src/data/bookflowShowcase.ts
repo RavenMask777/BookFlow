@@ -23,6 +23,10 @@ export interface ScreenshotEntry {
   caption: string;
   highlights: string[];
   fileName: string;
+  webpStem: string;
+  width: number;
+  height: number;
+  webpWidths: number[];
 }
 
 export interface LegalNoticeItem {
@@ -187,6 +191,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Keeps the compact Mini Status Bar anchored cleanly at the bottom edge',
     ],
     fileName: 'screenshots/selection-menu.jpg',
+    webpStem: 'screenshots/webp/selection-menu',
+    width: 1080,
+    height: 2400,
+    webpWidths: [240, 540, 1080],
   },
   {
     id: 'term-edits',
@@ -202,6 +210,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Export EPUB Copy creates a modified book while keeping your original untouched',
     ],
     fileName: 'screenshots/term-edits.jpg',
+    webpStem: 'screenshots/webp/term-edits',
+    width: 1080,
+    height: 2400,
+    webpWidths: [240, 540, 1080],
   },
   {
     id: 'edit-paragraph',
@@ -217,6 +229,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Saved paragraph edits render immediately in the reader and exported EPUBs',
     ],
     fileName: 'screenshots/edit-paragraph.jpg',
+    webpStem: 'screenshots/webp/edit-paragraph',
+    width: 1080,
+    height: 2400,
+    webpWidths: [240, 540, 1080],
   },
   {
     id: 'share-chapter-ai',
@@ -232,6 +248,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Ideal workflow: send chapter to AI, polish grammar/translation, paste into Edit Para',
     ],
     fileName: 'screenshots/share-chapter-ai.jpg',
+    webpStem: 'screenshots/webp/share-chapter-ai',
+    width: 1080,
+    height: 2400,
+    webpWidths: [240, 540, 1080],
   },
   {
     id: 'visual-options',
@@ -247,6 +267,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Customize weight (300–800), line spacing, paragraph gap, alignment, and 4 margins',
     ],
     fileName: 'screenshots/visual-options.png',
+    webpStem: 'screenshots/webp/visual-options',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'themes-options',
@@ -262,6 +286,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Supports inverting dark-mode diagrams and blending white illustration paper',
     ],
     fileName: 'screenshots/themes-options.png',
+    webpStem: 'screenshots/webp/themes-options',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'status-options',
@@ -277,6 +305,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Assign Tap Left Corner (Contents) and Tap Right Corner (Bookmarks) actions',
     ],
     fileName: 'screenshots/status-options.png',
+    webpStem: 'screenshots/webp/status-options',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'focus-options',
@@ -292,6 +324,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Draggable Reading Ruler band/underline plus Extra Dimmer & First-Line Indent',
     ],
     fileName: 'screenshots/focus-options.png',
+    webpStem: 'screenshots/webp/focus-options',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'control-options',
@@ -307,6 +343,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Left-edge vertical brightness swipe & right-edge vertical font-size swipe',
     ],
     fileName: 'screenshots/control-options.png',
+    webpStem: 'screenshots/webp/control-options',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'reader-view',
@@ -322,6 +362,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Book search displays per-chapter match counts with instant jump links',
     ],
     fileName: 'screenshots/reader-view.png',
+    webpStem: 'screenshots/webp/reader-view',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'library-dark',
@@ -337,6 +381,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Includes built-in sample books and portable JSON backups',
     ],
     fileName: 'screenshots/library-dark.png',
+    webpStem: 'screenshots/webp/library-dark',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
   {
     id: 'library-light',
@@ -352,6 +400,10 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
       'Seamless in-place migration for existing BookFlow v1.6.0 libraries',
     ],
     fileName: 'screenshots/library-light.png',
+    webpStem: 'screenshots/webp/library-light',
+    width: 412,
+    height: 892,
+    webpWidths: [240, 412],
   },
 ];
 

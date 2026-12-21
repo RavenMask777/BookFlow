@@ -9,13 +9,21 @@ import { BookFlowMark } from './BookFlowMark';
 
 function ScreenshotImage({
   shot,
+  sizes,
   className = 'w-full h-auto rounded-xl border border-slate-200 dark:border-slate-800 object-cover',
 }: {
   shot: ScreenshotEntry;
+  sizes: string;
   className?: string;
 }) {
+  const [useFallback, setUseFallback] = useState(false);
   const [failed, setFailed] = useState(false);
-  const src = `${import.meta.env.BASE_URL}${shot.fileName}`;
+  const baseUrl = import.meta.env.BASE_URL;
+  const fallbackSrc = `${baseUrl}${shot.fileName}`;
+  const webpSrcSet = shot.webpWidths
+    .map((w) => `${baseUrl}${shot.webpStem}-${w}.webp ${w}w`)
+    .join(', ');
+  const defaultWebpSrc = `${baseUrl}${shot.webpStem}-${shot.webpWidths[shot.webpWidths.length - 1]}.webp`;
 
   if (failed) {
     return (
@@ -28,12 +36,23 @@ function ScreenshotImage({
 
   return (
     <img
-      src={src}
+      src={useFallback ? fallbackSrc : defaultWebpSrc}
+      srcSet={useFallback ? undefined : webpSrcSet}
+      sizes={useFallback ? undefined : sizes}
+      width={shot.width}
+      height={shot.height}
       alt={shot.title}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (!useFallback) {
+          setUseFallback(true);
+        } else {
+          setFailed(true);
+        }
+      }}
       className={className}
       loading="lazy"
+      decoding="async"
     />
   );
 }
@@ -110,6 +129,7 @@ export function ScreenshotGallery() {
               <ScreenshotImage
                 key={selected.id}
                 shot={selected}
+                sizes="(max-width: 640px) 240px, 270px"
                 className="w-full h-auto rounded-2xl border border-slate-200 dark:border-slate-700 object-cover shadow-xs"
               />
             </div>
@@ -185,6 +205,7 @@ export function ScreenshotGallery() {
                       <div className="h-28 w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800">
                         <ScreenshotImage
                           shot={shot}
+                          sizes="160px"
                           className={`w-full h-full object-cover ${thumbObjectPos}`}
                         />
                       </div>

@@ -104,9 +104,7 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/noto-sans@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("noto-sans-latin-wght-normal.woff2", "latin", 400, "normal", 35820, ""),
-                BundledFontFaceFile("noto-sans-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
-                BundledFontFaceFile("noto-sans-latin-wght-italic.woff2", "latin", 400, "italic", 39520, ""),
-                BundledFontFaceFile("noto-sans-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("noto-sans-latin-wght-italic.woff2", "latin", 400, "italic", 39520, "")
             )
         ),
         BundledFontFamily(
@@ -189,9 +187,7 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource/opendyslexic@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("opendyslexic-latin-400-normal.woff2", "latin", 400, "normal", 115280, ""),
-                BundledFontFaceFile("opendyslexic-latin-400-italic.woff2", "latin", 400, "italic", 112360, ""),
-                BundledFontFaceFile("opendyslexic-latin-700-normal.woff2", "latin", 700, "normal", 120356, ""),
-                BundledFontFaceFile("opendyslexic-latin-700-italic.woff2", "latin", 700, "italic", 115992, "")
+                BundledFontFaceFile("opendyslexic-latin-700-normal.woff2", "latin", 700, "normal", 120356, "")
             )
         )
     )

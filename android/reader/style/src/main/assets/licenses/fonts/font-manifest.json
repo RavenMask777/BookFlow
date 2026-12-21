@@ -1,7 +1,7 @@
 {
   "totalFamilies": 11,
-  "totalFiles": 54,
-  "totalBytes": 2541996,
+  "totalFiles": 50,
+  "totalBytes": 1956312,
   "families": [
     {
       "id": "literata",
@@ -271,7 +271,7 @@
       "license": "OFL-1.1",
       "licenseFile": "licenses/fonts/noto-sans-OFL-1.1.txt",
       "variable": true,
-      "totalBytes": 432672,
+      "totalBytes": 75340,
       "files": [
         {
           "file": "noto-sans-latin-wght-normal.woff2",
@@ -284,32 +284,12 @@
           "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
         },
         {
-          "file": "noto-sans-latin-ext-wght-normal.woff2",
-          "subset": "latin-ext",
-          "weight": 400,
-          "style": "normal",
-          "bytes": 167960,
-          "sha256": "6d5a79315528df191b9d86f97b0c4272a8b588fcb166773fe6588ac795de0613",
-          "license": "OFL-1.1",
-          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
-        },
-        {
           "file": "noto-sans-latin-wght-italic.woff2",
           "subset": "latin",
           "weight": 400,
           "style": "italic",
           "bytes": 39520,
           "sha256": "b21ff49befe2af5b88a3b622b3446e83199229f15ea7571a9313b15ed706298b",
-          "license": "OFL-1.1",
-          "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
-        },
-        {
-          "file": "noto-sans-latin-ext-wght-italic.woff2",
-          "subset": "latin-ext",
-          "weight": 400,
-          "style": "italic",
-          "bytes": 189372,
-          "sha256": "7eccdb25aca0edb020461eff7ce779debc787c08b1e7d2abbd7d1c4ee18ff816",
           "license": "OFL-1.1",
           "licenseAssetPath": "licenses/fonts/noto-sans-OFL-1.1.txt"
         }
@@ -631,7 +611,7 @@
       "license": "OFL-1.1",
       "licenseFile": "licenses/fonts/opendyslexic-OFL-1.1.txt",
       "variable": false,
-      "totalBytes": 463988,
+      "totalBytes": 235636,
       "files": [
         {
           "file": "opendyslexic-latin-400-normal.woff2",
@@ -644,32 +624,12 @@
           "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
         },
         {
-          "file": "opendyslexic-latin-400-italic.woff2",
-          "subset": "latin",
-          "weight": 400,
-          "style": "italic",
-          "bytes": 112360,
-          "sha256": "eb6a1bacf7e7c87a08116af4cd00a82064fbe61647b9a0d4d70a339890268f88",
-          "license": "OFL-1.1",
-          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
-        },
-        {
           "file": "opendyslexic-latin-700-normal.woff2",
           "subset": "latin",
           "weight": 700,
           "style": "normal",
           "bytes": 120356,
           "sha256": "dd9fa9c7991113b0dddefe9506a30ad26b48e302b7a8fb91719a4726e8fde85b",
-          "license": "OFL-1.1",
-          "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
-        },
-        {
-          "file": "opendyslexic-latin-700-italic.woff2",
-          "subset": "latin",
-          "weight": 700,
-          "style": "italic",
-          "bytes": 115992,
-          "sha256": "a20d82c2a1a0a6ab74796529aca31bfbae93e3e58f5a7360cba854dd98a15214",
           "license": "OFL-1.1",
           "licenseAssetPath": "licenses/fonts/opendyslexic-OFL-1.1.txt"
         }
