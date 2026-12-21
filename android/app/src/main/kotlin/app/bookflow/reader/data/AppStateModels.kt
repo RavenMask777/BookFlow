@@ -911,6 +911,8 @@ data class AppReaderPrefs(
     val tapZoneCustomPerMode: Boolean = false,
     val tapZoneProfiles: Map<String, List<TapZoneChoice>> = emptyMap(),
     val shelfFilter: ShelfFilter = ShelfFilter.ALL,
+    val shelfSort: ShelfSortOrder = ShelfSortOrder.RECENT,
+    val shelfGroupBySeries: Boolean = false,
     val shelfIsGridView: Boolean = true,
     val statusBar: StatusBarConfig = StatusBarConfig(),
     val uiTheme: UiThemeConfig = UiThemeConfig(),
@@ -1261,6 +1263,8 @@ data class AppReaderPrefs(
             put("tapZoneProfiles", profilesObj)
         }
         put("shelfFilter", shelfFilter.wireId)
+        put("shelfSort", shelfSort.wireId)
+        put("shelfGroupBySeries", shelfGroupBySeries)
         put("shelfIsGridView", shelfIsGridView)
         put("statusBar", statusBar.toJson())
         put("uiTheme", uiTheme.toJson())
@@ -1439,6 +1443,8 @@ data class AppReaderPrefs(
                 tapZoneCustomPerMode = obj.optBoolean("tapZoneCustomPerMode", false),
                 tapZoneProfiles = parsedProfiles.toMap(),
                 shelfFilter = ShelfFilter.fromWire(obj.optString("shelfFilter", "all")),
+                shelfSort = ShelfSortOrder.fromWire(obj.optString("shelfSort", "recent")),
+                shelfGroupBySeries = obj.optBoolean("shelfGroupBySeries", false),
                 shelfIsGridView = obj.optBoolean("shelfIsGridView", true),
                 statusBar = StatusBarConfig.fromJson(obj.optJSONObject("statusBar")),
                 uiTheme = UiThemeConfig.fromJson(obj.optJSONObject("uiTheme")),
@@ -1644,6 +1650,22 @@ enum class ShelfFilter(val label: String, val wireId: String) {
                 it.wireId.equals(value, ignoreCase = true) ||
                     it.name.equals(value, ignoreCase = true)
             } ?: ALL
+    }
+}
+
+enum class ShelfSortOrder(val label: String, val wireId: String) {
+    RECENT("Recent", "recent"),
+    TITLE("Title", "title"),
+    AUTHOR("Author", "author"),
+    PROGRESS("Progress", "progress"),
+    SERIES("Series", "series");
+
+    companion object {
+        fun fromWire(value: String?): ShelfSortOrder =
+            entries.firstOrNull {
+                it.wireId.equals(value, ignoreCase = true) ||
+                    it.name.equals(value, ignoreCase = true)
+            } ?: RECENT
     }
 }
 

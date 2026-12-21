@@ -116,6 +116,7 @@ internal class LibraryState(
     var showCustomFontsModal by mutableStateOf(initialShowCustomFontsModal)
     var infoModalBook by mutableStateOf<LocalBookRecord?>(null)
     var removeConfirmBook by mutableStateOf<LocalBookRecord?>(null)
+    var pendingExportBookIds by mutableStateOf<Set<String>?>(null)
 
     fun hasOpenModal(): Boolean =
         showAppThemeModal ||

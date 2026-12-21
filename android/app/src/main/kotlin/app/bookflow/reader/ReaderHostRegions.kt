@@ -60,6 +60,7 @@ import app.bookflow.reader.ui.NotePopupModal
 import app.bookflow.reader.ui.ParagraphEditorDialog
 import app.bookflow.reader.ui.QuoteShareModal
 import app.bookflow.reader.ui.ReaderScreen
+import app.bookflow.reader.ui.ReaderSettingsMiscActions
 import app.bookflow.reader.ui.ReadingCalendarModal
 import app.bookflow.reader.ui.RemoveBookConfirmDialog
 import app.bookflow.reader.ui.SettingsTabId
@@ -286,8 +287,22 @@ internal fun BookshelfHost(
         onChangeShelfFilter = { nextFilter ->
             controller.persistPrefs(settingsDraft.prefs.copy(shelfFilter = nextFilter))
         },
+        onChangeShelfSort = { nextSort ->
+            controller.persistPrefs(settingsDraft.prefs.copy(shelfSort = nextSort))
+        },
+        onChangeShelfGroupBySeries = { grouped ->
+            controller.persistPrefs(settingsDraft.prefs.copy(shelfGroupBySeries = grouped))
+        },
         onChangeShelfViewMode = { grid ->
             controller.persistPrefs(settingsDraft.prefs.copy(shelfIsGridView = grid))
+        },
+        onBatchExportBooks = { ids ->
+            controller.flushActiveBookSession(persistToDisk = false)
+            libraryState.pendingExportBookIds = ids
+            launchers.launchExportBackup()
+        },
+        onBatchRemoveBooks = { ids ->
+            controller.removeBooksByIds(ids)
         },
         onRunLegacyMigration = { controller.runLegacyMigration() }
     )
@@ -526,6 +541,18 @@ internal fun ReaderChrome(
         onDeleteCustomFont = { fontId -> controller.deleteCustomFont(fontId) },
         onPickCustomTextureClick = { launchers.launchCustomTexturePicker() },
         onOpenColorPicker = { target -> settingsDraft.activeColorPickerTarget = target },
+        miscActions = ReaderSettingsMiscActions(
+            onExportBackupClick = {
+                controller.flushActiveBookSession(persistToDisk = false)
+                libraryState.pendingExportBookIds = null
+                launchers.launchExportBackup()
+            },
+            onImportBackupClick = {
+                launchers.importBackup.launch(arrayOf("application/json", "*/*"))
+            },
+            onRunLegacyMigration = { controller.runLegacyMigration() },
+            onOpenAbout = { libraryState.showAboutModal = true }
+        ),
         onQuickHighlightSelection = { hex -> controller.quickHighlightSelection(bookOpen, chapterTitle, hex) },
         onAddNoteSelection = { controller.startAddNoteSelection(chapterTitle) },
         onCopySelection = { controller.copySelectionToClipboard() },

@@ -155,6 +155,7 @@ fun ReaderScreen(
     onDeleteCustomFont: (String) -> Unit,
     onPickCustomTextureClick: () -> Unit,
     onOpenColorPicker: (ColorSlotTarget) -> Unit,
+    miscActions: ReaderSettingsMiscActions = ReaderSettingsMiscActions(),
     onQuickHighlightSelection: (String) -> Unit,
     onAddNoteSelection: () -> Unit,
     onCopySelection: () -> Unit,
@@ -434,7 +435,7 @@ fun ReaderScreen(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
-                            .clickable { onOpenSettings(SettingsTabId.FOCUS) }
+                            .clickable { onOpenSettings(SettingsTabId.MISC) }
                     ) {
                         val turnText = metricsSnap.lastPageTurnTouchToVisibleMs
                             ?.let { String.format(Locale.US, "%.1f ms", it) } ?: "--"
@@ -954,7 +955,7 @@ fun ReaderScreen(
             }
         }
 
-        // 5-Tab Reader Settings Sheet (opaque surface)
+        // 6-Tab Reader Settings Sheet (opaque surface)
         if (settingsSheetOpen) {
             ReaderSettingsSheet(
                 prefs = prefs,
@@ -969,6 +970,7 @@ fun ReaderScreen(
                 bookFontInventory = bookFontInventory,
                 customFontsCss = customFontsCss,
                 archive = activeArchive,
+                miscActions = miscActions,
                 onUpdatePrefs = onUpdatePrefs,
                 onToggleAutoScroll = onToggleAutoScroll,
                 onImportCustomFontClick = onImportCustomFontClick,

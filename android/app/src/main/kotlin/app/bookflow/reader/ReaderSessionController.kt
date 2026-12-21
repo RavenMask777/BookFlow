@@ -1372,17 +1372,23 @@ internal class ReaderSessionController(
     }
 
     fun handleExportBackupUri(uri: Uri?) {
+        val scopedIds = libraryState.pendingExportBookIds
+        libraryState.pendingExportBookIds = null
         if (uri == null) return
         scope.launch {
             runCatching {
+                val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
+                val exportBookmarks = if (scopedIds.isNullOrEmpty()) readerUiState.bookmarks else readerUiState.bookmarks.filter { it.bookId in scopedIds }
+                val exportAnnotations = if (scopedIds.isNullOrEmpty()) readerUiState.annotations else readerUiState.annotations.filter { it.bookId in scopedIds }
+                val exportEdits = if (scopedIds.isNullOrEmpty()) readerUiState.paragraphEdits else readerUiState.paragraphEdits.filter { it.bookId in scopedIds }
                 val json = withContext(dispatchers.io) {
                     repository.exportBackupJson(
-                        libraryState.books,
-                        readerUiState.bookmarks,
+                        exportBooks,
+                        exportBookmarks,
                         settingsDraft.prefs,
-                        readerUiState.annotations,
+                        exportAnnotations,
                         readerUiState.glossary,
-                        readerUiState.paragraphEdits
+                        exportEdits
                     )
                 }
                 withContext(dispatchers.io) {
@@ -1390,10 +1396,35 @@ internal class ReaderSessionController(
                         out.write(json.toByteArray(Charsets.UTF_8))
                     } ?: error("Unable to write backup file")
                 }
-                Toast.makeText(context, "Backup exported", Toast.LENGTH_SHORT).show()
+                val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
+                Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
             }
+        }
+    }
+
+    fun removeBooksByIds(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val targets = libraryState.books.filter { it.id in ids }
+        if (targets.isEmpty()) return
+        if (readerUiState.activeBook?.id in ids) {
+            closeReaderToBookshelf()
+        }
+        val nextBooks = libraryState.books.filterNot { it.id in ids }
+        val nextBookmarks = readerUiState.bookmarks.filterNot { it.bookId in ids }
+        val nextAnnotations = readerUiState.annotations.filterNot { it.bookId in ids }
+        val nextParaEdits = readerUiState.paragraphEdits.filterNot { it.bookId in ids }
+        libraryState.books = nextBooks
+        readerUiState.bookmarks = nextBookmarks
+        readerUiState.annotations = nextAnnotations
+        readerUiState.paragraphEdits = nextParaEdits
+        scope.launch(dispatchers.io) {
+            targets.forEach { repository.deleteBookFiles(it) }
+            repository.saveBooks(nextBooks)
+            repository.saveBookmarks(nextBookmarks)
+            repository.saveAnnotations(nextAnnotations)
+            repository.saveParagraphEdits(nextParaEdits)
         }
     }
 

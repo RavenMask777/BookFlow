@@ -58,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.common.DiagnosticReportWriter
 import app.bookflow.core.common.RetainedReportPair
+import app.bookflow.reader.BuildConfig
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.CalendarDayCell
 import app.bookflow.reader.data.CustomFontRecord
@@ -1591,7 +1592,7 @@ fun AboutBookFlowModal(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Version 2.0.24 · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("Version ${BuildConfig.VERSION_NAME} · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     "Strictly offline-first EPUB reader with zero network permissions.",
                                     color = palette.textMuted,

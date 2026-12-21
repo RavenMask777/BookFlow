@@ -681,11 +681,19 @@ class UiAndLibraryModelTest {
         val shelfPrefs = AppReaderPrefs.fromJson(
             AppReaderPrefs(
                 shelfFilter = app.bookflow.reader.data.ShelfFilter.FAVORITES,
+                shelfSort = app.bookflow.reader.data.ShelfSortOrder.SERIES,
+                shelfGroupBySeries = true,
                 shelfIsGridView = false
             ).toJson()
         )
         assertEquals(app.bookflow.reader.data.ShelfFilter.FAVORITES, shelfPrefs.shelfFilter)
+        assertEquals(app.bookflow.reader.data.ShelfSortOrder.SERIES, shelfPrefs.shelfSort)
+        assertEquals(true, shelfPrefs.shelfGroupBySeries)
         assertFalse(shelfPrefs.shelfIsGridView)
+        assertEquals(
+            app.bookflow.reader.data.ShelfSortOrder.RECENT,
+            app.bookflow.reader.data.ShelfSortOrder.fromWire("unknown-sort")
+        )
     }
 
     @Test
