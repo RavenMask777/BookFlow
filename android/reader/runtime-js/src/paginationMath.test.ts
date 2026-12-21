@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildControlledLayoutSignature,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
+  computeCondenseLayoutSpec,
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
+  computeScaledColumnScrollWidth,
   escapeCssString,
   findPageIndexForBreakOffset,
   formatCrispTranslateY,
@@ -327,39 +328,80 @@ test('toggling scaleMarginsWithFont on page 7 of a 19-page chapter keeps page in
   assert.equal(findPageIndexForBreakOffset(breaksScaledOff, anchorOffsetOff), 6);
 });
 
-test('buildControlledLayoutSignature stays stable for visual-only updates and changes on layout inputs', () => {
-  const base = {
-    mode: 'PROTO_A_NATIVE_SCROLL' as const,
-    viewportWidthPx: 360,
-    viewportHeightPx: 800,
+test('computeCondenseLayoutSpec widens layout box, preserves visual margins, clamps range, and counter-scales media', () => {
+  const neutral = computeCondenseLayoutSpec({
+    condensePercent: 100,
     marginLeftPx: 24,
     marginRightPx: 24,
-    marginTopPx: 24,
-    marginBottomPx: 24,
-    fontFamilyCss: "'Literata', serif",
-    effectiveFontPx: 18,
-    fontWeight: 400,
-    fontItalic: false,
-    lineHeight: 1.7,
-    paragraphSpacingEm: 1.15,
-    letterSpacingEm: 0,
-    textAlign: 'left',
-    hyphenation: false,
-    indentFirstLineEm: 0,
-    trimBlankLines: false,
-    twoColumnOnWide: false,
-    usePublisherStyles: true,
-    preservePublisherTypography: false,
-    contentEpoch: 1,
-  };
-  const baseKey = buildControlledLayoutSignature(base);
-  assert.equal(buildControlledLayoutSignature({ ...base }), baseKey);
+    columnWidthPx: 352,
+    columnGapPx: 48,
+    isColumnPaged: true,
+  });
+  assert.equal(neutral.active, false);
+  assert.equal(neutral.scale, 1);
+  assert.equal(neutral.wrapperWidthPct, 100);
+  assert.equal(neutral.layoutColumnWidthPx, 352);
+  assert.equal(neutral.layoutColumnGapPx, 48);
+  assert.equal(neutral.mediaMaxWidthCss, '352px');
 
-  assert.notEqual(buildControlledLayoutSignature({ ...base, marginLeftPx: 19 }), baseKey);
-  assert.notEqual(buildControlledLayoutSignature({ ...base, effectiveFontPx: 20 }), baseKey);
-  assert.notEqual(buildControlledLayoutSignature({ ...base, viewportHeightPx: 760 }), baseKey);
-  assert.notEqual(buildControlledLayoutSignature({ ...base, lineHeight: 1.5 }), baseKey);
-  assert.notEqual(buildControlledLayoutSignature({ ...base, indentFirstLineEm: 1.5 }), baseKey);
-  assert.notEqual(buildControlledLayoutSignature({ ...base, contentEpoch: 2 }), baseKey);
+  // 90% condense => layout box is 111.11% wide, visual margins stay exact after scaleX(0.9)
+  const condensed = computeCondenseLayoutSpec({
+    condensePercent: 90,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    columnWidthPx: 352,
+    columnGapPx: 48,
+    isColumnPaged: true,
+  });
+  assert.equal(condensed.active, true);
+  assert.equal(condensed.scale, 0.9);
+  assert.ok(Math.abs(condensed.wrapperWidthPct - 111.1111) < 0.01);
+  assert.ok(Math.abs(condensed.layoutPaddingLeftPx * condensed.scale - 24) < 0.05);
+  assert.ok(Math.abs(condensed.layoutPaddingRightPx * condensed.scale - 24) < 0.05);
+  assert.ok(Math.abs((condensed.layoutColumnWidthPx + condensed.layoutColumnGapPx) * condensed.scale - 400) < 0.05);
+  assert.equal(condensed.mediaMaxWidthCss, '352px');
+
+  // Vertical scroll clamps media max-width to scale*100% when condensing so counter-scaled images never overflow
+  const verticalCondensed = computeCondenseLayoutSpec({
+    condensePercent: 80,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    columnWidthPx: 352,
+    columnGapPx: 48,
+    isColumnPaged: false,
+  });
+  assert.equal(verticalCondensed.mediaMaxWidthCss, '80.0000%');
+
+  // Expand (>100%) shrinks layout column and clamps media max-width to the smaller layout column width
+  const expanded = computeCondenseLayoutSpec({
+    condensePercent: 120,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    columnWidthPx: 352,
+    columnGapPx: 48,
+    isColumnPaged: true,
+  });
+  assert.equal(expanded.condensePercent, 120);
+  assert.equal(expanded.scale, 1.2);
+  assert.ok(expanded.layoutColumnWidthPx < 352);
+  assert.equal(expanded.mediaMaxWidthCss, `${expanded.layoutColumnWidthPx}px`);
+
+  // Clamping & 5% rounding
+  assert.equal(computeCondenseLayoutSpec({ condensePercent: 50, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 75);
+  assert.equal(computeCondenseLayoutSpec({ condensePercent: 180, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 125);
+  assert.equal(computeCondenseLayoutSpec({ condensePercent: 88, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 90);
 });
+
+test('computeScaledColumnScrollWidth keeps paged column count exact under condense scaling', () => {
+  // 10-page chapter on 400px viewport condensed to 80%: raw wrapper.scrollWidth is 10 * (400 / 0.8) = 5000px
+  const scaled = computeScaledColumnScrollWidth(5000, 400, 0.8);
+  assert.equal(scaled, 4000);
+  assert.equal(computeColumnPageCount(scaled, 400), 10);
+
+  // 10-page chapter expanded to 125%: raw wrapper.scrollWidth is 10 * (400 / 1.25) = 3200px
+  const scaledExp = computeScaledColumnScrollWidth(3200, 400, 1.25);
+  assert.equal(scaledExp, 4000);
+  assert.equal(computeColumnPageCount(scaledExp, 400), 10);
+});
+
 

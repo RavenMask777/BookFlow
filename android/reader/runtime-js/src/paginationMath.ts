@@ -140,6 +140,78 @@ export function computeColumnLayoutSpec(params: {
   };
 }
 
+export interface CondenseLayoutSpec {
+  active: boolean;
+  condensePercent: number;
+  scale: number;
+  invScale: number;
+  wrapperWidthPct: number;
+  layoutPaddingLeftPx: number;
+  layoutPaddingRightPx: number;
+  layoutColumnWidthPx: number;
+  layoutColumnGapPx: number;
+  mediaMaxWidthCss: string;
+}
+
+/**
+ * Two-step horizontal glyph-width scaling (G-6 Condense, matching Moon+ "Font Scale"):
+ * widens layout boxes by 1/scale so more characters fit per line at unchanged glyph height
+ * and line height, then compresses visually with scaleX(scale). Counter-scales media inside
+ * the wrapper with clamped max-width so images keep natural aspect ratio without clipping.
+ */
+export function computeCondenseLayoutSpec(params: {
+  condensePercent?: number;
+  marginLeftPx: number;
+  marginRightPx: number;
+  columnWidthPx: number;
+  columnGapPx: number;
+  isColumnPaged: boolean;
+}): CondenseLayoutSpec {
+  const raw = Number.isFinite(params.condensePercent) ? Number(params.condensePercent) : 100;
+  const clamped = Math.min(125, Math.max(75, Math.round(raw / 5) * 5));
+  const scale = clamped / 100;
+  const invScale = 1 / scale;
+  const active = clamped !== 100;
+  const layoutColumnWidthPx = active
+    ? Math.round(params.columnWidthPx * invScale * 1000) / 1000
+    : params.columnWidthPx;
+  const layoutColumnGapPx = active
+    ? Math.round(params.columnGapPx * invScale * 1000) / 1000
+    : params.columnGapPx;
+  const mediaMaxWidthCss = params.isColumnPaged
+    ? `${active ? Math.min(params.columnWidthPx, layoutColumnWidthPx) : params.columnWidthPx}px`
+    : active && scale < 1
+      ? `${(scale * 100).toFixed(4)}%`
+      : '100%';
+  return {
+    active,
+    condensePercent: clamped,
+    scale,
+    invScale,
+    wrapperWidthPct: active ? Math.round((100 / scale) * 10000) / 10000 : 100,
+    layoutPaddingLeftPx: active ? Math.round(params.marginLeftPx * invScale * 1000) / 1000 : params.marginLeftPx,
+    layoutPaddingRightPx: active ? Math.round(params.marginRightPx * invScale * 1000) / 1000 : params.marginRightPx,
+    layoutColumnWidthPx,
+    layoutColumnGapPx,
+    mediaMaxWidthCss,
+  };
+}
+
+/**
+ * Converts wrapper.scrollWidth from widened pre-transform layout space back into visual
+ * viewport pixels so CSS multi-column page counts stay exact when Condense != 100%.
+ */
+export function computeScaledColumnScrollWidth(
+  rawWrapperScrollWidth: number,
+  viewportWidth: number,
+  condenseScale: number
+): number {
+  const safeVw = Math.max(1, Number.isFinite(viewportWidth) ? viewportWidth : 1);
+  const safeScale = Number.isFinite(condenseScale) && condenseScale > 0 ? condenseScale : 1;
+  const safeRaw = Number.isFinite(rawWrapperScrollWidth) ? rawWrapperScrollWidth : safeVw;
+  return Math.max(safeVw, Math.ceil(safeRaw * safeScale));
+}
+
 export function computeColumnPageCount(scrollWidth: number, viewportWidth: number): number {
   const safeViewport = Math.max(1, viewportWidth);
   const safeScroll = Math.max(safeViewport, scrollWidth);
@@ -272,59 +344,5 @@ export function findPageIndexForBreakOffset(
   return clampPageIndex(chosen, pageBreaksY.length);
 }
 
-export interface ControlledLayoutKeyInput {
-  mode: PaginationMode;
-  viewportWidthPx: number;
-  viewportHeightPx: number;
-  marginLeftPx: number;
-  marginRightPx: number;
-  marginTopPx: number;
-  marginBottomPx: number;
-  fontFamilyCss: string;
-  effectiveFontPx: number;
-  fontWeight: number;
-  fontItalic: boolean;
-  lineHeight: number;
-  paragraphSpacingEm: number;
-  letterSpacingEm: number;
-  textAlign: string;
-  hyphenation: boolean;
-  indentFirstLineEm: number;
-  trimBlankLines: boolean;
-  twoColumnOnWide: boolean;
-  usePublisherStyles: boolean;
-  preservePublisherTypography: boolean;
-  contentEpoch: number;
-}
 
-/**
- * Builds a layout-only signature key excluding color/theme/shadow/smoothing inputs so
- * purely visual style changes skip re-walking getClientRects() for unchanged page breaks.
- */
-export function buildControlledLayoutSignature(input: ControlledLayoutKeyInput): string {
-  return [
-    input.mode,
-    Math.round(input.viewportWidthPx * 100),
-    Math.round(input.viewportHeightPx * 100),
-    input.marginLeftPx,
-    input.marginRightPx,
-    input.marginTopPx,
-    input.marginBottomPx,
-    input.fontFamilyCss,
-    Math.round(input.effectiveFontPx * 100),
-    input.fontWeight,
-    input.fontItalic ? 1 : 0,
-    Math.round(input.lineHeight * 1000),
-    Math.round(input.paragraphSpacingEm * 1000),
-    Math.round(input.letterSpacingEm * 1000),
-    input.textAlign,
-    input.hyphenation ? 1 : 0,
-    Math.round(input.indentFirstLineEm * 100),
-    input.trimBlankLines ? 1 : 0,
-    input.twoColumnOnWide ? 1 : 0,
-    input.usePublisherStyles ? 1 : 0,
-    input.preservePublisherTypography ? 1 : 0,
-    input.contentEpoch,
-  ].join('|');
-}
 

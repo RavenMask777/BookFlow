@@ -150,6 +150,7 @@ data class ReaderSettings(
     val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
     val letterSpacingEm: Float = 0f,
+    val condensePercent: Int = 100,
     val indentFirstLineEm: Float = 0f,
     val trimBlankLines: Boolean = false,
     val twoColumnOnWide: Boolean = false,
@@ -184,6 +185,12 @@ data class ReaderSettings(
 fun scaleMarginPx(rawPx: Int, fontScale: Float, scaleMarginsWithFont: Boolean): Int {
     val marginScale = if (scaleMarginsWithFont) fontScale.coerceIn(0.7f, 2.0f) else 1.0f
     return if (marginScale == 1.0f) rawPx else (rawPx * marginScale).roundToInt().coerceIn(0, 120)
+}
+
+/** Clamps horizontal glyph-width scale (G-6 Condense) to 75..125 in 5% steps (default 100). */
+fun normalizeCondensePercent(value: Int): Int {
+    val clamped = value.coerceIn(75, 125)
+    return ((clamped + 2) / 5) * 5
 }
 
 data class BundledFontFamily(

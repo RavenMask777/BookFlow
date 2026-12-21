@@ -432,6 +432,7 @@ object ReaderStyleEngine {
         payload.put("lineHeight", settings.lineHeight.toDouble())
         payload.put("paragraphSpacingEm", settings.paragraphSpacingEm.toDouble())
         payload.put("letterSpacingEm", settings.letterSpacingEm.toDouble())
+        payload.put("condensePercent", app.bookflow.core.model.normalizeCondensePercent(settings.condensePercent))
         fun scaleMargin(rawPx: Int): Int =
             app.bookflow.core.model.scaleMarginPx(rawPx, settings.fontScale, settings.scaleMarginsWithFont)
         payload.put("marginHorizontalPx", scaleMargin(settings.marginHorizontalPx))

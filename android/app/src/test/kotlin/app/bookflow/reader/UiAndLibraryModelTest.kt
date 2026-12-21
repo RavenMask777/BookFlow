@@ -723,6 +723,7 @@ class UiAndLibraryModelTest {
             base.copy(lineHeight = 2.0f),
             base.copy(paragraphSpacingEm = 1.5f),
             base.copy(letterSpacingEm = 0.1f),
+            base.copy(condensePercent = 90),
             base.copy(textAlign = "justify"),
             base.copy(hyphenation = !base.hyphenation),
             base.copy(usePublisherStyles = !base.usePublisherStyles),
@@ -739,6 +740,12 @@ class UiAndLibraryModelTest {
         webViewDiffCases.forEach { mutated ->
             assertTrue("Expected WebView style diff for $mutated", mutated.hasWebViewStyleChangeFrom(base))
         }
+        val condensedDecoded = AppReaderPrefs.fromJson(
+            org.json.JSONObject().put("condensePercent", 88)
+        )
+        assertEquals(90, condensedDecoded.condensePercent)
+        assertEquals(75, app.bookflow.core.model.normalizeCondensePercent(40))
+        assertEquals(125, app.bookflow.core.model.normalizeCondensePercent(160))
     }
 
     @Test

@@ -559,6 +559,7 @@ private fun VisualSettingsTab(
                         prefs.textShadow,
                         prefs.fontSmoothing,
                         prefs.letterSpacingEm,
+                        prefs.condensePercent,
                         prefs.lineHeight,
                         prefs.themePresetId,
                         prefs.customBgHex,
@@ -1117,6 +1118,26 @@ private fun VisualSettingsTab(
                 onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
                 onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
                 onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 60L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            StepperSliderRow(
+                label = "Condense",
+                valueText = "${prefs.condensePercent}%",
+                value = prefs.condensePercent.toFloat(),
+                valueRange = 75f..125f,
+                onStepMinus = {
+                    val next = app.bookflow.core.model.normalizeCondensePercent(prefs.condensePercent - 5)
+                    onUpdatePrefs(prefs.copy(condensePercent = next), true, 0L)
+                },
+                onStepPlus = {
+                    val next = app.bookflow.core.model.normalizeCondensePercent(prefs.condensePercent + 5)
+                    onUpdatePrefs(prefs.copy(condensePercent = next), true, 0L)
+                },
+                onSliderChange = {
+                    val next = app.bookflow.core.model.normalizeCondensePercent(it.toInt())
+                    onUpdatePrefs(prefs.copy(condensePercent = next), true, 60L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)

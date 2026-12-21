@@ -1,22 +1,28 @@
-# BookFlow v2.0.23 — Retire Controlled Layout Engine & v2.0.22 Benchmarks (Public Release)
+# BookFlow v2.0.24 — Condense (Glyph Width Scale) & Runtime Cleanup (Public Release)
 
-**BookFlow v2.0.23** (`versionCode 20023`, package `app.bookflow.reader`) retires the slow `PROTO_B_CONTROLLED_LAYOUT` pagination engine with silent migration to `PROTO_A_NATIVE_SCROLL`, commits the `v2.0.22` Xiaomi M2103K19I benchmark data, and includes the Gradle configuration-cache signing task fix, succeeding `v2.0.22` (**`BookFlow-v2.0.23-universal.apk`**).
+**BookFlow v2.0.24** (`versionCode 20024`, package `app.bookflow.reader`) adds **G-6 Condense** (`75%–125%`, step `5%`, default `100%`) matching Moon+ Reader's *Font Scale* across every typeface (bundled, imported custom, and publisher fonts), removes the dead `buildControlledLayoutSignature` helper left behind by retiring Controlled Layout (`V-1`), and succeeds `v2.0.23` (**`BookFlow-v2.0.24-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.23-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20023`), and the same permanent release signing certificate. Any saved `PROTO_B_CONTROLLED_LAYOUT` preference migrates automatically to `PROTO_A_NATIVE_SCROLL`.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.24-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20024`), and the same permanent release signing certificate.
 
 ---
 
-## What's New in v2.0.23
+## What's New in v2.0.24
 
-### Engine Retirement, Migration & CI Fix
+### Typography & Runtime Cleanup
+- **Condense Control (`G-6`)**: Added a `Condense` stepper/slider (`75%–125%`, step `5%`, default `100%`) directly below **Letter Spacing** in Visual settings. Because 9 of the 11 bundled font families lack a `wdth` variable axis and Chromium does not synthesize horizontal condensation for static fonts, Condense uses a universal two-step CSS transform: widening the layout box by `1 / scale` and visually compressing with `transform: scaleX(scale)` (`transform-origin: left top`).
+- **Media, Drop Caps & Exact Pagination**: Counter-scales images, SVGs, media, drop caps, and decorative ornaments with clamped `max-width` so nothing squashes or clips, scales `column-width`, `column-gap`, and horizontal margins by `1 / scale` in paged multi-column mode, and adjusts `measureAndReportLayout` (`scrollWidth * scale`) so page counts remain exact.
+- **Anchor Preservation & Live Preview**: Wired `condensePercent` into `AppReaderPrefs`, `hasWebViewStyleChangeFrom` (keeping readers on the same sentence when condensing), `BundledFontCatalog.buildApplyStylePayload`, and `FontPreviewWebViewFactory`.
+- **Dead Code Removal (`V-1`)**: Deleted the unused `ControlledLayoutKeyInput` type, `buildControlledLayoutSignature` helper, and its stale test from `runtime-js`, replacing it with unit tests for `computeCondenseLayoutSpec` and `computeScaledColumnScrollWidth`.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.23)
+
+### v2.0.23 — Retire Controlled Layout Engine & v2.0.22 Benchmarks
 - **Retired `PROTO_B_CONTROLLED_LAYOUT`**: Removed the enum value, Kotlin transition branches, benchmark/UI option, TypeScript runtime CSS/slicing/line-box collector/transition path, and rebuilt `reader_runtime.js` (`63,427` bytes).
 - **Silent Prefs Migration**: Added `PaginationMode.fromWireName(...)` mapping `"PROTO_B_CONTROLLED_LAYOUT"` to `PROTO_A_NATIVE_SCROLL` across `AppReaderPrefs.fromJson` and `ReaderWebViewOwner`, with unit-test coverage and runtime fallback.
 - **Configuration-Cache-Safe Signing Guard**: Replaced the script-capturing `doFirst` closure in `android/app/build.gradle.kts` with `VerifyReleaseSigningTask` wired via `dependsOn` (`doNotTrackState`), fixing the CI configuration-cache failure.
 - **Committed `v2.0.22` Benchmarks**: Added `docs/testing/BENCHMARKS_v2.0.22.md` recording all seven Xiaomi M2103K19I runs and confirming `v2.0.22` reduced `PROTO_A_NATIVE_SCROLL` COVER P99 by `32.6 ms` and Turn P99 by `42.2 ms`.
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.22)
 
 ### v2.0.22 — Transition Frame-Loop Optimization & Real Batch 6 Gaps
 - **Zero-Allocation Transition Draw Loop (`PageTransitionCoordinator.kt`)**: Removed `LAYER_TYPE_HARDWARE` from the full-screen `TransitionOverlayView` (avoiding redundant offscreen GPU FBO copies on every invalidated frame), replaced per-frame `LinearGradient` allocations in `SLIDE`, `COVER`, and `CURL` with reusable unit-width shaders transformed via `Matrix`, and switched the second snapshot slot to lazy allocation only when slot 0 is actively in use.

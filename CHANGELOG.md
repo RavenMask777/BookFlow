@@ -2,6 +2,22 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.24]
+
+### G-6 Condense (Glyph-Width Scale) & V-1 Dead Code Removal
+- **Condense Control (`G-6`)** (`BookModels.kt`, `AppStateModels.kt`, `BundledFontCatalog.kt`, `FontPreviewWebViewFactory.kt`, `ReaderSettingsSheet.kt`, `paginationMath.ts`, `readerRuntime.ts`, `reader_runtime.js`):
+  - Added `condensePercent: Int = 100` (`75..125`, step `5`) and shared `normalizeCondensePercent(value: Int)` helper.
+  - Implemented the universal two-step CSS transform (widen layout box by `1 / scale`, visually compress via `transform: scaleX(scale)` with `transform-origin: left top`) so Condense works on **all** fonts (bundled static, variable, imported custom, and publisher fonts).
+  - Counter-scaled images, SVGs, media, drop caps, and decorative ornaments with clamped `max-width` to prevent squashing or clipping.
+  - Scaled `column-width`, `column-gap`, and horizontal margins by `1 / scale` in paged multi-column mode and adjusted `measureAndReportLayout` (`computeScaledColumnScrollWidth`) so page counts stay exact.
+  - Added `condensePercent` to `hasWebViewStyleChangeFrom` for anchor preservation and to `FontPreviewWebViewFactory` for live preview fidelity.
+- **Dead Code Removal (`V-1`)** (`paginationMath.ts`, `paginationMath.test.ts`):
+  - Deleted unused `ControlledLayoutKeyInput` and `buildControlledLayoutSignature` left behind from retiring `PROTO_B_CONTROLLED_LAYOUT`, replacing the dead test with unit tests for `computeCondenseLayoutSpec` and `computeScaledColumnScrollWidth`.
+- **Runtime Bundle & Tests**:
+  - Rebuilt `reader_runtime.js` (`65,671` bytes) and added unit tests in `paginationMath.test.ts` and `UiAndLibraryModelTest.kt`.
+- **Version Bump** (`package.json`, `android/app/build.gradle.kts`, Android/Web UI, docs):
+  - Incremented public app version to `2.0.24` (`versionCode 20024`).
+
 ## [2.0.23]
 
 ### Retire Controlled Layout Engine, Config-Cache Fix & v2.0.22 Benchmarks

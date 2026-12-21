@@ -165,6 +165,15 @@ object FontPreviewWebViewFactory {
             "-webkit-font-smoothing: auto; text-rendering: optimizeSpeed;"
         }
         val letterSpacingEm = stylePayload.optDouble("letterSpacingEm", 0.0).coerceIn(-0.05, 0.5)
+        val rawCondense = stylePayload.optInt("condensePercent", 100).coerceIn(75, 125)
+        val condensePercent = ((rawCondense + 2) / 5) * 5
+        val condenseCss = if (condensePercent != 100) {
+            val scale = condensePercent / 100.0
+            val widthPct = ((100.0 / scale) * 10000.0).toInt() / 10000.0
+            "width:${widthPct}%;transform:scaleX(${scale});transform-origin:left top;"
+        } else {
+            ""
+        }
         val lineHeight = stylePayload.optDouble("lineHeight", 1.45).coerceIn(1.1, 2.2).coerceAtMost(1.55)
         val padH = paddingHorizontalPx.coerceIn(0, 32)
         val padV = paddingVerticalPx.coerceIn(0, 24)
@@ -222,6 +231,7 @@ object FontPreviewWebViewFactory {
                 .append("text-shadow:").append(shadow).append(";")
                 .append("letter-spacing:").append(letterSpacingEm).append("em;")
                 .append("line-height:").append(lineHeight).append(";")
+                .append(condenseCss)
                 .append(smoothing)
                 .append("display:-webkit-box;-webkit-line-clamp:").append(clampLines)
                 .append(";-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;word-break:break-word;}\n")

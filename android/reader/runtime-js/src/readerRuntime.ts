@@ -4,7 +4,9 @@ import {
   computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
+  computeCondenseLayoutSpec,
   computeRestoredVerticalScrollY,
+  computeScaledColumnScrollWidth,
   DurableAnchor,
   isStaleSession,
   normalizeSelectionRect,
@@ -67,6 +69,7 @@ interface StylePayload {
   lineHeight: number;
   paragraphSpacingEm: number;
   letterSpacingEm: number;
+  condensePercent?: number;
   marginHorizontalPx: number;
   marginVerticalPx: number;
   marginLeftPx: number;
@@ -155,6 +158,7 @@ declare global {
   let lastMarginL = 24;
   let lastMarginT = 24;
   let lastMarginB = 24;
+  let lastCondenseScale = 1;
   let lastStylePayload: Partial<StylePayload> | null = null;
   let pendingScrollToEnd = false;
   let userMovedSinceLoad = false;
@@ -1184,6 +1188,7 @@ declare global {
     const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.7)));
     const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 1.15)));
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
+    const condensePercent = Number(style.condensePercent ?? 100);
     const rawAlign = style.textAlign || 'epub-default';
     const hasAlignOverride = rawAlign !== 'epub-default';
     const preservePubTypography = Boolean(
@@ -1229,6 +1234,45 @@ declare global {
 
     const isColumnPaged =
       currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
+    const condenseSpec = computeCondenseLayoutSpec({
+      condensePercent,
+      marginLeftPx: marginL,
+      marginRightPx: marginR,
+      columnWidthPx: colSpec.columnWidthPx,
+      columnGapPx: colSpec.columnGapPx,
+      isColumnPaged,
+    });
+    lastCondenseScale = condenseSpec.scale;
+    const condenseTransformCss = condenseSpec.active
+      ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
+      : '';
+    const condenseCounterScaleCss = condenseSpec.active
+      ? `
+      #bf-reader-content img:not(picture img),
+      #bf-reader-content svg:not(svg svg),
+      #bf-reader-content picture,
+      #bf-reader-content video,
+      #bf-reader-content canvas {
+        transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
+        transform-origin: center center !important;
+        max-width: ${condenseSpec.mediaMaxWidthCss} !important;
+      }
+      #bf-reader-content .dropcap,
+      #bf-reader-content .drop-cap,
+      #bf-reader-content .first-letter,
+      #bf-reader-content .ornament,
+      #bf-reader-content .asterism,
+      #bf-reader-content .dinkus,
+      #bf-reader-content .scene-break {
+        transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
+        transform-origin: center center !important;
+      }
+      #bf-reader-content .dropcap,
+      #bf-reader-content .drop-cap,
+      #bf-reader-content .first-letter {
+        display: inline-block;
+      }`
+      : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
     wrapper.style.transform = '';
@@ -1282,14 +1326,15 @@ declare global {
       #bf-reader-content {
         box-sizing: border-box !important;
         height: ${vh}px !important;
-        padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
-        column-width: ${colSpec.columnWidthPx}px !important;
-        column-gap: ${colSpec.columnGapPx}px !important;
+        padding: ${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px !important;
+        column-width: ${condenseSpec.layoutColumnWidthPx}px !important;
+        column-gap: ${condenseSpec.layoutColumnGapPx}px !important;
         column-fill: auto !important;
         width: auto !important;
         max-width: none !important;
         min-width: 0 !important;
         margin: 0 !important;
+        ${condenseTransformCss}
       }`
       : `
       html {
@@ -1315,13 +1360,14 @@ declare global {
       #bf-page-frame { display: contents !important; }
       #bf-reader-content {
         box-sizing: border-box !important;
-        width: 100% !important;
-        padding: ${marginT}px ${marginR}px ${marginB}px ${marginL}px !important;
+        width: ${condenseSpec.wrapperWidthPct}% !important;
+        padding: ${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px !important;
         overflow-x: hidden;
+        ${condenseTransformCss}
       }`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
-    const maxMediaW = isColumnPaged ? `${colSpec.contentMaxWidthPx}px` : '100%';
+    const maxMediaW = isColumnPaged ? `${condenseSpec.layoutColumnWidthPx}px` : '100%';
     const rootBgRule = hasTexture
       ? 'background-color: transparent !important;'
       : 'background-color: var(--bf-bg) !important;';
@@ -1551,6 +1597,7 @@ declare global {
         from { opacity: 0.25; transform: translate3d(0, -44px, 0); }
         to { opacity: 1; transform: translate3d(0, 0, 0); }
       }
+      ${condenseCounterScaleCss}
       ${colorRule}
     `;
 
@@ -1696,7 +1743,9 @@ declare global {
     let layoutCacheHit = false;
 
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
-      const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
+      const scrollW = lastCondenseScale !== 1
+        ? computeScaledColumnScrollWidth(wrapper.scrollWidth, vw, lastCondenseScale)
+        : Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
       nextPageCount = computeColumnPageCount(scrollW, vw);
       nextBreaks = [];
       let effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);

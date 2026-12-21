@@ -877,6 +877,7 @@ data class AppReaderPrefs(
     val lineHeight: Float = 1.7f,
     val paragraphSpacingEm: Float = 1.15f,
     val letterSpacingEm: Float = 0f,
+    val condensePercent: Int = 100,
     val textAlign: String = "epub-default",
     val hyphenation: Boolean = false,
     val usePublisherStyles: Boolean = true,
@@ -1047,6 +1048,7 @@ data class AppReaderPrefs(
             lineHeight != previous.lineHeight ||
             paragraphSpacingEm != previous.paragraphSpacingEm ||
             letterSpacingEm != previous.letterSpacingEm ||
+            condensePercent != previous.condensePercent ||
             textAlign != previous.textAlign ||
             hyphenation != previous.hyphenation ||
             usePublisherStyles != previous.usePublisherStyles ||
@@ -1097,6 +1099,7 @@ data class AppReaderPrefs(
             textShadow = textShadow,
             fontSmoothing = fontSmoothing,
             letterSpacingEm = letterSpacingEm.coerceIn(-0.05f, 0.5f),
+            condensePercent = app.bookflow.core.model.normalizeCondensePercent(condensePercent),
             indentFirstLineEm = indentFirstLineEm.coerceIn(0f, 3f),
             trimBlankLines = trimBlankLines,
             twoColumnOnWide = twoColumnOnWide,
@@ -1159,6 +1162,7 @@ data class AppReaderPrefs(
             lineHeight = 1.7f,
             paragraphSpacingEm = 1.15f,
             letterSpacingEm = 0f,
+            condensePercent = 100,
             marginLeftPx = 24,
             marginRightPx = 24,
             marginTopPx = 24,
@@ -1215,6 +1219,7 @@ data class AppReaderPrefs(
         put("lineHeight", lineHeight.toDouble())
         put("paragraphSpacingEm", paragraphSpacingEm.toDouble())
         put("letterSpacingEm", letterSpacingEm.toDouble())
+        put("condensePercent", app.bookflow.core.model.normalizeCondensePercent(condensePercent))
         put("textAlign", textAlign)
         put("hyphenation", hyphenation)
         put("usePublisherStyles", usePublisherStyles)
@@ -1396,6 +1401,7 @@ data class AppReaderPrefs(
                 lineHeight = obj.optDouble("lineHeight", 1.7).toFloat().coerceIn(1.0f, 3.0f),
                 paragraphSpacingEm = obj.optDouble("paragraphSpacingEm", 1.15).toFloat().coerceIn(0f, 3.0f),
                 letterSpacingEm = obj.optDouble("letterSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.5f),
+                condensePercent = app.bookflow.core.model.normalizeCondensePercent(obj.optInt("condensePercent", 100)),
                 textAlign = obj.optString("textAlign", "epub-default"),
                 hyphenation = obj.optBoolean("hyphenation", false),
                 usePublisherStyles = resolvedUsePubStyles,
