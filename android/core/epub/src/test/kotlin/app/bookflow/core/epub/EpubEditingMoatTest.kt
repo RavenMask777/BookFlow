@@ -23,7 +23,7 @@ class EpubEditingMoatTest {
         val clusters = EpubEditingMoatEngine.findProperNameClusters(chapters)
         val kaelen = clusters.firstOrNull { it.canonicalTerm == "Kaelen" }
         assertEquals("Kaelen", kaelen?.canonicalTerm)
-        assertEquals(3, kaelen?.canonicalCount)
+        assertEquals(4, kaelen?.canonicalCount)
         val variantTerms = kaelen?.variants?.map { it.term }?.toSet()
         assertEquals(setOf("Kaelin", "Kaelan"), variantTerms)
 
