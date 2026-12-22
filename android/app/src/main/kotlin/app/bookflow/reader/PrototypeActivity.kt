@@ -449,6 +449,12 @@ class PrototypeActivity : ComponentActivity() {
                 settingsDraft.activeColorPickerTarget != null -> settingsDraft.activeColorPickerTarget = null
                 readerUiState.activeFootnote != null -> readerUiState.activeFootnote = null
                 readerUiState.activeImageLongPress != null -> readerUiState.activeImageLongPress = null
+                readerUiState.activeEditProvenance != null -> readerUiState.activeEditProvenance = null
+                readerUiState.pendingExportChangeReport != null -> {
+                    readerUiState.pendingExportChangeReport = null
+                    readerUiState.pendingModifiedEpubBook = null
+                }
+                readerUiState.bookToolsInitialTab != null -> readerUiState.bookToolsInitialTab = null
                 readerUiState.lookupTerm != null -> readerUiState.lookupTerm = null
                 readerUiState.activeAnnotationPreview != null -> readerUiState.activeAnnotationPreview = null
                 readerUiState.noteDraftState != null -> readerUiState.noteDraftState = null

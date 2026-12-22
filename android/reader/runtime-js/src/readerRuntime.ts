@@ -2337,6 +2337,31 @@ declare global {
     const sel = window.getSelection();
     if (sel && sel.toString().trim().length > 0) return;
     const target = ev.target as HTMLElement | null;
+    const gloss = target?.closest('[data-bf-glossary]') as HTMLElement | null;
+    if (gloss && gloss.closest('#bf-reader-content')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      sendToKotlin('editProvenance', {
+        kind: 'glossary',
+        id: gloss.getAttribute('data-bf-glossary') || '',
+        original: (gloss.getAttribute('data-bf-orig') || '').slice(0, 320),
+        current: (gloss.textContent || '').slice(0, 320),
+      });
+      return;
+    }
+    const editedPara = target?.closest('[data-bf-para-edit]') as HTMLElement | null;
+    if (editedPara && editedPara.closest('#bf-reader-content')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const cached = paraOrigHtmlMap.get(editedPara);
+      sendToKotlin('editProvenance', {
+        kind: 'paragraph',
+        id: editedPara.getAttribute('data-bf-para-edit') || '',
+        original: (cached?.origText || '').slice(0, 640),
+        current: (editedPara.textContent || '').slice(0, 640),
+      });
+      return;
+    }
     const img = target?.closest('img') as HTMLImageElement | null;
     if (!img || !img.closest('#bf-reader-content')) return;
     const rawSrc = img.getAttribute('data-bf-orig-src') || img.currentSrc || img.getAttribute('src') || '';

@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.epub.EpubBookFontInventory
+import app.bookflow.core.epub.EpubExportChangeReport
 import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
@@ -58,6 +59,13 @@ internal data class ImageLongPressState(
     val fileName: String,
     val alt: String,
     val caption: String
+)
+
+internal data class EditProvenanceState(
+    val kind: String,
+    val id: String,
+    val original: String,
+    val current: String
 )
 
 internal data class ParagraphDraftState(
@@ -243,6 +251,10 @@ internal class ReaderUiState(
     var shareSheetInitialMode by mutableStateOf(initialShareSheetMode)
     var activeFootnote by mutableStateOf<FootnotePopupState?>(null)
     var activeImageLongPress by mutableStateOf<ImageLongPressState?>(null)
+    var activeEditProvenance by mutableStateOf<EditProvenanceState?>(null)
+    var pendingExportChangeReport by mutableStateOf<EpubExportChangeReport?>(null)
+    var isBuildingExportReport by mutableStateOf(false)
+    var bookToolsInitialTab by mutableStateOf<Int?>(null)
     var lookupTerm by mutableStateOf<String?>(null)
     var volumeKeyHintShown by mutableStateOf(false)
 
@@ -285,6 +297,9 @@ internal class ReaderUiState(
             paragraphDraftState != null ||
             lookupTerm != null ||
             activeImageLongPress != null ||
+            activeEditProvenance != null ||
+            pendingExportChangeReport != null ||
+            bookToolsInitialTab != null ||
             libraryState.hasOpenModal() ||
             fatalErrorText != null
 

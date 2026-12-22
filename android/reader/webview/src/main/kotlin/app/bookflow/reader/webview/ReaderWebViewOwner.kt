@@ -82,6 +82,7 @@ interface ReaderWebViewCallbacks {
         bounds: SelectionBounds? = null
     ) {}
     fun onImageLongPressed(src: String, alt: String, caption: String) {}
+    fun onEditProvenanceTapped(kind: String, id: String, original: String, current: String) {}
     fun onEpubCssInspected(
         sessionId: String,
         hasProse: Boolean,
@@ -591,6 +592,13 @@ class ReaderWebViewOwner(
                 val alt = payload.optString("alt", "").take(320)
                 val caption = payload.optString("caption", "").take(640)
                 callbacks.onImageLongPressed(src, alt, caption)
+            }
+            "editProvenance" -> {
+                val kind = payload.optString("kind", "").take(24).ifBlank { return }
+                val id = payload.optString("id", "").take(128).ifBlank { return }
+                val orig = payload.optString("original", "").take(640)
+                val cur = payload.optString("current", "").take(640)
+                callbacks.onEditProvenanceTapped(kind, id, orig, cur)
             }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }

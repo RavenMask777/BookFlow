@@ -234,6 +234,26 @@ class EpubArchiveSession(
     }
 
     /**
+     * Returns all non-directory archive entry paths mapped to their declared uncompressed byte sizes
+     * without decompressing entry payloads (used by the read-only Book Health Report).
+     */
+    fun listArchiveEntrySizes(): Map<String, Long> {
+        if (closed) return emptyMap()
+        return synchronized(zipLock) {
+            if (closed) return emptyMap()
+            val out = LinkedHashMap<String, Long>()
+            val entries = zipFile.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.isDirectory) {
+                    out[entry.name] = entry.size
+                }
+            }
+            out
+        }
+    }
+
+    /**
      * Lazily scans spine documents in reading order to map embedded images to their first
      * appearance (chapter + 1-based illustration index). Unreferenced archive images
      * (cover, decorative, CSS-only) are appended in a trailing group with `spineIndex = null`.

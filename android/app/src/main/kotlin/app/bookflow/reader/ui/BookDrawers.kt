@@ -780,6 +780,7 @@ fun GlossaryDrawer(
     onEditParagraphRecord: (ParagraphEditRecord) -> Unit = {},
     onDeleteParagraphEdit: (String) -> Unit = {},
     onExportModifiedEpub: (() -> Unit)? = null,
+    onOpenBookTools: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var activeTab by remember { mutableIntStateOf(0) }
@@ -848,6 +849,38 @@ fun GlossaryDrawer(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 7.dp)
                                 )
+                            }
+                        }
+                    }
+                    if (onOpenBookTools != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(0 to "Consistency", 1 to "Find & Replace", 2 to "Health").forEach { (tabIdx, label) ->
+                                Surface(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenBookTools(tabIdx)
+                                    },
+                                    color = palette.surfaceInput,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = palette.primary,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(vertical = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }

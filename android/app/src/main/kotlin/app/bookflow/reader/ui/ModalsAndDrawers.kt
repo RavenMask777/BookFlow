@@ -38,7 +38,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.view.textservice.SpellCheckerSession
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -1352,6 +1354,15 @@ fun ParagraphEditorDialog(
     var draftText by remember(originalText, initialEditedText) {
         mutableStateOf(initialEditedText.ifBlank { originalText })
     }
+    var spellSuggestions by remember { mutableStateOf<List<OfflineSpellSuggestion>>(emptyList()) }
+    var spellChecked by remember { mutableStateOf(false) }
+    var activeSpellSession by remember { mutableStateOf<SpellCheckerSession?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeSpellSession?.close() }
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -1473,7 +1484,31 @@ fun ParagraphEditorDialog(
                             )
                         }
                         Surface(
-                            onClick = { draftText = originalText },
+                            onClick = {
+                                runCatching { activeSpellSession?.close() }
+                                activeSpellSession = runOfflineSpellCheck(ctx, draftText) { found ->
+                                    spellSuggestions = found
+                                    spellChecked = true
+                                }
+                            },
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text(
+                                "Spell Check",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                draftText = originalText
+                                spellSuggestions = emptyList()
+                                spellChecked = false
+                            },
                             color = palette.surfaceCard,
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(1.dp, palette.border)
@@ -1487,6 +1522,25 @@ fun ParagraphEditorDialog(
                         }
                     }
                 }
+
+                SpellCheckSuggestionPanel(
+                    suggestions = spellSuggestions,
+                    hasChecked = spellChecked,
+                    palette = palette,
+                    onApplySuggestion = { sug ->
+                        if (sug.startIndex >= 0 && sug.endIndex <= draftText.length && sug.endIndex > sug.startIndex) {
+                            val currentSlice = draftText.substring(sug.startIndex, sug.endIndex)
+                            if (currentSlice == sug.original) {
+                                draftText = draftText.replaceRange(sug.startIndex, sug.endIndex, sug.suggestion)
+                            } else {
+                                draftText = draftText.replaceFirst(sug.original, sug.suggestion)
+                            }
+                        } else {
+                            draftText = draftText.replaceFirst(sug.original, sug.suggestion)
+                        }
+                        spellSuggestions = spellSuggestions.filterNot { it == sug }
+                    }
+                )
 
                 Surface(
                     color = palette.surfaceInput,

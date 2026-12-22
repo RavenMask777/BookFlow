@@ -12,7 +12,9 @@ import androidx.core.content.FileProvider
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.ArchivePathGuard
+import app.bookflow.core.epub.BookReplaceMatch
 import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.TermReplacementSpec
@@ -297,6 +299,17 @@ internal class AppReaderWebViewCallbacks(
             fileName = fileName,
             alt = alt.trim(),
             caption = caption.trim()
+        )
+    }
+
+    override fun onEditProvenanceTapped(kind: String, id: String, original: String, current: String) {
+        val cleanKind = kind.trim().lowercase(Locale.ROOT)
+        if (cleanKind != "glossary" && cleanKind != "paragraph") return
+        readerUiState.activeEditProvenance = EditProvenanceState(
+            kind = cleanKind,
+            id = id.trim(),
+            original = original,
+            current = current
         )
     }
 
@@ -1565,6 +1578,74 @@ internal class ReaderSessionController(
         }
     }
 
+    fun openExportChangeReport(targetBook: LocalBookRecord) {
+        if (readerUiState.isBuildingExportReport) return
+        val sourceFile = File(targetBook.filePath)
+        if (!sourceFile.isFile) {
+            readerUiState.statusMessage = "Source EPUB file not found"
+            return
+        }
+        val activeSpecs = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
+            .map {
+                TermReplacementSpec(
+                    originalTerm = it.originalTerm,
+                    replacementTerm = it.replacementTerm,
+                    caseSensitive = it.caseSensitive,
+                    wholeWord = it.wholeWord,
+                    enabled = it.enabled
+                )
+            }
+        val bookParaEdits = readerUiState.paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
+        val activeArchiveSnapshot = getActiveArchive()
+        readerUiState.isBuildingExportReport = true
+        readerUiState.statusMessage = "Checking chapters before export..."
+        scope.launch {
+            runCatching {
+                withContext(dispatchers.io) {
+                    val manifest = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
+                        activeArchiveSnapshot.manifest
+                    } else if (bookParaEdits.isNotEmpty() || activeSpecs.isNotEmpty()) {
+                        runCatching {
+                            EpubStreamingParser.openSession(
+                                epubFile = sourceFile,
+                                bookId = targetBook.id,
+                                knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
+                            ).use { it.manifest }
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val spineHrefByIdx = manifest?.spine?.associate { it.index to it.href }.orEmpty()
+                    val paraSpecs = bookParaEdits.map { edit ->
+                        edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
+                    }
+                    EpubEditingMoatEngine.buildExportChangeReport(
+                        sourceEpub = sourceFile,
+                        manifest = manifest,
+                        rules = activeSpecs,
+                        paragraphEdits = paraSpecs
+                    )
+                }
+            }.onSuccess { report ->
+                readerUiState.isBuildingExportReport = false
+                if (report.modifiedChapterCount == 0) {
+                    readerUiState.pendingExportChangeReport = null
+                    readerUiState.pendingModifiedEpubBook = null
+                    readerUiState.statusMessage = "No active edits match this EPUB"
+                } else {
+                    readerUiState.pendingModifiedEpubBook = targetBook
+                    readerUiState.pendingExportChangeReport = report
+                }
+            }.onFailure { err ->
+                readerUiState.isBuildingExportReport = false
+                readerUiState.pendingExportChangeReport = null
+                readerUiState.pendingModifiedEpubBook = null
+                readerUiState.statusMessage = "Could not build change report: ${err.message}"
+            }
+        }
+    }
+
     fun handleExportModifiedEpubUri(uri: Uri?) {
         val targetBook = readerUiState.pendingModifiedEpubBook ?: readerUiState.activeBook
         readerUiState.pendingModifiedEpubBook = null
@@ -2002,6 +2083,112 @@ internal class ReaderSessionController(
                 ?: rawOrig
         )
         clearSelection()
+    }
+
+    fun addBookGlossaryRuleQuick(
+        bookId: String,
+        original: String,
+        replacement: String,
+        wholeWord: Boolean,
+        caseSensitive: Boolean
+    ) {
+        val orig = original.trim()
+        val repl = replacement.trim()
+        if (orig.isEmpty() || repl.isEmpty() || orig == repl) return
+        val existing = readerUiState.glossary.firstOrNull {
+            it.bookId == bookId &&
+                it.originalTerm.equals(orig, ignoreCase = !caseSensitive) &&
+                it.caseSensitive == caseSensitive
+        }
+        val now = System.currentTimeMillis()
+        val next = if (existing != null) {
+            readerUiState.glossary.map { r ->
+                if (r.id == existing.id) {
+                    r.copy(replacementTerm = repl, wholeWord = wholeWord, enabled = true)
+                } else r
+            }
+        } else {
+            val rule = GlossaryRuleRecord(
+                id = "gl-$now-${orig.hashCode().toUInt()}",
+                bookId = bookId,
+                originalTerm = orig,
+                replacementTerm = repl,
+                caseSensitive = caseSensitive,
+                wholeWord = wholeWord,
+                enabled = true,
+                createdAtMs = now
+            )
+            listOf(rule) + readerUiState.glossary
+        }
+        readerUiState.glossary = next
+        scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+        reapplyCurrentChapterDecorations()
+        readerUiState.statusMessage = "Rule added: $orig → $repl"
+    }
+
+    fun applyBookWideReplace(
+        book: LocalBookRecord,
+        matches: List<BookReplaceMatch>,
+        query: String,
+        replacement: String,
+        caseSensitive: Boolean,
+        wholeWord: Boolean
+    ) {
+        val needle = query.trim()
+        if (matches.isEmpty() || needle.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val updated = readerUiState.paragraphEdits.toMutableList()
+        var appliedCount = 0
+        for ((idx, match) in matches.withIndex()) {
+            val normOrig = match.originalParagraph.replace(WS_NBSP_REGEX, " ").trim()
+            if (normOrig.isEmpty()) continue
+            val existingIdx = updated.indexOfFirst { rec ->
+                rec.bookId == book.id &&
+                    rec.chapterIndex == match.chapterIndex &&
+                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig
+            }
+            val baseText = if (existingIdx >= 0) updated[existingIdx].editedText else match.originalParagraph
+            val nextEdited = EpubEditingMoatEngine.applyReplaceToParagraph(
+                text = baseText,
+                query = needle,
+                replacement = replacement,
+                caseSensitive = caseSensitive,
+                wholeWord = wholeWord
+            )
+            if (nextEdited == baseText) continue
+            if (existingIdx >= 0) {
+                updated[existingIdx] = updated[existingIdx].copy(
+                    editedText = nextEdited,
+                    enabled = true,
+                    updatedAtMs = now
+                )
+            } else {
+                updated.add(
+                    0,
+                    ParagraphEditRecord(
+                        id = "pe-$now-$idx-${match.chapterIndex}",
+                        bookId = book.id,
+                        chapterIndex = match.chapterIndex,
+                        chapterHref = match.chapterHref,
+                        chapterTitle = match.chapterTitle,
+                        elementPath = match.elementPath,
+                        originalText = match.originalParagraph,
+                        editedText = nextEdited,
+                        enabled = true,
+                        updatedAtMs = now
+                    )
+                )
+            }
+            appliedCount++
+        }
+        if (appliedCount == 0) {
+            readerUiState.statusMessage = "No selected paragraphs changed"
+            return
+        }
+        readerUiState.paragraphEdits = updated
+        scope.launch(dispatchers.io) { repository.saveParagraphEdits(updated) }
+        reapplyCurrentChapterDecorations()
+        readerUiState.statusMessage = "Updated $appliedCount ${if (appliedCount == 1) "paragraph" else "paragraphs"} across book"
     }
 
     fun shareQuoteFromSelection() {

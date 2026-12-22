@@ -1,0 +1,873 @@
+package app.bookflow.reader.ui
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.textservice.SentenceSuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.epub.BookHealthIssue
+import app.bookflow.core.epub.BookHealthReport
+import app.bookflow.core.epub.BookReplaceMatch
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubEditingMoatEngine
+import app.bookflow.core.epub.EpubExportChangeReport
+import app.bookflow.core.epub.EpubTermExportEngine
+import app.bookflow.core.epub.HealthIssueSeverity
+import app.bookflow.core.epub.ProperNameCluster
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.ParagraphEditRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/**
+ * Pre-export receipt listing every chapter modified by active glossary rules and paragraph edits
+ * before opening the SAF Save dialog.
+ */
+@Composable
+fun ExportChangeReportDialog(
+    report: EpubExportChangeReport,
+    palette: ResolvedUiPalette,
+    onConfirmExport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 580.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Export Change Report", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Surface(
+                    color = palette.primarySoft,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, palette.primaryBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = report.formatHeadline(),
+                        color = palette.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+                if (report.chapters.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(report.chapters, key = { it.archivePath }) { ch ->
+                            Surface(
+                                color = palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.border),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = ch.title,
+                                        color = palette.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    val stats = buildList {
+                                        if (ch.termReplacements > 0) add("${ch.termReplacements} terms")
+                                        if (ch.paragraphRewrites > 0) add("${ch.paragraphRewrites} para")
+                                    }.joinToString(" · ")
+                                    Text(stats, color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "Creates a new EPUB copy. Your original file remains untouched.",
+                    color = palette.textMuted,
+                    fontSize = 10.5.sp
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onConfirmExport,
+                        enabled = report.modifiedChapterCount > 0,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save EPUB Copy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shown when long-pressing any glossary-replaced term or edited paragraph in the reader.
+ */
+@Composable
+fun EditProvenanceDialog(
+    isGlossary: Boolean,
+    title: String,
+    scopeLabel: String,
+    originalText: String,
+    currentText: String,
+    palette: ResolvedUiPalette,
+    onEdit: (() -> Unit)?,
+    onDisable: (() -> Unit)?,
+    onOpenAllEdits: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isGlossary) "Glossary Rule Provenance" else "Paragraph Edit Provenance",
+                    color = palette.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (scopeLabel.isNotBlank()) {
+                    Text(scopeLabel, color = palette.textMuted, fontSize = 11.sp)
+                }
+                Surface(
+                    color = palette.surfaceCard,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Original: $originalText", color = palette.textMuted, fontSize = 11.5.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        HorizontalDivider(color = palette.border)
+                        Text("Shown: $currentText", color = palette.text, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (onEdit != null) {
+                    Button(
+                        onClick = onEdit,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isGlossary) "Edit Rule" else "Edit Paragraph", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (onDisable != null) {
+                    OutlinedButton(
+                        onClick = onDisable,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isGlossary) "Disable Rule" else "Revert to Original", color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenAllEdits,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("All Edits", color = palette.text, fontSize = 11.5.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Close", color = palette.textMuted, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Three-tab Editing Studio modal: Consistency Checker, Book-Wide Find & Replace, and Book Health Report.
+ */
+@Composable
+fun BookToolsModal(
+    archive: EpubArchiveSession,
+    bookId: String,
+    glossaryRules: List<GlossaryRuleRecord>,
+    paragraphEdits: List<ParagraphEditRecord>,
+    initialTab: Int,
+    palette: ResolvedUiPalette,
+    onAddGlossaryRule: (original: String, replacement: String, wholeWord: Boolean, caseSensitive: Boolean) -> Unit,
+    onApplySelectedReplaces: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
+    onJumpToChapter: (Int) -> Unit,
+    onOpenImagePath: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    val scope = rememberCoroutineScope()
+
+    var chaptersCache by remember(archive) { mutableStateOf<List<Triple<Int, String, String>>?>(null) }
+    var isLoadingChapters by remember(archive) { mutableStateOf(false) }
+
+    LaunchedEffect(archive) {
+        if (chaptersCache == null) {
+            isLoadingChapters = true
+            val loaded = withContext(Dispatchers.IO) {
+                archive.manifest.spine.map { item ->
+                    val raw = archive.readSpineItemText(item.index)
+                    val plain = EpubTermExportEngine.extractChapterPlainText(raw, chapterTitle = null)
+                    Triple(item.index, item.title.ifBlank { "Chapter ${item.index + 1}" }, plain)
+                }
+            }
+            chaptersCache = loaded
+            isLoadingChapters = false
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 680.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Book Editing Tools", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("Offline consistency, find & replace, and EPUB health", color = palette.textMuted, fontSize = 10.5.sp)
+                    }
+                    Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
+                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0 to "Consistency", 1 to "Find & Replace", 2 to "Health").forEach { (idx, label) ->
+                        val selected = activeTab == idx
+                        Surface(
+                            onClick = { activeTab = idx },
+                            color = if (selected) palette.primarySoft else palette.surfaceCard,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) palette.primary else palette.textMuted,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.padding(vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (activeTab) {
+                        0 -> ConsistencyCheckerTab(
+                            chapters = chaptersCache,
+                            isLoading = isLoadingChapters,
+                            existingReplacedTerms = glossaryRules
+                                .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+                                .map { it.originalTerm }
+                                .toSet(),
+                            palette = palette,
+                            onReplaceVariant = { from, to ->
+                                onAddGlossaryRule(from, to, true, true)
+                            },
+                            onJumpToChapter = { idx ->
+                                onDismiss()
+                                onJumpToChapter(idx)
+                            }
+                        )
+                        1 -> BookWideFindReplaceTab(
+                            chapters = chaptersCache,
+                            chapterHrefs = archive.manifest.spine.map { it.href },
+                            isLoading = isLoadingChapters,
+                            palette = palette,
+                            onApplySelected = onApplySelectedReplaces,
+                            onJumpToChapter = { idx ->
+                                onDismiss()
+                                onJumpToChapter(idx)
+                            }
+                        )
+                        else -> {
+                            var healthReport by remember(archive) { mutableStateOf<BookHealthReport?>(null) }
+                            LaunchedEffect(archive) {
+                                healthReport = withContext(Dispatchers.IO) {
+                                    EpubEditingMoatEngine.analyzeBookHealth(
+                                        manifest = archive.manifest,
+                                        entrySizes = archive.listArchiveEntrySizes(),
+                                        readTextEntry = { path -> archive.readEntryBytes(path)?.toString(Charsets.UTF_8) }
+                                    )
+                                }
+                            }
+                            BookHealthReportTab(
+                                report = healthReport,
+                                palette = palette,
+                                onJumpToIssue = { issue ->
+                                    when {
+                                        issue.targetImagePath != null -> {
+                                            onDismiss()
+                                            onOpenImagePath(issue.targetImagePath)
+                                        }
+                                        issue.targetChapterIndex != null -> {
+                                            onDismiss()
+                                            onJumpToChapter(issue.targetChapterIndex)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Keep coroutine scope referenced cleanly if expanded
+    @Suppress("UNUSED_EXPRESSION")
+    scope
+}
+
+@Composable
+private fun ConsistencyCheckerTab(
+    chapters: List<Triple<Int, String, String>>?,
+    isLoading: Boolean,
+    existingReplacedTerms: Set<String>,
+    palette: ResolvedUiPalette,
+    onReplaceVariant: (from: String, to: String) -> Unit,
+    onJumpToChapter: (Int) -> Unit
+) {
+    val clusters: List<ProperNameCluster> = remember(chapters, existingReplacedTerms) {
+        if (chapters == null) emptyList()
+        else EpubEditingMoatEngine.findProperNameClusters(chapters, existingReplacedTerms)
+    }
+
+    if (isLoading || chapters == null) {
+        Text("Scanning chapters for near-duplicate names…", color = palette.textMuted, fontSize = 12.sp)
+        return
+    }
+    if (clusters.isEmpty()) {
+        Text(
+            "No near-duplicate proper names found across ${chapters.size} chapters.",
+            color = palette.textMuted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
+        )
+        return
+    }
+    Text(
+        "${clusters.size} potential name inconsistenc${if (clusters.size == 1) "y" else "ies"} found. Tap Fix to create a book glossary rule.",
+        color = palette.textMuted,
+        fontSize = 11.sp
+    )
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(clusters, key = { it.canonicalTerm }) { cluster ->
+            Surface(
+                color = palette.surfaceCard,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "${cluster.canonicalTerm} (${cluster.canonicalCount}×)",
+                        color = palette.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    cluster.variants.forEach { variant ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onJumpToChapter(variant.sampleChapterIndex) }
+                            ) {
+                                Text(
+                                    text = "${variant.term} (${variant.count}×) → ${cluster.canonicalTerm}",
+                                    color = palette.text,
+                                    fontSize = 11.5.sp
+                                )
+                                Text(
+                                    text = "First seen: ${variant.sampleChapterTitle}",
+                                    color = palette.textMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Button(
+                                onClick = { onReplaceVariant(variant.term, cluster.canonicalTerm) },
+                                shape = RoundedCornerShape(7.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Fix", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookWideFindReplaceTab(
+    chapters: List<Triple<Int, String, String>>?,
+    chapterHrefs: List<String>,
+    isLoading: Boolean,
+    palette: ResolvedUiPalette,
+    onApplySelected: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
+    onJumpToChapter: (Int) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var replacement by remember { mutableStateOf("") }
+    var caseSensitive by remember { mutableStateOf(false) }
+    var wholeWord by remember { mutableStateOf(true) }
+    var matches by remember { mutableStateOf<List<BookReplaceMatch>>(emptyList()) }
+    var checkedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var hasSearched by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+                color = palette.surfaceInput,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.weight(1f).height(38.dp)
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Text("Find across book…", color = palette.textMuted, fontSize = 11.5.sp)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                        cursorBrush = SolidColor(palette.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Surface(
+                color = palette.surfaceInput,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.weight(1f).height(38.dp)
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                    if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 11.5.sp)
+                    BasicTextField(
+                        value = replacement,
+                        onValueChange = { replacement = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                        cursorBrush = SolidColor(palette.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    onClick = { wholeWord = !wholeWord },
+                    color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
+                ) {
+                    Text(if (wholeWord) "Whole Word" else "Substring", color = if (wholeWord) palette.primary else palette.textMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                }
+                Surface(
+                    onClick = { caseSensitive = !caseSensitive },
+                    color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
+                ) {
+                    Text("Match Case", color = if (caseSensitive) palette.primary else palette.textMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                }
+            }
+            Button(
+                onClick = {
+                    val src = chapters ?: return@Button
+                    val found = EpubEditingMoatEngine.findBookWideReplaceMatches(
+                        chapters = src,
+                        chapterHrefs = chapterHrefs,
+                        query = query,
+                        caseSensitive = caseSensitive,
+                        wholeWord = wholeWord
+                    )
+                    matches = found
+                    checkedIds = found.map { it.matchId }.toSet()
+                    hasSearched = true
+                },
+                enabled = !isLoading && chapters != null && query.isNotBlank(),
+                shape = RoundedCornerShape(7.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("Find", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (hasSearched) {
+            if (matches.isEmpty()) {
+                Text("No matches found for \"$query\".", color = palette.textMuted, fontSize = 12.sp)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("${checkedIds.size}/${matches.size} selected", color = palette.textMuted, fontSize = 11.sp)
+                    Text(
+                        text = if (checkedIds.size == matches.size) "Deselect All" else "Select All",
+                        color = palette.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable {
+                            checkedIds = if (checkedIds.size == matches.size) emptySet() else matches.map { it.matchId }.toSet()
+                        }
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(matches, key = { it.matchId }) { m ->
+                        val isChecked = m.matchId in checkedIds
+                        Surface(
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (isChecked) palette.primaryBorder else palette.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { next ->
+                                        checkedIds = if (next) checkedIds + m.matchId else checkedIds - m.matchId
+                                    }
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f).clickable { onJumpToChapter(m.chapterIndex) }
+                                ) {
+                                    Text(m.chapterTitle, color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(m.previewSnippet, color = palette.text, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val selected = matches.filter { it.matchId in checkedIds }
+                        onApplySelected(selected, query.trim(), replacement, caseSensitive, wholeWord)
+                        matches = emptyList()
+                        checkedIds = emptySet()
+                        hasSearched = false
+                    },
+                    enabled = checkedIds.isNotEmpty() && replacement.isNotBlank(),
+                    shape = RoundedCornerShape(palette.buttonRadius),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Apply to ${checkedIds.size} Selected Match${if (checkedIds.size == 1) "" else "es"}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookHealthReportTab(
+    report: BookHealthReport?,
+    palette: ResolvedUiPalette,
+    onJumpToIssue: (BookHealthIssue) -> Unit
+) {
+    if (report == null) {
+        Text("Inspecting EPUB archive health…", color = palette.textMuted, fontSize = 12.sp)
+        return
+    }
+    if (report.issues.isEmpty()) {
+        Text(
+            "Healthy EPUB: ${report.scannedChapters} chapters and ${report.scannedImages} images checked with zero issues.",
+            color = palette.text,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
+        )
+        return
+    }
+    Text(
+        "${report.issues.size} finding${if (report.issues.size == 1) "" else "s"} across ${report.scannedChapters} chapters & ${report.scannedImages} images.",
+        color = palette.textMuted,
+        fontSize = 11.sp
+    )
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(report.issues, key = { it.id }) { issue ->
+            val canJump = issue.targetChapterIndex != null || issue.targetImagePath != null
+            Surface(
+                color = palette.surfaceCard,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (issue.severity == HealthIssueSeverity.WARNING) Color(0x88F59E0B) else palette.border
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (canJump) Modifier.clickable { onJumpToIssue(issue) } else Modifier)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "${issue.kind.label} · ${issue.title}",
+                            color = if (issue.severity == HealthIssueSeverity.WARNING) Color(0xFFF59E0B) else palette.text,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(issue.detail, color = palette.textMuted, fontSize = 10.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (canJump) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Open", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class OfflineSpellSuggestion(
+    val original: String,
+    val suggestion: String,
+    val reason: String,
+    val startIndex: Int,
+    val endIndex: Int
+)
+
+/**
+ * Runs offline spell checking via Android's local SpellCheckerSession combined with
+ * deterministic repeated-word detection. Zero network permission required.
+ */
+fun runOfflineSpellCheck(
+    context: Context,
+    text: String,
+    onResult: (List<OfflineSpellSuggestion>) -> Unit
+): SpellCheckerSession? {
+    val localRepeated = EpubEditingMoatEngine.findRepeatedWords(text).map {
+        OfflineSpellSuggestion(
+            original = it.original,
+            suggestion = it.suggestion,
+            reason = it.reason,
+            startIndex = it.startIndex,
+            endIndex = it.endIndex
+        )
+    }
+    if (text.isBlank()) {
+        onResult(emptyList())
+        return null
+    }
+    val tsm = runCatching {
+        context.getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as? TextServicesManager
+    }.getOrNull()
+    if (tsm == null) {
+        onResult(localRepeated)
+        return null
+    }
+    val mainHandler = Handler(Looper.getMainLooper())
+    val merged = localRepeated.toMutableList()
+    var sessionRef: SpellCheckerSession? = null
+    val listener = object : SpellCheckerSession.SpellCheckerSessionListener {
+        override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
+            // Sentence API is used below.
+        }
+
+        override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
+            val found = mutableListOf<OfflineSpellSuggestion>()
+            results?.forEach { sentenceInfo ->
+                val count = sentenceInfo.suggestionsCount
+                for (i in 0 until count) {
+                    val info = sentenceInfo.getSuggestionsInfoAt(i) ?: continue
+                    val attrs = info.suggestionsAttributes
+                    val looksBad = (attrs and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO) != 0
+                    if (!looksBad || info.suggestionsCount <= 0) continue
+                    val start = sentenceInfo.getOffsetAt(i)
+                    val len = sentenceInfo.getLengthAt(i)
+                    val end = start + len
+                    if (start < 0 || end > text.length || len <= 0) continue
+                    val orig = text.substring(start, end)
+                    val sug = info.getSuggestionAt(0)?.trim().orEmpty()
+                    if (sug.isNotEmpty() && !sug.equals(orig, ignoreCase = false)) {
+                        found.add(OfflineSpellSuggestion(orig, sug, "Spelling", start, end))
+                    }
+                }
+            }
+            mainHandler.post {
+                val dedup = (merged + found).distinctBy { "${it.startIndex}:${it.endIndex}:${it.suggestion}" }
+                onResult(dedup.sortedBy { it.startIndex })
+                runCatching { sessionRef?.close() }
+            }
+        }
+    }
+    return runCatching {
+        val session = tsm.newSpellCheckerSession(null, Locale.getDefault(), listener, false)
+        if (session == null) {
+            onResult(localRepeated)
+            null
+        } else {
+            sessionRef = session
+            session.getSentenceSuggestions(arrayOf(TextInfo(text)), 3)
+            session
+        }
+    }.getOrElse {
+        onResult(localRepeated)
+        null
+    }
+}
+
+@Composable
+internal fun SpellCheckSuggestionPanel(
+    suggestions: List<OfflineSpellSuggestion>,
+    hasChecked: Boolean,
+    palette: ResolvedUiPalette,
+    onApplySuggestion: (OfflineSpellSuggestion) -> Unit
+) {
+    if (!hasChecked) return
+    if (suggestions.isEmpty()) {
+        Text(
+            text = "No spelling or repeated-word issues found.",
+            color = palette.textMuted,
+            fontSize = 10.5.sp
+        )
+        return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        suggestions.take(12).forEach { sug ->
+            Surface(
+                onClick = { onApplySuggestion(sug) },
+                color = palette.primarySoft,
+                shape = RoundedCornerShape(7.dp),
+                border = BorderStroke(1.dp, palette.primaryBorder)
+            ) {
+                Text(
+                    text = "${sug.original} → ${sug.suggestion}",
+                    color = palette.primary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}

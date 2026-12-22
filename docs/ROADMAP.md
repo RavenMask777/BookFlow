@@ -60,12 +60,12 @@ Small, isolated commits that do not touch pagination slicing or the WebView secu
 
 Every item ends in an **action**, not a passive report:
 
-1. **Consistency checker** — surface near-duplicate proper names (*Kaelen / Kaelin / Kaelan*) across chapters with one-tap replace.
-2. **Export change report** — pre-export receipt (*"12 chapters differ: 43 term replacements, 6 paragraph rewrites"*).
-3. **Provenance on tap** — long-press any edited word to see which glossary rule or paragraph edit changed it.
-4. **Book-wide find & replace** — checkboxed match list across all chapters before committing edits.
-5. **Book health report** — oversized images, unmanifested files, missing nav entries, declared-but-missing fonts, each row jumping straight to its source.
-6. **Spell check feeding paragraph edits** — on-device spell suggestions that save directly into the non-destructive edit pipeline.
+- [x] **1. Consistency checker** — `EpubEditingMoatEngine.findProperNameClusters` (bounded Levenshtein clusters) inside `BookToolsModal` (`Consistency` tab) surfacing near-duplicate proper names (*Kaelen / Kaelin / Kaelan*) across chapters with one-tap book-scoped glossary replacement.
+- [x] **2. Export change report** — read-only pre-export receipt (`EpubEditingMoatEngine.buildExportChangeReport` + `ExportChangeReportDialog`) showing modified chapters, term replacements, and paragraph rewrites before launching the SAF destination picker from both `GlossaryDrawer` and `BookInfoModal`.
+- [x] **3. Provenance on tap** — long-press any glossary-replaced word or edited paragraph (`editProvenance` runtime hook + `EditProvenanceDialog`) to inspect original vs shown text, scope, and trigger Edit / Disable / Revert / All Edits.
+- [x] **4. Book-wide find & replace** — checkboxed match list across all chapters (`BookToolsModal` `Find & Replace` tab) with case-sensitive and whole-word options committing non-destructive `ParagraphEditRecord`s.
+- [x] **5. Book health report** — `EpubEditingMoatEngine.analyzeBookHealth` (`BookToolsModal` `Health` tab) flagging oversized images, unmanifested archive files, missing nav entries, broken TOC links, and declared-but-missing `@font-face` fonts, each jumping straight to its chapter or gallery image.
+- [x] **6. Spell check feeding paragraph edits** — offline `TextServicesManager` spell suggestions paired with deterministic repeated-word checks inside `ParagraphEditorDialog`, applying fixes directly into the non-destructive edit draft.
 
 ---
 

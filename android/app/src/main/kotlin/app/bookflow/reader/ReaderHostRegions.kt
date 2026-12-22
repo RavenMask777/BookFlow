@@ -65,10 +65,13 @@ import app.bookflow.reader.ui.AboutBookFlowModal
 import app.bookflow.reader.ui.AppThemeModal
 import app.bookflow.reader.ui.BookInfoModal
 import app.bookflow.reader.ui.BookshelfScreen
+import app.bookflow.reader.ui.BookToolsModal
 import app.bookflow.reader.ui.ColorSlotTarget
 import app.bookflow.reader.ui.CustomFontsModal
 import app.bookflow.reader.ui.DictionaryLookupDialog
+import app.bookflow.reader.ui.EditProvenanceDialog
 import app.bookflow.reader.ui.ErrorDetailDialog
+import app.bookflow.reader.ui.ExportChangeReportDialog
 import app.bookflow.reader.ui.FontLicensesDialog
 import app.bookflow.reader.ui.GlossaryDrawer
 import app.bookflow.reader.ui.HsvColorPickerDialog
@@ -772,9 +775,11 @@ internal fun DrawersHost(
                 controller.reapplyCurrentChapterDecorations()
             },
             onExportModifiedEpub = {
-                readerUiState.pendingModifiedEpubBook = bookOpen
-                val slug = bookOpen.title.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "book" }
-                launchers.exportModifiedEpub.launch("${slug}_edited.epub")
+                controller.openExportChangeReport(bookOpen)
+            },
+            onOpenBookTools = { tab ->
+                readerUiState.showGlossaryDrawer = false
+                readerUiState.bookToolsInitialTab = tab
             },
             onDismiss = { readerUiState.showGlossaryDrawer = false }
         )
@@ -1163,6 +1168,159 @@ internal fun SheetsHost(
             onDismiss = { readerUiState.activeImageLongPress = null }
         )
     }
+
+    readerUiState.activeEditProvenance?.let { prov ->
+        val isGlossary = prov.kind == "glossary"
+        val matchingRule = if (isGlossary) {
+            readerUiState.glossary.firstOrNull { it.id == prov.id }
+                ?: readerUiState.glossary.firstOrNull {
+                    it.enabled &&
+                        (it.bookId == null || it.bookId == bookOpen.id) &&
+                        it.originalTerm.equals(prov.original.trim(), ignoreCase = !it.caseSensitive)
+                }
+        } else {
+            null
+        }
+        val matchingPara = if (!isGlossary) {
+            val normProvOrig = prov.original.replace(WS_NBSP_REGEX, " ").trim()
+            readerUiState.paragraphEdits.firstOrNull { it.id == prov.id }
+                ?: readerUiState.paragraphEdits.firstOrNull {
+                    it.bookId == bookOpen.id &&
+                        it.chapterIndex == readerUiState.currentChapterIdx &&
+                        it.originalText.replace(WS_NBSP_REGEX, " ").trim() == normProvOrig
+                }
+        } else {
+            null
+        }
+        val title = if (isGlossary) {
+            if (matchingRule != null) "${matchingRule.originalTerm} → ${matchingRule.replacementTerm}" else "Glossary Replacement"
+        } else {
+            matchingPara?.chapterTitle?.takeIf { it.isNotBlank() } ?: chapterTitle
+        }
+        val scopeLabel = if (isGlossary) {
+            when {
+                matchingRule == null -> "Rule not found in current glossary"
+                matchingRule.bookId == null -> "Global rule · ${if (matchingRule.wholeWord) "Whole word" else "Substring"}${if (matchingRule.caseSensitive) " · Case-sensitive" else ""}"
+                else -> "This book · ${if (matchingRule.wholeWord) "Whole word" else "Substring"}${if (matchingRule.caseSensitive) " · Case-sensitive" else ""}"
+            }
+        } else {
+            if (matchingPara != null) "Non-destructive paragraph rewrite (Chapter ${matchingPara.chapterIndex + 1})" else "Original rewrite record not found"
+        }
+        EditProvenanceDialog(
+            isGlossary = isGlossary,
+            title = title,
+            scopeLabel = scopeLabel,
+            originalText = matchingRule?.originalTerm ?: matchingPara?.originalText ?: prov.original,
+            currentText = matchingRule?.replacementTerm ?: matchingPara?.editedText ?: prov.current,
+            palette = uiPalette,
+            onEdit = if (isGlossary && matchingRule != null) {
+                {
+                    readerUiState.activeEditProvenance = null
+                    readerUiState.glossaryPrefill = matchingRule.originalTerm
+                    readerUiState.showGlossaryDrawer = true
+                }
+            } else if (!isGlossary && matchingPara != null) {
+                {
+                    readerUiState.activeEditProvenance = null
+                    readerUiState.paragraphDraftState = ParagraphDraftState(
+                        existingId = matchingPara.id,
+                        bookId = matchingPara.bookId,
+                        chapterIndex = matchingPara.chapterIndex,
+                        chapterHref = matchingPara.chapterHref,
+                        chapterTitle = matchingPara.chapterTitle,
+                        elementPath = matchingPara.elementPath,
+                        originalText = matchingPara.originalText,
+                        initialEditedText = matchingPara.editedText
+                    )
+                }
+            } else {
+                null
+            },
+            onDisable = if (isGlossary && matchingRule != null && matchingRule.enabled) {
+                {
+                    val next = readerUiState.glossary.map {
+                        if (it.id == matchingRule.id) it.copy(enabled = false) else it
+                    }
+                    readerUiState.glossary = next
+                    readerUiState.activeEditProvenance = null
+                    scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                    controller.reapplyCurrentChapterDecorations()
+                    readerUiState.statusMessage = "Disabled rule: ${matchingRule.originalTerm}"
+                }
+            } else if (!isGlossary && matchingPara != null) {
+                {
+                    val next = readerUiState.paragraphEdits.filterNot { it.id == matchingPara.id }
+                    readerUiState.paragraphEdits = next
+                    readerUiState.activeEditProvenance = null
+                    scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                    controller.reapplyCurrentChapterDecorations()
+                    readerUiState.statusMessage = "Reverted paragraph to original"
+                }
+            } else {
+                null
+            },
+            onOpenAllEdits = {
+                readerUiState.activeEditProvenance = null
+                readerUiState.showGlossaryDrawer = true
+            },
+            onDismiss = { readerUiState.activeEditProvenance = null }
+        )
+    }
+
+    val toolsTab = readerUiState.bookToolsInitialTab
+    if (toolsTab != null && activeArchive != null) {
+        BookToolsModal(
+            archive = activeArchive,
+            bookId = bookOpen.id,
+            glossaryRules = readerUiState.glossary,
+            paragraphEdits = readerUiState.paragraphEdits,
+            initialTab = toolsTab,
+            palette = uiPalette,
+            onAddGlossaryRule = { orig, repl, wholeW, caseSens ->
+                controller.addBookGlossaryRuleQuick(
+                    bookId = bookOpen.id,
+                    original = orig,
+                    replacement = repl,
+                    wholeWord = wholeW,
+                    caseSensitive = caseSens
+                )
+            },
+            onApplySelectedReplaces = { matches, query, repl, caseSens, wholeW ->
+                controller.applyBookWideReplace(
+                    book = bookOpen,
+                    matches = matches,
+                    query = query,
+                    replacement = repl,
+                    caseSensitive = caseSens,
+                    wholeWord = wholeW
+                )
+                readerUiState.bookToolsInitialTab = null
+            },
+            onJumpToChapter = { chIdx ->
+                readerUiState.bookToolsInitialTab = null
+                controller.navigateChapter(chIdx, startAtLastPage = false)
+            },
+            onOpenImagePath = { imgPath ->
+                readerUiState.bookToolsInitialTab = null
+                scope.launch {
+                    var paths = readerUiState.bookImagePaths
+                    if (paths.isEmpty()) {
+                        val indexed = withContext(dispatchers.io) { activeArchive.buildImageGalleryIndex() }
+                        readerUiState.bookImageRefs = indexed
+                        paths = indexed.map { it.path }
+                        readerUiState.bookImagePaths = paths
+                    }
+                    val targetName = imgPath.substringAfterLast('/')
+                    val idx = paths.indexOfFirst {
+                        it.equals(imgPath, ignoreCase = true) ||
+                            it.substringAfterLast('/').equals(targetName, ignoreCase = true)
+                    }
+                    readerUiState.imageGalleryIndex = if (idx >= 0) idx else 0
+                }
+            },
+            onDismiss = { readerUiState.bookToolsInitialTab = null }
+        )
+    }
 }
 
 @Composable
@@ -1434,13 +1592,8 @@ internal fun ModalsHost(
                 readerUiState.statusMessage = "Book metadata saved"
             },
             onExportModifiedEpub = {
-                val slug = fresh.title.lowercase()
-                    .replace(LOWER_SLUG_REGEX, "_")
-                    .trim('_')
-                    .ifBlank { "bookflow_export" }
-                readerUiState.pendingModifiedEpubBook = fresh
                 libraryState.infoModalBook = null
-                launchers.exportModifiedEpub.launch("${slug}_edited.epub")
+                controller.openExportChangeReport(fresh)
             },
             onRemoveBook = {
                 libraryState.infoModalBook = null
@@ -1496,6 +1649,29 @@ internal fun ModalsHost(
             fontManifest = libraryState.fontManifest,
             palette = uiPalette,
             onDismiss = { libraryState.showFontLicenses = false }
+        )
+    }
+
+    readerUiState.pendingExportChangeReport?.let { report ->
+        val targetBook = readerUiState.pendingModifiedEpubBook ?: readerUiState.activeBook
+        ExportChangeReportDialog(
+            report = report,
+            palette = uiPalette,
+            onConfirmExport = {
+                readerUiState.pendingExportChangeReport = null
+                if (targetBook != null) {
+                    readerUiState.pendingModifiedEpubBook = targetBook
+                    val slug = targetBook.title.lowercase(Locale.ROOT)
+                        .replace(LOWER_SLUG_REGEX, "_")
+                        .trim('_')
+                        .ifBlank { "bookflow_export" }
+                    launchers.exportModifiedEpub.launch("${slug}_edited.epub")
+                }
+            },
+            onDismiss = {
+                readerUiState.pendingExportChangeReport = null
+                readerUiState.pendingModifiedEpubBook = null
+            }
         )
     }
 
