@@ -35,6 +35,7 @@ import {
   findMatchingParagraphEdit,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
+  isSemanticNoteref,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
@@ -2239,7 +2240,8 @@ declare global {
     const epubType = `${link.getAttribute('epub:type') || ''} ${link.getAttribute('role') || ''}`;
     const linkText = (link.textContent || '').trim();
     const targetEl = findFragmentTargetElement(fragId);
-    const insideNoteContainer = Boolean(link.closest(NOTE_CONTAINER_SELECTOR));
+    const explicitNoteref = isSemanticNoteref(epubType);
+    const insideNoteContainer = !explicitNoteref && Boolean(link.parentElement?.closest(NOTE_CONTAINER_SELECTOR));
     const targetOutsideNote = Boolean(targetEl && !targetEl.closest(NOTE_CONTAINER_SELECTOR));
     const isBacklink = isLikelyFootnoteBacklink(
       epubType,
@@ -2355,10 +2357,10 @@ declare global {
         const preMaxScroll = isVertical
           ? Math.max(0, document.documentElement.scrollHeight - preVh)
           : 0;
-        const preAnchorEl = isVertical && preScrollY > 0
+        const preAnchorEl = (isVertical && preScrollY > 0) || (!isVertical && currentPage > 0)
           ? findFirstVisibleLeafBlock(wrapper, preVw, preVh)
           : null;
-        const preAnchorTop = preAnchorEl ? preAnchorEl.getBoundingClientRect().top : undefined;
+        const preAnchorTop = isVertical && preAnchorEl ? preAnchorEl.getBoundingClientRect().top : undefined;
 
         if (lastStylePayload) {
           applyStyleVariables(lastStylePayload);
@@ -2380,7 +2382,12 @@ declare global {
           window.scrollTo({ top: restoredY, left: 0, behavior: 'auto' });
         }
 
-        measureAndReportLayout(isVertical ? undefined : currentPage, true);
+        measureAndReportLayout(
+          isVertical ? undefined : (preAnchorEl ? undefined : currentPage),
+          !preAnchorEl,
+          false,
+          preAnchorEl
+        );
       }, 80);
     },
     { passive: true }

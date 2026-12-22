@@ -113,7 +113,7 @@ export function transformTextImagePixels(
   options: {
     targetDarkBg: boolean;
     transparentBg: boolean;
-    sourceBgMode: 'light' | 'dark';
+    sourceBgMode: 'light';
   }
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
@@ -137,63 +137,37 @@ export function transformTextImagePixels(
     const chroma = maxC - minC;
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-    if (options.sourceBgMode === 'light') {
-      const distFromWhite = Math.max(255 - r, 255 - g, 255 - b);
-      let newAlpha = a;
+    const distFromWhite = Math.max(255 - r, 255 - g, 255 - b);
+    let newAlpha = a;
 
-      if (options.transparentBg) {
-        if (distFromWhite <= 22 && chroma <= 22) {
-          newAlpha = 0;
-        } else if (distFromWhite < 85 && chroma < 40) {
-          const t = (distFromWhite - 22) / (85 - 22);
-          newAlpha = Math.round(a * Math.min(1, Math.max(0, t)));
-        }
+    if (options.transparentBg) {
+      if (distFromWhite <= 22 && chroma <= 22) {
+        newAlpha = 0;
+      } else if (distFromWhite < 85 && chroma < 40) {
+        const t = (distFromWhite - 22) / (85 - 22);
+        newAlpha = Math.round(a * Math.min(1, Math.max(0, t)));
       }
-
-      if (options.targetDarkBg && newAlpha > 0) {
-        if (chroma < 32) {
-          const inkStrength = Math.min(1, Math.max(0, (235 - luma) / 215));
-          const bright = Math.round(135 + inkStrength * 106);
-          r = bright;
-          g = bright + 2;
-          b = Math.min(255, bright + 6);
-        } else if (luma < 90) {
-          const lift = 1.28;
-          r = Math.min(255, Math.round(r * lift + 18));
-          g = Math.min(255, Math.round(g * lift));
-          b = Math.min(255, Math.round(b * lift));
-        }
-      }
-
-      out[i] = r;
-      out[i + 1] = g;
-      out[i + 2] = b;
-      out[i + 3] = newAlpha;
-    } else {
-      const distFromBlack = Math.max(r, g, b);
-      let newAlpha = a;
-      if (options.transparentBg) {
-        if (distFromBlack <= 24 && chroma <= 22) {
-          newAlpha = 0;
-        } else if (distFromBlack < 80 && chroma < 38) {
-          const t = (distFromBlack - 24) / (80 - 24);
-          newAlpha = Math.round(a * Math.min(1, Math.max(0, t)));
-        }
-      }
-
-      if (!options.targetDarkBg && newAlpha > 0 && chroma < 32) {
-        const inkStrength = Math.min(1, Math.max(0, (luma - 20) / 215));
-        const dark = Math.round(110 - inkStrength * 88);
-        r = dark;
-        g = dark;
-        b = dark;
-      }
-
-      out[i] = r;
-      out[i + 1] = g;
-      out[i + 2] = b;
-      out[i + 3] = newAlpha;
     }
+
+    if (options.targetDarkBg && newAlpha > 0) {
+      if (chroma < 32) {
+        const inkStrength = Math.min(1, Math.max(0, (235 - luma) / 215));
+        const bright = Math.round(135 + inkStrength * 106);
+        r = bright;
+        g = bright + 2;
+        b = Math.min(255, bright + 6);
+      } else if (luma < 90) {
+        const lift = 1.28;
+        r = Math.min(255, Math.round(r * lift + 18));
+        g = Math.min(255, Math.round(g * lift));
+        b = Math.min(255, Math.round(b * lift));
+      }
+    }
+
+    out[i] = r;
+    out[i + 1] = g;
+    out[i + 2] = b;
+    out[i + 3] = newAlpha;
   }
 
   return out;

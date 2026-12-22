@@ -824,6 +824,12 @@ export function isLikelyFootnoteReference(
   return FOOTNOTE_FRAG_ID_REGEX.test(fragId || '');
 }
 
+export function isSemanticNoteref(epubTypeOrRole: string): boolean {
+  const meta = (epubTypeOrRole || '').toLowerCase();
+  if (!meta || meta.includes('backlink')) return false;
+  return /(?:^|\s)(?:noteref|doc-noteref)(?:\s|$)/.test(meta);
+}
+
 export function extractSameChapterFragment(rawHref: string, currentPathname = ''): string | null {
   const href = (rawHref || '').trim();
   if (!href) return null;

@@ -7,7 +7,7 @@ Six phases ordered to close the largest reader-facing gaps first, keep every cha
 | Axis | v2.0.24 Verified | Primary Gaps Closing the Path to 10/10 |
 | :--- | :---: | :--- |
 | **Security** | 9.0 | Fuzz/property tests (sanitiser + ZIP), CI assertion on merged permissions/CSP/`targetSdk`, reproducible-build & signed-checksum guide |
-| **Documentation** | 9.0 | Sync drifted version pages, architecture diagram, Kotlin↔JS bridge contract, retire `old-bookflow/` references after `v1-legacy` tag |
+| **Documentation** | 9.0 | Sync drifted version pages, architecture diagram, Kotlin↔JS bridge contract (`old-bookflow/` retired to `v1-legacy`) |
 | **Robustness** | 9.0 | SAF partial-write safety at all 4 call sites (**V-2**), end-to-end recovery tests, replayable action log |
 | **Architecture** | 8.7 | Split the four large files (`ReaderSettingsSheet`, `AppStateModels`, `ReaderSessionController`, `AppThemeAndInfoModals`), `rememberSaveable` audit, evaluate retiring second paged engine |
 | **Performance** | 8.2 | Clock-driven transition loop, scrim instead of dual-layer fade (~9 ms/frame), baseline profile, 100-turn 120 Hz runs (incl. Condense 100% vs 90% A/B — **F-4**) |
@@ -18,8 +18,8 @@ Six phases ordered to close the largest reader-facing gaps first, keep every cha
 
 ## Pre-Phase Gate (Release Hygiene)
 
-- **F-5 (Version discipline):** Tag `v2.0.24` pointed at the commit before the five Condense regression fixes. Bump to **`2.0.25` (`versionCode 20025`)** with the Phase 1 build, tag `v2.0.25`, and enforce version-bump checks in CI against the last tag.
-- **R-4 (`old-bookflow/`):** Run `git tag v1-legacy && git push origin v1-legacy` locally before deleting `old-bookflow/` and repointing references.
+- **F-5 (Version discipline):** Tag `v2.0.24` pointed at the commit before the five Condense regression fixes. Version is **`2.0.25` (`versionCode 20025`)** — tag `v2.0.25` after pushing these pre-Phase-2 fixes. Release workflow now triggers only on `v[0-9]*.[0-9]*.[0-9]*` tags so non-release tags like `v1-legacy` do not fail version checks.
+- **R-4 (`old-bookflow/`):** Resolved — `v1-legacy` tag pushed, `old-bookflow/` removed from main tree, and showcase/README links repointed to `v1-legacy`.
 
 ---
 
@@ -51,7 +51,7 @@ Small, isolated commits that do not touch pagination slicing or the WebView secu
 6. **Word spacing** (`Visual`) — companion `StepperSliderRow` to Letter Spacing (`word-spacing` in `em`).
 7. **Drop-cap control** (`Visual`) — disable or clamp oversized chapter drop caps on narrow columns.
 8. **Decouple ligatures from Smooth** (`Visual`) — separate `font-variant-ligatures` from anti-aliasing in `textReplace.ts`.
-9. **Quick-fix bundle hygiene** — close **F-1** (delete dead `dark` branch in `imageTransform.ts` and narrow type to `'light'`), **F-2** (remove duplicate `max-width` rule in `readerRuntime.ts`), and **F-3** (decide & enforce 64 KB vs 72 KB runtime bundle budget in CI).
+9. **Quick-fix bundle hygiene** — **F-1** resolved (removed dead `dark` branch and narrowed `sourceBgMode` to `'light'` in `imageTransform.ts`); **F-7** resolved (footnote self-match + `isSemanticNoteref`); **F-8** resolved (paged resize leaf-block anchor preservation); **V-1** already removed. Remaining: **F-2** (verify/tidy redundant `max-width` rule on device) and **F-3** (decide & enforce runtime bundle size budget in CI).
 
 ---
 
@@ -70,7 +70,7 @@ Every item ends in an **action**, not a passive report:
 
 ## Phase 4 — Proof, Performance & Robustness (Pushing Security/Robustness/Tests to 9.5–10)
 
-1. **V-2 SAF partial-write safety** — wrap all four `contentResolver.openOutputStream(uri)` sites in `ReaderSessionController.kt` with atomic temp-sibling write/rename or cleanup-on-failure + user-visible error message.
+1. **V-2 SAF partial-write safety** — resolved (`writeSafOutputStream` cleans up failed SAF writes across all 4 call sites in `ReaderSessionController.kt`, and `saveImageBytesToMediaStoreOrPrivate` deletes stranded pending MediaStore rows on failure).
 2. **Replayable action log** — ring-buffer of structured user actions attached to local crash reports (zero network).
 3. **End-to-end recovery tests** — corrupt ZIP, truncated prefs JSON, interrupted export, mid-open crash anchor recovery.
 4. **Property & fuzz tests** — random/adversarial XHTML and malformed ZIP inputs against the sanitiser and parser.
@@ -92,7 +92,7 @@ Every item ends in an **action**, not a passive report:
 3. **Schema-first bridge** — single JSON Schema generating Kotlin data classes and TypeScript interfaces.
 4. **Build-time runtime bundle** — generate `reader_runtime.js` at Gradle/CI assemble time instead of committing generated JS.
 5. **Engine decision** — once the transition loop is clock-driven, retire the second paged engine if Native Scroll beats JS Scroll across every measured metric.
-6. **Documentation sync** — architecture diagram, bridge contract doc, and final cleanup of `old-bookflow/` references after `v1-legacy`.
+6. **Documentation sync** — architecture diagram and bridge contract doc (`old-bookflow/` archived at `v1-legacy` and removed).
 
 ---
 

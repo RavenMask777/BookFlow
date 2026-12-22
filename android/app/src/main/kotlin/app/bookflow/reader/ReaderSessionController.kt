@@ -1392,9 +1392,9 @@ internal class ReaderSessionController(
                     )
                 }
                 withContext(dispatchers.io) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
                         out.write(json.toByteArray(Charsets.UTF_8))
-                    } ?: error("Unable to write backup file")
+                    }
                 }
                 val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
                 Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
@@ -1475,9 +1475,9 @@ internal class ReaderSessionController(
         scope.launch {
             runCatching {
                 withContext(dispatchers.io) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    writeSafOutputStream(context, uri, "Unable to write image file") { out ->
                         out.write(pending.second)
-                    } ?: error("Unable to write image file")
+                    }
                 }
                 readerUiState.statusMessage = "Saved ${pending.first}"
             }.onFailure { err ->
@@ -1493,9 +1493,9 @@ internal class ReaderSessionController(
         scope.launch {
             runCatching {
                 val count = withContext(dispatchers.io) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                    writeSafOutputStream(context, uri, "Unable to create ZIP archive") { out ->
                         EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
-                    } ?: error("Unable to create ZIP archive")
+                    }
                 }
                 readerUiState.statusMessage = "Exported $count images to ZIP"
             }.onFailure { err ->
@@ -1553,9 +1553,9 @@ internal class ReaderSessionController(
                                 paragraphEdits = paraSpecs
                             )
                         }
-                        context.contentResolver.openOutputStream(uri)?.use { dest ->
+                        writeSafOutputStream(context, uri, "Unable to open destination EPUB stream") { dest ->
                             tempExport.inputStream().use { src -> src.copyTo(dest) }
-                        } ?: error("Unable to open destination EPUB stream")
+                        }
                         exportResult
                     } finally {
                         tempExport.delete()

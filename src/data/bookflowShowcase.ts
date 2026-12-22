@@ -41,7 +41,7 @@ export const GITHUB_URLS = {
   releases: 'https://github.com/RavenMask777/BookFlow/releases',
   latestReleaseApk: 'https://github.com/RavenMask777/BookFlow/releases/latest',
   issues: 'https://github.com/RavenMask777/BookFlow/issues',
-  legacyArchive: 'https://github.com/RavenMask777/BookFlow/tree/main/old-bookflow',
+  legacyArchive: 'https://github.com/RavenMask777/BookFlow/tree/v1-legacy/old-bookflow',
   nativeSource: 'https://github.com/RavenMask777/BookFlow/tree/main/android',
   changelog: 'https://github.com/RavenMask777/BookFlow/blob/main/CHANGELOG.md',
   license: 'https://github.com/RavenMask777/BookFlow/blob/main/LICENSE',

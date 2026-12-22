@@ -21,6 +21,7 @@ import {
   findMatchingParagraphEdit,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
+  isSemanticNoteref,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
   normalizeParagraphDraftText,
@@ -471,7 +472,25 @@ test('isLikelyFootnoteReference recognizes digits, daggers, asterisks, and seman
   assert.equal(isLikelyFootnoteReference('', '†', 'id104'), true);
   assert.equal(isLikelyFootnoteReference('', '[1]', 'ref_1'), true);
   assert.equal(isLikelyFootnoteReference('', '1', 'fn1'), true);
+  assert.equal(isLikelyFootnoteReference('', '1', 'footnote-1'), true);
   assert.equal(isLikelyFootnoteReference('', 'Chapter Two', 'ch2'), false);
+});
+
+test('isSemanticNoteref matches epub:type=noteref and role=doc-noteref without matching backlinks', () => {
+  assert.equal(isSemanticNoteref('noteref'), true);
+  assert.equal(isSemanticNoteref('doc-noteref'), true);
+  assert.equal(isSemanticNoteref('noteref doc-noteref'), true);
+  assert.equal(isSemanticNoteref('NOTEREF'), true);
+  assert.equal(isSemanticNoteref('backlink'), false);
+  assert.equal(isSemanticNoteref('noteref backlink'), false);
+  assert.equal(isSemanticNoteref('doc-backlink'), false);
+  assert.equal(isSemanticNoteref(''), false);
+  // Regression check: a footnote-btn link whose parent is NOT a note container
+  // still resolves as a reference (not a backlink) once parentElement?.closest(...) is used.
+  assert.equal(isLikelyFootnoteBacklink('', '1', 'footnote-1', false, false), false);
+  assert.equal(isLikelyFootnoteReference('', '1', 'footnote-1'), true);
+  // Backlink id on the footnote body link still routes as a backlink.
+  assert.equal(isLikelyFootnoteBacklink('', '1', 'footnote-ref-1', true, true), true);
 });
 
 test('shouldUnwrapLeakedFormattingRun catches unclosed sup/small runs wrapping story prose while preserving footnotes', () => {

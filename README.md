@@ -229,10 +229,10 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ```
 
 ```text
-├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.24)
-├── old-bookflow/             # Archived BookFlow v1.0.0–v1.6.0 React + Capacitor code
+├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.25)
 ├── src/                      # GitHub Pages showcase & release portal
 ├── docs/                     # Device test guide & architecture docs
+# Note: BookFlow v1.0.0–v1.6.0 (old-bookflow/) is archived at git tag v1-legacy
 ├── LICENSE                   # Apache-2.0 License
 ├── THIRD_PARTY_LICENSES.md   # Bundled OFL-1.1 fonts & dependency notices
 ├── DISCLAIMER.md             # Privacy, EPUB export & sideload disclaimer

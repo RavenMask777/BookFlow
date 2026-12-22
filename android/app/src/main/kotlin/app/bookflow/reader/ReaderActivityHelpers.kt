@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -23,6 +24,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 
 private val FILENAME_SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
 
@@ -92,6 +94,21 @@ internal fun queryUriDisplayName(context: Context, uri: Uri, fallback: String): 
     return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
 }
 
+internal inline fun <T> writeSafOutputStream(
+    context: Context,
+    uri: Uri,
+    errorMessage: String,
+    writer: (OutputStream) -> T
+): T {
+    try {
+        val stream = context.contentResolver.openOutputStream(uri) ?: error(errorMessage)
+        return stream.use(writer)
+    } catch (err: Throwable) {
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+        throw err
+    }
+}
+
 internal fun saveImageBytesToMediaStoreOrPrivate(
     context: Context,
     fileName: String,
@@ -108,11 +125,18 @@ internal fun saveImageBytesToMediaStoreOrPrivate(
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
         if (uri != null) {
-            context.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
-            cv.clear()
-            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-            context.contentResolver.update(uri, cv, null, null)
-            return "Pictures/BookFlow/$cleanName"
+            try {
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: error("Unable to open MediaStore output stream")
+                stream.use { out -> out.write(bytes) }
+                cv.clear()
+                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+                context.contentResolver.update(uri, cv, null, null)
+                return "Pictures/BookFlow/$cleanName"
+            } catch (err: Throwable) {
+                runCatching { context.contentResolver.delete(uri, null, null) }
+                throw err
+            }
         }
     }
     val outDir = File(context.filesDir, "saved_media").apply { mkdirs() }
