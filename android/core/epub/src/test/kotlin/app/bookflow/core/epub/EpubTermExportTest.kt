@@ -348,4 +348,78 @@ class EpubTermExportTest {
         assertTrue(bothOut.contains("<p>Second edit.</p>"))
         assertTrue(bothOut.contains("<p>Middle line.</p>"))
     }
+
+    @Test
+    fun goldenExportRoundTripsValidEpub3Structure() {
+        val src = File.createTempFile("bf-golden-src", ".epub")
+        val dst = File.createTempFile("bf-golden-dst", ".epub")
+        src.deleteOnExit()
+        dst.deleteOnExit()
+        try {
+            ZipOutputStream(FileOutputStream(src)).use { zos ->
+                fun put(name: String, content: String) {
+                    zos.putNextEntry(ZipEntry(name))
+                    zos.write(content.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+                put("mimetype", "application/epub+zip")
+                put(
+                    "META-INF/container.xml",
+                    """<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
+                )
+                put(
+                    "OEBPS/package.opf",
+                    """<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:11111111-2222-3333-4444-555555555555</dc:identifier><dc:title>Golden Book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch1"/></spine></package>"""
+                )
+                put(
+                    "OEBPS/nav.xhtml",
+                    """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Nav</title></head><body><nav epub:type="toc"><ol><li><a href="ch1.xhtml">Chapter One</a></li></ol></nav></body></html>"""
+                )
+                put(
+                    "OEBPS/ch1.xhtml",
+                    """<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Chapter One</title></head><body><p>Kaelin spoke to Mara.</p><p>Rewrite me please.</p></body></html>"""
+                )
+            }
+
+            val res = FileOutputStream(dst).use { out ->
+                EpubTermExportEngine.exportModifiedEpub(
+                    sourceEpub = src,
+                    outputStream = out,
+                    rules = listOf(TermReplacementSpec("Kaelin", "Kaelen", caseSensitive = true, wholeWord = true)),
+                    paragraphEdits = listOf(
+                        ParagraphReplacementSpec(
+                            chapterHref = "OEBPS/ch1.xhtml",
+                            originalText = "Rewrite me please.",
+                            editedText = "Rewritten cleanly."
+                        )
+                    )
+                )
+            }
+            assertEquals(1, res.modifiedEntryCount)
+            assertEquals(1, res.totalReplacements)
+            assertEquals(1, res.replacedParagraphs)
+
+            ZipFile(dst).use { zip ->
+                val entries = zip.entries().toList()
+                assertEquals("mimetype", entries.first().name)
+                assertEquals(ZipEntry.STORED, entries.first().method)
+                assertTrue(zip.getEntry("META-INF/container.xml") != null)
+                assertTrue(zip.getEntry("OEBPS/package.opf") != null)
+                assertTrue(zip.getEntry("OEBPS/nav.xhtml") != null)
+                val ch1 = zip.getInputStream(zip.getEntry("OEBPS/ch1.xhtml")).use { it.readBytes() }.toString(Charsets.UTF_8)
+                assertTrue(ch1.contains("Kaelen spoke to Mara."))
+                assertTrue(ch1.contains("Rewritten cleanly."))
+                assertTrue(ch1.contains("</html>"))
+            }
+
+            EpubStreamingParser.openSession(dst, "golden-exported").use { sess ->
+                assertEquals("Golden Book", sess.manifest.title)
+                assertEquals(1, sess.manifest.spine.size)
+            }
+        } finally {
+            src.delete()
+            dst.delete()
+        }
+    }
 }
+

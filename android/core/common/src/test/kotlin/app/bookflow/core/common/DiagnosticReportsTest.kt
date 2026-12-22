@@ -144,5 +144,31 @@ class DiagnosticReportsTest {
             dir.deleteRecursively()
         }
     }
-}
 
+    @Test
+    fun replayableActionLogPreservesSequenceNumbersAndRelativeDeltas() {
+        val log = DiagnosticBreadcrumbs(capacity = 3)
+        log.record("app_start", "v2.0.25", nowMs = 1000L)
+        log.record("chapter_open", "ch=0", nowMs = 1250L)
+        log.record("style_apply", "mode=paged", nowMs = 1750L)
+        log.record("export_done", "ch=2", nowMs = 2000L)
+
+        val snap = log.snapshot()
+        assertEquals(3, snap.size)
+        assertEquals(2L, snap[0].seq)
+        assertEquals(3L, snap[1].seq)
+        assertEquals(4L, snap[2].seq)
+
+        val json = DiagnosticReportWriter.formatReplayableActionLogJson(snap)
+        assertTrue(json.contains("\"seq\": 2, \"deltaMs\": 0"))
+        assertTrue(json.contains("\"seq\": 3, \"deltaMs\": 500"))
+        assertTrue(json.contains("\"seq\": 4, \"deltaMs\": 750"))
+
+        val md = log.replayMarkdown()
+        assertTrue(md.contains("#2 `+0ms` **chapter_open**: ch=0"))
+        assertTrue(md.contains("#4 `+750ms` **export_done**: ch=2"))
+
+        log.clear()
+        assertTrue(log.snapshot().isEmpty())
+    }
+}

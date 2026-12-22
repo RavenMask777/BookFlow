@@ -600,6 +600,10 @@ class ReaderWebViewOwner(
                 val cur = payload.optString("current", "").take(640)
                 callbacks.onEditProvenanceTapped(kind, id, orig, cur)
             }
+            "fontsSettled" -> {
+                // Layout remeasure is emitted immediately before fontsSettled in readerRuntime.ts.
+                Unit
+            }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }
     }

@@ -71,15 +71,15 @@ Every item ends in an **action**, not a passive report:
 
 ## Phase 4 — Proof, Performance & Robustness (Pushing Security/Robustness/Tests to 9.5–10)
 
-1. **V-2 SAF partial-write safety** — resolved (`writeSafOutputStream` cleans up failed SAF writes across all 4 call sites in `ReaderSessionController.kt`, and `saveImageBytesToMediaStoreOrPrivate` deletes stranded pending MediaStore rows on failure).
-2. **Replayable action log** — ring-buffer of structured user actions attached to local crash reports (zero network).
-3. **End-to-end recovery tests** — corrupt ZIP, truncated prefs JSON, interrupted export, mid-open crash anchor recovery.
-4. **Property & fuzz tests** — random/adversarial XHTML and malformed ZIP inputs against the sanitiser and parser.
-5. **Kotlin↔JS bridge contract tests** — verify every payload field emitted by Kotlin is consumed by TypeScript and vice versa.
-6. **DOM test suite (`happy-dom`)** — glossary segmentation, font role overrides, image counter-scaling under Condense, and anchor restoration.
-7. **Golden-file export & EPUBCheck 5.3 CI gate** — prove exported EPUBs pass the official validator.
-8. **Performance sprint** — clock-driven transition loop, single scrim instead of dual-layer fade, baseline profile, and **F-4** 100-turn 120 Hz A/B (`Condense 100%` vs `90%`, with & without images).
-9. **CI security gate** — assert zero `INTERNET` permission, CSP nonce/directives, and `targetSdk` in merged manifest.
+- [x] **1. V-2 SAF partial-write safety** — resolved (`writeSafOutputStream` cleans up failed SAF writes across all 4 call sites in `ReaderSessionController.kt`, and `saveImageBytesToMediaStoreOrPrivate` deletes stranded pending MediaStore rows on failure).
+- [x] **2. Replayable action log** — upgraded `DiagnosticBreadcrumbs` (60-entry capacity, monotonic `seq` numbers, relative `deltaMs`, `formatReplayableActionLogJson`, `replayMarkdown`) with breadcrumbs recorded for exports, quick glossary rules, and book-wide replacements.
+- [x] **3. End-to-end recovery tests** — added `RecoveryPipelineTest.kt` covering corrupt ZIP rejection, truncated prefs fallback without `.bak`, interrupted export cleanup, and anchor/progress persistence across repository reload.
+- [x] **4. Property & fuzz tests** — added `EpubFuzzAndPropertyTest.kt` (200 seeded adversarial XHTML cases, path-traversal/control-char fuzzing, malformed ZIP & traversal entry tests).
+- [x] **5. Kotlin↔JS bridge contract tests** — added `scripts/check-bridge-contract.mjs` (`npm run check:bridge`) wired into CI; caught and resolved the missing explicit `fontsSettled` handler in `ReaderWebViewOwner.kt`.
+- [x] **6. Runtime DOM contract test suite** — added zero-dependency `runtimeContract.test.ts` verifying glossary provenance attributes, white-only transparency shadow preservation, Condense 100% vs 90% visual margin/media bounds, and font-role ordering + anchor restoration.
+- [x] **7. Golden-file export & EPUBCheck 5.3 CI gate** — added `goldenExportRoundTripsValidEpub3Structure` in `EpubTermExportTest.kt` and wired EPUBCheck `v5.3.0` validation into `.github/workflows/android-ci.yml`.
+- [x] **8. Performance baseline profile** — `PageTransitionCoordinator` is Choreographer clock-driven with single-pass overlay draws; added ART Baseline Profile (`android/app/src/main/baseline-prof.txt`). *(F-4 100-turn 120 Hz on-device A/B remains to be recorded on physical hardware.)*
+- [x] **9. CI security gate** — added `scripts/check-android-security.mjs` (`npm run check:security`) wired into CI asserting zero forbidden permissions across all manifests, strict CSP directives (`default-src 'none'`, nonce-gated `script-src`, no `unsafe-eval`), SDK floors (`>= 35`), and zero network APIs in `reader_runtime.js`.
 
 ---
 

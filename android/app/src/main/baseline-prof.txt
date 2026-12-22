@@ -1,0 +1,16 @@
+# ART Baseline Profile for BookFlow
+# Guides ahead-of-time compilation for cold startup, bookshelf render, EPUB open,
+# and smooth 120 Hz page-turn transitions.
+
+HSPLapp/bookflow/reader/BookFlowApplication;->onCreate()V
+HSPLapp/bookflow/reader/BookFlowApplication;->recordBreadcrumb(Ljava/lang/String;Ljava/lang/String;)V
+HSPLapp/bookflow/core/common/DiagnosticBreadcrumbs;->record(Ljava/lang/String;Ljava/lang/String;J)V
+HSPLapp/bookflow/core/epub/EpubStreamingParser;->openSession(Ljava/io/File;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/bookflow/core/epub/EpubArchiveSession;
+HSPLapp/bookflow/core/epub/EpubArchiveSession;->readSpineItemText(I)Ljava/lang/String;
+HSPLapp/bookflow/core/epub/XhtmlPreparedDocument;->sanitizeAndPrepare(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+HSPLapp/bookflow/core/epub/ArchivePathGuard;->normalize(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->updateInteractiveDrag(FFI)V
+HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->captureAndAnimateTransition(Landroid/view/View;Lapp/bookflow/core/model/PageTransitionMode;ZJJLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
+HSPLapp/bookflow/reader/controller/PageCurlMath;->computePageCurlGeometry(ZFF)Lapp/bookflow/reader/controller/PageCurlGeometry;
+HSPLapp/bookflow/reader/controller/TransitionOverlayView;->onDraw(Landroid/graphics/Canvas;)V
+HSPLapp/bookflow/reader/controller/InputPriorityEngine;->resolveTap(ZZZFFIILapp/bookflow/core/model/TapZoneGrid;)Lapp/bookflow/reader/controller/TapResolution;

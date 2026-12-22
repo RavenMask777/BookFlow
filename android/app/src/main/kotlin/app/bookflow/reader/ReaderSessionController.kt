@@ -1703,8 +1703,10 @@ internal class ReaderSessionController(
                         tempExport.delete()
                     }
                 }
+                BookFlowApplication.recordBreadcrumb("export_done", "ch=${res.modifiedEntryCount} terms=${res.totalReplacements} paras=${res.replacedParagraphs}")
                 readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
             }.onFailure { err ->
+                BookFlowApplication.recordBreadcrumb("export_fail", err.javaClass.simpleName)
                 readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
             }
         }
@@ -2123,6 +2125,7 @@ internal class ReaderSessionController(
         readerUiState.glossary = next
         scope.launch(dispatchers.io) { repository.saveGlossary(next) }
         reapplyCurrentChapterDecorations()
+        BookFlowApplication.recordBreadcrumb("glossary_quick_add", "whole=$wholeWord case=$caseSensitive")
         readerUiState.statusMessage = "Rule added: $orig → $repl"
     }
 
@@ -2188,6 +2191,7 @@ internal class ReaderSessionController(
         readerUiState.paragraphEdits = updated
         scope.launch(dispatchers.io) { repository.saveParagraphEdits(updated) }
         reapplyCurrentChapterDecorations()
+        BookFlowApplication.recordBreadcrumb("book_replace_apply", "paras=$appliedCount")
         readerUiState.statusMessage = "Updated $appliedCount ${if (appliedCount == 1) "paragraph" else "paragraphs"} across book"
     }
 

@@ -11,7 +11,9 @@
     "lint": "tsc --noEmit",
     "runtime:build": "node android/reader/runtime-js/build.mjs",
     "runtime:test": "tsx --test android/reader/runtime-js/src/*.test.ts",
-    "check:versions": "node scripts/check-version-sync.mjs"
+    "check:versions": "node scripts/check-version-sync.mjs",
+    "check:bridge": "node scripts/check-bridge-contract.mjs",
+    "check:security": "node scripts/check-android-security.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -142,7 +142,7 @@ class BookFlowApplication : Application() {
         @Volatile
         private var appContext: Context? = null
 
-        val breadcrumbs = DiagnosticBreadcrumbs(capacity = 30)
+        val breadcrumbs = DiagnosticBreadcrumbs(capacity = 60)
 
         fun recordBreadcrumb(category: String, detail: String = "") {
             breadcrumbs.record(category, detail)

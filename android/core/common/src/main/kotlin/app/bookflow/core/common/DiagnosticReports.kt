@@ -7,17 +7,20 @@ import java.util.Locale
 data class BreadcrumbEntry(
     val timestampMs: Long,
     val category: String,
-    val detail: String
+    val detail: String,
+    val seq: Long = 0L
 )
 
 /**
  * Bounded, lock-protected ring buffer of recent non-sensitive app actions (no book text,
  * no library JSON, no paths outside BookFlow's app directory).
+ * Each entry receives a monotonic sequence number so crash reports can be replayed deterministically.
  */
-class DiagnosticBreadcrumbs(private val capacity: Int = 30) {
+class DiagnosticBreadcrumbs(private val capacity: Int = 60) {
     private val safeCapacity = capacity.coerceAtLeast(1)
     private val lock = Any()
     private val entries = ArrayDeque<BreadcrumbEntry>(safeCapacity)
+    private var nextSeq = 1L
 
     fun record(
         category: String,
@@ -30,7 +33,7 @@ class DiagnosticBreadcrumbs(private val capacity: Int = 30) {
             if (entries.size >= safeCapacity) {
                 entries.removeFirst()
             }
-            entries.addLast(BreadcrumbEntry(nowMs, cleanCategory, cleanDetail))
+            entries.addLast(BreadcrumbEntry(nowMs, cleanCategory, cleanDetail, seq = nextSeq++))
         }
     }
 
@@ -38,8 +41,25 @@ class DiagnosticBreadcrumbs(private val capacity: Int = 30) {
         entries.toList()
     }
 
+    fun replayMarkdown(maxEntries: Int = safeCapacity): String {
+        val snap = snapshot().takeLast(maxEntries.coerceAtLeast(1))
+        if (snap.isEmpty()) return "_No recorded actions._\n"
+        val baseTs = snap.first().timestampMs
+        val sb = StringBuilder(snap.size * 64)
+        for (b in snap) {
+            val deltaMs = (b.timestampMs - baseTs).coerceAtLeast(0L)
+            sb.append("- #").append(b.seq)
+                .append(" `+").append(deltaMs).append("ms` **")
+                .append(b.category).append("**")
+            if (b.detail.isNotEmpty()) sb.append(": ").append(b.detail)
+            sb.append('\n')
+        }
+        return sb.toString()
+    }
+
     fun clear() = synchronized(lock) {
         entries.clear()
+        nextSeq = 1L
     }
 }
 
@@ -225,8 +245,12 @@ object DiagnosticReportWriter {
         appendHeaderJson(sb, payload.header, indent = "  ")
         sb.append(",\n")
         sb.append("  \"breadcrumbs\": [\n")
+        val baseTs = payload.breadcrumbs.firstOrNull()?.timestampMs ?: 0L
         payload.breadcrumbs.forEachIndexed { idx, b ->
-            sb.append("    {\"ts\": ").append(b.timestampMs)
+            val deltaMs = (b.timestampMs - baseTs).coerceAtLeast(0L)
+            sb.append("    {\"seq\": ").append(b.seq)
+                .append(", \"ts\": ").append(b.timestampMs)
+                .append(", \"deltaMs\": ").append(deltaMs)
                 .append(", \"category\": ").append(quoteJson(b.category))
                 .append(", \"detail\": ").append(quoteJson(b.detail))
                 .append('}')
@@ -239,6 +263,24 @@ object DiagnosticReportWriter {
         return sb.toString()
     }
 
+    fun formatReplayableActionLogJson(breadcrumbs: List<BreadcrumbEntry>): String {
+        val sb = StringBuilder(256 + breadcrumbs.size * 80)
+        val baseTs = breadcrumbs.firstOrNull()?.timestampMs ?: 0L
+        sb.append("[\n")
+        breadcrumbs.forEachIndexed { idx, b ->
+            val deltaMs = (b.timestampMs - baseTs).coerceAtLeast(0L)
+            sb.append("  {\"seq\": ").append(b.seq)
+                .append(", \"deltaMs\": ").append(deltaMs)
+                .append(", \"category\": ").append(quoteJson(b.category))
+                .append(", \"detail\": ").append(quoteJson(b.detail))
+                .append('}')
+            if (idx < breadcrumbs.lastIndex) sb.append(',')
+            sb.append('\n')
+        }
+        sb.append("]\n")
+        return sb.toString()
+    }
+
     fun formatCrashReportMarkdown(payload: CrashReportPayload): String {
         val sb = StringBuilder(1024)
         sb.append("# BookFlow Crash Report (").append(payload.kind).append(")\n\n")
@@ -246,9 +288,13 @@ object DiagnosticReportWriter {
         sb.append("- **Summary:** ").append(payload.summary).append('\n')
         appendHeaderMarkdown(sb, payload.header)
         if (payload.breadcrumbs.isNotEmpty()) {
+            val baseTs = payload.breadcrumbs.first().timestampMs
             sb.append("\n## Recent Actions\n")
             for (b in payload.breadcrumbs) {
-                sb.append("- `").append(b.timestampMs).append("` **").append(b.category).append("**")
+                val deltaMs = (b.timestampMs - baseTs).coerceAtLeast(0L)
+                sb.append("- ")
+                if (b.seq > 0L) sb.append("#").append(b.seq).append(' ')
+                sb.append("`+").append(deltaMs).append("ms` **").append(b.category).append("**")
                 if (b.detail.isNotEmpty()) sb.append(": ").append(b.detail)
                 sb.append('\n')
             }

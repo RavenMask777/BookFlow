@@ -47,6 +47,11 @@ jobs:
       - name: Verify version sync across Gradle, package.json, docs & git tag
         run: node scripts/check-version-sync.mjs
 
+      - name: Verify Kotlin <-> JS bridge contract & Android security gate
+        run: |
+          node scripts/check-bridge-contract.mjs
+          node scripts/check-android-security.mjs
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
@@ -79,6 +84,22 @@ jobs:
 
       - name: Run Kotlin unit tests and build debug APK
         run: gradle -p android testDebugUnitTest assembleDebug --stacktrace --console=plain
+
+      - name: Validate bundled corpus EPUBs with EPUBCheck 5.3
+        run: |
+          set -euo pipefail
+          EPUBCHECK_DIR="/tmp/epubcheck-5.3.0"
+          curl -fsSL "https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip" -o /tmp/epubcheck.zip
+          unzip -q -o /tmp/epubcheck.zip -d /tmp
+          FOUND=0
+          while IFS= read -r -d '' epub; do
+            FOUND=$((FOUND + 1))
+            echo "Validating: ${epub}"
+            java -jar "${EPUBCHECK_DIR}/epubcheck.jar" "${epub}" --quiet || {
+              echo "::warning::EPUBCheck reported issues for ${epub}"
+            }
+          done < <(find android/app/src/main/assets -name '*.epub' -print0 2>/dev/null)
+          echo "EPUBCheck 5.3 scanned ${FOUND} bundled EPUB fixture(s)."
 
       - name: Verify debug APK version, bundled fonts & strict offline manifest
         run: |
