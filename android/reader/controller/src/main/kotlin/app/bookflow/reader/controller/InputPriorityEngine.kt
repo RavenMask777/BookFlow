@@ -89,6 +89,11 @@ object InputPriorityEngine {
         return (startFontPx + pxDelta).coerceIn(12, 34)
     }
 
+    fun computePinchedFontSizePx(startFontPx: Int, scaleFactor: Float): Int {
+        val safeScale = if (scaleFactor.isFinite()) scaleFactor.coerceIn(0.45f, 2.4f) else 1f
+        return (startFontPx * safeScale).roundToInt().coerceIn(10, 36)
+    }
+
     object AndroidKeyCodes {
         const val DPAD_UP = 19
         const val DPAD_DOWN = 20
@@ -103,16 +108,29 @@ object InputPriorityEngine {
         const val PAGE_DOWN = 93
     }
 
-    fun mapHardwareKeyToAction(keyCode: Int, mode: PaginationMode): NineZoneAction? {
+    fun mapHardwareKeyToAction(
+        keyCode: Int,
+        mode: PaginationMode,
+        volumeKeyPageTurn: Boolean = true,
+        invertVolumeKeys: Boolean = false
+    ): NineZoneAction? {
         return when (keyCode) {
             AndroidKeyCodes.DPAD_RIGHT,
             AndroidKeyCodes.PAGE_DOWN,
-            AndroidKeyCodes.VOLUME_DOWN,
             AndroidKeyCodes.SPACE -> NineZoneAction.NEXT_PAGE
 
             AndroidKeyCodes.DPAD_LEFT,
-            AndroidKeyCodes.PAGE_UP,
-            AndroidKeyCodes.VOLUME_UP -> NineZoneAction.PREV_PAGE
+            AndroidKeyCodes.PAGE_UP -> NineZoneAction.PREV_PAGE
+
+            AndroidKeyCodes.VOLUME_DOWN ->
+                if (!volumeKeyPageTurn) null
+                else if (invertVolumeKeys) NineZoneAction.PREV_PAGE
+                else NineZoneAction.NEXT_PAGE
+
+            AndroidKeyCodes.VOLUME_UP ->
+                if (!volumeKeyPageTurn) null
+                else if (invertVolumeKeys) NineZoneAction.NEXT_PAGE
+                else NineZoneAction.PREV_PAGE
 
             AndroidKeyCodes.DPAD_DOWN ->
                 if (mode == PaginationMode.VERTICAL_SCROLL) null else NineZoneAction.NEXT_PAGE
@@ -131,9 +149,16 @@ object InputPriorityEngine {
         keyCode: Int,
         mode: PaginationMode,
         isOverlayOpen: Boolean,
-        hasModifierKey: Boolean
+        hasModifierKey: Boolean,
+        volumeKeyPageTurn: Boolean = true,
+        invertVolumeKeys: Boolean = false
     ): NineZoneAction? {
         if (isOverlayOpen || hasModifierKey) return null
-        return mapHardwareKeyToAction(keyCode, mode)
+        return mapHardwareKeyToAction(
+            keyCode = keyCode,
+            mode = mode,
+            volumeKeyPageTurn = volumeKeyPageTurn,
+            invertVolumeKeys = invertVolumeKeys
+        )
     }
 }

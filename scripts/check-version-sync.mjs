@@ -1,0 +1,82 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+
+const skipGit = process.argv.includes('--no-git');
+const root = process.cwd();
+
+function readText(relPath) {
+  return readFileSync(resolve(root, relPath), 'utf8');
+}
+
+const checks = [];
+
+// 1. package.json
+const pkg = JSON.parse(readText('package.json'));
+const pkgVersion = String(pkg.version || '').trim();
+checks.push({ source: 'package.json', version: pkgVersion });
+
+// 2. android/app/build.gradle.kts
+const gradleText = readText('android/app/build.gradle.kts');
+const gradleMatch = gradleText.match(/versionName\s*=.*?"(\d+\.\d+\.\d+)"/);
+const gradleVersion = gradleMatch ? gradleMatch[1] : '';
+checks.push({ source: 'android/app/build.gradle.kts', version: gradleVersion });
+
+// 3. README.md badge
+const readmeText = readText('README.md');
+const readmeMatch = readmeText.match(/img\.shields\.io\/badge\/version-v(\d+\.\d+\.\d+)-/);
+const readmeVersion = readmeMatch ? readmeMatch[1] : '';
+checks.push({ source: 'README.md (badge)', version: readmeVersion });
+
+// 4. CHANGELOG.md newest heading
+const changelogText = readText('CHANGELOG.md');
+const changelogMatch = changelogText.match(/^## \[(\d+\.\d+\.\d+)\]/m);
+const changelogVersion = changelogMatch ? changelogMatch[1] : '';
+checks.push({ source: 'CHANGELOG.md (newest heading)', version: changelogVersion });
+
+// 5. RELEASE_NOTES.md title
+const releaseNotesText = readText('RELEASE_NOTES.md');
+const releaseNotesMatch = releaseNotesText.match(/^# BookFlow v(\d+\.\d+\.\d+)\b/m);
+const releaseNotesVersion = releaseNotesMatch ? releaseNotesMatch[1] : '';
+checks.push({ source: 'RELEASE_NOTES.md (title)', version: releaseNotesVersion });
+
+// 6. Latest semver git tag (vX.Y.Z)
+if (!skipGit && existsSync(resolve(root, '.git'))) {
+  try {
+    const out = execFileSync(
+      'git',
+      ['tag', '-l', 'v[0-9]*.[0-9]*.[0-9]*', '--sort=-v:refname'],
+      { cwd: root, encoding: 'utf8' }
+    ).trim();
+    const latestTag = out.split('\n').map((s) => s.trim()).find(Boolean) || '';
+    const tagMatch = latestTag.match(/^v(\d+\.\d+\.\d+)$/);
+    if (!tagMatch) {
+      checks.push({ source: 'git tag (latest vX.Y.Z)', version: '' });
+    } else {
+      checks.push({ source: 'git tag (latest vX.Y.Z)', version: tagMatch[1] });
+    }
+  } catch (err) {
+    console.error(`Failed to read git tags: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+} else if (!skipGit) {
+  console.log('Skipping git tag check (.git directory not present).');
+}
+
+const missing = checks.filter((c) => !c.version);
+const expected = pkgVersion;
+const mismatched = checks.filter((c) => c.version !== expected);
+
+for (const c of checks) {
+  const status = c.version && c.version === expected ? 'OK' : 'MISMATCH';
+  console.log(`[${status}] ${c.source}: ${c.version || '<missing>'}`);
+}
+
+if (!expected || missing.length > 0 || mismatched.length > 0) {
+  console.error(
+    `\nVersion sync check failed! All sources must agree on "${expected || '<valid X.Y.Z>'}".`
+  );
+  process.exit(1);
+}
+
+console.log(`\nVersion sync verified: all ${checks.length} sources agree on v${expected}.`);

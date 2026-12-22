@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.provider.Settings
 import android.view.FrameMetrics
+import android.view.KeyEvent
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -234,6 +235,41 @@ class PrototypeActivity : ComponentActivity() {
         return false
     }
 
+    private fun launchExternalTranslate(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val translateIntent = Intent(Intent.ACTION_TRANSLATE).apply {
+                putExtra(Intent.EXTRA_TEXT, cleaned)
+            }
+            if (translateIntent.resolveActivity(packageManager) != null) {
+                runCatching { startActivity(translateIntent); return true }
+            }
+        }
+        val processText = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_PROCESS_TEXT, cleaned)
+            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        }
+        if (processText.resolveActivity(packageManager) != null) {
+            runCatching { startActivity(Intent.createChooser(processText, "Translate")); return true }
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, cleaned)
+        }
+        runCatching { startActivity(Intent.createChooser(shareIntent, "Translate text")); return true }
+        return false
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val container = activeContainer
+        if (container != null && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (container.dispatchKeyEvent(event)) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun startFrameMetricsCollector(): Boolean {
         if (frameListener != null) return false
         var started = false
@@ -412,6 +448,7 @@ class PrototypeActivity : ComponentActivity() {
                 readerUiState.fatalErrorText != null -> readerUiState.fatalErrorText = null
                 settingsDraft.activeColorPickerTarget != null -> settingsDraft.activeColorPickerTarget = null
                 readerUiState.activeFootnote != null -> readerUiState.activeFootnote = null
+                readerUiState.activeImageLongPress != null -> readerUiState.activeImageLongPress = null
                 readerUiState.lookupTerm != null -> readerUiState.lookupTerm = null
                 readerUiState.activeAnnotationPreview != null -> readerUiState.activeAnnotationPreview = null
                 readerUiState.noteDraftState != null -> readerUiState.noteDraftState = null
@@ -473,7 +510,8 @@ class PrototypeActivity : ComponentActivity() {
                         applyWindowBrightness = ::applyWindowBrightness,
                         getActiveArchive = { activeArchive },
                         setActiveWebViewOwner = { activeWebViewOwner = it },
-                        setActiveContainer = { activeContainer = it }
+                        setActiveContainer = { activeContainer = it },
+                        launchExternalTranslate = ::launchExternalTranslate
                     )
 
                     DrawersHost(
@@ -499,6 +537,7 @@ class PrototypeActivity : ComponentActivity() {
                         repository = repository,
                         dispatchers = dispatchers,
                         controller = controller,
+                        launchers = launchers,
                         launchExternalDictionaryLookup = ::launchExternalDictionaryLookup
                     )
                 }

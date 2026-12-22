@@ -149,8 +149,12 @@ data class ReaderSettings(
     val fontUnderline: Boolean = false,
     val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
+    val fontLigatures: Boolean = true,
     val letterSpacingEm: Float = 0f,
+    val wordSpacingEm: Float = 0f,
     val condensePercent: Int = 100,
+    val hangingPunctuation: Boolean = false,
+    val dropCapMode: String = "original",
     val indentFirstLineEm: Float = 0f,
     val trimBlankLines: Boolean = false,
     val twoColumnOnWide: Boolean = false,
@@ -192,6 +196,14 @@ fun normalizeCondensePercent(value: Int): Int {
     val clamped = value.coerceIn(75, 125)
     return ((clamped + 2) / 5) * 5
 }
+
+/** Normalizes drop-cap rendering mode to "original" | "clamp" | "off". */
+fun normalizeDropCapMode(raw: String?): String =
+    when (raw?.trim()?.lowercase()) {
+        "clamp" -> "clamp"
+        "off" -> "off"
+        else -> "original"
+    }
 
 data class BundledFontFamily(
     val id: String,

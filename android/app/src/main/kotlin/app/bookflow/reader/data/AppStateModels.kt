@@ -874,10 +874,14 @@ data class AppReaderPrefs(
     val fontUnderline: Boolean = false,
     val textShadow: Boolean = false,
     val fontSmoothing: Boolean = true,
+    val fontLigatures: Boolean = true,
     val lineHeight: Float = 1.7f,
     val paragraphSpacingEm: Float = 1.15f,
     val letterSpacingEm: Float = 0f,
+    val wordSpacingEm: Float = 0f,
     val condensePercent: Int = 100,
+    val hangingPunctuation: Boolean = false,
+    val dropCapMode: String = "original",
     val textAlign: String = "epub-default",
     val hyphenation: Boolean = false,
     val usePublisherStyles: Boolean = true,
@@ -907,6 +911,10 @@ data class AppReaderPrefs(
     val readingRulerOpacity: Float = 0.25f,
     val leftEdgeBrightness: Boolean = true,
     val rightEdgeFontSize: Boolean = true,
+    val volumeKeyPageTurn: Boolean = true,
+    val invertVolumeKeys: Boolean = false,
+    val pinchToZoomFontSize: Boolean = true,
+    val hapticsOnPageTurn: Boolean = false,
     val tapZones: List<TapZoneChoice> = DEFAULT_TAP_ZONES,
     val tapZoneCustomPerMode: Boolean = false,
     val tapZoneProfiles: Map<String, List<TapZoneChoice>> = emptyMap(),
@@ -1047,10 +1055,14 @@ data class AppReaderPrefs(
             fontUnderline != previous.fontUnderline ||
             textShadow != previous.textShadow ||
             fontSmoothing != previous.fontSmoothing ||
+            fontLigatures != previous.fontLigatures ||
             lineHeight != previous.lineHeight ||
             paragraphSpacingEm != previous.paragraphSpacingEm ||
             letterSpacingEm != previous.letterSpacingEm ||
+            wordSpacingEm != previous.wordSpacingEm ||
             condensePercent != previous.condensePercent ||
+            hangingPunctuation != previous.hangingPunctuation ||
+            dropCapMode != previous.dropCapMode ||
             textAlign != previous.textAlign ||
             hyphenation != previous.hyphenation ||
             usePublisherStyles != previous.usePublisherStyles ||
@@ -1100,8 +1112,12 @@ data class AppReaderPrefs(
             fontUnderline = fontUnderline,
             textShadow = textShadow,
             fontSmoothing = fontSmoothing,
+            fontLigatures = fontLigatures,
             letterSpacingEm = letterSpacingEm.coerceIn(-0.05f, 0.5f),
+            wordSpacingEm = wordSpacingEm.coerceIn(-0.05f, 0.6f),
             condensePercent = app.bookflow.core.model.normalizeCondensePercent(condensePercent),
+            hangingPunctuation = hangingPunctuation,
+            dropCapMode = app.bookflow.core.model.normalizeDropCapMode(dropCapMode),
             indentFirstLineEm = indentFirstLineEm.coerceIn(0f, 3f),
             trimBlankLines = trimBlankLines,
             twoColumnOnWide = twoColumnOnWide,
@@ -1160,11 +1176,15 @@ data class AppReaderPrefs(
             fontUnderline = false,
             textShadow = false,
             fontSmoothing = true,
+            fontLigatures = true,
             hyphenation = false,
             lineHeight = 1.7f,
             paragraphSpacingEm = 1.15f,
             letterSpacingEm = 0f,
+            wordSpacingEm = 0f,
             condensePercent = 100,
+            hangingPunctuation = false,
+            dropCapMode = "original",
             marginLeftPx = 24,
             marginRightPx = 24,
             marginTopPx = 24,
@@ -1218,10 +1238,14 @@ data class AppReaderPrefs(
         put("fontUnderline", fontUnderline)
         put("textShadow", textShadow)
         put("fontSmoothing", fontSmoothing)
+        put("fontLigatures", fontLigatures)
         put("lineHeight", lineHeight.toDouble())
         put("paragraphSpacingEm", paragraphSpacingEm.toDouble())
         put("letterSpacingEm", letterSpacingEm.toDouble())
+        put("wordSpacingEm", wordSpacingEm.toDouble())
         put("condensePercent", app.bookflow.core.model.normalizeCondensePercent(condensePercent))
+        put("hangingPunctuation", hangingPunctuation)
+        put("dropCapMode", app.bookflow.core.model.normalizeDropCapMode(dropCapMode))
         put("textAlign", textAlign)
         put("hyphenation", hyphenation)
         put("usePublisherStyles", usePublisherStyles)
@@ -1251,6 +1275,10 @@ data class AppReaderPrefs(
         put("readingRulerOpacity", readingRulerOpacity.toDouble())
         put("leftEdgeBrightness", leftEdgeBrightness)
         put("rightEdgeFontSize", rightEdgeFontSize)
+        put("volumeKeyPageTurn", volumeKeyPageTurn)
+        put("invertVolumeKeys", invertVolumeKeys)
+        put("pinchToZoomFontSize", pinchToZoomFontSize)
+        put("hapticsOnPageTurn", hapticsOnPageTurn)
         put("tapZones", JSONArray(tapZones.map { it.wireId }))
         put("tapZoneCustomPerMode", tapZoneCustomPerMode)
         if (tapZoneProfiles.isNotEmpty()) {
@@ -1402,10 +1430,14 @@ data class AppReaderPrefs(
                 fontUnderline = obj.optBoolean("fontUnderline", false),
                 textShadow = resolvedTextShadow,
                 fontSmoothing = resolvedFontSmoothing,
+                fontLigatures = obj.optBoolean("fontLigatures", resolvedFontSmoothing),
                 lineHeight = obj.optDouble("lineHeight", 1.7).toFloat().coerceIn(1.0f, 3.0f),
                 paragraphSpacingEm = obj.optDouble("paragraphSpacingEm", 1.15).toFloat().coerceIn(0f, 3.0f),
                 letterSpacingEm = obj.optDouble("letterSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.5f),
+                wordSpacingEm = obj.optDouble("wordSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.6f),
                 condensePercent = app.bookflow.core.model.normalizeCondensePercent(obj.optInt("condensePercent", 100)),
+                hangingPunctuation = obj.optBoolean("hangingPunctuation", false),
+                dropCapMode = app.bookflow.core.model.normalizeDropCapMode(obj.optString("dropCapMode", "original")),
                 textAlign = obj.optString("textAlign", "epub-default"),
                 hyphenation = obj.optBoolean("hyphenation", false),
                 usePublisherStyles = resolvedUsePubStyles,
@@ -1439,6 +1471,10 @@ data class AppReaderPrefs(
                 readingRulerOpacity = obj.optDouble("readingRulerOpacity", 0.25).toFloat().coerceIn(0.05f, 0.95f),
                 leftEdgeBrightness = obj.optBoolean("leftEdgeBrightness", true),
                 rightEdgeFontSize = obj.optBoolean("rightEdgeFontSize", true),
+                volumeKeyPageTurn = obj.optBoolean("volumeKeyPageTurn", true),
+                invertVolumeKeys = obj.optBoolean("invertVolumeKeys", false),
+                pinchToZoomFontSize = obj.optBoolean("pinchToZoomFontSize", true),
+                hapticsOnPageTurn = obj.optBoolean("hapticsOnPageTurn", false),
                 tapZones = tapZones,
                 tapZoneCustomPerMode = obj.optBoolean("tapZoneCustomPerMode", false),
                 tapZoneProfiles = parsedProfiles.toMap(),

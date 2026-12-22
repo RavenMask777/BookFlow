@@ -7,6 +7,7 @@ import android.view.Choreographer
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -43,6 +44,10 @@ interface ReaderControllerListener {
     fun currentFontSizePx(): Int
     fun isLeftEdgeBrightnessEnabled(): Boolean = true
     fun isRightEdgeFontSizeEnabled(): Boolean = true
+    fun isVolumeKeyPageTurnEnabled(): Boolean = true
+    fun isVolumeKeysInverted(): Boolean = false
+    fun isPinchToZoomEnabled(): Boolean = true
+    fun onVolumeKeyPageTurned() {}
 }
 
 /**
@@ -93,6 +98,54 @@ class ReaderContainer(
 
     private var lastHardwareKeyActionMs = 0L
     private var interceptedHardwareKeyCode = KeyEvent.KEYCODE_UNKNOWN
+
+    // Two-finger pinch-to-zoom font size state
+    private var pinchActive = false
+    private var pinchStartFontPx = 18
+    private var pinchAccumulatedScale = 1f
+    private var pinchLastDispatchedPx = -1
+    private val scaleGestureDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                if (!listener.isPinchToZoomEnabled() || listener.isOverlayOpen() || listener.isSelectionActive()) {
+                    return false
+                }
+                pinchActive = true
+                pinchStartFontPx = listener.currentFontSizePx()
+                pinchAccumulatedScale = 1f
+                pinchLastDispatchedPx = pinchStartFontPx
+                trackingEdge = EdgeSwipeKind.NONE
+                edgeActivated = false
+                horizontalDragAttempted = true
+                horizontalDragActive = false
+                horizontalDragAbsorbed = false
+                resetPullState()
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (!pinchActive || !listener.isPinchToZoomEnabled()) return false
+                pinchAccumulatedScale = (pinchAccumulatedScale * detector.scaleFactor).coerceIn(0.45f, 2.4f)
+                val targetPx = InputPriorityEngine.computePinchedFontSizePx(
+                    startFontPx = pinchStartFontPx,
+                    scaleFactor = pinchAccumulatedScale
+                )
+                if (targetPx != pinchLastDispatchedPx) {
+                    pinchLastDispatchedPx = targetPx
+                    pendingFontPx = targetPx
+                    scheduleEdgeChoreographer()
+                }
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                pinchActive = false
+                pinchAccumulatedScale = 1f
+                pinchLastDispatchedPx = -1
+            }
+        }
+    )
 
     private val frameCallback = Choreographer.FrameCallback {
         choreographerScheduled = false
@@ -270,8 +323,34 @@ class ReaderContainer(
             }
             edgeStartBrightness = listener.currentBrightness()
             edgeStartFontPx = listener.currentFontSizePx()
+            pinchActive = false
+            pinchAccumulatedScale = 1f
+            pinchLastDispatchedPx = -1
         } else {
             velocityTracker?.addMovement(ev)
+        }
+
+        // 0. Two-finger Pinch-to-Zoom Font Size
+        if (listener.isPinchToZoomEnabled() && !listener.isOverlayOpen() && !listener.isSelectionActive()) {
+            scaleGestureDetector.onTouchEvent(ev)
+            if (pinchActive || ev.pointerCount >= 2) {
+                if (pinchActive && (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_MOVE)) {
+                    if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                        val cancel = MotionEvent.obtain(ev).apply { this.action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                    }
+                    return true
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    pinchActive = false
+                    pinchAccumulatedScale = 1f
+                    pinchLastDispatchedPx = -1
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    return true
+                }
+            }
         }
 
         // 1. Edge Swipes (Brightness / Font Size)
@@ -466,12 +545,16 @@ class ReaderContainer(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val hasModifier = event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
+        val volumeEnabled = listener.isVolumeKeyPageTurnEnabled()
+        val volumeInverted = listener.isVolumeKeysInverted()
         if (event.action == KeyEvent.ACTION_DOWN) {
             val mapped = InputPriorityEngine.shouldInterceptHardwareKey(
                 keyCode = event.keyCode,
                 mode = listener.currentPaginationMode(),
                 isOverlayOpen = listener.isOverlayOpen(),
-                hasModifierKey = hasModifier
+                hasModifierKey = hasModifier,
+                volumeKeyPageTurn = volumeEnabled,
+                invertVolumeKeys = volumeInverted
             )
             if (mapped != null) {
                 interceptedHardwareKeyCode = event.keyCode
@@ -481,6 +564,9 @@ class ReaderContainer(
                 if (now - lastHardwareKeyActionMs >= minIntervalMs) {
                     lastHardwareKeyActionMs = now
                     perfRecorder.markTouchDown()
+                    if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                        listener.onVolumeKeyPageTurned()
+                    }
                     listener.onZoneOrKeyAction(mapped)
                 }
                 return true
@@ -495,7 +581,9 @@ class ReaderContainer(
                 keyCode = event.keyCode,
                 mode = listener.currentPaginationMode(),
                 isOverlayOpen = listener.isOverlayOpen(),
-                hasModifierKey = hasModifier
+                hasModifierKey = hasModifier,
+                volumeKeyPageTurn = volumeEnabled,
+                invertVolumeKeys = volumeInverted
             )
             if (mapped != null) return true
         }

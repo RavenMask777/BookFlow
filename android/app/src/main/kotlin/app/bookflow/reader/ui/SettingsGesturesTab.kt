@@ -77,6 +77,45 @@ internal fun GesturesSettingsTab(
         }
     }
 
+    SectionLabelText("Hardware Keys, Pinch & Haptics", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column {
+            SwitchSettingRow(
+                title = "Volume-Key Page Turn",
+                subtitle = "Use device volume buttons to turn pages while reading",
+                checked = prefs.volumeKeyPageTurn,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(volumeKeyPageTurn = it), true, 0L) },
+                palette = palette
+            )
+            if (prefs.volumeKeyPageTurn) {
+                HorizontalDivider(color = palette.border)
+                SwitchSettingRow(
+                    title = "Invert Volume Keys",
+                    subtitle = "Volume Up goes forward, Volume Down goes back",
+                    checked = prefs.invertVolumeKeys,
+                    onCheckedChange = { onUpdatePrefs(prefs.copy(invertVolumeKeys = it), true, 0L) },
+                    palette = palette
+                )
+            }
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Pinch-to-Zoom Font Size",
+                subtitle = "Two-finger pinch adjusts text size with live readout",
+                checked = prefs.pinchToZoomFontSize,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(pinchToZoomFontSize = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Haptics on Page Turn",
+                subtitle = "Subtle tactile tick when turning pages or dragging to commit",
+                checked = prefs.hapticsOnPageTurn,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(hapticsOnPageTurn = it), true, 0L) },
+                palette = palette
+            )
+        }
+    }
+
     // Moved from Status -> Gestures: Immersive Mode & Corner Tap Actions
     SectionLabelText("Immersive & Corner Actions", palette)
     OpaqueSectionCard(palette = palette) {

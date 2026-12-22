@@ -2,6 +2,31 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.25]
+
+### Phase 1 Interface, Regression Fixes, SAF Safety & Archive Cleanup
+- **Condense Control (`G-6`)**: Universal glyph-width scale (`75%–125%`, step `5%`) across bundled, imported custom, and publisher fonts, with counter-scaled media/ornaments and exact paged scroll-width math.
+- **Five Regression Fixes**:
+  - Restricted image background transparency to white backgrounds so dark shadows stay intact.
+  - Restored horizontal page-margin obedience for inline images.
+  - Fixed horizontal paged mode layout width breakage.
+  - Centered the bottom reading status bar's middle label accurately.
+  - Reduced vertical scroll choppiness/lag around inline images.
+- **Phase 1 — Interface & Library Overhaul**:
+  - Split and regrouped settings into six focused tabs (`Visual`, `Themes`, `Status`, `Focus`, `Gestures`, `Misc`), extracting `SettingsVisualFontPicker.kt` and decomposing `ThemeSettingsTab` so every settings file stays under 800 lines.
+  - Added a sticky Status Bar Preview on the `Status` tab and unified the canonical `Font Weight` control (`400`/`500`/`700` quick presets, removing the duplicate bold toggle).
+  - Upgraded the library with sorting (`Recent`, `Title`, `Author`, `Progress`, `Series`), optional `Group by Series`, multi-select batch export/removal, total storage readout, upgraded navigation drawer, Quick Help, `BuildConfig.VERSION_NAME` in About, and accessibility labels on icon-only buttons.
+- **Footnote Popup (`F-7`), Paged Resize (`F-8`) & Dead Branch (`F-1`)**:
+  - Added `isSemanticNoteref` and started `NOTE_CONTAINER_SELECTOR` lookup from `link.parentElement?.closest(...)` so `class="footnote-btn"` / `id="footnote-ref-..."` links open popups instead of scrolling.
+  - Preserved visible leaf-block anchors during debounced viewport resizes in paged modes.
+  - Removed the unreachable `'dark'` pixel-erasure branch from `transformTextImagePixels`.
+- **SAF & MediaStore Write Safety (`V-2`)**:
+  - Added `writeSafOutputStream` in `ReaderActivityHelpers.kt` (cleaning up failed documents via `DocumentsContract.deleteDocument`) across all four SAF export call sites in `ReaderSessionController.kt`, and deleted stranded `IS_PENDING = 1` MediaStore rows on failure.
+- **Archive & CI Hygiene (`R-4`)**:
+  - Deleted `old-bookflow/` (preserved at git tag `v1-legacy`) and repointed `bookflowShowcase.ts` and `README.md` references.
+  - Restricted `.github/workflows/release-apk.yml` `push.tags` to `v[0-9]*.[0-9]*.[0-9]*`.
+- **Version**: `2.0.25` (`versionCode 20025`).
+
 ## [2.0.24]
 
 ### G-6 Condense (Glyph-Width Scale) & V-1 Dead Code Removal

@@ -81,6 +81,7 @@ interface ReaderWebViewCallbacks {
         inlineFootnoteHtml: String?,
         bounds: SelectionBounds? = null
     ) {}
+    fun onImageLongPressed(src: String, alt: String, caption: String) {}
     fun onEpubCssInspected(
         sessionId: String,
         hasProse: Boolean,
@@ -584,6 +585,12 @@ class ReaderWebViewOwner(
                     hyphenation = payload.optBoolean("hyphenation", false),
                     zoomScale = payload.optDouble("zoomScale", 1.0).toFloat().coerceIn(0.5f, 2.0f)
                 )
+            }
+            "imageLongPressed" -> {
+                val src = payload.optString("src", "").take(1024).ifBlank { return }
+                val alt = payload.optString("alt", "").take(320)
+                val caption = payload.optString("caption", "").take(640)
+                callbacks.onImageLongPressed(src, alt, caption)
             }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }

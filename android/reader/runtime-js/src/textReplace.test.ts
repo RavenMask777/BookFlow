@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   applyGlossaryToPlainText,
   buildChapterEnterAnimationName,
+  buildDropCapCssRules,
   buildFontRoleOverrideCss,
   buildFontSmoothingCssRules,
+  buildHangingPunctuationCssRules,
   buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
   buildProseFontOverrideCss,
@@ -24,8 +26,10 @@ import {
   isSemanticNoteref,
   LEAF_PROSE_DIV_SELECTOR,
   normalizeDetectedAlign,
+  normalizeDropCapMode,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
+  shouldApplyHangingQuote,
   shouldTagAlignBody,
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
@@ -121,7 +125,32 @@ test('buildFontSmoothingCssRules preserves Android pixel-grid hinting and kernin
   assert.ok(off.includes('text-rendering: auto'));
   assert.ok(off.includes('font-kerning: normal'));
   assert.ok(off.includes('font-variant-ligatures: none'));
-  assert.ok(off.includes('font-optical-sizing: auto'));
+  assert.ok(off.includes('font-optical-sizing: none'));
+
+  // Decoupled control: smoothing on with ligatures off, and vice versa
+  const smoothOnly = buildFontSmoothingCssRules(true, false);
+  assert.ok(smoothOnly.includes('font-optical-sizing: auto'));
+  assert.ok(smoothOnly.includes('font-variant-ligatures: none'));
+  const ligaturesOnly = buildFontSmoothingCssRules(false, true);
+  assert.ok(ligaturesOnly.includes('font-optical-sizing: none'));
+  assert.ok(ligaturesOnly.includes('font-variant-ligatures: common-ligatures contextual'));
+});
+
+test('drop-cap modes and hanging punctuation optical fallback behave cleanly', () => {
+  assert.equal(normalizeDropCapMode('CLAMP'), 'clamp');
+  assert.equal(normalizeDropCapMode('off'), 'off');
+  assert.equal(normalizeDropCapMode('bogus'), 'original');
+  assert.equal(buildDropCapCssRules('original'), '');
+  assert.ok(buildDropCapCssRules('clamp').includes('clamp(1em, 2.5em, 44px)'));
+  assert.ok(buildDropCapCssRules('off').includes('float: none !important'));
+
+  assert.equal(shouldApplyHangingQuote('“Hello,” she said.'), true);
+  assert.equal(shouldApplyHangingQuote('  "Wait!"'), true);
+  assert.equal(shouldApplyHangingQuote('Ordinary prose line.'), false);
+  assert.equal(buildHangingPunctuationCssRules(false, false, false), '');
+  assert.ok(!buildHangingPunctuationCssRules(true, true, false).includes('text-indent: -0.44em'));
+  assert.ok(!buildHangingPunctuationCssRules(true, false, true).includes('text-indent: -0.44em'));
+  assert.ok(buildHangingPunctuationCssRules(true, false, false).includes('text-indent: -0.44em'));
 });
 
 test('detectBundledStaticWeights and snapStaticFontWeight avoid synthetic emboldening on static fonts', () => {

@@ -43,15 +43,16 @@ Six phases ordered to close the largest reader-facing gaps first, keep every cha
 
 Small, isolated commits that do not touch pagination slicing or the WebView security surface:
 
-1. **Volume-key page turn** (`Gestures`) — intercept `KEYCODE_VOLUME_UP/DOWN` with optional invert and toast hint.
-2. **Pinch-to-zoom font size** (`Gestures`) — two-finger gesture mapped to `fontSizePx` with live HUD readout and anchor preservation.
-3. **Haptics on page turn** (`Gestures`) — subtle `HapticFeedbackConstants.CLOCK_TICK` toggle.
-4. **Long-press actions** (`Gestures`) — save image, copy caption, quick-lookup, or translate selection.
-5. **Hanging punctuation** (`Visual`) — `hanging-punctuation: first` + optical fallback for dialogue-heavy novels.
-6. **Word spacing** (`Visual`) — companion `StepperSliderRow` to Letter Spacing (`word-spacing` in `em`).
-7. **Drop-cap control** (`Visual`) — disable or clamp oversized chapter drop caps on narrow columns.
-8. **Decouple ligatures from Smooth** (`Visual`) — separate `font-variant-ligatures` from anti-aliasing in `textReplace.ts`.
-9. **Quick-fix bundle hygiene** — **F-1** resolved (removed dead `dark` branch and narrowed `sourceBgMode` to `'light'` in `imageTransform.ts`); **F-7** resolved (footnote self-match + `isSemanticNoteref`); **F-8** resolved (paged resize leaf-block anchor preservation); **V-1** already removed. Remaining: **F-2** (verify/tidy redundant `max-width` rule on device) and **F-3** (decide & enforce runtime bundle size budget in CI).
+- [x] **1. Volume-key page turn** (`Gestures`) — intercepts `KEYCODE_VOLUME_UP/DOWN` (forwarded from `PrototypeActivity.dispatchKeyEvent`) with enable toggle, optional invert, and one-time HUD hint.
+- [x] **2. Pinch-to-zoom font size** (`Gestures`) — two-finger `ScaleGestureDetector` in `ReaderContainer` mapped to `fontSizePx` (10–36 px) with live Choreographer-throttled HUD readout and anchor preservation.
+- [x] **3. Haptics on page turn** (`Gestures`) — subtle `HapticFeedbackConstants.CLOCK_TICK` toggle fired on paged turns, chapter turns, and drag commits.
+- [x] **4. Long-press actions** (`Gestures`) — image `contextmenu` long-press dialog (`Save Image`, `Copy Caption`, `Open in Gallery`) plus `Translate` chip next to `Lookup` in the selection menu via offline-respecting Android intents (zero `INTERNET` permission).
+- [x] **5. Hanging punctuation** (`Visual`) — `hanging-punctuation: first allow-end last` with optical fallback (`text-indent: -0.44em; padding-left: 0.44em;`) on opening-quote paragraphs when native support is missing and `indentFirstLineEm == 0`.
+- [x] **6. Word spacing** (`Visual`) — companion `StepperSliderRow` to Letter Spacing (`word-spacing` in `em`, `-0.05..0.40 em`, step `0.02 em`).
+- [x] **7. Drop-cap control** (`Visual`) — `Original / Clamp / Off` selector (`dropCapMode`) capping oversized initial letters on narrow columns.
+- [x] **8. Decouple ligatures from Smooth** (`Visual`) — independent `fontLigatures` toggle controlling `font-variant-ligatures` separately from anti-aliasing / `font-optical-sizing` in `textReplace.ts`.
+- [x] **9. Quick-fix bundle hygiene** — **F-1** resolved (removed dead `dark` branch in `imageTransform.ts`); **F-7** resolved (footnote self-match + `isSemanticNoteref`); **F-8** resolved (paged resize leaf-block anchor preservation); **V-1** already removed; **F-2** kept safe `100%` rule as-is; **F-3** enforced **72 KiB (`73,728` bytes)** budget on `reader_runtime.js` in CI (actual: `71,006` bytes).
+- [x] **10. Version sync & CI guard** — synced `README.md` badge, `CHANGELOG.md` top `## [2.0.25]` entry, and `RELEASE_NOTES.md` title/notes to published `v2.0.25`; added `scripts/check-version-sync.mjs` (`npm run check:versions`) and wired it into `android-ci.yml` to assert `build.gradle.kts`, `package.json`, README badge, CHANGELOG newest heading, `RELEASE_NOTES` title, and latest semver git tag agree.
 
 ---
 

@@ -196,11 +196,90 @@ export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean):
   return '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }';
 }
 
-export function buildFontSmoothingCssRules(enabled: boolean): string {
-  if (enabled) {
-    return 'text-rendering: auto; font-kerning: normal; font-variant-ligatures: common-ligatures contextual; font-optical-sizing: auto;';
+export function buildFontSmoothingCssRules(
+  enabled: boolean,
+  ligaturesEnabled: boolean = enabled
+): string {
+  const ligatures = ligaturesEnabled
+    ? 'font-variant-ligatures: common-ligatures contextual;'
+    : 'font-variant-ligatures: none;';
+  const optical = enabled ? 'font-optical-sizing: auto;' : 'font-optical-sizing: none;';
+  return `text-rendering: auto; font-kerning: normal; ${ligatures} ${optical}`;
+}
+
+export type DropCapMode = 'original' | 'clamp' | 'off';
+
+export function normalizeDropCapMode(raw?: string | null): DropCapMode {
+  const clean = (raw || '').trim().toLowerCase();
+  if (clean === 'clamp') return 'clamp';
+  if (clean === 'off') return 'off';
+  return 'original';
+}
+
+export function buildDropCapCssRules(mode: DropCapMode): string {
+  if (mode === 'off') {
+    return `
+      #bf-reader-content .dropcap,
+      #bf-reader-content .drop-cap,
+      #bf-reader-content .first-letter,
+      #bf-reader-content .initial-cap,
+      #bf-reader-content p::first-letter {
+        float: none !important;
+        font-size: inherit !important;
+        line-height: inherit !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        font-weight: inherit !important;
+        height: auto !important;
+      }`;
   }
-  return 'text-rendering: auto; font-kerning: normal; font-variant-ligatures: none; font-optical-sizing: auto;';
+  if (mode === 'clamp') {
+    return `
+      #bf-reader-content .dropcap,
+      #bf-reader-content .drop-cap,
+      #bf-reader-content .first-letter,
+      #bf-reader-content .initial-cap {
+        font-size: clamp(1em, 2.5em, 44px) !important;
+        line-height: 0.9 !important;
+        max-height: 2.6em !important;
+        margin-right: 0.08em !important;
+      }
+      #bf-reader-content p::first-letter {
+        font-size: clamp(1em, 2.5em, 44px) !important;
+        line-height: 0.9 !important;
+      }`;
+  }
+  return '';
+}
+
+const OPENING_QUOTE_REGEX = /^[\s]*[“"‘'「『«„]/;
+
+export function shouldApplyHangingQuote(text: string): boolean {
+  if (!text) return false;
+  return OPENING_QUOTE_REGEX.test(text);
+}
+
+export function buildHangingPunctuationCssRules(
+  enabled: boolean,
+  supportsNative: boolean,
+  hasFirstLineIndent: boolean
+): string {
+  if (!enabled) return '';
+  if (supportsNative) {
+    return '#bf-reader-content p, #bf-reader-content blockquote { hanging-punctuation: first allow-end last; }';
+  }
+  if (hasFirstLineIndent) {
+    return '#bf-reader-content p, #bf-reader-content blockquote { hanging-punctuation: first allow-end last; }';
+  }
+  return `
+    #bf-reader-content p, #bf-reader-content blockquote {
+      hanging-punctuation: first allow-end last;
+    }
+    #bf-reader-content p[data-bf-hang-quote="1"],
+    #bf-reader-content blockquote[data-bf-hang-quote="1"] {
+      text-indent: -0.44em !important;
+      padding-left: 0.44em !important;
+    }`;
 }
 
 const BUNDLED_STATIC_WEIGHTS: ReadonlyArray<{ pattern: RegExp; weights: ReadonlyArray<number> }> = [

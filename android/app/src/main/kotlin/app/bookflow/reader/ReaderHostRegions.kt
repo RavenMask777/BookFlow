@@ -1,6 +1,8 @@
 package app.bookflow.reader
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +11,19 @@ import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,7 +36,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.DiagnosticReportWriter
 import app.bookflow.core.common.PerfRecorder
@@ -330,7 +349,8 @@ internal fun ReaderChrome(
     applyWindowBrightness: (Float) -> Unit,
     getActiveArchive: () -> EpubArchiveSession?,
     setActiveWebViewOwner: (ReaderWebViewOwner?) -> Unit,
-    setActiveContainer: (ReaderContainer?) -> Unit
+    setActiveContainer: (ReaderContainer?) -> Unit,
+    launchExternalTranslate: (String) -> Boolean = { false }
 ) {
     val bookmarkedHere by remember(readerUiState, bookOpen.id) {
         derivedStateOf {
@@ -557,6 +577,14 @@ internal fun ReaderChrome(
         onAddNoteSelection = { controller.startAddNoteSelection(chapterTitle) },
         onCopySelection = { controller.copySelectionToClipboard() },
         onLookupSelection = { controller.lookupSelection() },
+        onTranslateSelection = {
+            val text = readerUiState.selectedText.trim()
+            if (text.isNotEmpty()) {
+                val ok = launchExternalTranslate(text)
+                if (!ok) readerUiState.statusMessage = "No compatible translate app found"
+                controller.clearSelection()
+            }
+        },
         onAddGlossarySelection = { controller.addGlossaryFromSelection() },
         onEditParagraphSelection = { controller.editParagraphFromSelection(bookOpen, chapterTitle) },
         onShareQuoteSelection = { controller.shareQuoteFromSelection() },
@@ -801,6 +829,7 @@ internal fun SheetsHost(
     repository: LibraryRepository,
     dispatchers: AppDispatchers,
     controller: ReaderSessionController,
+    launchers: ReaderLaunchers,
     launchExternalDictionaryLookup: (String, PreferredLookupApp) -> Boolean
 ) {
     val scope = rememberCoroutineScope()
@@ -1078,6 +1107,139 @@ internal fun SheetsHost(
             onSystemShareChapterFile = { fmt -> controller.shareCurrentChapterFile(fmt, null) },
             onDismiss = { readerUiState.shareTextCandidate = null }
         )
+    }
+
+    readerUiState.activeImageLongPress?.let { img ->
+        val captionOrAlt = img.caption.ifBlank { img.alt }
+        ImageLongPressDialog(
+            fileName = img.fileName,
+            caption = captionOrAlt,
+            palette = uiPalette,
+            onSaveImage = {
+                readerUiState.activeImageLongPress = null
+                val archive = activeArchive
+                if (archive == null) {
+                    readerUiState.statusMessage = "No active book archive"
+                } else {
+                    scope.launch {
+                        val bytes = withContext(dispatchers.io) {
+                            runCatching { archive.readEntryBytes(img.archivePath) }.getOrNull()
+                        }
+                        if (bytes == null || bytes.isEmpty()) {
+                            readerUiState.statusMessage = "Could not read image from EPUB"
+                        } else {
+                            readerUiState.pendingExportImage = img.fileName to bytes
+                            launchers.saveGalleryImage.launch(img.fileName)
+                        }
+                    }
+                }
+            },
+            onCopyCaption = {
+                readerUiState.activeImageLongPress = null
+                if (captionOrAlt.isNotBlank()) {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("BookFlow Image Caption", captionOrAlt))
+                    readerUiState.statusMessage = "Caption copied"
+                }
+            },
+            onOpenInGallery = {
+                readerUiState.activeImageLongPress = null
+                val archive = activeArchive
+                scope.launch {
+                    var paths = readerUiState.bookImagePaths
+                    if (paths.isEmpty() && archive != null) {
+                        val indexed = withContext(dispatchers.io) { archive.buildImageGalleryIndex() }
+                        readerUiState.bookImageRefs = indexed
+                        paths = indexed.map { it.path }
+                        readerUiState.bookImagePaths = paths
+                    }
+                    val idx = paths.indexOfFirst {
+                        it.equals(img.archivePath, ignoreCase = true) ||
+                            it.substringAfterLast('/').equals(img.fileName, ignoreCase = true)
+                    }
+                    readerUiState.imageGalleryIndex = if (idx >= 0) idx else 0
+                }
+            },
+            onDismiss = { readerUiState.activeImageLongPress = null }
+        )
+    }
+}
+
+@Composable
+private fun ImageLongPressDialog(
+    fileName: String,
+    caption: String,
+    palette: ResolvedUiPalette,
+    onSaveImage: () -> Unit,
+    onCopyCaption: () -> Unit,
+    onOpenInGallery: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(palette.cardRadius),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = fileName,
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (caption.isNotBlank()) {
+                    Text(
+                        text = caption,
+                        color = palette.textMuted,
+                        fontSize = 11.5.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Button(
+                    onClick = onSaveImage,
+                    shape = RoundedCornerShape(palette.buttonRadius),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save Image", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (caption.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onCopyCaption,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Copy Caption", color = palette.text, fontSize = 12.5.sp)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenInGallery,
+                    shape = RoundedCornerShape(palette.buttonRadius),
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open in Gallery", color = palette.text, fontSize = 12.5.sp)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, palette.border)
+                    ) {
+                        Text("Close", color = palette.textMuted, fontSize = 11.5.sp)
+                    }
+                }
+            }
+        }
     }
 }
 

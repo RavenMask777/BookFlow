@@ -8,7 +8,7 @@
 
 BookFlow is an offline EPUB reader for Android built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, send any chapter directly to installed AI apps with **Chapter Sharing to AI**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.0.24-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![Version](https://img.shields.io/badge/version-v2.0.25-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
 [![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
@@ -232,9 +232,10 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.25)
 ├── src/                      # GitHub Pages showcase & release portal
 ├── docs/                     # Device test guide & architecture docs
-# Note: BookFlow v1.0.0–v1.6.0 (old-bookflow/) is archived at git tag v1-legacy
 ├── LICENSE                   # Apache-2.0 License
 ├── THIRD_PARTY_LICENSES.md   # Bundled OFL-1.1 fonts & dependency notices
 ├── DISCLAIMER.md             # Privacy, EPUB export & sideload disclaimer
 └── CHANGELOG.md              # Full version history
 ```
+
+> **Note:** BookFlow v1.0.0–v1.6.0 (`old-bookflow/`) is archived at git tag [`v1-legacy`](https://github.com/RavenMask777/BookFlow/tree/v1-legacy/old-bookflow).

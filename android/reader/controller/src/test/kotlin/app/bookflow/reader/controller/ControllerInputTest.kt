@@ -199,6 +199,53 @@ class ControllerInputTest {
     }
 
     @Test
+    fun volumeKeysRespectToggleAndInvertFlags() {
+        assertNull(
+            InputPriorityEngine.shouldInterceptHardwareKey(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.VOLUME_DOWN,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                isOverlayOpen = false,
+                hasModifierKey = false,
+                volumeKeyPageTurn = false
+            )
+        )
+        assertNull(
+            InputPriorityEngine.mapHardwareKeyToAction(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.VOLUME_UP,
+                mode = PaginationMode.VERTICAL_SCROLL,
+                volumeKeyPageTurn = false
+            )
+        )
+        assertEquals(
+            NineZoneAction.PREV_PAGE,
+            InputPriorityEngine.mapHardwareKeyToAction(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.VOLUME_DOWN,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                volumeKeyPageTurn = true,
+                invertVolumeKeys = true
+            )
+        )
+        assertEquals(
+            NineZoneAction.NEXT_PAGE,
+            InputPriorityEngine.mapHardwareKeyToAction(
+                keyCode = InputPriorityEngine.AndroidKeyCodes.VOLUME_UP,
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                volumeKeyPageTurn = true,
+                invertVolumeKeys = true
+            )
+        )
+    }
+
+    @Test
+    fun pinchedFontSizeScalesAndClampsSafely() {
+        assertEquals(18, InputPriorityEngine.computePinchedFontSizePx(18, 1.0f))
+        assertEquals(27, InputPriorityEngine.computePinchedFontSizePx(18, 1.5f))
+        assertEquals(36, InputPriorityEngine.computePinchedFontSizePx(24, 5.0f))
+        assertEquals(10, InputPriorityEngine.computePinchedFontSizePx(14, 0.1f))
+        assertEquals(20, InputPriorityEngine.computePinchedFontSizePx(20, Float.NaN))
+    }
+
+    @Test
     fun systemBarPolicyControlsNotificationAndNavBarsIndependently() {
         // Outside reader: both bars always visible
         val bookshelf = SystemBarPolicy.computeVisibility(

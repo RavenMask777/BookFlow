@@ -16,8 +16,10 @@ import {
 import { processInlineImagesInContainer } from './imageTransform';
 import {
   buildChapterEnterAnimationName,
+  buildDropCapCssRules,
   buildFontRoleOverrideCss,
   buildFontSmoothingCssRules,
+  buildHangingPunctuationCssRules,
   buildHyphenationCssRules,
   buildOverrideParagraphSpacingCss,
   buildProseFontOverrideCss,
@@ -37,11 +39,13 @@ import {
   isLikelyFootnoteReference,
   isSemanticNoteref,
   LEAF_PROSE_DIV_SELECTOR,
+  normalizeDropCapMode,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
   RuntimeGlossaryRule,
   RuntimeParagraphEdit,
   SAFE_COVER_NOT_SELECTOR,
+  shouldApplyHangingQuote,
   shouldTagAlignBody,
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
@@ -67,10 +71,14 @@ interface StylePayload {
   fontUnderline: boolean;
   textShadow: boolean;
   fontSmoothing?: boolean;
+  fontLigatures?: boolean;
   lineHeight: number;
   paragraphSpacingEm: number;
   letterSpacingEm: number;
+  wordSpacingEm?: number;
   condensePercent?: number;
+  hangingPunctuation?: boolean;
+  dropCapMode?: string;
   marginHorizontalPx: number;
   marginVerticalPx: number;
   marginLeftPx: number;
@@ -1186,10 +1194,14 @@ declare global {
     const fontUnderline = Boolean(style.fontUnderline ?? false);
     const textShadow = Boolean(style.textShadow ?? false);
     const fontSmoothing = Boolean(style.fontSmoothing ?? true);
+    const fontLigatures = Boolean(style.fontLigatures ?? true);
     const lineHeight = Math.max(1.0, Math.min(3.0, Number(style.lineHeight ?? 1.7)));
     const paraSpace = Math.max(0, Math.min(3.0, Number(style.paragraphSpacingEm ?? 1.15)));
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
+    const wordSpacingEm = Math.max(-0.05, Math.min(0.6, Number(style.wordSpacingEm ?? 0)));
     const condensePercent = Number(style.condensePercent ?? 100);
+    const hangingPunctuation = Boolean(style.hangingPunctuation ?? false);
+    const dropCapMode = normalizeDropCapMode(style.dropCapMode);
     const rawAlign = style.textAlign || 'epub-default';
     const hasAlignOverride = rawAlign !== 'epub-default';
     const preservePubTypography = Boolean(
@@ -1229,6 +1241,7 @@ declare global {
     root.style.setProperty('--bf-line-height', String(lineHeight));
     root.style.setProperty('--bf-para-gap', `${paraSpace}em`);
     root.style.setProperty('--bf-letter-spacing', `${letterSpacingEm}em`);
+    root.style.setProperty('--bf-word-spacing', `${wordSpacingEm}em`);
     root.style.setProperty('--bf-margin-h', `${marginH}px`);
     root.style.setProperty('--bf-margin-v', `${marginV}px`);
     root.style.setProperty('--bf-text-align', hasAlignOverride ? rawAlign : 'start');
@@ -1426,7 +1439,30 @@ declare global {
     const italicInlineRule = fontItalic ? 'font-style: italic !important;' : '';
     const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : 'text-decoration: none;';
     const shadowCssBlock = buildTextShadowCssRules(textShadow, isDarkTheme);
-    const smoothingDecls = buildFontSmoothingCssRules(fontSmoothing);
+    const smoothingDecls = buildFontSmoothingCssRules(fontSmoothing, fontLigatures);
+    const supportsNativeHanging =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('hanging-punctuation', 'first');
+    const hangingCss = buildHangingPunctuationCssRules(
+      hangingPunctuation,
+      supportsNativeHanging,
+      indentFirstLineEm > 0.001
+    );
+    const dropCapCss = buildDropCapCssRules(dropCapMode);
+    if (hangingPunctuation && !supportsNativeHanging && indentFirstLineEm <= 0.001) {
+      wrapper.querySelectorAll('p, blockquote').forEach((el) => {
+        if (shouldApplyHangingQuote(el.textContent || '')) {
+          el.setAttribute('data-bf-hang-quote', '1');
+        } else {
+          el.removeAttribute('data-bf-hang-quote');
+        }
+      });
+    } else {
+      wrapper.querySelectorAll('[data-bf-hang-quote]').forEach((el) => {
+        el.removeAttribute('data-bf-hang-quote');
+      });
+    }
     const indentRule = indentFirstLineEm > 0
       ? `#bf-reader-content p { text-indent: ${Number(indentFirstLineEm.toFixed(2))}em !important; }`
       : '';
@@ -1480,6 +1516,7 @@ declare global {
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
+        word-spacing: var(--bf-word-spacing);
         ${smoothingDecls}
         -webkit-text-size-adjust: 100% !important;
         text-size-adjust: 100% !important;
@@ -1491,6 +1528,7 @@ declare global {
         font-weight: var(--bf-font-weight);
         line-height: var(--bf-line-height);
         letter-spacing: var(--bf-letter-spacing);
+        word-spacing: var(--bf-word-spacing);
         ${smoothingDecls}
         ${underlineRule}
       }
@@ -1506,6 +1544,7 @@ declare global {
         font-weight: var(--bf-font-weight) !important;
         line-height: var(--bf-line-height) !important;
         letter-spacing: var(--bf-letter-spacing) !important;
+        word-spacing: var(--bf-word-spacing) !important;
         ${smoothingDecls}
         ${italicBlockRule}
         ${underlineRule}
@@ -1538,6 +1577,8 @@ declare global {
       ${typographyCssBlock}
       ${indentRule}
       ${trimRule}
+      ${hangingCss}
+      ${dropCapCss}
       #bf-reader-content a[epub\\:type~="backlink"],
       #bf-reader-content a[role="doc-backlink"],
       #bf-reader-content a[href*="#fnref"],
@@ -2290,6 +2331,26 @@ declare global {
       ev.stopPropagation();
       scrollToTargetElement(lastFootnoteRefEl);
     }
+  });
+
+  document.addEventListener('contextmenu', (ev) => {
+    const sel = window.getSelection();
+    if (sel && sel.toString().trim().length > 0) return;
+    const target = ev.target as HTMLElement | null;
+    const img = target?.closest('img') as HTMLImageElement | null;
+    if (!img || !img.closest('#bf-reader-content')) return;
+    const rawSrc = img.getAttribute('data-bf-orig-src') || img.currentSrc || img.getAttribute('src') || '';
+    if (!rawSrc) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const fig = img.closest('figure');
+    const figcaption = fig?.querySelector('figcaption')?.textContent?.trim() || '';
+    const alt = (img.getAttribute('alt') || '').trim();
+    sendToKotlin('imageLongPressed', {
+      src: rawSrc.slice(0, 1024),
+      alt: alt.slice(0, 320),
+      caption: figcaption.slice(0, 640),
+    });
   });
 
   window.addEventListener(

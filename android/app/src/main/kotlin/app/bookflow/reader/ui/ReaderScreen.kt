@@ -160,6 +160,7 @@ fun ReaderScreen(
     onAddNoteSelection: () -> Unit,
     onCopySelection: () -> Unit,
     onLookupSelection: () -> Unit,
+    onTranslateSelection: () -> Unit = {},
     onAddGlossarySelection: () -> Unit,
     onEditParagraphSelection: () -> Unit = {},
     onShareQuoteSelection: () -> Unit,
@@ -380,6 +381,7 @@ fun ReaderScreen(
                         onNote = onAddNoteSelection,
                         onCopy = onCopySelection,
                         onLookup = onLookupSelection,
+                        onTranslate = onTranslateSelection,
                         onReplace = onAddGlossarySelection,
                         onEditPara = onEditParagraphSelection,
                         onQuote = onShareQuoteSelection,
@@ -1086,6 +1088,7 @@ private fun SelectionContextMenuCard(
     onNote: () -> Unit,
     onCopy: () -> Unit,
     onLookup: () -> Unit,
+    onTranslate: () -> Unit,
     onReplace: () -> Unit,
     onEditPara: () -> Unit,
     onQuote: () -> Unit,
@@ -1139,6 +1142,7 @@ private fun SelectionContextMenuCard(
                 SelectionActionChip("Share", palette, onShare)
                 SelectionActionChip("Share Ch", palette, onShareChapter)
                 SelectionActionChip("Lookup", palette, onLookup)
+                SelectionActionChip("Translate", palette, onTranslate)
                 SelectionActionChip("Quote", palette, onQuote)
             }
         }

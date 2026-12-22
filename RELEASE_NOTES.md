@@ -1,22 +1,33 @@
-# BookFlow v2.0.24 — Condense (Glyph Width Scale) & Runtime Cleanup (Public Release)
+# BookFlow v2.0.25 — Phase 1 Interface, Regression Fixes & SAF Safety (Public Release)
 
-**BookFlow v2.0.24** (`versionCode 20024`, package `app.bookflow.reader`) adds **G-6 Condense** (`75%–125%`, step `5%`, default `100%`) matching Moon+ Reader's *Font Scale* across every typeface (bundled, imported custom, and publisher fonts), removes the dead `buildControlledLayoutSignature` helper left behind by retiring Controlled Layout (`V-1`), and succeeds `v2.0.23` (**`BookFlow-v2.0.24-universal.apk`**).
+**BookFlow v2.0.25** (`versionCode 20025`, package `app.bookflow.reader`) ships the **Phase 1 six-tab settings & library overhaul**, the **five v2.0.24 regression fixes**, **Condense (`G-6`)**, **SAF partial-write safety (`writeSafOutputStream`)**, **footnote/resize fixes**, and removes the archived **`old-bookflow/`** folder (preserved at tag `v1-legacy`), succeeding `v2.0.24` (**`BookFlow-v2.0.25-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.24-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20024`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.25-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20025`), and the same permanent release signing certificate.
 
 ---
 
-## What's New in v2.0.24
+## What's New in v2.0.25
 
-### Typography & Runtime Cleanup
+### Interface, Library & Editing Polish
+- **Six-Tab Settings Regroup**: Organized options into `Visual`, `Themes`, `Status`, `Focus`, `Gestures`, and `Misc`, with a sticky Status Bar Preview and a single canonical `Font Weight` control (`400`/`500`/`700` presets).
+- **Library & Drawer Upgrade**: Added sorting (`Recent`, `Title`, `Author`, `Progress`, `Series`), `Group by Series`, multi-select batch export & removal, storage summary, Quick Help, accessibility labels, and `BuildConfig.VERSION_NAME` in About.
+- **Condense Control (`G-6`)**: Universal glyph-width scaling (`75%–125%`, step `5%`) across bundled, imported custom, and publisher fonts, with counter-scaled media/ornaments and exact paged scroll-width math.
+
+### Regression Fixes & Hardening
+- **Five Regression Fixes**: Restricted image background transparency to white backgrounds (preserving dark shadows), restored horizontal margin obedience for images, fixed horizontal paged layout width, centered the bottom status bar's middle label, and smoothed vertical scrolling around images.
+- **Footnote Popup (`F-7`) & Paged Resize (`F-8`)**: Fixed `class="footnote-btn"` / `id="footnote-ref-..."` links opening popups instead of scrolling down, and preserved the visible leaf-block anchor across viewport resizes in paged modes.
+- **SAF & MediaStore Write Safety (`V-2`)**: Wrapped all four SAF export streams with `writeSafOutputStream` to delete partial files on failure and cleaned up stranded `IS_PENDING = 1` MediaStore rows.
+- **Cleanup (`F-1`, `R-4`)**: Removed the unreachable `'dark'` branch in `transformTextImagePixels`, removed `old-bookflow/` (preserved at tag `v1-legacy`), and restricted release-workflow tag triggers to `v[0-9]*.[0-9]*.[0-9]*`.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.24)
+
+### v2.0.24 — Condense (Glyph Width Scale) & Runtime Cleanup
 - **Condense Control (`G-6`)**: Added a `Condense` stepper/slider (`75%–125%`, step `5%`, default `100%`) directly below **Letter Spacing** in Visual settings. Because 9 of the 11 bundled font families lack a `wdth` variable axis and Chromium does not synthesize horizontal condensation for static fonts, Condense uses a universal two-step CSS transform: widening the layout box by `1 / scale` and visually compressing with `transform: scaleX(scale)` (`transform-origin: left top`).
 - **Media, Drop Caps & Exact Pagination**: Counter-scales images, SVGs, media, drop caps, and decorative ornaments with clamped `max-width` so nothing squashes or clips, scales `column-width`, `column-gap`, and horizontal margins by `1 / scale` in paged multi-column mode, and adjusts `measureAndReportLayout` (`scrollWidth * scale`) so page counts remain exact.
 - **Anchor Preservation & Live Preview**: Wired `condensePercent` into `AppReaderPrefs`, `hasWebViewStyleChangeFrom` (keeping readers on the same sentence when condensing), `BundledFontCatalog.buildApplyStylePayload`, and `FontPreviewWebViewFactory`.
 - **Dead Code Removal (`V-1`)**: Deleted the unused `ControlledLayoutKeyInput` type, `buildControlledLayoutSignature` helper, and its stale test from `runtime-js`, replacing it with unit tests for `computeCondenseLayoutSpec` and `computeScaledColumnScrollWidth`.
-
----
-
-## Earlier Highlights (v2.0.10 – v2.0.23)
 
 ### v2.0.23 — Retire Controlled Layout Engine & v2.0.22 Benchmarks
 - **Retired `PROTO_B_CONTROLLED_LAYOUT`**: Removed the enum value, Kotlin transition branches, benchmark/UI option, TypeScript runtime CSS/slicing/line-box collector/transition path, and rebuilt `reader_runtime.js` (`63,427` bytes).

@@ -53,6 +53,13 @@ internal data class FootnotePopupState(
     val bounds: SelectionBounds? = null
 )
 
+internal data class ImageLongPressState(
+    val archivePath: String,
+    val fileName: String,
+    val alt: String,
+    val caption: String
+)
+
 internal data class ParagraphDraftState(
     val existingId: String? = null,
     val bookId: String,
@@ -235,7 +242,9 @@ internal class ReaderUiState(
     var shareTextCandidate by mutableStateOf<String?>(null)
     var shareSheetInitialMode by mutableStateOf(initialShareSheetMode)
     var activeFootnote by mutableStateOf<FootnotePopupState?>(null)
+    var activeImageLongPress by mutableStateOf<ImageLongPressState?>(null)
     var lookupTerm by mutableStateOf<String?>(null)
+    var volumeKeyHintShown by mutableStateOf(false)
 
     var currentChapterIdx by mutableIntStateOf(0)
     var chapterCount by mutableIntStateOf(1)
@@ -275,6 +284,7 @@ internal class ReaderUiState(
             noteDraftState != null ||
             paragraphDraftState != null ||
             lookupTerm != null ||
+            activeImageLongPress != null ||
             libraryState.hasOpenModal() ||
             fatalErrorText != null
 

@@ -7,10 +7,20 @@ on:
       - main
     paths:
       - 'android/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'RELEASE_NOTES.md'
+      - 'package.json'
+      - 'scripts/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
     paths:
       - 'android/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'RELEASE_NOTES.md'
+      - 'package.json'
+      - 'scripts/**'
       - '.github/workflows/android-ci.yml'
 
 permissions:
@@ -26,11 +36,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+
+      - name: Verify version sync across Gradle, package.json, docs & git tag
+        run: node scripts/check-version-sync.mjs
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -41,6 +56,12 @@ jobs:
           bun x tsx --test android/reader/runtime-js/src/*.test.ts
           node android/reader/runtime-js/build.mjs
           git diff --exit-code android/reader/webview/src/main/assets/runtime/reader_runtime.js
+          RUNTIME_BYTES=$(stat -c '%s' android/reader/webview/src/main/assets/runtime/reader_runtime.js)
+          echo "reader_runtime.js size: ${RUNTIME_BYTES} bytes (budget: 73728 bytes / 72 KiB)"
+          if (( RUNTIME_BYTES > 73728 )); then
+            echo "::error::reader_runtime.js (${RUNTIME_BYTES} bytes) exceeds 72 KiB (73728 bytes) budget."
+            exit 1
+          fi
 
       - name: Setup Java 21
         uses: actions/setup-java@v5

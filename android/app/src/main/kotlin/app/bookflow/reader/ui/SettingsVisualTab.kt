@@ -172,11 +172,73 @@ internal fun VisualSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
+                title = "Font Ligatures",
+                subtitle = "Enable typographic ligatures (fi, fl, ffi) independently of smoothing",
+                checked = prefs.fontLigatures,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(fontLigatures = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
                 title = "Auto Hyphenation",
                 checked = prefs.hyphenation,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(hyphenation = it, followEpubCss = false), true, 0L) },
                 palette = palette
             )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Hanging Punctuation",
+                subtitle = "Hang opening quotes optically when first-line indent is off",
+                checked = prefs.hangingPunctuation,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(hangingPunctuation = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Drop Caps", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = when (prefs.dropCapMode.lowercase()) {
+                            "clamp" -> "Clamp"
+                            "off" -> "Off"
+                            else -> "Original"
+                        },
+                        color = palette.primary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("original" to "Original", "clamp" to "Clamp", "off" to "Off").forEach { (modeId, label) ->
+                        val selected = prefs.dropCapMode.equals(modeId, ignoreCase = true)
+                        Surface(
+                            onClick = { onUpdatePrefs(prefs.copy(dropCapMode = modeId), true, 0L) },
+                            color = if (selected) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) palette.primary else palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -191,7 +253,11 @@ internal fun VisualSettingsTab(
                     animationSpeedMs = 320,
                     indentFirstLineEm = 0f,
                     trimBlankLines = false,
-                    twoColumnOnWide = false
+                    twoColumnOnWide = false,
+                    fontLigatures = true,
+                    wordSpacingEm = 0f,
+                    hangingPunctuation = false,
+                    dropCapMode = "original"
                 ),
                 true,
                 0L
@@ -460,6 +526,17 @@ private fun AlignmentAndSpacingSection(
                 onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
                 onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 0L) },
                 onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f), followEpubCss = false), true, 60L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            StepperSliderRow(
+                label = "Word Spacing",
+                valueText = String.format(Locale.US, "%.2f em", prefs.wordSpacingEm),
+                value = prefs.wordSpacingEm,
+                valueRange = -0.05f..0.40f,
+                onStepMinus = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(prefs.wordSpacingEm - 0.02f, 0.02f, -0.05f, 0.40f), followEpubCss = false), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(prefs.wordSpacingEm + 0.02f, 0.02f, -0.05f, 0.40f), followEpubCss = false), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(it, 0.02f, -0.05f, 0.40f), followEpubCss = false), true, 60L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)

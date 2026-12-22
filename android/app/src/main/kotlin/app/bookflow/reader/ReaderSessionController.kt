@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.PerfRecorder
+import app.bookflow.core.epub.ArchivePathGuard
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
@@ -60,6 +62,7 @@ import app.bookflow.reader.webview.ReaderWebViewCallbacks
 import app.bookflow.reader.webview.ReaderWebViewOwner
 import app.bookflow.reader.webview.SelectionBounds
 import app.bookflow.reader.webview.SelectionParagraphInfo
+import app.bookflow.reader.webview.VirtualOriginConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -264,6 +267,36 @@ internal class AppReaderWebViewCallbacks(
             label = label,
             bodyText = inlineFootnoteHtml.orEmpty(),
             bounds = bounds
+        )
+    }
+
+    override fun onImageLongPressed(src: String, alt: String, caption: String) {
+        val archive = getActiveArchive() ?: return
+        val raw = src.trim().substringBefore('#').substringBefore('?')
+        if (raw.isEmpty() || raw.startsWith("data:", ignoreCase = true)) return
+        val bookPrefix = "${VirtualOriginConfig.ORIGIN}/book/"
+        val relative = when {
+            raw.startsWith(bookPrefix) -> raw.removePrefix(bookPrefix).substringAfter('/', "")
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> return
+            raw.startsWith("/") -> raw.trimStart('/')
+            else -> {
+                val chapterDir = archive.manifest.spine
+                    .getOrNull(readerUiState.currentChapterIdx)
+                    ?.href
+                    ?.substringBeforeLast('/', "")
+                    .orEmpty()
+                if (chapterDir.isNotEmpty()) "$chapterDir/$raw" else raw
+            }
+        }
+        val decoded = runCatching { URLDecoder.decode(relative, "UTF-8") }.getOrDefault(relative)
+        val safePath = runCatching { ArchivePathGuard.normalize(decoded) }.getOrNull() ?: return
+        if (safePath.isBlank()) return
+        val fileName = safePath.substringAfterLast('/').ifBlank { "image.png" }
+        readerUiState.activeImageLongPress = ImageLongPressState(
+            archivePath = safePath,
+            fileName = fileName,
+            alt = alt.trim(),
+            caption = caption.trim()
         )
     }
 
@@ -505,6 +538,7 @@ internal class AppReaderControllerListener(
 
     override fun commitPageForDrag(forward: Boolean) {
         if (forward && readerUiState.currentPage + 1 >= readerUiState.totalPages && readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
+            controller.performPageTurnHaptic()
             controller.navigateChapter(
                 idx = readerUiState.currentChapterIdx + 1,
                 startAtLastPage = false,
@@ -515,6 +549,7 @@ internal class AppReaderControllerListener(
             return
         }
         if (!forward && readerUiState.currentPage <= 0 && readerUiState.currentChapterIdx > 0) {
+            controller.performPageTurnHaptic()
             controller.navigateChapter(
                 idx = readerUiState.currentChapterIdx - 1,
                 startAtLastPage = true,
@@ -527,6 +562,7 @@ internal class AppReaderControllerListener(
         val target = if (forward) (readerUiState.currentPage + 1) else (readerUiState.currentPage - 1)
         val clamped = target.coerceIn(0, (readerUiState.totalPages - 1).coerceAtLeast(0))
         readerUiState.currentPage = clamped
+        controller.performPageTurnHaptic()
         when (settingsDraft.prefs.paginationMode) {
             PaginationMode.PROTO_A_NATIVE_SCROLL ->
                 uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
@@ -567,6 +603,19 @@ internal class AppReaderControllerListener(
     override fun currentFontSizePx(): Int = settingsDraft.prefs.fontSizePx
     override fun isLeftEdgeBrightnessEnabled(): Boolean = settingsDraft.prefs.leftEdgeBrightness
     override fun isRightEdgeFontSizeEnabled(): Boolean = settingsDraft.prefs.rightEdgeFontSize
+    override fun isVolumeKeyPageTurnEnabled(): Boolean = settingsDraft.prefs.volumeKeyPageTurn
+    override fun isVolumeKeysInverted(): Boolean = settingsDraft.prefs.invertVolumeKeys
+    override fun isPinchToZoomEnabled(): Boolean = settingsDraft.prefs.pinchToZoomFontSize
+    override fun onVolumeKeyPageTurned() {
+        if (!readerUiState.volumeKeyHintShown) {
+            readerUiState.volumeKeyHintShown = true
+            readerUiState.edgeHudText = if (settingsDraft.prefs.invertVolumeKeys) {
+                "Volume keys turn pages (inverted)"
+            } else {
+                "Volume keys turn pages"
+            }
+        }
+    }
 }
 
 /**
@@ -848,6 +897,11 @@ internal class ReaderSessionController(
         )
     }
 
+    fun performPageTurnHaptic() {
+        if (!settingsDraft.prefs.hapticsOnPageTurn) return
+        uiRefs.container?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
     fun turnPage(forward: Boolean) {
         val owner = uiRefs.owner ?: return
         val container = uiRefs.container ?: return
@@ -859,10 +913,13 @@ internal class ReaderSessionController(
             if (wv.canScrollVertically(dir)) {
                 val dy = (wv.height * 0.85f).toInt() * dir
                 wv.scrollBy(0, dy)
+                performPageTurnHaptic()
                 perfRecorder.markPageTurnVisible()
             } else if (forward && readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
+                performPageTurnHaptic()
                 navigateChapter(readerUiState.currentChapterIdx + 1, startAtLastPage = false, playEnterAnim = true, forwardEnter = true)
             } else if (!forward && readerUiState.currentChapterIdx > 0) {
+                performPageTurnHaptic()
                 navigateChapter(readerUiState.currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
             }
             return
@@ -872,6 +929,7 @@ internal class ReaderSessionController(
             if (readerUiState.currentPage + 1 < readerUiState.totalPages) {
                 val target = readerUiState.currentPage + 1
                 readerUiState.currentPage = target
+                performPageTurnHaptic()
                 container.animatePageTurn(settingsDraft.prefs.transitionMode, forward = true) {
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
@@ -883,12 +941,14 @@ internal class ReaderSessionController(
                 }
                 syncActiveBookProgress(persistToDisk = false)
             } else if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
+                performPageTurnHaptic()
                 navigateChapterWithTransition(readerUiState.currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
             }
         } else {
             if (readerUiState.currentPage > 0) {
                 val target = readerUiState.currentPage - 1
                 readerUiState.currentPage = target
+                performPageTurnHaptic()
                 container.animatePageTurn(settingsDraft.prefs.transitionMode, forward = false) {
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
@@ -900,6 +960,7 @@ internal class ReaderSessionController(
                 }
                 syncActiveBookProgress(persistToDisk = false)
             } else if (readerUiState.currentChapterIdx > 0) {
+                performPageTurnHaptic()
                 navigateChapterWithTransition(readerUiState.currentChapterIdx - 1, startAtLastPage = true, forwardEnter = false)
             }
         }
