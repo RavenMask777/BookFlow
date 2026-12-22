@@ -391,14 +391,16 @@ fun BookToolsModal(
                                 report = healthReport,
                                 palette = palette,
                                 onJumpToIssue = { issue ->
+                                    val imgPath = issue.targetImagePath
+                                    val chIdx = issue.targetChapterIndex
                                     when {
-                                        issue.targetImagePath != null -> {
+                                        imgPath != null -> {
                                             onDismiss()
-                                            onOpenImagePath(issue.targetImagePath)
+                                            onOpenImagePath(imgPath)
                                         }
-                                        issue.targetChapterIndex != null -> {
+                                        chIdx != null -> {
                                             onDismiss()
-                                            onJumpToChapter(issue.targetChapterIndex)
+                                            onJumpToChapter(chIdx)
                                         }
                                     }
                                 }
