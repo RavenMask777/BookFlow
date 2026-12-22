@@ -120,8 +120,8 @@ class EpubFuzzAndPropertyTest {
                     zos.closeEntry()
                 }
                 put("../evil.txt", "nope")
-                put("META-INF/container.xml", """<?xml version="1.0"?><container version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>""")
-                put("OEBPS/content.opf", """<?xml version="1.0"?><package version="3.0"><metadata><dc:title>Safe</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>""")
+                put("META-INF/container.xml", """<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+                put("OEBPS/content.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Safe</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>""")
                 put("OEBPS/ch1.xhtml", """<html><body><p>Hello safe world.</p></body></html>""")
             }
             EpubStreamingParser.openSession(traversalZip, "fuzz-traversal").use { sess ->
