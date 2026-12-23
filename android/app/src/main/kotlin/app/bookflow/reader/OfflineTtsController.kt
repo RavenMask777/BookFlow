@@ -198,20 +198,20 @@ internal class OfflineTtsController(
     }
 
     fun adjustRate(delta: Float) {
-        setRate(rate + delta)
+        updateRate(rate + delta)
     }
 
-    fun setRate(nextRate: Float) {
+    fun updateRate(nextRate: Float) {
         rate = OfflineTtsQueue.clampRate(nextRate)
         tts?.setSpeechRate(rate)
         if (isActive && !isPaused) speakCurrentParagraph()
     }
 
     fun adjustPitch(delta: Float) {
-        setPitch(pitch + delta)
+        updatePitch(pitch + delta)
     }
 
-    fun setPitch(nextPitch: Float) {
+    fun updatePitch(nextPitch: Float) {
         pitch = OfflineTtsQueue.clampPitch(nextPitch)
         tts?.setPitch(pitch)
         if (isActive && !isPaused) speakCurrentParagraph()

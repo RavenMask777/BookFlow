@@ -739,8 +739,8 @@ internal class ReaderSessionController(
         onStop = { ttsControllerStopInternal() },
         onPrevParagraph = { ttsController.prevParagraph() },
         onNextParagraph = { ttsController.nextParagraph() },
-        onSetRate = { ttsController.setRate(it) },
-        onSetPitch = { ttsController.setPitch(it) },
+        onSetRate = { ttsController.updateRate(it) },
+        onSetPitch = { ttsController.updatePitch(it) },
         onSetSleepTimerMinutes = { minutes ->
             val opt = TtsSleepTimerOption.entries.firstOrNull { it.minutes == minutes } ?: TtsSleepTimerOption.OFF
             ttsController.setSleepTimerOption(opt)
