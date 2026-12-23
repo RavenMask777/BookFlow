@@ -1,25 +1,35 @@
-# BookFlow v2.0.25 — Phase 1 Interface, Regression Fixes & SAF Safety (Public Release)
+# BookFlow v2.0.26 — Offline TTS, TXT/FB2 Import, Per-Book Profiles & Editing Moat (Public Release)
 
-**BookFlow v2.0.25** (`versionCode 20025`, package `app.bookflow.reader`) ships the **Phase 1 six-tab settings & library overhaul**, the **five v2.0.24 regression fixes**, **Condense (`G-6`)**, **SAF partial-write safety (`writeSafOutputStream`)**, **footnote/resize fixes**, and removes the archived **`old-bookflow/`** folder (preserved at tag `v1-legacy`), succeeding `v2.0.24` (**`BookFlow-v2.0.25-universal.apk`**).
+**BookFlow v2.0.26** (`versionCode 20026`, package `app.bookflow.reader`) rolls up **Phases 2–6** alongside major reader fixes: **Offline Read Aloud (TTS)**, **Per-Book Typography Profiles**, **TXT & FB2 → EPUB 3.3 offline import** (with WebP image optimization), the **Phase 3 Editing Moat**, **Android 16 (`targetSdk = 36`) + predictive back**, a **Drop-Cap overhaul**, **bottom-only centered status bar**, **prose-only indentation**, and **code-audit bug fixes**, succeeding `v2.0.25` (**`BookFlow-v2.0.26-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.25-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20025`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.26-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20026`), and the same permanent release signing certificate.
 
 ---
 
-## What's New in v2.0.25
+## What's New in v2.0.26
 
-### Interface, Library & Editing Polish
+### Reader Fixes & Polish
+- **Drop-Cap Overhaul**: Works across both CSS `::first-letter` rules (including `@media` blocks) and inline span-based drop caps (`.dropcap`, `.drop-cap`, `.lettrine`, `.initial`, floated/oversized opening letters). Fixes awkward horizontal gaps in **Clamp** mode, resets font/baseline/spacing cleanly in **Off** mode, scopes rules so `<p class="dropcap">` paragraphs are never scaled, and stops first-line indentation from shifting drop-cap paragraphs.
+- **Bottom-Only Status Bar**: Removed Top Edge placement to avoid camera-cutout overlap; the centered mini status bar now lives cleanly along the bottom edge with a simplified Sizing tab.
+- **Prose-Only First-Line Indentation**: Indents body paragraphs only — ornaments/glyphs, scene separators, centered/right-aligned lines, headings, captions, blockquotes, and footnotes stay unindented.
+- **Code Audit Fixes**: Fixed stale TTS `onDone`/`onError` callbacks after `QUEUE_FLUSH` (prevents skipped paragraphs on Next/Prev/Speed/Pitch), allowed retrying TTS after installing an offline voice, kept global non-typography settings persisting while a per-book profile is active (isolated persist `Job`), scoped Condense counter-scale drop-cap selectors to inline elements, and hardened bitmap recycling in `OfflineImageWebpEncoder`.
+
+### Major New Features (Phases 2–6)
+- **Offline Read Aloud (TTS)**: Zero-permission in-process Android `TextToSpeech` restricted strictly to local offline voices — play/pause/stop, prev/next paragraph, chapter auto-advance, rate (`0.5x–2.0x`), pitch (`0.7x–1.5x`), sleep timer (`15/30/45/60 min` / `End of chapter`), audio focus, and headphone-disconnect pause.
+- **Per-Book Typography Profiles**: Customize font, size, weight, spacing, margins, condense, drop caps, hanging punctuation, ligatures, and pagination mode per book (`fileSha256`) with atomic `.bak`-backed persistence.
+- **TXT & FB2 → EPUB 3.3 Import**: Offline conversion of `.txt`/`.text`/`.fb2` into valid EPUB 3.3 archives, including FB2 `<binary>` image extraction and WebP optimization (`> 1600 px` / `> 128 KB`).
+- **Editing Moat (Phase 3)**: Consistency Checker (near-duplicate proper names), pre-export Change Report, Provenance on tap for edited text, Book-Wide Find & Replace, Book Health Report, and offline Spell Check inside `ParagraphEditorDialog`.
+- **Reading Controls & Typography (Phase 2)**: Volume-key page turns, pinch-to-zoom font size, page-turn haptics, image long-press actions (`Save`, `Copy Caption`, `Gallery`), offline Translate intent handoff, Hanging Punctuation, Word Spacing, Drop Caps, and decoupled Ligatures.
+- **Platform, Security & CI Gates (Phases 4–6)**: `targetSdk = 36` with predictive back, ART Baseline Profile, replayable action log, fuzz/recovery/contract test suites, schema-first 3-way bridge contract, EPUBCheck 5.3 validation, and zero-permission CI security gate.
+
+---
+
+## Earlier Highlights (v2.0.10 – v2.0.25)
+
+### v2.0.25 — Phase 1 Interface, Regression Fixes & SAF Safety
 - **Six-Tab Settings Regroup**: Organized options into `Visual`, `Themes`, `Status`, `Focus`, `Gestures`, and `Misc`, with a sticky Status Bar Preview and a single canonical `Font Weight` control (`400`/`500`/`700` presets).
 - **Library & Drawer Upgrade**: Added sorting (`Recent`, `Title`, `Author`, `Progress`, `Series`), `Group by Series`, multi-select batch export & removal, storage summary, Quick Help, accessibility labels, and `BuildConfig.VERSION_NAME` in About.
-- **Condense Control (`G-6`)**: Universal glyph-width scaling (`75%–125%`, step `5%`) across bundled, imported custom, and publisher fonts, with counter-scaled media/ornaments and exact paged scroll-width math.
-
-### Regression Fixes & Hardening
-- **Five Regression Fixes**: Restricted image background transparency to white backgrounds (preserving dark shadows), restored horizontal margin obedience for images, fixed horizontal paged layout width, centered the bottom status bar's middle label, and smoothed vertical scrolling around images.
-- **Footnote Popup (`F-7`) & Paged Resize (`F-8`)**: Fixed `class="footnote-btn"` / `id="footnote-ref-..."` links opening popups instead of scrolling down, and preserved the visible leaf-block anchor across viewport resizes in paged modes.
 - **SAF & MediaStore Write Safety (`V-2`)**: Wrapped all four SAF export streams with `writeSafOutputStream` to delete partial files on failure and cleaned up stranded `IS_PENDING = 1` MediaStore rows.
-- **Cleanup (`F-1`, `R-4`)**: Removed the unreachable `'dark'` branch in `transformTextImagePixels`, removed `old-bookflow/` (preserved at tag `v1-legacy`), and restricted release-workflow tag triggers to `v[0-9]*.[0-9]*.[0-9]*`.
-
----
 
 ## Earlier Highlights (v2.0.10 – v2.0.24)
 

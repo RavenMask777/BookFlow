@@ -6,9 +6,9 @@
 
 **Read it. Fix it. Keep it.**
 
-BookFlow is an offline EPUB reader for Android built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, send any chapter directly to installed AI apps with **Chapter Sharing to AI**, and **export a clean edited EPUB copy** while your original file stays untouched.
+BookFlow is a **zero-network, offline EPUB / TXT / FB2 reader for Android** built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, run book-wide **Consistency & Health Checks**, listen with **Offline Read Aloud (TTS)**, tune **Per-Book Typography Profiles**, send chapters to installed AI apps with **Chapter Sharing**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.0.25-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![Version](https://img.shields.io/badge/version-v2.0.26-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
 [![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
@@ -73,6 +73,17 @@ BookFlow's signature tools work right from the reading selection bar and export 
 3. **Chapter Sharing to AI Apps (`Share Ch`)**
    - Tap **Share Ch** from the selection menu or top toolbar to export the current chapter (already including your saved edits and glossary rules) as **Plain Text (`.txt`)** or **Chapter HTML (`.html`)**.
    - Open the Android **System Share Sheet** or send the chapter file directly to installed AI apps (**ChatGPT**, **Gemini**, **Claude**, **Indus**, **Grok**), ask for cleaner translation or grammar fixes, and paste back into **Edit Whole Paragraph**.
+4. **Editing Moat — Consistency, Health & Book-Wide Replace**
+   - **Consistency Checker**: Surfaces near-duplicate proper names (*Kaelen / Kaelin / Kaelan*) across chapters with one-tap book-scoped glossary replacement.
+   - **Book-Wide Find & Replace**: Preview matches across every chapter with checkboxes, case matching, and whole-word toggles, committing non-destructive paragraph edits.
+   - **Pre-Export Change Report & Provenance**: Review modified chapters and rule counts before exporting, or long-press any replaced word/edited paragraph to inspect original vs. shown text and edit/disable/revert in place.
+   - **Book Health Report & Offline Spell Check**: Flags oversized images, unmanifested files, missing nav entries, broken TOC links, and missing `@font-face` fonts — plus offline `TextServicesManager` spell suggestions inside `Edit Para`.
+
+### More Built-In Capabilities
+- **Offline Read Aloud (TTS)**: Strictly in-process Android `TextToSpeech` using **offline local voices only** — play/pause/stop, prev/next paragraph, multi-chapter auto-advance, speed (`0.5x–2.0x`), pitch (`0.7x–1.5x`), sleep timer (`15/30/45/60 min` / `End of chapter`), audio focus, and automatic pause on headphone/Bluetooth disconnect.
+- **Per-Book Typography Profiles**: Save independent font, size, weight, spacing, margins, condense, drop-cap, hanging-punctuation, ligature, and pagination settings per book (`fileSha256`) with atomic `.bak`-backed storage.
+- **TXT & FB2 → EPUB 3.3 Offline Import**: Import `.txt`, `.text`, and `.fb2` books directly from the bookshelf — converted on-device into valid EPUB 3.3 archives with FB2 `<binary>` image extraction and automatic WebP downscaling/optimization (`> 1600 px` / `> 128 KB`).
+- **Reading Polish & Controls**: Universal **Condense** (`75%–125%`), **Drop Caps** (`Original / Clamp / Off` with CSS `::first-letter` & span support), **Hanging Punctuation**, **Word Spacing**, **Prose-Only First-Line Indent**, decoupled **Ligatures**, **Volume-Key Page Turns**, **Pinch-to-Zoom Font Size**, **Page-Turn Haptics**, **Image Long-Press** (`Save`, `Copy Caption`, `Gallery`), and offline **Translate** intent handoff.
 
 ---
 
@@ -101,7 +112,7 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
         <img src="public/screenshots/status-options.png" alt="BookFlow Status Bar UI Settings Panel" width="175" />
       </a>
       <br />
-      <sub><strong>Status Tab</strong><br />Live preview bar, chapter/page/total/%/battery/clock toggles, top or bottom edge &amp; corner taps</sub>
+      <sub><strong>Status Tab</strong><br />Live preview bar, chapter/page/total/%/battery/clock toggles, bottom edge &amp; corner taps</sub>
     </td>
     <td align="center" width="20%">
       <a href="public/screenshots/focus-options.png">
@@ -115,7 +126,7 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
         <img src="public/screenshots/control-options.png" alt="BookFlow 9-Zone Control UI Settings Panel" width="175" />
       </a>
       <br />
-      <sub><strong>Control Tab</strong><br />Separate Paged vs Vertical 9-zone grids, Swap L/R, left-edge brightness &amp; right-edge font swipes</sub>
+      <sub><strong>Gestures Tab</strong><br />Separate Paged vs Vertical 9-zone grids, volume-key turns, pinch-to-zoom, haptics &amp; edge swipes</sub>
     </td>
   </tr>
 </table>
@@ -151,11 +162,12 @@ Click any panel below to inspect full-size screenshots, or open the **[interacti
   </tr>
 </table>
 
-- **Visual**: Switch between Horizontal Paged (`Curl`, `Slide`, `Cover`, `Shift`, `Fade`, `Instant` + duration `150–1200 ms`) and Vertical Scroll (smooth bottom-to-top chapter transitions). Adjust proportional font size wheel (`10–36px`), 11 bundled OFL-1.1 fonts + `.ttf/.otf/.woff/.woff2` imports, weight (`300–800`), alignment, line/paragraph/letter spacing, and 4-edge margins, or tap **EPUB Default** to resync.
-- **Themes**: Pick from 7 built-in dark & paper palettes, save custom themes, tune 4 HSV color slots, add paper/linen/parchment/starry textures or a custom image via Android's **Gallery Photo Picker** (40% default opacity + blur), and invert diagrams in dark mode.
-- **Status**: Live edge preview bar showing battery %, 12h/24h clock, chapter name, chapter pages `(X/Y)`, total book pages `[X/Total]`, and overall progress `%` — pinned at top or bottom edge with configurable left/right corner tap actions.
-- **Focus**: Toggle Bionic Reading, Highlight First Word, continuous Auto-Scroll (`1–10`), default highlight style (`Fill`, `Underline`, `Strike`, `Wavy`), preferred dictionary app, **Auto Brightness** obeying Android's system slider, draggable Reading Ruler overlay, Bluelight filter, Extra Dimmer, and footnote/note popups.
-- **Control**: Customize independent 3x3 9-zone tap layouts for Paged and Vertical modes (defaulting to Top-Left Contents centered on your current chapter and Top-Right Bookmarks), one-tap **Swap L/R**, plus left-edge brightness and right-edge font-size swipes.
+- **Visual**: Paged (`Curl`, `Slide`, `Cover`, `Shift`, `Fade`, `Instant`, `150–1200 ms`) or Vertical Scroll (bottom-to-top chapter transitions), proportional font wheel (`10–36px`), 11 bundled OFL-1.1 + custom `.ttf/.otf/.woff/.woff2` fonts, **Per-Book Typography Profiles**, Font Weight (`300–800` + `400/500/700` presets), **Condense** (`75%–125%`), **Word & Letter Spacing**, **Hanging Punctuation**, **Drop Caps** (`Original / Clamp / Off`), decoupled **Ligatures**, prose-only **First-Line Indent**, **Trim Blank Lines**, **Two-Column on Wide Tablets**, and 4-edge margins.
+- **Themes**: 7 built-in dark & paper presets, custom themes, 4 HSV color slots, paper/linen/parchment/starry textures or Gallery Photo Picker background (default opacity + daylight 10–20% cap + blur), **Bluelight Warm Filter**, **Screen Extra Dimmer**, and dark-mode diagram inversion.
+- **Status**: Sticky live preview bar showing battery %, 12h/24h clock, chapter name, chapter pages `(X/Y)`, total book pages `[X/Total]`, and overall progress `%` — pinned cleanly along the bottom edge (camera-cutout friendly) with centered chapter label and configurable corner tap actions.
+- **Focus**: **Offline Read Aloud (TTS)** with speed/pitch/sleep timer, Bionic Reading, Highlight First Word, Auto-Scroll (`1–10`), highlight styles (`Fill`, `Underline`, `Strike`, `Wavy`), preferred dictionary app, **Auto Brightness**, draggable Reading Ruler overlay, and anchored footnote popups.
+- **Gestures**: Independent Paged vs Vertical 3×3 9-zone tap grids, **Swap L/R**, **Volume-Key Page Turns**, **Pinch-to-Zoom Font Size**, **Page-Turn Haptics**, **Image Long-Press** actions, **Hide Notification Panel**, and left-edge brightness / right-edge font-size swipes.
+- **Misc**: Local `.json` backups, import/export tools, replayable diagnostic log, engine benchmark tools, library sorting (`Recent`, `Title`, `Author`, `Progress`, `Series`), `Group by Series`, batch export/remove, storage readout, About, and licenses.
 
 </details>
 
@@ -192,16 +204,16 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 
 *Free and open source (Apache 2.0) · Android 8.0+*
 
-- **Latest Release**: **[BookFlow v2.0.24 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.24-universal.apk`)
-- **Package ID**: `app.bookflow.reader` · **Version Code**: `20024`
+- **Latest Release**: **[BookFlow v2.0.26 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.0.26-universal.apk`)
+- **Package ID**: `app.bookflow.reader` · **Version Code**: `20026` · **Target SDK**: `36` (Android 16, predictive back enabled)
 
 ### Fresh Install
-1. Download **`BookFlow-v2.0.24-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
-2. Allow **Install unknown apps** when Android prompts, then open BookFlow and import any `.epub` file.
+1. Download **`BookFlow-v2.0.26-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
+2. Allow **Install unknown apps** when Android prompts, then open BookFlow and import any `.epub`, `.txt`, or `.fb2` file.
 
-### Updating from BookFlow v1.6.0
-- **Install `BookFlow-v2.0.24-universal.apk` directly over v1.6.0 — do NOT uninstall first.**
-- Because `v2.0.24` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and imports your existing library, progress, bookmarks, annotations, and glossary rules automatically. *(Optional: export a `.json` backup inside v1.6.0 first.)*
+### Updating from BookFlow v1.6.0 or v2.0.x
+- **Install `BookFlow-v2.0.26-universal.apk` directly over your existing installation — do NOT uninstall first.**
+- Because `v2.0.26` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and preserves your library, progress, bookmarks, annotations, profiles, and glossary rules automatically. *(Optional: export a `.json` backup first.)*
 
 ---
 
@@ -229,7 +241,7 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ```
 
 ```text
-├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.25)
+├── android/                  # Native Kotlin + Jetpack Compose app (v2.0.26)
 ├── src/                      # GitHub Pages showcase & release portal
 ├── docs/                     # Device test guide & architecture docs
 ├── LICENSE                   # Apache-2.0 License

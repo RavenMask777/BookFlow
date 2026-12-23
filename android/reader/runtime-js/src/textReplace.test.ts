@@ -22,6 +22,7 @@ import {
   detectShadowInCssText,
   extractSameChapterFragment,
   findMatchingParagraphEdit,
+  isDropCapSpanCandidate,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   isSemanticNoteref,
@@ -143,10 +144,26 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
   assert.equal(normalizeDropCapMode('bogus'), 'original');
   assert.equal(buildDropCapCssRules('original'), '');
   const clampCss = buildDropCapCssRules('clamp');
-  assert.ok(clampCss.includes('clamp(1.8em, 2.2em, 44px)'));
+  assert.ok(clampCss.includes('clamp(1.8em,2.2em,44px)'));
   assert.ok(clampCss.includes('[data-bf-dropcap="1"]::first-letter'));
+  assert.ok(clampCss.includes('[data-bf-dc-span="1"]'));
+  assert.ok(clampCss.includes('padding:0!important'));
+  assert.ok(clampCss.includes('width:auto!important'));
+  assert.ok(clampCss.includes('p[data-bf-dropcap="1"]{text-indent:0!important}'));
+  assert.ok(!clampCss.includes('#bf-reader-content .dropcap,'));
   assert.ok(!clampCss.includes('#bf-reader-content p::first-letter'));
-  assert.ok(buildDropCapCssRules('off').includes('float: none !important'));
+  const offCss = buildDropCapCssRules('off');
+  assert.ok(offCss.includes('float:none!important'));
+  assert.ok(offCss.includes('font-family:inherit!important'));
+  assert.ok(offCss.includes('vertical-align:baseline!important'));
+  assert.ok(offCss.includes('[data-bf-dc-span="1"]'));
+
+  assert.equal(isDropCapSpanCandidate('A', 'dropcap', 'none', 18, 18), true);
+  assert.equal(isDropCapSpanCandidate('“A', '', 'left', 18, 18), true);
+  assert.equal(isDropCapSpanCandidate('A', '', 'none', 36, 18), true);
+  assert.equal(isDropCapSpanCandidate('I', '', 'none', 18, 18), false);
+  assert.equal(isDropCapSpanCandidate('After', 'dropcap', 'left', 36, 18), false);
+  assert.equal(isDropCapSpanCandidate('1', 'fn-ref', 'none', 12, 18), false);
 
   assert.equal(shouldApplyHangingQuote('“Hello,” she said.'), true);
   assert.equal(shouldApplyHangingQuote('  "Wait!"'), true);

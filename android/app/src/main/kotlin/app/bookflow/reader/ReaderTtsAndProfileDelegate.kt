@@ -12,6 +12,7 @@ import app.bookflow.reader.ui.BookProfileUiState
 import app.bookflow.reader.ui.ReaderTtsActions
 import app.bookflow.reader.ui.ReaderTtsUiState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +39,7 @@ internal class ReaderTtsAndProfileDelegate(
     private var activeBookProfileKey: String? = null
     private var globalPrefsSnapshot: AppReaderPrefs? = null
     private var ttsAwaitingChapterAdvance: Boolean = false
+    private var profilePersistJob: Job? = null
 
     val ttsController: OfflineTtsController = OfflineTtsController(
         context = context,
@@ -147,21 +149,46 @@ internal class ReaderTtsAndProfileDelegate(
         readerUiState.perBookProfileActive = false
     }
 
-    fun persistProfileIfActive(next: AppReaderPrefs, debounceMs: Long): Boolean {
-        val profileKey = activeBookProfileKey ?: return false
-        val activeBook = readerUiState.activeBook ?: return false
-        if (!readerUiState.perBookProfileActive) return false
+    /**
+     * When a per-book profile is active, saves typography overrides into `BookProfileStore` and
+     * returns the updated global preferences snapshot (keeping global typography untouched) so
+     * non-typography settings like themes, status bar, and gestures are never silently dropped.
+     */
+    fun persistProfileIfActive(next: AppReaderPrefs, debounceMs: Long): AppReaderPrefs? {
+        val profileKey = activeBookProfileKey ?: return null
+        val activeBook = readerUiState.activeBook ?: return null
+        if (!readerUiState.perBookProfileActive) return null
+        val baseGlobal = globalPrefsSnapshot ?: next
+        val mergedGlobal = next.copy(
+            fontId = baseGlobal.fontId,
+            fontSizePx = baseGlobal.fontSizePx,
+            fontWeight = baseGlobal.fontWeight,
+            lineHeight = baseGlobal.lineHeight,
+            paragraphSpacingEm = baseGlobal.paragraphSpacingEm,
+            letterSpacingEm = baseGlobal.letterSpacingEm,
+            wordSpacingEm = baseGlobal.wordSpacingEm,
+            marginLeftPx = baseGlobal.marginLeftPx,
+            marginRightPx = baseGlobal.marginRightPx,
+            marginTopPx = baseGlobal.marginTopPx,
+            marginBottomPx = baseGlobal.marginBottomPx,
+            condensePercent = baseGlobal.condensePercent,
+            dropCapMode = baseGlobal.dropCapMode,
+            hangingPunctuation = baseGlobal.hangingPunctuation,
+            fontLigatures = baseGlobal.fontLigatures,
+            paginationMode = baseGlobal.paginationMode
+        )
+        globalPrefsSnapshot = mergedGlobal
         val profileSnapshot = snapshotProfileFromPrefs(profileKey, activeBook.title, next)
-        uiRefs.prefsPersistJob?.cancel()
+        profilePersistJob?.cancel()
         if (debounceMs <= 0L) {
             scope.launch(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
         } else {
-            uiRefs.prefsPersistJob = scope.launch {
+            profilePersistJob = scope.launch {
                 delay(debounceMs)
                 withContext(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
             }
         }
-        return true
+        return mergedGlobal
     }
 
     private fun togglePerBookProfile(book: LocalBookRecord, enable: Boolean) {

@@ -40,8 +40,13 @@ internal object OfflineImageWebpEncoder {
             val scale = MAX_DIMENSION_PX.toFloat() / max(decoded.width, decoded.height).toFloat()
             val w = (decoded.width * scale).roundToInt().coerceAtLeast(1)
             val h = (decoded.height * scale).roundToInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(decoded, w, h, true).also {
-                if (it !== decoded) decoded.recycle()
+            try {
+                Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } catch (t: Throwable) {
+                decoded.recycle()
+                throw t
             }
         } else {
             decoded

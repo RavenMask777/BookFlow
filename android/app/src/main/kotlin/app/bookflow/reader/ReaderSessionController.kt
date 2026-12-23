@@ -743,15 +743,15 @@ internal class ReaderSessionController(
     fun persistPrefs(next: AppReaderPrefs, debounceMs: Long = 0L) {
         settingsDraft.prefs = next
         uiRefs.container?.updateTapGrid(buildEngineTapZoneGrid(next.tapZonesForMode(next.paginationMode)))
-        if (ttsAndProfile.persistProfileIfActive(next, debounceMs)) return
+        val globalToPersist = ttsAndProfile.persistProfileIfActive(next, debounceMs) ?: next
         uiRefs.prefsPersistJob?.cancel()
         if (debounceMs <= 0L) {
             uiRefs.pendingPrefsSnapshot = null
             scope.launch(dispatchers.io) {
-                repository.savePrefs(next)
+                repository.savePrefs(globalToPersist)
             }
         } else {
-            uiRefs.pendingPrefsSnapshot = next
+            uiRefs.pendingPrefsSnapshot = globalToPersist
             uiRefs.prefsPersistJob = scope.launch {
                 delay(debounceMs)
                 val snapshot = uiRefs.pendingPrefsSnapshot ?: return@launch

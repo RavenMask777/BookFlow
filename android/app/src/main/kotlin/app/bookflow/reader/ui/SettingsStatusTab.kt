@@ -188,7 +188,7 @@ internal fun StatusSettingsTab(
         Column {
             SwitchSettingRow(
                 title = "Show Mini Status Bar",
-                subtitle = "Dedicated bar above or below prose (never overlaps text)",
+                subtitle = "Dedicated bar along the bottom edge (never overlaps text)",
                 checked = sb.visible,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(visible = it)), true, 0L) },
                 palette = palette
@@ -238,23 +238,9 @@ internal fun StatusSettingsTab(
         }
     }
 
-    SectionLabelText("Position & Sizing", palette)
+    SectionLabelText("Sizing", palette)
     OpaqueSectionCard(palette = palette) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(false to "Bottom Edge", true to "Top Edge").forEach { (isTop, label) ->
-                    val selected = sb.positionTop == isTop
-                    Surface(
-                        onClick = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(positionTop = isTop)), true, 0L) },
-                        color = if (selected) palette.primarySoft else palette.surfaceInput,
-                        shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
-                    }
-                }
-            }
             StepperSliderRow(
                 label = "Status Font Size",
                 valueText = "${sb.fontSizeSp} sp",

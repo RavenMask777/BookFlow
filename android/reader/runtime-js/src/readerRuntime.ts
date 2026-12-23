@@ -36,6 +36,7 @@ import {
   EpubCssSampleInput,
   extractSameChapterFragment,
   findMatchingParagraphEdit,
+  isDropCapSpanCandidate,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   isSemanticNoteref,
@@ -1263,7 +1264,7 @@ declare global {
       ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
       : '';
     const condenseCounterScaleCss = condenseSpec.active
-      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture,#bf-reader-content p>img:only-child,#bf-reader-content div>img:only-child,#bf-reader-content div>a>img:only-child,#bf-reader-content p>a>img:only-child{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content .dropcap,#bf-reader-content .drop-cap,#bf-reader-content .first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content .dropcap,#bf-reader-content .drop-cap,#bf-reader-content .first-letter{display:inline-block}`
+      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture,#bf-reader-content p>img:only-child,#bf-reader-content div>img:only-child,#bf-reader-content div>a>img:only-child,#bf-reader-content p>a>img:only-child{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter{display:inline-block}`
       : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
@@ -1274,89 +1275,12 @@ declare global {
     lastReportedSignature = '';
 
     const colorRule = overrideColors
-      ? `
-      body, #bf-reader-content, #bf-reader-content p, #bf-reader-content div,
-      #bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]),
-      #bf-reader-content li, #bf-reader-content dd, #bf-reader-content dt,
-      #bf-reader-content blockquote, #bf-reader-content td, #bf-reader-content th,
-      #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,
-      #bf-reader-content h4, #bf-reader-content h5, #bf-reader-content h6 {
-        color: var(--bf-fg) !important;
-        background-color: transparent !important;
-      }
-      #bf-reader-content a {
-        color: var(--bf-link) !important;
-      }`
+      ? `body,#bf-reader-content,#bf-reader-content p,#bf-reader-content div,#bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]),#bf-reader-content li,#bf-reader-content dd,#bf-reader-content dt,#bf-reader-content blockquote,#bf-reader-content td,#bf-reader-content th,#bf-reader-content h1,#bf-reader-content h2,#bf-reader-content h3,#bf-reader-content h4,#bf-reader-content h5,#bf-reader-content h6{color:var(--bf-fg)!important;background-color:transparent!important}#bf-reader-content a{color:var(--bf-link)!important}`
       : '';
 
     const layoutModeCss = isColumnPaged
-      ? `
-      html {
-        margin: 0 !important;
-        padding: 0 !important;
-        border: 0 !important;
-        width: ${vw}px !important;
-        height: ${vh}px !important;
-        overflow-y: hidden !important;
-        overflow-x: auto !important;
-        scrollbar-width: none;
-      }
-      body {
-        margin: 0 !important;
-        padding: 0 !important;
-        border: 0 !important;
-        position: relative !important;
-        transform: none !important;
-        max-width: none !important;
-        min-width: 0 !important;
-        width: auto !important;
-        height: ${vh}px !important;
-        overflow: visible !important;
-      }
-      html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
-      #bf-page-frame { display: contents !important; }
-      #bf-reader-content {
-        box-sizing: border-box !important;
-        height: ${vh}px !important;
-        padding: ${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px !important;
-        column-width: ${condenseSpec.layoutColumnWidthPx}px !important;
-        column-gap: ${condenseSpec.layoutColumnGapPx}px !important;
-        column-fill: auto !important;
-        width: ${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'} !important;
-        max-width: none !important;
-        min-width: 0 !important;
-        margin: 0 !important;
-        ${condenseTransformCss}
-      }`
-      : `
-      html {
-        margin: 0 !important;
-        padding: 0 !important;
-        width: 100% !important;
-        min-height: 100% !important;
-        height: auto !important;
-        overflow-y: visible !important;
-        overflow-x: clip !important;
-        scrollbar-width: none;
-        scrollbar-gutter: stable;
-      }
-      body {
-        margin: 0 !important;
-        padding: 0 !important;
-        width: 100% !important;
-        min-height: 100% !important;
-        height: auto !important;
-        overflow: visible !important;
-      }
-      html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
-      #bf-page-frame { display: contents !important; }
-      #bf-reader-content {
-        box-sizing: border-box !important;
-        width: ${condenseSpec.wrapperWidthPct}% !important;
-        padding: ${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px !important;
-        overflow-x: hidden;
-        ${condenseTransformCss}
-      }`;
+      ? `html{margin:0!important;padding:0!important;border:0!important;width:${vw}px!important;height:${vh}px!important;overflow-y:hidden!important;overflow-x:auto!important;scrollbar-width:none}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;column-width:${condenseSpec.layoutColumnWidthPx}px!important;column-gap:${condenseSpec.layoutColumnGapPx}px!important;column-fill:auto!important;width:${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'}!important;max-width:none!important;min-width:0!important;margin:0!important;${condenseTransformCss}}`
+      : `html{margin:0!important;padding:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow-y:visible!important;overflow-x:clip!important;scrollbar-width:none;scrollbar-gutter:stable}body{margin:0!important;padding:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;width:${condenseSpec.wrapperWidthPct}%!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;overflow-x:hidden;${condenseTransformCss}}`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
     const maxMediaW = isColumnPaged ? `${condenseSpec.layoutColumnWidthPx}px` : '100%';
@@ -1403,41 +1327,65 @@ declare global {
       indentFirstLineEm > 0.001
     );
     const dropCapCss = buildDropCapCssRules(dropCapMode);
-    if (dropCapMode === 'clamp') {
-      const flSels: string[] = [];
-      try {
-        for (let i = 0; i < document.styleSheets.length; i++) {
-          const sheet = document.styleSheets[i];
-          const ownerId = (sheet.ownerNode as Element | null)?.id || '';
-          if (ownerId.startsWith('bf-')) continue;
-          const rules = sheet.cssRules;
-          if (!rules) continue;
-          for (let j = 0; j < rules.length; j++) {
-            const st = (rules[j] as CSSStyleRule).selectorText;
-            if (!st || !/first-letter/i.test(st)) continue;
-            st.split(',').forEach((part) => {
-              if (!/first-letter/i.test(part)) return;
-              const cleaned = part.replace(/::?first-letter/gi, '').trim();
-              if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
-            });
-          }
-        }
-      } catch {
-        // Cross-origin or unreadable sheet: ignore safely.
+    wrapper.querySelectorAll('[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
+    wrapper.querySelectorAll('[data-bf-dc-span]').forEach((el) => el.removeAttribute('data-bf-dc-span'));
+    const flSels: string[] = [];
+    const collectFl = (rules: CSSRuleList | null | undefined) => {
+      if (!rules) return;
+      for (let j = 0; j < rules.length; j++) {
+        const r = rules[j];
+        const nested = (r as CSSGroupingRule).cssRules;
+        if (nested) { collectFl(nested); continue; }
+        const st = (r as CSSStyleRule).selectorText;
+        if (!st || !/first-letter/i.test(st)) continue;
+        st.split(',').forEach((part) => {
+          if (!/first-letter/i.test(part)) return;
+          const cleaned = part.replace(/::?first-letter/gi, '').trim();
+          if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
+        });
       }
-      wrapper.querySelectorAll('p[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
-      if (flSels.length > 0) {
-        try {
-          wrapper.querySelectorAll(flSels.join(',')).forEach((el) => {
-            if (el.tagName === 'P') el.setAttribute('data-bf-dropcap', '1');
-          });
-        } catch {
-          // Malformed selector in publisher CSS: skip safely.
-        }
+    };
+    try {
+      for (let i = 0; i < document.styleSheets.length; i++) {
+        const sheet = document.styleSheets[i];
+        if (((sheet.ownerNode as Element | null)?.id || '').startsWith('bf-')) continue;
+        collectFl(sheet.cssRules);
       }
-    } else {
-      wrapper.querySelectorAll('p[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
+    } catch {
+      // Cross-origin or unreadable sheet: ignore safely.
     }
+    if (flSels.length > 0) {
+      try {
+        wrapper.querySelectorAll(flSels.join(',')).forEach((el) => {
+          if (el.tagName === 'P') el.setAttribute('data-bf-dropcap', '1');
+        });
+      } catch {
+        // Malformed selector in publisher CSS: skip safely.
+      }
+    }
+    const dcInlineTags = new Set(['SPAN', 'B', 'STRONG', 'I', 'EM', 'FONT']);
+    wrapper.querySelectorAll('p').forEach((pEl) => {
+      if (/drop[-_]?cap|first[-_]?letter|initial[-_]?cap|lettrine/i.test(String(pEl.className || ''))) {
+        pEl.setAttribute('data-bf-dropcap', '1');
+      }
+      const firstEl = pEl.firstElementChild as HTMLElement | null;
+      if (!firstEl || !dcInlineTags.has(firstEl.tagName)) return;
+      const before = firstEl.previousSibling;
+      if (before && (before.textContent || '').trim().length > 0) return;
+      let fFloat = '';
+      let fPx = 0;
+      let pPx = 0;
+      try {
+        const csF = getComputedStyle(firstEl);
+        fFloat = csF.float || '';
+        fPx = parseFloat(csF.fontSize || '0') || 0;
+        pPx = parseFloat(getComputedStyle(pEl).fontSize || '0') || 0;
+      } catch { /* ignore */ }
+      if (isDropCapSpanCandidate(firstEl.textContent || '', String(firstEl.className || ''), fFloat, fPx, pPx)) {
+        firstEl.setAttribute('data-bf-dc-span', '1');
+        pEl.setAttribute('data-bf-dropcap', '1');
+      }
+    });
     if (hangingPunctuation && !supportsNativeHanging && indentFirstLineEm <= 0.001) {
       wrapper.querySelectorAll('p, blockquote').forEach((el) => {
         if (shouldApplyHangingQuote(el.textContent || '')) {
@@ -1455,6 +1403,10 @@ declare global {
     if (indentFirstLineEm > 0) {
       const exclAnc = NOTE_CONTAINER_SELECTOR + ',h1,h2,h3,h4,h5,h6,header,nav,figcaption,blockquote,li,dt,dd,td,th,pre,code';
       wrapper.querySelectorAll('p').forEach((pEl) => {
+        if (dropCapMode !== 'off' && pEl.hasAttribute('data-bf-dropcap')) {
+          pEl.setAttribute('data-bf-i', '0');
+          return;
+        }
         const h = `${pEl.className || ''} ${pEl.id || ''} ${pEl.getAttribute('role') || ''} ${pEl.getAttribute('epub:type') || ''}`;
         let a = pEl.getAttribute('align') || '';
         if (!a) try { a = getComputedStyle(pEl).textAlign || ''; } catch { a = ''; }
@@ -1571,101 +1523,8 @@ declare global {
       ${fontRoleOverrideCss}
       `;
 
-    s.textContent = `
-      *, *::before, *::after { box-sizing: border-box; }
-      ${typographyCssBlock}
-      ${indentRule}
-      ${trimRule}
-      ${hangingCss}
-      ${dropCapCss}
-      #bf-reader-content a[epub\\:type~="backlink"],
-      #bf-reader-content a[role="doc-backlink"],
-      #bf-reader-content a[href*="#fnref"],
-      #bf-reader-content a[href*="#fn_ref"],
-      #bf-reader-content a[href*="#fn-ref"],
-      #bf-reader-content a[href*="#ftnref"],
-      #bf-reader-content a[href*="#note_ref"],
-      #bf-reader-content a[href*="#note-ref"],
-      #bf-reader-content a[href*="#noteref"],
-      #bf-reader-content a[href*="#back"],
-      #bf-reader-content a[class*="backlink"],
-      #bf-reader-content a[class*="footnote-back"] {
-        position: relative;
-      }
-      #bf-reader-content a[epub\\:type~="backlink"]::after,
-      #bf-reader-content a[role="doc-backlink"]::after,
-      #bf-reader-content a[href*="#fnref"]::after,
-      #bf-reader-content a[href*="#fn_ref"]::after,
-      #bf-reader-content a[href*="#fn-ref"]::after,
-      #bf-reader-content a[href*="#ftnref"]::after,
-      #bf-reader-content a[href*="#note_ref"]::after,
-      #bf-reader-content a[href*="#note-ref"]::after,
-      #bf-reader-content a[href*="#noteref"]::after,
-      #bf-reader-content a[href*="#back"]::after,
-      #bf-reader-content a[class*="backlink"]::after,
-      #bf-reader-content a[class*="footnote-back"]::after {
-        content: "";
-        position: absolute;
-        inset: -10px -12px;
-      }
-      #bf-reader-content figure {
-        max-width: ${maxMediaW} !important;
-        margin: 12px 0 !important;
-        break-inside: avoid;
-      }
-      #bf-reader-content img, #bf-reader-content svg {
-        max-width: 100% !important;
-        max-height: ${maxMediaH}px !important;
-        height: auto !important;
-        object-fit: contain;
-        break-inside: avoid;
-      }
-      #bf-reader-content img[data-bf-invert="true"] {
-        filter: invert(0.88) hue-rotate(180deg);
-      }
-      #bf-reader-content img[data-bf-processed="transparent"] {
-        background: transparent !important;
-        border-radius: 0 !important;
-      }
-      #bf-reader-content pre, #bf-reader-content code {
-        font-family: 'JetBrains Mono', monospace !important;
-        ${!usePublisherStyles ? 'font-size: 0.88em;' : ''}
-        max-width: ${maxMediaW} !important;
-        white-space: pre-wrap !important;
-        overflow-wrap: anywhere !important;
-        word-break: break-word !important;
-      }
-      #bf-reader-content table {
-        max-width: ${maxMediaW} !important;
-        border-collapse: collapse;
-        overflow-x: auto;
-      }
-      .bf-glossary-term {
-        border-bottom: 1px dashed var(--bf-link);
-      }
-      .bf-para-edited {
-        border-left: 2px solid var(--bf-link);
-        padding-left: 8px;
-      }
-      @keyframes bfChapterEnterNext {
-        from { opacity: 0; transform: translate3d(20px, 0, 0); }
-        to { opacity: 1; transform: translate3d(0, 0, 0); }
-      }
-      @keyframes bfChapterEnterPrev {
-        from { opacity: 0; transform: translate3d(-20px, 0, 0); }
-        to { opacity: 1; transform: translate3d(0, 0, 0); }
-      }
-      @keyframes bfChapterEnterVerticalNext {
-        from { opacity: 0.25; transform: translate3d(0, 44px, 0); }
-        to { opacity: 1; transform: translate3d(0, 0, 0); }
-      }
-      @keyframes bfChapterEnterVerticalPrev {
-        from { opacity: 0.25; transform: translate3d(0, -44px, 0); }
-        to { opacity: 1; transform: translate3d(0, 0, 0); }
-      }
-      ${condenseCounterScaleCss}
-      ${colorRule}
-    `;
+    const backlinkSel = '#bf-reader-content a[epub\\:type~="backlink"],#bf-reader-content a[role="doc-backlink"],#bf-reader-content a[href*="#fnref"],#bf-reader-content a[href*="#fn_ref"],#bf-reader-content a[href*="#fn-ref"],#bf-reader-content a[href*="#ftnref"],#bf-reader-content a[href*="#note_ref"],#bf-reader-content a[href*="#note-ref"],#bf-reader-content a[href*="#noteref"],#bf-reader-content a[href*="#back"],#bf-reader-content a[class*="backlink"],#bf-reader-content a[class*="footnote-back"]';
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}#bf-reader-content figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}#bf-reader-content img,#bf-reader-content svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}#bf-reader-content img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}#bf-reader-content img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}#bf-reader-content pre,#bf-reader-content code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}#bf-reader-content table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
 
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
     if (sanitizeKey !== lastSanitizeKey) {

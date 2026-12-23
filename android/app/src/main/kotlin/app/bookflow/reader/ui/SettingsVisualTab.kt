@@ -268,7 +268,7 @@ internal fun VisualSettingsTab(
                     )
                 }
                 Text(
-                    text = "Clamp caps oversized opening letters without changing normal paragraphs.",
+                    text = "Clamp sizes opening letters cleanly with even spacing; Off displays plain text.",
                     color = palette.textMuted,
                     fontSize = 10.5.sp,
                     lineHeight = 14.sp

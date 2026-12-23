@@ -64,8 +64,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.ViewCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -206,10 +204,6 @@ fun ReaderScreen(
         val hasTexture = prefs.backgroundTexture.wireId != "none"
         // Keep reading-surface insets independent of transient chrome/system-bar visibility so
         // toggling the floating reader chrome never resizes the WebView or triggers layout jumps.
-        val view = LocalView.current
-        val topCutoutMetrics = remember(view, readerBoxWidthPx, prefs.hideNotificationPanel) {
-            resolveTopCutoutMetrics(view, readerBoxWidthPx.roundToInt())
-        }
         val steadyTopInsets = if (prefs.hideNotificationPanel) {
             WindowInsets.displayCutout.only(WindowInsetsSides.Top)
         } else {
@@ -222,51 +216,11 @@ fun ReaderScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         ) {
-            if (prefs.statusBar.visible && prefs.statusBar.positionTop) {
-                val useCutoutInline = prefs.hideNotificationPanel && topCutoutMetrics.safeTopPx > 0
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (hasTexture) Color.Transparent else readerBg)
-                        .then(if (useCutoutInline) Modifier else Modifier.windowInsetsPadding(steadyTopInsets))
-                ) {
-                    MiniStatusBar(
-                        prefs = prefs,
-                        chapterIndex = currentChapterIndex,
-                        chapterCount = chapterCount,
-                        chapterTitle = currentChapterTitle,
-                        currentPage = currentPage,
-                        totalPages = totalPages,
-                        batteryPercent = batteryPercent,
-                        readerBg = Color.Transparent,
-                        footerColor = footerColor,
-                        topCutoutMetrics = if (useCutoutInline) topCutoutMetrics else TopCutoutMetrics.NONE,
-                        onTapLeft = {
-                            when (prefs.statusBar.tapLeftAction) {
-                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                                StatusBarTapAction.NONE -> Unit
-                            }
-                        },
-                        onTapCenter = { onOpenTocDrawer(0) },
-                        onTapRight = {
-                            when (prefs.statusBar.tapRightAction) {
-                                StatusBarTapAction.BOOK_INFO -> onOpenBookInfo()
-                                StatusBarTapAction.BOOKMARKS -> onOpenTocDrawer(1)
-                                StatusBarTapAction.TOC -> onOpenTocDrawer(0)
-                                StatusBarTapAction.NONE -> Unit
-                            }
-                        }
-                    )
-                }
-            } else {
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(steadyTopInsets)
-                )
-            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(steadyTopInsets)
+            )
 
             // Reading Viewport Area
             Box(
@@ -492,7 +446,7 @@ fun ReaderScreen(
                 }
             }
 
-            if (prefs.statusBar.visible && !prefs.statusBar.positionTop) {
+            if (prefs.statusBar.visible) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1334,48 +1288,6 @@ private fun ReaderClockText(
     }
 }
 
-private data class TopCutoutMetrics(
-    val safeTopPx: Int = 0,
-    val hasCenterCutout: Boolean = false,
-    val leftEdgeAvoidPx: Int = 0,
-    val rightEdgeAvoidPx: Int = 0
-) {
-    companion object {
-        val NONE = TopCutoutMetrics()
-    }
-}
-
-private fun resolveTopCutoutMetrics(view: android.view.View, fallbackWidthPx: Int): TopCutoutMetrics {
-    val cutout = ViewCompat.getRootWindowInsets(view)?.displayCutout ?: return TopCutoutMetrics.NONE
-    val safeTop = cutout.safeInsetTop
-    if (safeTop <= 0) return TopCutoutMetrics.NONE
-    val width = view.width.takeIf { it > 0 }
-        ?: fallbackWidthPx.takeIf { it > 0 }
-        ?: view.resources.displayMetrics.widthPixels
-    if (width <= 0) return TopCutoutMetrics(safeTopPx = safeTop)
-    var hasCenter = false
-    var leftAvoid = 0
-    var rightAvoid = 0
-    cutout.boundingRects.forEach { rect ->
-        if (rect.top < safeTop && rect.bottom > 0 && rect.width() > 0) {
-            val overlapsCenter = rect.right > width * 0.28f && rect.left < width * 0.72f
-            if (overlapsCenter) {
-                hasCenter = true
-            } else if (rect.left <= width * 0.25f) {
-                leftAvoid = maxOf(leftAvoid, rect.right)
-            } else if (rect.right >= width * 0.75f) {
-                rightAvoid = maxOf(rightAvoid, (width - rect.left).coerceAtLeast(0))
-            }
-        }
-    }
-    return TopCutoutMetrics(
-        safeTopPx = safeTop,
-        hasCenterCutout = hasCenter,
-        leftEdgeAvoidPx = leftAvoid,
-        rightEdgeAvoidPx = rightAvoid
-    )
-}
-
 @Composable
 private fun MiniStatusBar(
     prefs: AppReaderPrefs,
@@ -1387,7 +1299,6 @@ private fun MiniStatusBar(
     batteryPercent: Int,
     readerBg: Color,
     footerColor: Color,
-    topCutoutMetrics: TopCutoutMetrics = TopCutoutMetrics.NONE,
     onTapLeft: () -> Unit,
     onTapCenter: () -> Unit,
     onTapRight: () -> Unit
@@ -1522,70 +1433,15 @@ private fun MiniStatusBar(
         }
     }
 
-    val density = LocalDensity.current
-    if (topCutoutMetrics.safeTopPx > 0) {
-        val cutoutHeightDp = with(density) { topCutoutMetrics.safeTopPx.toDp() }
-        val leftExtraDp = with(density) { topCutoutMetrics.leftEdgeAvoidPx.toDp() }
-        val rightExtraDp = with(density) { topCutoutMetrics.rightEdgeAvoidPx.toDp() }
-        if (topCutoutMetrics.hasCenterCutout) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(readerBg)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(cutoutHeightDp)
-                        .padding(
-                            start = maxOf(sb.marginDp.dp, leftExtraDp + 6.dp),
-                            end = maxOf(sb.marginDp.dp, rightExtraDp + 6.dp)
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    LeftSlot()
-                    RightSlot()
-                }
-                if (showCenterGroup) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = sb.marginDp.dp, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CenterSlot()
-                    }
-                }
-            }
-        } else {
-            CenteredStatusBarLayout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(readerBg)
-                    .heightIn(min = cutoutHeightDp)
-                    .padding(
-                        start = maxOf(sb.marginDp.dp, leftExtraDp + 6.dp),
-                        end = maxOf(sb.marginDp.dp, rightExtraDp + 6.dp),
-                        top = 2.dp,
-                        bottom = 2.dp
-                    ),
-                left = { LeftSlot() },
-                center = { if (showCenterGroup) CenterSlot() },
-                right = { RightSlot() }
-            )
-        }
-    } else {
-        CenteredStatusBarLayout(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(readerBg)
-                .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
-            left = { LeftSlot() },
-            center = { if (showCenterGroup) CenterSlot() },
-            right = { RightSlot() }
-        )
-    }
+    CenteredStatusBarLayout(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(readerBg)
+            .padding(horizontal = sb.marginDp.dp, vertical = 5.dp),
+        left = { LeftSlot() },
+        center = { if (showCenterGroup) CenterSlot() },
+        right = { RightSlot() }
+    )
 }
 
 /**

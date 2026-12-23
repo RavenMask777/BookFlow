@@ -795,7 +795,7 @@ data class StatusBarConfig(
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("visible", visible)
-        .put("positionTop", positionTop)
+        .put("positionTop", false)
         .put("showBatteryTime", showBatteryTime)
         .put("use12Hour", use12Hour)
         .put("showProgress", showProgress)
@@ -814,7 +814,7 @@ data class StatusBarConfig(
             val align = "center"
             return StatusBarConfig(
                 visible = obj.optBoolean("visible", true),
-                positionTop = obj.optBoolean("positionTop", false),
+                positionTop = false,
                 showBatteryTime = obj.optBoolean("showBatteryTime", true),
                 use12Hour = obj.optBoolean("use12Hour", true),
                 showProgress = obj.optBoolean("showProgress", true),

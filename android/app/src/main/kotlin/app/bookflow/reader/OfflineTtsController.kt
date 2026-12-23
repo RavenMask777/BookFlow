@@ -49,6 +49,7 @@ internal class OfflineTtsController(
     private var activeFocusRequest: AudioFocusRequest? = null
     private var pausedByAudioFocus = false
     private var sleepDeadlineEpochMs = 0L
+    private var currentUtteranceId: String? = null
 
     var isActive by mutableStateOf(false)
         private set
@@ -154,6 +155,7 @@ internal class OfflineTtsController(
     private fun pauseInternal(fromFocusLoss: Boolean) {
         isPaused = true
         pausedByAudioFocus = fromFocusLoss
+        currentUtteranceId = null
         tts?.stop()
         unregisterNoisyReceiver()
         if (!fromFocusLoss) abandonAudioFocus()
@@ -228,6 +230,7 @@ internal class OfflineTtsController(
         isPaused = false
         pausedByAudioFocus = false
         sleepDeadlineEpochMs = 0L
+        currentUtteranceId = null
         currentPreviewText = ""
         tts?.stop()
         unregisterNoisyReceiver()
@@ -254,9 +257,8 @@ internal class OfflineTtsController(
 
             val offlineVoice = selectOfflineLocalVoice(engine)
             if (offlineVoice == null) {
-                initFailed = true
                 pendingStartAfterInit = false
-                stop()
+                release()
                 onStatusMessage("No offline TTS voice installed — download one in Android Settings")
                 return@post
             }
@@ -277,6 +279,7 @@ internal class OfflineTtsController(
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     mainHandler.post {
+                        if (utteranceId != null && utteranceId != currentUtteranceId) return@post
                         if (isActive && !isPaused) {
                             stop()
                             onStatusMessage("Offline TTS playback stopped")
@@ -286,6 +289,7 @@ internal class OfflineTtsController(
 
                 override fun onDone(utteranceId: String?) {
                     mainHandler.post {
+                        if (utteranceId != null && utteranceId != currentUtteranceId) return@post
                         if (!isActive || isPaused) return@post
                         if (OfflineTtsQueue.shouldStopForSleepTimer(
                                 sleepTimer,
@@ -362,6 +366,7 @@ internal class OfflineTtsController(
         engine.setSpeechRate(rate)
         engine.setPitch(pitch)
         val utteranceId = "bf-tts-${currentParagraphIndex}-${UUID.randomUUID()}"
+        currentUtteranceId = utteranceId
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 

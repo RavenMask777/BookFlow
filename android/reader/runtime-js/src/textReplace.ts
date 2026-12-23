@@ -216,43 +216,36 @@ export function normalizeDropCapMode(raw?: string | null): DropCapMode {
   return 'original';
 }
 
+const DROP_CAP_CLASS_REGEX =
+  /(?:drop[-_]?cap|first[-_]?(?:letter|char)|initial[-_]?cap|lettrine|big[-_]?letter|opening[-_]?cap|drop[-_]?letter|\binitial\b)/i;
+const DROP_CAP_SPAN_TEXT_REGEX = /^[“"‘'«„]?\p{L}$|^\p{N}$/u;
+
+export function isDropCapSpanCandidate(
+  text: string,
+  className: string,
+  computedFloat: string,
+  computedFontSizePx: number,
+  parentFontSizePx: number
+): boolean {
+  const t = (text || '').trim();
+  if (!t || t.length > 2 || !DROP_CAP_SPAN_TEXT_REGEX.test(t)) return false;
+  if (DROP_CAP_CLASS_REGEX.test(className || '')) return true;
+  const f = (computedFloat || '').toLowerCase();
+  if (f === 'left' || f === 'right') return true;
+  return parentFontSizePx > 0 && computedFontSizePx >= parentFontSizePx * 1.45;
+}
+
+const DC_SPAN_SEL =
+  '#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.drop_cap,#bf-reader-content span.first-letter,#bf-reader-content span.initial-cap,#bf-reader-content span.lettrine';
+const DC_FL_SEL =
+  '#bf-reader-content p[data-bf-dropcap="1"]::first-letter,#bf-reader-content p.dropcap::first-letter,#bf-reader-content p.drop-cap::first-letter,#bf-reader-content p.drop_cap::first-letter,#bf-reader-content p.first-letter::first-letter,#bf-reader-content p.initial-cap::first-letter,#bf-reader-content p.has-dropcap::first-letter,#bf-reader-content p.lettrine::first-letter';
+
 export function buildDropCapCssRules(mode: DropCapMode): string {
   if (mode === 'off') {
-    return `
-      #bf-reader-content .dropcap,
-      #bf-reader-content .drop-cap,
-      #bf-reader-content .first-letter,
-      #bf-reader-content .initial-cap,
-      #bf-reader-content p::first-letter {
-        float: none !important;
-        font-size: inherit !important;
-        line-height: inherit !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        font-weight: inherit !important;
-        height: auto !important;
-      }`;
+    return `${DC_SPAN_SEL},${DC_FL_SEL},#bf-reader-content p::first-letter{float:none!important;display:inline!important;position:static!important;font-family:inherit!important;font-size:inherit!important;font-weight:inherit!important;font-style:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;text-indent:0!important;width:auto!important;min-width:0!important;height:auto!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:none!important;vertical-align:baseline!important}`;
   }
   if (mode === 'clamp') {
-    return `
-      #bf-reader-content .dropcap,
-      #bf-reader-content .drop-cap,
-      #bf-reader-content .drop_cap,
-      #bf-reader-content .first-letter,
-      #bf-reader-content .initial-cap,
-      #bf-reader-content .has-dropcap,
-      #bf-reader-content p.dropcap::first-letter,
-      #bf-reader-content p.drop-cap::first-letter,
-      #bf-reader-content p.drop_cap::first-letter,
-      #bf-reader-content p.first-letter::first-letter,
-      #bf-reader-content p.initial-cap::first-letter,
-      #bf-reader-content p.has-dropcap::first-letter,
-      #bf-reader-content p[data-bf-dropcap="1"]::first-letter {
-        font-size: clamp(1.8em, 2.2em, 44px) !important;
-        line-height: 0.9 !important;
-        max-height: 2.6em !important;
-        margin-right: 0.08em !important;
-      }`;
+    return `#bf-reader-content p[data-bf-dropcap="1"]{text-indent:0!important}${DC_SPAN_SEL},${DC_FL_SEL}{float:left!important;font-size:clamp(1.8em,2.2em,44px)!important;line-height:0.86!important;max-height:2.4em!important;width:auto!important;min-width:0!important;height:auto!important;margin:0.04em 0.1em 0 0!important;padding:0!important;text-indent:0!important;letter-spacing:0!important;vertical-align:top!important}`;
   }
   return '';
 }

@@ -487,7 +487,7 @@ class UiAndLibraryModelTest {
                 customThemes = listOf(
                     CustomThemePreset("ct-1", "Midnight Mint", "#0B1210", "#D6F5E8", "#34D399", "#6EE7B7")
                 ),
-                statusBar = StatusBarConfig(showTotalPages = true, positionTop = true)
+                statusBar = StatusBarConfig(showTotalPages = true)
             )
 
             repo.saveBooks(listOf(book))
@@ -1143,10 +1143,11 @@ class UiAndLibraryModelTest {
 
     @Test
     fun statusBarCentersDayTextureCapsAndVerticalAnchorPersists() {
-        val leftCfg = StatusBarConfig.fromJson(org.json.JSONObject().put("align", "left"))
+        val leftCfg = StatusBarConfig.fromJson(org.json.JSONObject().put("align", "left").put("positionTop", true))
         val rightCfg = StatusBarConfig.fromJson(org.json.JSONObject().put("align", "right"))
         assertEquals("center", leftCfg.align)
         assertEquals("center", rightCfg.align)
+        assertEquals(false, leftCfg.positionTop)
 
         val defaultDark = AppReaderPrefs(themePresetId = "starry-night", backgroundTexture = BackgroundTexturePreset.STARRY)
         val toggledDayDefault = defaultDark.toggleDayNight()

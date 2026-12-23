@@ -2,6 +2,30 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.26]
+
+### Phases 2–6, Drop-Cap Overhaul, Bottom-Only Status Bar & Code Audit Fixes
+- **Drop-Cap Overhaul**: Expanded detection across nested `@media`/`@supports` CSS `::first-letter` rules and inline span-based drop caps (`.dropcap`, `.drop-cap`, `.lettrine`, `.initial`, floated/oversized first child elements). Scoped CSS rules strictly to inline elements so `<p class="dropcap">` paragraphs are never scaled or broken. Normalized `padding`, `margin`, `width`, `min-width`, `text-indent`, and `letter-spacing` in **Clamp** mode, reset `font-family`/`vertical-align`/spacing cleanly in **Off** mode, and prevented first-line indentation on active drop-cap paragraphs.
+- **Bottom-Only Status Bar**: Removed the Top Edge status bar placement option and camera-cutout top layout branch; `StatusBarConfig` now normalizes `positionTop = false` and keeps the centered mini status bar cleanly along the bottom edge.
+- **Prose-Only First-Line Indentation**: Replaced blanket paragraph indent with `classifyParagraphIndent` (`data-bf-i="1"/"0"`), indenting body prose only while skipping ornaments/glyphs, scene separators, centered/right-aligned lines, headings, captions, blockquotes, and footnotes.
+- **Code Audit Fixes**:
+  - `OfflineTtsController`: Added active `utteranceId` guarding to ignore stale `onDone`/`onError` callbacks after `QUEUE_FLUSH` (prevents skipped paragraphs on Next/Prev/Speed/Pitch updates) and stopped permanently locking TTS if no offline voice was installed on first attempt.
+  - `ReaderTtsAndProfileDelegate` & `ReaderSessionController`: Persisted merged global preferences (themes, status bar, gestures, shelf sort) alongside active per-book typography profiles using an isolated `Job` so debounced writes never cancel each other.
+  - `readerRuntime.ts`: Scoped Condense counter-scale drop-cap selectors to inline elements so `<p class="dropcap">` is never shrunk or turned `inline-block`; compacted static CSS whitespace to stay comfortably under the 72 KiB runtime budget.
+  - `OfflineImageWebpEncoder`: Ensured decoded source bitmaps are always recycled if `createScaledBitmap` throws.
+- **Phase 6 — Major Features & Platform Upgrades**:
+  - **Offline Read Aloud (TTS)**: In-process, zero-permission Android `TextToSpeech` restricted strictly to local offline voices, with play/pause/stop, prev/next paragraph, multi-chapter auto-advance, rate (`0.5x–2.0x`), pitch (`0.7x–1.5x`), sleep timer (`15/30/45/60 min` / `End of chapter`), audio focus, and headphone-disconnect pause.
+  - **Per-Book Typography Profiles**: Atomic `.bak`-backed `BookProfileStore` keyed by normalized `fileSha256` with a **Per-Book Profile** card in **Visual**.
+  - **TXT & FB2 → EPUB 3.3 Offline Import**: `PlainTextAndFb2ToEpubConverter` producing valid EPUB 3.3 ZIPs with FB2 `<binary>` image extraction and `OfflineImageWebpEncoder` WebP downscaling/re-encoding (`> 1600 px` / `> 128 KB`).
+  - **Spine Chunking (Z-4) Planner & Docs**: Pure block-boundary `SpineChunkPlanner` with unit tests and `docs/architecture/SPINE_CHUNKING.md`.
+  - **Android 16 (`targetSdk = 36`) & Predictive Back**: Updated `targetSdk = 36` and enabled `android:enableOnBackInvokedCallback="true"`.
+- **Phases 2–5 Summary (bundled in v2.0.26)**:
+  - **Phase 2**: Volume-key page turns, pinch-to-zoom font size, page-turn haptics, image long-press actions, offline Translate handoff, Hanging Punctuation, Word Spacing, Drop Caps, decoupled Ligatures, and 72 KiB runtime budget guard.
+  - **Phase 3 (Editing Moat)**: Consistency Checker, pre-export Change Report, Provenance on tap, Book-Wide Find & Replace, Book Health Report, and offline Spell Check inside `ParagraphEditorDialog`.
+  - **Phase 4 (Proof, Perf & Security)**: Replayable action log (`DiagnosticBreadcrumbs`), recovery & fuzz tests, 3-way schema-first bridge contract check, runtime DOM contract tests, golden EPUB export & EPUBCheck 5.3 CI gate, ART Baseline Profile, and CI security gate (`check-android-security.mjs`).
+  - **Phase 5 (Architecture)**: Split `AppStateModels.kt`, `AppThemeAndInfoModals.kt`, and started `ReaderSessionController.kt` modularization (`ReaderTtsAndProfileDelegate.kt`), schema-first bridge contract, and architecture docs.
+- **Version**: `2.0.26` (`versionCode 20026`).
+
 ## [2.0.25]
 
 ### Phase 1 Interface, Regression Fixes, SAF Safety & Archive Cleanup
