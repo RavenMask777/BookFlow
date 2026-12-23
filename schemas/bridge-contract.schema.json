@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bookflow.invalid/schemas/bridge-contract.schema.json",
+  "title": "BookFlow Kotlin <-> WebView JS Bridge Contract",
+  "description": "Single source of truth for bidirectional postMessage envelopes exchanged between ReaderWebViewOwner.kt and readerRuntime.ts over the local virtual origin.",
+  "schemaVersion": 1,
+  "type": "object",
+  "required": ["sessionId", "type", "payload"],
+  "properties": {
+    "sessionId": { "type": "string", "minLength": 1 },
+    "type": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" }
+  },
+  "x-jsToKotlinEvents": {
+    "ready": {
+      "description": "Runtime initialized and listening for commands.",
+      "payload": ["schema"]
+    },
+    "layout": {
+      "description": "Measured pagination breaks and viewport dimensions.",
+      "payload": ["mode", "layoutVersion", "pageCount", "currentPage", "viewportWidth", "viewportHeight", "pageBreaksY", "measureMs", "layoutCacheHit"]
+    },
+    "location": {
+      "description": "Durable anchor and optional page hint after scroll or page change.",
+      "payload": ["anchor", "pageHint"]
+    },
+    "selection": {
+      "description": "Text selection changes plus paragraph edit metadata.",
+      "payload": ["active", "text", "rect", "paragraph"]
+    },
+    "annotationTapped": {
+      "description": "User tapped an existing highlight span.",
+      "payload": ["id"]
+    },
+    "footnoteTapped": {
+      "description": "User tapped an inline noteref / footnote marker.",
+      "payload": ["href", "label", "bodyText", "rect"]
+    },
+    "epubCss": {
+      "description": "Detected dominant publisher CSS typography snapshot.",
+      "payload": ["hasProse", "fontSizePx", "fontWeight", "fontItalic", "fontUnderline", "textShadow", "lineHeight", "paragraphSpacingEm", "letterSpacingEm", "textAlign", "hyphenation", "zoomScale"]
+    },
+    "imageLongPressed": {
+      "description": "User long-pressed an embedded illustration or photo.",
+      "payload": ["src", "alt", "caption"]
+    },
+    "editProvenance": {
+      "description": "User long-pressed a glossary-replaced term or edited paragraph.",
+      "payload": ["kind", "id", "original", "current"]
+    },
+    "fontsSettled": {
+      "description": "Web font faces finished loading after layout remeasurement.",
+      "payload": ["epoch"]
+    },
+    "error": {
+      "description": "Runtime bridge parse or execution error code.",
+      "payload": ["code"]
+    }
+  },
+  "x-kotlinToJsCommands": {
+    "applyStyle": {
+      "description": "Applies typography, colors, spacing, condense, glossary rules, paragraph edits, and font roles.",
+      "payload": ["fontSizePx", "fontFamily", "condensePercent", "targetPage", "scrollToEnd"]
+    },
+    "measure": {
+      "description": "Triggers a layout measurement pass without mutating style variables.",
+      "payload": ["targetPage"]
+    },
+    "goToPage": {
+      "description": "Jumps directly to a 0-based page index in paged mode.",
+      "payload": ["index"]
+    },
+    "goToEnd": {
+      "description": "Jumps to the final page / bottom scroll offset of the current chapter.",
+      "payload": []
+    },
+    "goToAnchor": {
+      "description": "Navigates to a DurableAnchor or fragment identifier.",
+      "payload": ["elementPath", "elementId", "fragment", "chapterProgress", "align"]
+    },
+    "clearSelection": {
+      "description": "Clears active DOM text selection ranges.",
+      "payload": []
+    },
+    "chapterEnter": {
+      "description": "Plays the directional chapter entrance CSS animation.",
+      "payload": ["forward", "durationMs"]
+    }
+  }
+}

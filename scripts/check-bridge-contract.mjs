@@ -5,9 +5,11 @@ import path from 'node:path';
 const root = process.cwd();
 const ktPath = path.join(root, 'android/reader/webview/src/main/kotlin/app/bookflow/reader/webview/ReaderWebViewOwner.kt');
 const tsPath = path.join(root, 'android/reader/runtime-js/src/readerRuntime.ts');
+const schemaPath = path.join(root, 'schemas/bridge-contract.schema.json');
 
 const kt = fs.readFileSync(ktPath, 'utf8');
 const ts = fs.readFileSync(tsPath, 'utf8');
+const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
 
 function extractMatches(src, regex) {
   const out = new Set();
@@ -37,11 +39,25 @@ if (switchStart < 0) {
 const tsSwitchBlock = ts.slice(switchStart, switchStart + 6000);
 const jsHandled = extractMatches(tsSwitchBlock, /case\s+['"]([a-zA-Z0-9_]+)['"]\s*:/g);
 
+// 3. Schema-first contract keys
+const schemaJsToKt = new Set(Object.keys(schema['x-jsToKotlinEvents'] || {}));
+const schemaKtToJs = new Set(Object.keys(schema['x-kotlinToJsCommands'] || {}));
+
 let failures = 0;
 
 for (const ev of [...jsEmitted].sort()) {
   if (!ktHandled.has(ev)) {
     console.error(`[FAIL] JS emits '${ev}' via sendToKotlin, but Kotlin when(type) has no handler.`);
+    failures++;
+  }
+  if (!schemaJsToKt.has(ev)) {
+    console.error(`[FAIL] JS event '${ev}' is missing from schemas/bridge-contract.schema.json.`);
+    failures++;
+  }
+}
+for (const ev of [...schemaJsToKt].sort()) {
+  if (!jsEmitted.has(ev) || !ktHandled.has(ev)) {
+    console.error(`[FAIL] Schema JS->Kotlin event '${ev}' is stale (emitted=${jsEmitted.has(ev)}, handled=${ktHandled.has(ev)}).`);
     failures++;
   }
 }
@@ -50,23 +66,23 @@ for (const cmd of [...ktSent].sort()) {
     console.error(`[FAIL] Kotlin sends '${cmd}' via sendCommand, but readerRuntime.ts switch(data.type) has no case.`);
     failures++;
   }
+  if (!schemaKtToJs.has(cmd)) {
+    console.error(`[FAIL] Kotlin command '${cmd}' is missing from schemas/bridge-contract.schema.json.`);
+    failures++;
+  }
+}
+for (const cmd of [...schemaKtToJs].sort()) {
+  if (!ktSent.has(cmd) || !jsHandled.has(cmd)) {
+    console.error(`[FAIL] Schema Kotlin->JS command '${cmd}' is stale (sent=${ktSent.has(cmd)}, handled=${jsHandled.has(cmd)}).`);
+    failures++;
+  }
 }
 
-console.log(`[OK] JS -> Kotlin events verified (${jsEmitted.size}): ${[...jsEmitted].sort().join(', ')}`);
-console.log(`[OK] Kotlin -> JS commands verified (${ktSent.size}): ${[...ktSent].sort().join(', ')}`);
-
-// Report unused Kotlin handlers / JS cases as informational only
-const extraKt = [...ktHandled].filter((x) => !jsEmitted.has(x));
-if (extraKt.length > 0) {
-  console.log(`[INFO] Kotlin handles additional legacy/internal events: ${extraKt.sort().join(', ')}`);
-}
-const extraJs = [...jsHandled].filter((x) => !ktSent.has(x));
-if (extraJs.length > 0) {
-  console.log(`[INFO] JS accepts additional commands: ${extraJs.sort().join(', ')}`);
-}
+console.log(`[OK] JS -> Kotlin events verified against schema (${jsEmitted.size}): ${[...jsEmitted].sort().join(', ')}`);
+console.log(`[OK] Kotlin -> JS commands verified against schema (${ktSent.size}): ${[...ktSent].sort().join(', ')}`);
 
 if (failures > 0) {
   console.error(`Bridge contract check failed with ${failures} mismatch(es).`);
   process.exit(1);
 }
-console.log('Bridge contract verified cleanly.');
+console.log('Schema-first bridge contract verified cleanly.');

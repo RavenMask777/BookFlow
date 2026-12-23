@@ -31,3 +31,18 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
 }
+
+// Opt-in build-time runtime bundle task (`-Pbookflow.buildRuntime=true`).
+// Offline Android builds continue using the CI-verified reader_runtime.js asset.
+val buildReaderRuntimeJs by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Rebuilds reader_runtime.js from TypeScript sources using Node.js"
+    workingDir = rootProject.projectDir.parentFile
+    commandLine("node", "android/reader/runtime-js/build.mjs")
+    onlyIf { project.findProperty("bookflow.buildRuntime") == "true" }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(buildReaderRuntimeJs)
+}
+
