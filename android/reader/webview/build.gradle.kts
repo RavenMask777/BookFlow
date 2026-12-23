@@ -39,7 +39,7 @@ val buildReaderRuntimeJs by tasks.registering(Exec::class) {
     description = "Rebuilds reader_runtime.js from TypeScript sources using Node.js"
     workingDir = rootProject.projectDir.parentFile
     commandLine("node", "android/reader/runtime-js/build.mjs")
-    onlyIf { project.findProperty("bookflow.buildRuntime") == "true" }
+    enabled = providers.gradleProperty("bookflow.buildRuntime").orNull == "true"
 }
 
 tasks.named("preBuild").configure {
