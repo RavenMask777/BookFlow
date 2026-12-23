@@ -249,6 +249,9 @@ class LibraryRepository(private val rootDir: File) {
                     .put("lastChapterIndex", b.lastChapterIndex)
                     .put("lastPageIndex", b.lastPageIndex)
                     .put("lastTotalPagesInChapter", b.lastTotalPagesInChapter)
+                    .put("lastAnchorPath", b.lastAnchorPath)
+                    .put("lastAnchorId", b.lastAnchorId)
+                    .put("lastChapterProgress", b.lastChapterProgress)
                     .put("overallPercent", b.overallPercent)
                     .put("isFavorite", b.isFavorite)
                     .put("rating", b.rating)
@@ -312,6 +315,13 @@ class LibraryRepository(private val rootDir: File) {
                 lastChapterIndex = p.optInt("lastChapterIndex", book.lastChapterIndex),
                 lastPageIndex = p.optInt("lastPageIndex", book.lastPageIndex),
                 lastTotalPagesInChapter = p.optInt("lastTotalPagesInChapter", book.lastTotalPagesInChapter),
+                lastAnchorPath = p.optString("lastAnchorPath", book.lastAnchorPath),
+                lastAnchorId = p.optString("lastAnchorId", book.lastAnchorId),
+                lastChapterProgress = if (p.has("lastChapterProgress")) {
+                    p.optDouble("lastChapterProgress", book.lastChapterProgress).takeIf { it.isFinite() }?.coerceIn(-1.0, 1.0) ?: book.lastChapterProgress
+                } else {
+                    book.lastChapterProgress
+                },
                 overallPercent = p.optInt("overallPercent", book.overallPercent),
                 isFavorite = p.optBoolean("isFavorite", book.isFavorite),
                 rating = p.optInt("rating", book.rating).coerceIn(0, 5),

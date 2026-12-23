@@ -1140,6 +1140,40 @@ class UiAndLibraryModelTest {
         assertTrue(inlineHtml.contains("font-display: swap;"))
         assertFalse(inlineHtml.contains("font-display:block"))
     }
+
+    @Test
+    fun statusBarCentersDayTextureCapsAndVerticalAnchorPersists() {
+        val leftCfg = StatusBarConfig.fromJson(org.json.JSONObject().put("align", "left"))
+        val rightCfg = StatusBarConfig.fromJson(org.json.JSONObject().put("align", "right"))
+        assertEquals("center", leftCfg.align)
+        assertEquals("center", rightCfg.align)
+
+        val defaultDark = AppReaderPrefs(themePresetId = "starry-night", backgroundTexture = BackgroundTexturePreset.STARRY)
+        val toggledDayDefault = defaultDark.toggleDayNight()
+        assertEquals(0.10f, toggledDayDefault.backgroundTextureOpacity, 0.001f)
+
+        val customHighDark = defaultDark.copy(backgroundTextureOpacity = 0.65f)
+        assertEquals(0.20f, customHighDark.toggleDayNight().backgroundTextureOpacity, 0.001f)
+
+        val customLowDark = defaultDark.copy(backgroundTextureOpacity = 0.15f)
+        assertEquals(0.15f, customLowDark.toggleDayNight().backgroundTextureOpacity, 0.001f)
+
+        val rec = LocalBookRecord(
+            id = "b-anchor",
+            title = "Anchor Book",
+            author = "Tester",
+            filePath = "/tmp/anchor.epub",
+            lastChapterIndex = 4,
+            lastPageIndex = 2,
+            lastAnchorPath = "div[0]/p[14]",
+            lastAnchorId = "para-14",
+            lastChapterProgress = 0.4321
+        )
+        val decoded = LocalBookRecord.fromJson(rec.toJson())
+        assertEquals("div[0]/p[14]", decoded.lastAnchorPath)
+        assertEquals("para-14", decoded.lastAnchorId)
+        assertEquals(0.4321, decoded.lastChapterProgress, 0.0001)
+    }
 }
 
 

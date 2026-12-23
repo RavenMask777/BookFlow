@@ -408,13 +408,18 @@ fun ReaderBackgroundTextureLayer(
     }
 
     if (textureBmp != null) {
+        val effectiveAlpha = if (isDarkSurface) {
+            (opacity * 1.15f).coerceIn(0.08f, 0.96f)
+        } else {
+            opacity.coerceIn(0.05f, 0.85f)
+        }
         Image(
             bitmap = textureBmp!!,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier
                 .fillMaxSize()
-                .alpha((opacity * 1.15f).coerceIn(0.08f, 0.96f))
+                .alpha(effectiveAlpha)
         )
     }
 }

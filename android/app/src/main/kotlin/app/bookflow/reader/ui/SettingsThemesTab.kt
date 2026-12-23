@@ -201,6 +201,11 @@ private fun ThemePresetsSection(
                                     customTextHex = null,
                                     customLinkHex = null,
                                     customFooterHex = null,
+                                    backgroundTextureOpacity = if (!theme.isDark) {
+                                        prefs.resolveTextureOpacityForTheme(isTargetDark = false)
+                                    } else {
+                                        prefs.backgroundTextureOpacity
+                                    },
                                     overridePublisherColors = true
                                 ),
                                 false,
@@ -389,7 +394,19 @@ private fun ThemeTextureSection(
                             if (tex == BackgroundTexturePreset.CUSTOM && prefs.customTextureImagePath.isNullOrBlank()) {
                                 onPickCustomTextureClick()
                             } else {
-                                onUpdatePrefs(prefs.copy(backgroundTexture = tex), false, 0L)
+                                val nextOpacity = if (!prefs.isDarkReaderTheme() && tex != BackgroundTexturePreset.NONE) {
+                                    prefs.resolveTextureOpacityForTheme(isTargetDark = false)
+                                } else {
+                                    prefs.backgroundTextureOpacity
+                                }
+                                onUpdatePrefs(
+                                    prefs.copy(
+                                        backgroundTexture = tex,
+                                        backgroundTextureOpacity = nextOpacity
+                                    ),
+                                    false,
+                                    0L
+                                )
                             }
                         },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,

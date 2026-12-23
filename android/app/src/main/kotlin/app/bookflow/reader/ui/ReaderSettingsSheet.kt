@@ -268,7 +268,6 @@ fun ReaderSettingsSheet(
                             miscActions = miscActions,
                             onToggleDeveloperSection = { showDeveloperSection = !showDeveloperSection },
                             onImportCustomFontClick = onImportCustomFontClick,
-                            onOpenFontLicenses = onOpenFontLicenses,
                             onRunBenchmark = onRunBenchmark,
                             onCopyBenchmarkJson = onCopyBenchmarkJson,
                             onUpdatePrefs = onUpdatePrefs,

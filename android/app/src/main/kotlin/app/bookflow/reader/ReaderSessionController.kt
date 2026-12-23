@@ -826,10 +826,15 @@ internal class ReaderSessionController(
             readerUiState.currentPage,
             readerUiState.totalPages
         )
+        val savedAnchor = readerUiState.lastAnchor
         val updated = cur.copy(
             lastChapterIndex = readerUiState.currentChapterIdx,
             lastPageIndex = readerUiState.currentPage,
             lastTotalPagesInChapter = readerUiState.totalPages,
+            lastAnchorPath = savedAnchor?.elementPath?.takeIf { it.isNotBlank() } ?: cur.lastAnchorPath,
+            lastAnchorId = if (savedAnchor != null) savedAnchor.elementId.orEmpty() else cur.lastAnchorId,
+            lastChapterProgress = savedAnchor?.chapterProgress?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+                ?: cur.lastChapterProgress,
             overallPercent = pct,
             lastReadAtMs = if (touchTimestamp || hasProgressDelta) System.currentTimeMillis() else cur.lastReadAtMs,
             readingSeconds = cur.readingSeconds + extraSec,
@@ -870,6 +875,13 @@ internal class ReaderSessionController(
         }
         val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
         readerUiState.currentChapterIdx = clamped
+        readerUiState.activeBook = readerUiState.activeBook?.copy(
+            lastChapterIndex = clamped,
+            lastPageIndex = explicitTargetPage ?: 0,
+            lastAnchorPath = "",
+            lastAnchorId = "",
+            lastChapterProgress = if (startAtLastPage) 1.0 else 0.0
+        )
         settingsDraft.detectedEpubCss = null
         readerUiState.lastAnchor = null
         uiRefs.pendingAnchorRestoreOnLayout = false
@@ -1079,10 +1091,32 @@ internal class ReaderSessionController(
                 readerUiState.currentChapterIdx = targetCh
                 readerUiState.currentPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
                 readerUiState.totalPages = updatedRecord.lastTotalPagesInChapter.coerceAtLeast(1)
-                readerUiState.lastAnchor = null
+                val savedVerticalAnchor = if (
+                    settingsDraft.prefs.paginationMode == PaginationMode.VERTICAL_SCROLL &&
+                    (updatedRecord.lastAnchorPath.isNotBlank() ||
+                        updatedRecord.lastAnchorId.isNotBlank() ||
+                        updatedRecord.lastChapterProgress >= 0.0)
+                ) {
+                    DurableAnchor(
+                        elementPath = updatedRecord.lastAnchorPath.ifBlank { "root" },
+                        elementId = updatedRecord.lastAnchorId.takeIf { it.isNotBlank() },
+                        chapterProgress = updatedRecord.lastChapterProgress.coerceIn(0.0, 1.0)
+                    )
+                } else {
+                    null
+                }
+                readerUiState.lastAnchor = savedVerticalAnchor
                 readerUiState.pendingFragment = null
                 readerUiState.pendingEnterAnimForward = null
-                readerUiState.pendingTargetPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
+                if (savedVerticalAnchor != null) {
+                    readerUiState.pendingTargetPage = null
+                    uiRefs.pendingAnchorRestoreTarget = savedVerticalAnchor
+                    uiRefs.pendingAnchorRestoreOnLayout = true
+                } else {
+                    readerUiState.pendingTargetPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
+                    uiRefs.pendingAnchorRestoreTarget = null
+                    uiRefs.pendingAnchorRestoreOnLayout = false
+                }
                 perfRecorder.reset()
 
                 var waitCycles = 0

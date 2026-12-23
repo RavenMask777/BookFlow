@@ -462,7 +462,7 @@ internal fun BookshelfDrawer(
                 )
                 DrawerNavCard(
                     title = "About",
-                    subtitle = "BookFlow v${BuildConfig.VERSION_NAME} · Offline info & reports",
+                    subtitle = "BookFlow v${BuildConfig.VERSION_NAME} · Licenses, info & reports",
                     palette = palette,
                     icon = { BfInfoIcon(tint = palette.textMuted, size = 18.dp) },
                     onClick = { onDismiss(); onOpenAbout() }

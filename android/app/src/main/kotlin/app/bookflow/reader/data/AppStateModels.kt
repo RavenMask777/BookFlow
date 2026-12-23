@@ -811,8 +811,7 @@ data class StatusBarConfig(
     companion object {
         fun fromJson(obj: JSONObject?): StatusBarConfig {
             if (obj == null) return StatusBarConfig()
-            val rawAlign = obj.optString("align", "center")
-            val align = if (rawAlign == "left" || rawAlign == "right" || rawAlign == "center") rawAlign else "center"
+            val align = "center"
             return StatusBarConfig(
                 visible = obj.optBoolean("visible", true),
                 positionTop = obj.optBoolean("positionTop", false),
@@ -1199,14 +1198,32 @@ data class AppReaderPrefs(
         }
     }
 
+    fun resolveTextureOpacityForTheme(
+        isTargetDark: Boolean,
+        currentOpacity: Float = backgroundTextureOpacity
+    ): Float {
+        if (isTargetDark) return currentOpacity.coerceIn(0.05f, 0.85f)
+        return when {
+            kotlin.math.abs(currentOpacity - DEFAULT_DARK_TEXTURE_OPACITY) < 0.001f -> DEFAULT_DAY_TEXTURE_OPACITY
+            currentOpacity > MAX_DAY_TEXTURE_OPACITY -> MAX_DAY_TEXTURE_OPACITY
+            else -> currentOpacity.coerceIn(0.05f, MAX_DAY_TEXTURE_OPACITY)
+        }
+    }
+
     fun toggleDayNight(): AppReaderPrefs {
-        val nextId = if (isDarkReaderTheme()) "warm-sepia" else "starry-night"
+        val nextDark = !isDarkReaderTheme()
+        val nextId = if (nextDark) "starry-night" else "warm-sepia"
         return copy(
             themePresetId = nextId,
             customBgHex = null,
             customTextHex = null,
             customLinkHex = null,
             customFooterHex = null,
+            backgroundTextureOpacity = if (!nextDark) {
+                resolveTextureOpacityForTheme(isTargetDark = false)
+            } else {
+                backgroundTextureOpacity
+            },
             overridePublisherColors = true
         )
     }
@@ -1311,6 +1328,10 @@ data class AppReaderPrefs(
     }
 
     companion object {
+        const val DEFAULT_DARK_TEXTURE_OPACITY = 0.40f
+        const val DEFAULT_DAY_TEXTURE_OPACITY = 0.10f
+        const val MAX_DAY_TEXTURE_OPACITY = 0.20f
+
         fun fromJson(obj: JSONObject?): AppReaderPrefs {
             if (obj == null) return AppReaderPrefs()
             val mode = PaginationMode.fromWireName(obj.optString("paginationMode"))
@@ -1509,6 +1530,9 @@ data class LocalBookRecord(
     val lastChapterIndex: Int = 0,
     val lastPageIndex: Int = 0,
     val lastTotalPagesInChapter: Int = 1,
+    val lastAnchorPath: String = "",
+    val lastAnchorId: String = "",
+    val lastChapterProgress: Double = -1.0,
     val overallPercent: Int = 0,
     val isFavorite: Boolean = false,
     val rating: Int = 0,
@@ -1537,6 +1561,11 @@ data class LocalBookRecord(
         put("lastChapterIndex", lastChapterIndex)
         put("lastPageIndex", lastPageIndex)
         put("lastTotalPagesInChapter", lastTotalPagesInChapter)
+        if (lastAnchorPath.isNotBlank()) put("lastAnchorPath", lastAnchorPath)
+        if (lastAnchorId.isNotBlank()) put("lastAnchorId", lastAnchorId)
+        if (lastChapterProgress >= 0.0 && lastChapterProgress.isFinite()) {
+            put("lastChapterProgress", lastChapterProgress.coerceIn(0.0, 1.0))
+        }
         put("overallPercent", overallPercent)
         put("isFavorite", isFavorite)
         put("rating", rating)
@@ -1589,6 +1618,13 @@ data class LocalBookRecord(
                 lastChapterIndex = obj.optInt("lastChapterIndex", 0).coerceAtLeast(0),
                 lastPageIndex = obj.optInt("lastPageIndex", 0).coerceAtLeast(0),
                 lastTotalPagesInChapter = obj.optInt("lastTotalPagesInChapter", 1).coerceAtLeast(1),
+                lastAnchorPath = obj.optString("lastAnchorPath", "").trim(),
+                lastAnchorId = obj.optString("lastAnchorId", "").trim(),
+                lastChapterProgress = if (obj.has("lastChapterProgress")) {
+                    obj.optDouble("lastChapterProgress", -1.0).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: -1.0
+                } else {
+                    -1.0
+                },
                 overallPercent = obj.optInt("overallPercent", 0).coerceIn(0, 100),
                 isFavorite = obj.optBoolean("isFavorite", false),
                 rating = obj.optInt("rating", 0).coerceIn(0, 5),

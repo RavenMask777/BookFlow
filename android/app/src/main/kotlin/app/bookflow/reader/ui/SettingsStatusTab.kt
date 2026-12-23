@@ -84,14 +84,11 @@ internal fun StatusBarLivePreviewCard(
     }
 
     @Composable
-    fun PreviewCenter(centerAligned: Boolean, modifier: Modifier = Modifier) {
+    fun PreviewCenter(modifier: Modifier = Modifier) {
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(
-                4.dp,
-                if (centerAligned) Alignment.CenterHorizontally else Alignment.Start
-            )
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
         ) {
             if (sb.showChapterName) {
                 Text(
@@ -165,38 +162,14 @@ internal fun StatusBarLivePreviewCard(
                         .padding(horizontal = sb.marginDp.dp, vertical = 9.dp)
                 )
             } else {
-                when (sb.align) {
-                    "left" -> Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.Start)
-                    ) {
-                        PreviewLeft()
-                        if (showCenter) PreviewCenter(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
-                        PreviewRight()
-                    }
-                    "right" -> Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
-                    ) {
-                        PreviewLeft()
-                        if (showCenter) PreviewCenter(centerAligned = false, modifier = Modifier.weight(1f, fill = false))
-                        PreviewRight()
-                    }
-                    else -> CenteredStatusBarLayout(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
-                        left = { PreviewLeft() },
-                        center = { if (showCenter) PreviewCenter(centerAligned = true) },
-                        right = { PreviewRight() }
-                    )
-                }
+                CenteredStatusBarLayout(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sb.marginDp.dp, vertical = 9.dp),
+                    left = { PreviewLeft() },
+                    center = { if (showCenter) PreviewCenter() },
+                    right = { PreviewRight() }
+                )
             }
         }
     }
@@ -273,20 +246,6 @@ internal fun StatusSettingsTab(
                     val selected = sb.positionTop == isTop
                     Surface(
                         onClick = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(positionTop = isTop)), true, 0L) },
-                        color = if (selected) palette.primarySoft else palette.surfaceInput,
-                        shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(label, color = if (selected) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 7.dp))
-                    }
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("left" to "Left", "center" to "Center", "right" to "Right").forEach { (id, label) ->
-                    val selected = sb.align == id
-                    Surface(
-                        onClick = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(align = id)), true, 0L) },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
                         border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),

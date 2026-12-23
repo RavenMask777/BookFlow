@@ -237,16 +237,21 @@ export function buildDropCapCssRules(mode: DropCapMode): string {
     return `
       #bf-reader-content .dropcap,
       #bf-reader-content .drop-cap,
+      #bf-reader-content .drop_cap,
       #bf-reader-content .first-letter,
-      #bf-reader-content .initial-cap {
-        font-size: clamp(1em, 2.5em, 44px) !important;
+      #bf-reader-content .initial-cap,
+      #bf-reader-content .has-dropcap,
+      #bf-reader-content p.dropcap::first-letter,
+      #bf-reader-content p.drop-cap::first-letter,
+      #bf-reader-content p.drop_cap::first-letter,
+      #bf-reader-content p.first-letter::first-letter,
+      #bf-reader-content p.initial-cap::first-letter,
+      #bf-reader-content p.has-dropcap::first-letter,
+      #bf-reader-content p[data-bf-dropcap="1"]::first-letter {
+        font-size: clamp(1.8em, 2.2em, 44px) !important;
         line-height: 0.9 !important;
         max-height: 2.6em !important;
         margin-right: 0.08em !important;
-      }
-      #bf-reader-content p::first-letter {
-        font-size: clamp(1em, 2.5em, 44px) !important;
-        line-height: 0.9 !important;
       }`;
   }
   return '';

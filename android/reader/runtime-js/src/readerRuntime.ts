@@ -1450,6 +1450,41 @@ declare global {
       indentFirstLineEm > 0.001
     );
     const dropCapCss = buildDropCapCssRules(dropCapMode);
+    if (dropCapMode === 'clamp') {
+      const flSels: string[] = [];
+      try {
+        for (let i = 0; i < document.styleSheets.length; i++) {
+          const sheet = document.styleSheets[i];
+          const ownerId = (sheet.ownerNode as Element | null)?.id || '';
+          if (ownerId.startsWith('bf-')) continue;
+          const rules = sheet.cssRules;
+          if (!rules) continue;
+          for (let j = 0; j < rules.length; j++) {
+            const st = (rules[j] as CSSStyleRule).selectorText;
+            if (!st || !/first-letter/i.test(st)) continue;
+            st.split(',').forEach((part) => {
+              if (!/first-letter/i.test(part)) return;
+              const cleaned = part.replace(/::?first-letter/gi, '').trim();
+              if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
+            });
+          }
+        }
+      } catch {
+        // Cross-origin or unreadable sheet: ignore safely.
+      }
+      wrapper.querySelectorAll('p[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
+      if (flSels.length > 0) {
+        try {
+          wrapper.querySelectorAll(flSels.join(',')).forEach((el) => {
+            if (el.tagName === 'P') el.setAttribute('data-bf-dropcap', '1');
+          });
+        } catch {
+          // Malformed selector in publisher CSS: skip safely.
+        }
+      }
+    } else {
+      wrapper.querySelectorAll('p[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
+    }
     if (hangingPunctuation && !supportsNativeHanging && indentFirstLineEm <= 0.001) {
       wrapper.querySelectorAll('p, blockquote').forEach((el) => {
         if (shouldApplyHangingQuote(el.textContent || '')) {

@@ -141,7 +141,10 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
   assert.equal(normalizeDropCapMode('off'), 'off');
   assert.equal(normalizeDropCapMode('bogus'), 'original');
   assert.equal(buildDropCapCssRules('original'), '');
-  assert.ok(buildDropCapCssRules('clamp').includes('clamp(1em, 2.5em, 44px)'));
+  const clampCss = buildDropCapCssRules('clamp');
+  assert.ok(clampCss.includes('clamp(1.8em, 2.2em, 44px)'));
+  assert.ok(clampCss.includes('[data-bf-dropcap="1"]::first-letter'));
+  assert.ok(!clampCss.includes('#bf-reader-content p::first-letter'));
   assert.ok(buildDropCapCssRules('off').includes('float: none !important'));
 
   assert.equal(shouldApplyHangingQuote('“Hello,” she said.'), true);

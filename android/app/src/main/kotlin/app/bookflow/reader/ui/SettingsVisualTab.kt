@@ -217,6 +217,12 @@ internal fun VisualSettingsTab(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                Text(
+                    text = "Clamp caps oversized opening letters without changing normal paragraphs.",
+                    color = palette.textMuted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("original" to "Original", "clamp" to "Clamp", "off" to "Off").forEach { (modeId, label) ->
                         val selected = prefs.dropCapMode.equals(modeId, ignoreCase = true)

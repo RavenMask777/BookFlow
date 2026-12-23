@@ -20,11 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bookflow.core.model.PaginationMode
-import app.bookflow.reader.BuildConfig
 import app.bookflow.reader.data.AppReaderPrefs
 
 /**
- * Callbacks owned by the new Miscellaneous tab (backups, migration, About, diagnostics).
+ * Callbacks owned by the new Miscellaneous tab (backups, migration, diagnostics).
  */
 data class ReaderSettingsMiscActions(
     val onExportBackupClick: () -> Unit = {},
@@ -42,7 +41,6 @@ internal fun MiscSettingsTab(
     miscActions: ReaderSettingsMiscActions,
     onToggleDeveloperSection: () -> Unit,
     onImportCustomFontClick: () -> Unit,
-    onOpenFontLicenses: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCopyBenchmarkJson: () -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit,
@@ -153,29 +151,6 @@ internal fun MiscSettingsTab(
                     }
                 }
             }
-        }
-    }
-
-    // 3. About & Licenses
-    SectionLabelText("About & Licenses", palette)
-    OpaqueSectionCard(palette = palette) {
-        Column {
-            MiscActionRow(
-                title = "About BookFlow",
-                subtitle = "Version ${BuildConfig.VERSION_NAME} · Offline-first, zero network permissions",
-                palette = palette,
-                onClick = {
-                    onDismissSheet()
-                    miscActions.onOpenAbout()
-                }
-            )
-            HorizontalDivider(color = palette.border)
-            MiscActionRow(
-                title = "OFL-1.1 Font Licenses",
-                subtitle = "Inspect bundled font families and open licenses",
-                palette = palette,
-                onClick = onOpenFontLicenses
-            )
         }
     }
 }
