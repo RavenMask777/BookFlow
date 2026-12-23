@@ -25,6 +25,7 @@ import {
   buildProseFontOverrideCss,
   buildTextShadowCssRules,
   buildUnifiedInitialProseFontCss,
+  classifyParagraphIndent,
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
@@ -1262,55 +1263,7 @@ declare global {
       ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
       : '';
     const condenseCounterScaleCss = condenseSpec.active
-      ? `
-      #bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),
-      #bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),
-      #bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),
-      #bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),
-      #bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas) {
-        transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
-        transform-origin: center center !important;
-        min-width: 0 !important;
-        max-width: ${condenseSpec.mediaMaxWidthCss} !important;
-      }
-      #bf-reader-content > img,
-      #bf-reader-content > svg,
-      #bf-reader-content > picture,
-      #bf-reader-content figure img:not(picture img):not(svg img),
-      #bf-reader-content figure svg:not(svg svg):not(picture svg),
-      #bf-reader-content figure picture,
-      #bf-reader-content p > img:only-child,
-      #bf-reader-content div > img:only-child,
-      #bf-reader-content div > a > img:only-child,
-      #bf-reader-content p > a > img:only-child {
-        display: block !important;
-        margin-left: auto !important;
-        margin-right: auto !important;
-      }
-      #bf-reader-content .dropcap,
-      #bf-reader-content .drop-cap,
-      #bf-reader-content .first-letter,
-      #bf-reader-content .ornament,
-      #bf-reader-content .asterism,
-      #bf-reader-content .dinkus,
-      #bf-reader-content .scene-break {
-        transform: scaleX(${condenseSpec.invScale.toFixed(4)}) !important;
-        transform-origin: center center !important;
-        min-width: 0 !important;
-        max-width: ${condenseSpec.mediaMaxWidthCss} !important;
-      }
-      #bf-reader-content .ornament,
-      #bf-reader-content .asterism,
-      #bf-reader-content .dinkus,
-      #bf-reader-content .scene-break {
-        margin-left: auto !important;
-        margin-right: auto !important;
-      }
-      #bf-reader-content .dropcap,
-      #bf-reader-content .drop-cap,
-      #bf-reader-content .first-letter {
-        display: inline-block;
-      }`
+      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture,#bf-reader-content p>img:only-child,#bf-reader-content div>img:only-child,#bf-reader-content div>a>img:only-child,#bf-reader-content p>a>img:only-child{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content .dropcap,#bf-reader-content .drop-cap,#bf-reader-content .first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content .dropcap,#bf-reader-content .drop-cap,#bf-reader-content .first-letter{display:inline-block}`
       : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
@@ -1498,8 +1451,19 @@ declare global {
         el.removeAttribute('data-bf-hang-quote');
       });
     }
+    wrapper.querySelectorAll('[data-bf-i]').forEach((el) => el.removeAttribute('data-bf-i'));
+    if (indentFirstLineEm > 0) {
+      const exclAnc = NOTE_CONTAINER_SELECTOR + ',h1,h2,h3,h4,h5,h6,header,nav,figcaption,blockquote,li,dt,dd,td,th,pre,code';
+      wrapper.querySelectorAll('p').forEach((pEl) => {
+        const h = `${pEl.className || ''} ${pEl.id || ''} ${pEl.getAttribute('role') || ''} ${pEl.getAttribute('epub:type') || ''}`;
+        let a = pEl.getAttribute('align') || '';
+        if (!a) try { a = getComputedStyle(pEl).textAlign || ''; } catch { a = ''; }
+        const c = classifyParagraphIndent(pEl.textContent || '', h, a, !!pEl.closest(exclAnc));
+        if (c !== 'skip') pEl.setAttribute('data-bf-i', c === 'indent' ? '1' : '0');
+      });
+    }
     const indentRule = indentFirstLineEm > 0
-      ? `#bf-reader-content p { text-indent: ${Number(indentFirstLineEm.toFixed(2))}em !important; }`
+      ? `#bf-reader-content p[data-bf-i="1"]{text-indent:${Number(indentFirstLineEm.toFixed(2))}em!important}#bf-reader-content p[data-bf-i="0"]{text-indent:0!important}`
       : '';
     const trimRule = trimBlankLines
       ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'

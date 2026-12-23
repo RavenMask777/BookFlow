@@ -12,6 +12,7 @@ import {
   buildProseFontOverrideCss,
   buildTextShadowCssRules,
   buildUnifiedInitialProseFontCss,
+  classifyParagraphIndent,
   compileGlossaryMatcher,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
@@ -154,6 +155,23 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
   assert.ok(!buildHangingPunctuationCssRules(true, true, false).includes('text-indent: -0.44em'));
   assert.ok(!buildHangingPunctuationCssRules(true, false, true).includes('text-indent: -0.44em'));
   assert.ok(buildHangingPunctuationCssRules(true, false, false).includes('text-indent: -0.44em'));
+});
+
+test('classifyParagraphIndent indents prose only and skips ornaments, separators, headings, and footnotes', () => {
+  assert.equal(classifyParagraphIndent('Ramin briefly glanced up at the parrot.', '', 'left', false), 'indent');
+  assert.equal(classifyParagraphIndent('“Yes,” she whispered.', 'body-text', 'justify', false), 'indent');
+  assert.equal(classifyParagraphIndent('◆ ❖ ◆', '', 'center', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('◆ ❖ ◆', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('* * *', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('---', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('x x x', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('   ', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('Centered quote', '', 'center', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('Signed, Alice', '', 'right', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('1. Historical context for this term.', '', 'left', true), 'skip');
+  assert.equal(classifyParagraphIndent('Chapter IV', 'chapter-heading', 'left', false), 'skip');
+  assert.equal(classifyParagraphIndent('A note about the map.', 'footnote-body', 'left', false), 'skip');
+  assert.equal(classifyParagraphIndent('Fig. 2: Harbor plan.', 'caption', 'left', false), 'skip');
 });
 
 test('detectBundledStaticWeights and snapStaticFontWeight avoid synthetic emboldening on static fonts', () => {

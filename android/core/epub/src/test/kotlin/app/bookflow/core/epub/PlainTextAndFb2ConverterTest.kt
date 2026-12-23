@@ -89,4 +89,45 @@ class PlainTextAndFb2ConverterTest {
         assertEquals("One", doc.chapters[0].title)
         assertEquals("Fog rolled past the breakwater.", doc.chapters[0].paragraphs.first())
     }
+
+    @Test
+    fun fb2ExtractsBinaryImagesAndAppliesEncoderHook() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4, 5))
+        val fb2 = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+              <description><title-info><book-title>Illustrated</book-title><lang>en</lang></title-info></description>
+              <body>
+                <section>
+                  <title><p>Plate I</p></title>
+                  <image l:href="#img1"/>
+                  <p>Caption text below.</p>
+                </section>
+              </body>
+              <binary id="img1" content-type="image/png">$b64</binary>
+            </FictionBook>
+        """.trimIndent()
+
+        val doc = PlainTextAndFb2ToEpubConverter.parseFb2Bytes(
+            fb2.toByteArray(Charsets.UTF_8),
+            "Fallback",
+            imageEncoder = { _, _ -> byteArrayOf(9, 8, 7) to "image/webp" }
+        )
+        assertEquals(1, doc.images.size)
+        assertEquals("image/webp", doc.images[0].mediaType)
+        assertEquals("images/img-0001.webp", doc.images[0].href)
+        assertEquals(listOf("images/img-0001.webp"), doc.chapters[0].imageHrefs)
+
+        val baos = ByteArrayOutputStream()
+        PlainTextAndFb2ToEpubConverter.writeEpub33ToStream(doc, baos)
+        val names = mutableSetOf<String>()
+        ZipInputStream(ByteArrayInputStream(baos.toByteArray())).use { zis ->
+            var e = zis.nextEntry
+            while (e != null) {
+                names.add(e.name)
+                e = zis.nextEntry
+            }
+        }
+        assertTrue(names.contains("OEBPS/images/img-0001.webp"))
+    }
 }

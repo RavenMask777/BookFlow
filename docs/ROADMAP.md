@@ -88,7 +88,7 @@ Every item ends in an **action**, not a passive report:
 - [x] **1. Split large files:**
    - `AppStateModels.kt` → extracted pure calendar, color/HSV, font-binary, search, and bubble helpers into `AppStateHelpers.kt` (574 lines)
    - `AppThemeAndInfoModals.kt` → split into `AppThemeAndInfoModals.kt` (734 lines), `ReadingCalendarModal.kt` (615 lines), and `LibraryAndInfoModals.kt` (549 lines)
-   - *Deferred:* `ReaderSessionController.kt` split is intentionally left for a local Gradle/JDK session to avoid unverified cross-file refactor risk.
+   - *In progress:* Extracted TTS & per-book profile orchestration into `ReaderTtsAndProfileDelegate.kt` (~205 lines); remaining `ReaderSessionController.kt` split is left for a local Gradle/JDK session to avoid unverified cross-file refactor risk.
 - [x] **2. Per-book profiles (`BookProfile`)** — added `BookProfile` (`core:model`) and atomic `.bak`-backed `BookProfileStore` (`reader:data`) keyed by normalized `fileSha256`, plus JUnit tests (`BookProfileStoreTest.kt`).
 - [x] **3. Schema-first bridge** — added `schemas/bridge-contract.schema.json` and upgraded `scripts/check-bridge-contract.mjs` to enforce 3-way agreement across the JSON Schema, `ReaderWebViewOwner.kt`, and `readerRuntime.ts`.
 - [x] **4. Build-time runtime bundle** — added opt-in Gradle task `buildReaderRuntimeJs` (`-Pbookflow.buildRuntime=true`) in `android/reader/webview/build.gradle.kts` while keeping offline builds safe with the CI-verified JS asset.
@@ -109,8 +109,9 @@ Each requires a dedicated design decision or migration plan before writing code:
 - [x] **2. On-device selection translation** — keeps zero-network external intent handoff (`ACTION_TRANSLATE` → `ACTION_PROCESS_TEXT` → `ACTION_SEND`) with explicit offline disclosure when no local translator app is installed (no network permission, no in-app model downloads).
 - [x] **3. Per-book typography profiles UI** — wired Phase 5's atomic `BookProfileStore` into `ReaderSessionController` and added the **Per-Book Profile** card in **Visual** (enable custom overrides per book SHA-256, restore global defaults).
 - [x] **4. Spine chunking (Z-4) planner & migration design** — added pure block-boundary `SpineChunkPlanner` (`SpineChunkPlannerTest.kt`) and `docs/architecture/SPINE_CHUNKING.md`. *Live virtualized spine indexing remains deferred until 1 MB+ omnibus device benchmarks validate anchor continuity.*
-- [x] **5. Import conversion (TXT & FB2 → EPUB 3.3)** — added offline `PlainTextAndFb2ToEpubConverter` (`PlainTextAndFb2ConverterTest.kt`) writing valid EPUB 3.3 ZIPs (uncompressed `mimetype` first, EPUB 3.0 OPF, `nav.xhtml`, XML-escaped chapter XHTML) and wired `.txt`/`.text`/`.fb2` into Bookshelf import. *(Image WebP re-encoding deferred.)*
+- [x] **5. Import conversion (TXT & FB2 → EPUB 3.3)** — added offline `PlainTextAndFb2ToEpubConverter` (`PlainTextAndFb2ConverterTest.kt`) writing valid EPUB 3.3 ZIPs (uncompressed `mimetype` first, EPUB 3.0 OPF, `nav.xhtml`, XML-escaped chapter XHTML), FB2 `<binary>` image extraction with Android `OfflineImageWebpEncoder` WebP re-encoding/downscaling (>1600 px / >128 KB), and `.txt`/`.text`/`.fb2` Bookshelf import wiring.
 - [x] **6. `targetSdk = 36` & predictive back** — bumped `targetSdk = 36` in `android/app/build.gradle.kts` and enabled `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml`. *(On-device predictive-back & edge-to-edge verification pending hardware.)*
+- [x] **7. Post-Phase-6 fix: paragraph-only first-line indentation** — replaced blanket `#bf-reader-content p` indent rule with `classifyParagraphIndent` (`data-bf-i="1"/"0"`), indenting prose paragraphs only while keeping ornaments/glyphs, scene separators, centered/right-aligned lines, headings, captions, blockquotes, and footnotes unindented.
 
 ---
 

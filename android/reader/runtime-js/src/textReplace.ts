@@ -258,6 +258,23 @@ export function buildDropCapCssRules(mode: DropCapMode): string {
 }
 
 const OPENING_QUOTE_REGEX = /^[\s]*[“"‘'「『«„]/;
+const SEPARATOR_GLYPH_RUN_REGEX = /^(?:[xXoO*•·.\-–—~_=+]\s*){2,9}$/;
+const INDENT_EXCLUDED_HINT_REGEX =
+  /(?:footnote|endnote|noteref|note|aside|title|heading|header|footer|subhead|subtitle|caption|dropcap|smallcaps|ornament|asterism|dinkus|scene[-_]?break|scenebreak|divider|separator|flourish|glyph|epigraph|dedication|copyright|titlepage|center|right)/i;
+
+export function classifyParagraphIndent(
+  text: string,
+  ownHints: string,
+  textAlign: string,
+  inExcludedContainer: boolean
+): 'indent' | 'no-indent' | 'skip' {
+  const t = (text || '').trim();
+  if (!t || !/[\p{L}\p{N}]/u.test(t) || SEPARATOR_GLYPH_RUN_REGEX.test(t)) return 'no-indent';
+  const a = (textAlign || '').toLowerCase();
+  if (a === 'center' || a === 'right' || a === 'end') return 'no-indent';
+  if (inExcludedContainer || INDENT_EXCLUDED_HINT_REGEX.test(ownHints || '')) return 'skip';
+  return 'indent';
+}
 
 export function shouldApplyHangingQuote(text: string): boolean {
   if (!text) return false;

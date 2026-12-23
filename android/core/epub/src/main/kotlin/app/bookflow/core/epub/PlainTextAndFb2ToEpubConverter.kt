@@ -8,6 +8,7 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -18,9 +19,17 @@ import java.util.zip.ZipOutputStream
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
+data class ConvertedBookImage(
+    val id: String,
+    val href: String,
+    val mediaType: String,
+    val bytes: ByteArray
+)
+
 data class ConvertedBookChapter(
     val title: String,
-    val paragraphs: List<String>
+    val paragraphs: List<String>,
+    val imageHrefs: List<String> = emptyList()
 )
 
 data class ConvertedBookDocument(
@@ -28,7 +37,8 @@ data class ConvertedBookDocument(
     val author: String = "Unknown Author",
     val language: String = "en",
     val description: String = "",
-    val chapters: List<ConvertedBookChapter>
+    val chapters: List<ConvertedBookChapter>,
+    val images: List<ConvertedBookImage> = emptyList()
 )
 
 data class ConvertedEpubSummary(
@@ -36,6 +46,7 @@ data class ConvertedEpubSummary(
     val author: String,
     val language: String,
     val chapterCount: Int,
+    val imageCount: Int = 0,
     val outputFile: File
 )
 
@@ -56,6 +67,7 @@ object PlainTextAndFb2ToEpubConverter {
 
     private const val MAX_CHAPTER_PARAGRAPHS_BEFORE_SPLIT = 180
     private const val MAX_CHAPTER_CHARS_BEFORE_SPLIT = 90_000
+    private const val MAX_BINARY_IMAGE_BYTES = 10 * 1024 * 1024
 
     fun isSupportedExtension(fileNameOrExt: String): Boolean {
         val ext = fileNameOrExt.substringAfterLast('.', fileNameOrExt).lowercase(Locale.US)
@@ -65,14 +77,15 @@ object PlainTextAndFb2ToEpubConverter {
     fun convertFileToEpub(
         sourceFile: File,
         outputFile: File,
-        fallbackTitle: String? = null
+        fallbackTitle: String? = null,
+        imageEncoder: ((rawBytes: ByteArray, mediaType: String) -> Pair<ByteArray, String>?)? = null
     ): ConvertedEpubSummary {
         val bytes = sourceFile.readBytes()
         val ext = sourceFile.extension.lowercase(Locale.US)
         val titleHint = fallbackTitle?.takeIf { it.isNotBlank() }
             ?: sourceFile.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "Imported Book" }
         val doc = when (ext) {
-            "fb2" -> parseFb2Bytes(bytes, titleHint)
+            "fb2" -> parseFb2Bytes(bytes, titleHint, imageEncoder)
             else -> parsePlainTextBytes(bytes, titleHint)
         }
         writeEpub33(doc, outputFile)
@@ -81,6 +94,7 @@ object PlainTextAndFb2ToEpubConverter {
             author = doc.author,
             language = doc.language,
             chapterCount = doc.chapters.size,
+            imageCount = doc.images.size,
             outputFile = outputFile
         )
     }
@@ -157,7 +171,11 @@ object PlainTextAndFb2ToEpubConverter {
         )
     }
 
-    fun parseFb2Bytes(rawBytes: ByteArray, fallbackTitle: String): ConvertedBookDocument {
+    fun parseFb2Bytes(
+        rawBytes: ByteArray,
+        fallbackTitle: String,
+        imageEncoder: ((rawBytes: ByteArray, mediaType: String) -> Pair<ByteArray, String>?)? = null
+    ): ConvertedBookDocument {
         val cleanedText = stripLeadingBom(rawBytes)
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -170,6 +188,7 @@ object PlainTextAndFb2ToEpubConverter {
         val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(cleanedText))
         val root = doc.documentElement
 
+        val imageMap = extractFb2BinaryImages(root, imageEncoder)
         val titleInfo = findFirstElementByLocalName(root, "title-info")
         val title = titleInfo?.let { childText(it, "book-title") }
             ?.takeIf { it.isNotBlank() }
@@ -197,14 +216,16 @@ object PlainTextAndFb2ToEpubConverter {
 
         val chapters = mutableListOf<ConvertedBookChapter>()
         if (primaryBody != null) {
-            extractFb2Sections(primaryBody, chapters)
+            extractFb2Sections(primaryBody, imageMap, chapters)
         }
         if (chapters.isEmpty()) {
             val fallbackParagraphs = primaryBody?.let { extractBlockParagraphs(it) }.orEmpty()
+            val fallbackImages = primaryBody?.let { extractSectionImageHrefs(it, imageMap) }.orEmpty()
             chapters.add(
                 ConvertedBookChapter(
                     title = title,
-                    paragraphs = fallbackParagraphs.ifEmpty { listOf("(No readable text found)") }
+                    paragraphs = fallbackParagraphs.ifEmpty { listOf("(No readable text found)") },
+                    imageHrefs = fallbackImages
                 )
             )
         }
@@ -214,7 +235,8 @@ object PlainTextAndFb2ToEpubConverter {
             author = sanitizeXmlText(author),
             language = sanitizeXmlText(lang).lowercase(Locale.US).ifBlank { "en" },
             description = sanitizeXmlText(annotation),
-            chapters = chapters
+            chapters = chapters,
+            images = imageMap.values.toList()
         )
     }
 
@@ -265,6 +287,12 @@ object PlainTextAndFb2ToEpubConverter {
             writeUtf8Entry(zip, "META-INF/container.xml", buildContainerXml())
             writeUtf8Entry(zip, "OEBPS/style.css", BASE_CSS)
 
+            doc.images.forEach { img ->
+                zip.putNextEntry(ZipEntry("OEBPS/${img.href}"))
+                zip.write(img.bytes)
+                zip.closeEntry()
+            }
+
             chapters.forEachIndexed { idx, ch ->
                 val num = String.format(Locale.US, "%04d", idx + 1)
                 val href = "chapter-$num.xhtml"
@@ -275,7 +303,7 @@ object PlainTextAndFb2ToEpubConverter {
             writeUtf8Entry(
                 zip,
                 "OEBPS/content.opf",
-                buildContentOpf(uid, safeTitle, safeAuthor, safeLang, sanitizeXmlText(doc.description), modified, chapters)
+                buildContentOpf(uid, safeTitle, safeAuthor, safeLang, sanitizeXmlText(doc.description), modified, chapters, doc.images)
             )
         }
     }
@@ -322,16 +350,77 @@ object PlainTextAndFb2ToEpubConverter {
             raw
         }
 
-    private fun extractFb2Sections(parent: Element, out: MutableList<ConvertedBookChapter>) {
+    private fun extractFb2BinaryImages(
+        root: Element,
+        imageEncoder: ((rawBytes: ByteArray, mediaType: String) -> Pair<ByteArray, String>?)?
+    ): Map<String, ConvertedBookImage> {
+        val binaries = findDirectChildrenByLocalName(root, "binary")
+        if (binaries.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, ConvertedBookImage>()
+        val decoder = Base64.getMimeDecoder()
+        binaries.forEach { el ->
+            val binId = el.getAttribute("id").trim()
+            if (binId.isEmpty()) return@forEach
+            val rawType = el.getAttribute("content-type").trim().lowercase(Locale.US)
+                .ifBlank { "image/jpeg" }
+            if (!rawType.startsWith("image/")) return@forEach
+            val rawB64 = el.textContent.orEmpty()
+            val decoded = runCatching { decoder.decode(rawB64) }.getOrNull() ?: return@forEach
+            if (decoded.isEmpty() || decoded.size > MAX_BINARY_IMAGE_BYTES) return@forEach
+            val reencoded = imageEncoder?.let { enc -> runCatching { enc(decoded, rawType) }.getOrNull() }
+            val finalBytes = reencoded?.first ?: decoded
+            val finalType = reencoded?.second?.lowercase(Locale.US) ?: rawType
+            val ext = when {
+                finalType.contains("webp") -> "webp"
+                finalType.contains("png") -> "png"
+                finalType.contains("gif") -> "gif"
+                finalType.contains("svg") -> "svg"
+                else -> "jpg"
+            }
+            val num = String.format(Locale.US, "%04d", out.size + 1)
+            val href = "images/img-$num.$ext"
+            out[binId] = ConvertedBookImage(
+                id = "img-$num",
+                href = href,
+                mediaType = finalType,
+                bytes = finalBytes
+            )
+        }
+        return out
+    }
+
+    private fun extractSectionImageHrefs(parent: Element, imageMap: Map<String, ConvertedBookImage>): List<String> {
+        if (imageMap.isEmpty()) return emptyList()
+        val out = mutableListOf<String>()
+        var node: Node? = parent.firstChild
+        while (node != null) {
+            if (node is Element && (node.localName == "image" || node.tagName == "image")) {
+                val rawRef = node.getAttributeNS("http://www.w3.org/1999/xlink", "href")
+                    .ifBlank { node.getAttribute("l:href") }
+                    .ifBlank { node.getAttribute("href") }
+                val id = rawRef.removePrefix("#").trim()
+                imageMap[id]?.let { out.add(it.href) }
+            }
+            node = node.nextSibling
+        }
+        return out
+    }
+
+    private fun extractFb2Sections(
+        parent: Element,
+        imageMap: Map<String, ConvertedBookImage>,
+        out: MutableList<ConvertedBookChapter>
+    ) {
         val sections = findDirectChildrenByLocalName(parent, "section")
         if (sections.isEmpty()) {
             val paras = extractBlockParagraphs(parent)
-            if (paras.isNotEmpty()) {
+            val imgs = extractSectionImageHrefs(parent, imageMap)
+            if (paras.isNotEmpty() || imgs.isNotEmpty()) {
                 val heading = findDirectChildrenByLocalName(parent, "title").firstOrNull()
                     ?.let { collectPlainText(it) }
                     ?.takeIf { it.isNotBlank() }
                     ?: "Chapter ${out.size + 1}"
-                out.add(ConvertedBookChapter(sanitizeXmlText(heading), paras))
+                out.add(ConvertedBookChapter(sanitizeXmlText(heading), paras, imgs))
             }
             return
         }
@@ -342,11 +431,12 @@ object PlainTextAndFb2ToEpubConverter {
                 ?.takeIf { it.isNotBlank() }
                 ?: "Chapter ${out.size + 1}"
             val directParas = extractBlockParagraphs(sec)
-            if (directParas.isNotEmpty()) {
-                out.add(ConvertedBookChapter(sanitizeXmlText(heading), directParas))
+            val directImgs = extractSectionImageHrefs(sec, imageMap)
+            if (directParas.isNotEmpty() || directImgs.isNotEmpty()) {
+                out.add(ConvertedBookChapter(sanitizeXmlText(heading), directParas, directImgs))
             }
             if (nested.isNotEmpty()) {
-                extractFb2Sections(sec, out)
+                extractFb2Sections(sec, imageMap, out)
             }
         }
     }
@@ -433,6 +523,9 @@ object PlainTextAndFb2ToEpubConverter {
         val titleEsc = escapeXml(chapter.title)
         val body = buildString {
             append("<h1>").append(titleEsc).append("</h1>\n")
+            for (href in chapter.imageHrefs) {
+                append("<figure><img src=\"").append(escapeXml(href)).append("\" alt=\"\"/></figure>\n")
+            }
             for (para in chapter.paragraphs) {
                 val lines = para.split('\n')
                 append("<p>")
@@ -492,7 +585,8 @@ $items    </ol>
         lang: String,
         description: String,
         modified: String,
-        chapters: List<ConvertedBookChapter>
+        chapters: List<ConvertedBookChapter>,
+        images: List<ConvertedBookImage> = emptyList()
     ): String {
         val descXml = if (description.isNotBlank()) {
             "\n    <dc:description>${escapeXml(description)}</dc:description>"
@@ -504,6 +598,10 @@ $items    </ol>
                 val num = String.format(Locale.US, "%04d", idx + 1)
                 append("    <item id=\"ch-").append(num).append("\" href=\"chapter-").append(num)
                 append(".xhtml\" media-type=\"application/xhtml+xml\"/>\n")
+            }
+            images.forEach { img ->
+                append("    <item id=\"").append(escapeXml(img.id)).append("\" href=\"")
+                append(escapeXml(img.href)).append("\" media-type=\"").append(escapeXml(img.mediaType)).append("\"/>\n")
             }
         }
         val spineItems = buildString {

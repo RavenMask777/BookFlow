@@ -19,7 +19,6 @@ import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.PlainTextAndFb2ToEpubConverter
 import app.bookflow.core.epub.TermReplacementSpec
-import app.bookflow.core.model.BookProfile
 import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.core.model.NineZoneAction
@@ -37,7 +36,6 @@ import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BUILT_IN_CORPUS
 import app.bookflow.reader.data.BackgroundTexturePreset
-import app.bookflow.reader.data.BookProfileStore
 import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.CorpusDescriptor
@@ -664,165 +662,26 @@ internal class ReaderSessionController(
     private val setActiveContainer: (ReaderContainer?) -> Unit
 ) {
 
-    private val bookProfileStore = BookProfileStore(filesDir)
-    private var activeBookProfileKey: String? = null
-    private var globalPrefsSnapshot: AppReaderPrefs? = null
-    private var ttsAwaitingChapterAdvance: Boolean = false
-
-    val ttsController: OfflineTtsController = OfflineTtsController(
+    private val ttsAndProfile = ReaderTtsAndProfileDelegate(
         context = context,
-        onStatusMessage = { msg -> readerUiState.statusMessage = msg },
-        onChapterFinished = {
-            if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
-                ttsAwaitingChapterAdvance = true
-                navigateChapter(readerUiState.currentChapterIdx + 1, startAtLastPage = false)
-            } else {
-                ttsControllerStopInternal()
-                readerUiState.statusMessage = "Reached end of book"
-            }
-        }
+        filesDir = filesDir,
+        scope = scope,
+        dispatchers = dispatchers,
+        settingsDraft = settingsDraft,
+        readerUiState = readerUiState,
+        uiRefs = uiRefs,
+        getActiveArchive = getActiveArchive,
+        onNavigateChapter = { nextIdx -> navigateChapter(nextIdx, startAtLastPage = false) },
+        onApplyPrefs = { next, preserve, debounce -> updateAndApplyPrefs(next, preserve, debounce) }
     )
 
-    private fun ttsControllerStopInternal() {
-        ttsAwaitingChapterAdvance = false
-        ttsController.stop()
-    }
-
-    fun releaseTts() {
-        ttsAwaitingChapterAdvance = false
-        ttsController.release()
-    }
-
-    fun startOrToggleTts() {
-        if (ttsController.isActive) {
-            ttsControllerStopInternal()
-            return
-        }
-        val archive = getActiveArchive() ?: return
-        val chIdx = readerUiState.currentChapterIdx
-        scope.launch {
-            val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(archive.readSpineItemText(chIdx))
-            }
-            ttsController.startWithParagraphs(paras, startIndex = 0)
-        }
-    }
-
-    fun continueTtsIfAwaitingChapter() {
-        if (!ttsAwaitingChapterAdvance || !ttsController.isActive) return
-        ttsAwaitingChapterAdvance = false
-        val archive = getActiveArchive() ?: return
-        val chIdx = readerUiState.currentChapterIdx
-        scope.launch {
-            val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(archive.readSpineItemText(chIdx))
-            }
-            ttsController.replaceChapterParagraphsAndContinue(paras)
-        }
-    }
-
-    fun buildTtsUiState(): ReaderTtsUiState = ReaderTtsUiState(
-        isActive = ttsController.isActive,
-        isPaused = ttsController.isPaused,
-        currentParagraphIndex = ttsController.currentParagraphIndex,
-        totalParagraphs = ttsController.totalParagraphs,
-        previewText = ttsController.currentPreviewText,
-        voiceLabel = ttsController.voiceLabel,
-        rate = ttsController.rate,
-        pitch = ttsController.pitch,
-        sleepTimerMinutes = ttsController.sleepTimer.minutes
-    )
-
-    fun buildTtsActions(): ReaderTtsActions = ReaderTtsActions(
-        onStartOrToggle = { startOrToggleTts() },
-        onTogglePauseResume = { ttsController.togglePauseResume() },
-        onStop = { ttsControllerStopInternal() },
-        onPrevParagraph = { ttsController.prevParagraph() },
-        onNextParagraph = { ttsController.nextParagraph() },
-        onSetRate = { ttsController.updateRate(it) },
-        onSetPitch = { ttsController.updatePitch(it) },
-        onSetSleepTimerMinutes = { minutes ->
-            val opt = TtsSleepTimerOption.entries.firstOrNull { it.minutes == minutes } ?: TtsSleepTimerOption.OFF
-            ttsController.setSleepTimerOption(opt)
-        }
-    )
-
-    fun buildBookProfileUiState(book: LocalBookRecord): BookProfileUiState {
-        val key = BookProfile.normalizeKey(book.fileSha256)
-        return BookProfileUiState(
-            isCustomActive = readerUiState.perBookProfileActive && activeBookProfileKey == key && key.isNotEmpty(),
-            bookKey = key,
-            onToggleCustom = { enable -> togglePerBookProfile(book, enable) },
-            onResetToGlobal = { togglePerBookProfile(book, false) }
-        )
-    }
-
-    private fun togglePerBookProfile(book: LocalBookRecord, enable: Boolean) {
-        val key = BookProfile.normalizeKey(book.fileSha256)
-        if (key.isEmpty()) return
-        if (enable) {
-            if (globalPrefsSnapshot == null) globalPrefsSnapshot = settingsDraft.prefs
-            activeBookProfileKey = key
-            readerUiState.perBookProfileActive = true
-            val profile = snapshotProfileFromPrefs(key, book.title, settingsDraft.prefs)
-            scope.launch(dispatchers.io) { bookProfileStore.upsert(profile) }
-            readerUiState.statusMessage = "Custom profile enabled for this book"
-        } else {
-            val restored = globalPrefsSnapshot ?: settingsDraft.prefs
-            activeBookProfileKey = null
-            globalPrefsSnapshot = null
-            readerUiState.perBookProfileActive = false
-            scope.launch(dispatchers.io) { bookProfileStore.remove(key) }
-            updateAndApplyPrefs(restored, preserveAnchor = true, debounceMs = 0L)
-            readerUiState.statusMessage = "Restored global typography defaults"
-        }
-    }
-
-    private fun applyBookProfileToPrefs(base: AppReaderPrefs, profile: BookProfile): AppReaderPrefs {
-        val resolvedPagination = profile.paginationMode?.let { wire ->
-            PaginationMode.entries.firstOrNull { it.wireName == wire }
-        } ?: base.paginationMode
-        val mh = profile.marginHorizontalPx?.coerceIn(0, 96)
-        val mv = profile.marginVerticalPx?.coerceIn(0, 96)
-        return base.copy(
-            fontId = profile.fontFamilyId?.takeIf { it.isNotBlank() } ?: base.fontId,
-            fontSizePx = profile.resolveFontSizePx(base.fontSizePx),
-            fontWeight = (profile.fontWeight ?: base.fontWeight).coerceIn(100, 900),
-            lineHeight = profile.resolveLineHeight(base.lineHeight),
-            paragraphSpacingEm = (profile.paragraphSpacingEm ?: base.paragraphSpacingEm).coerceIn(0f, 3.0f),
-            letterSpacingEm = (profile.letterSpacingEm ?: base.letterSpacingEm).coerceIn(-0.1f, 0.5f),
-            wordSpacingEm = (profile.wordSpacingEm ?: base.wordSpacingEm).coerceIn(-0.05f, 0.4f),
-            marginLeftPx = mh ?: base.marginLeftPx,
-            marginRightPx = mh ?: base.marginRightPx,
-            marginTopPx = mv ?: base.marginTopPx,
-            marginBottomPx = mv ?: base.marginBottomPx,
-            condensePercent = profile.resolveCondensePercent(base.condensePercent),
-            dropCapMode = profile.dropCapMode?.takeIf { it in setOf("original", "clamp", "off") } ?: base.dropCapMode,
-            hangingPunctuation = profile.hangingPunctuation ?: base.hangingPunctuation,
-            fontLigatures = profile.fontLigatures ?: base.fontLigatures,
-            paginationMode = resolvedPagination
-        )
-    }
-
-    private fun snapshotProfileFromPrefs(key: String, title: String, p: AppReaderPrefs): BookProfile = BookProfile(
-        fileSha256 = key,
-        displayName = title,
-        fontFamilyId = p.fontId,
-        fontSizePx = p.fontSizePx,
-        fontWeight = p.fontWeight,
-        lineHeight = p.lineHeight,
-        paragraphSpacingEm = p.paragraphSpacingEm,
-        letterSpacingEm = p.letterSpacingEm,
-        wordSpacingEm = p.wordSpacingEm,
-        marginHorizontalPx = p.marginLeftPx,
-        marginVerticalPx = p.marginTopPx,
-        condensePercent = p.condensePercent,
-        dropCapMode = p.dropCapMode,
-        hangingPunctuation = p.hangingPunctuation,
-        fontLigatures = p.fontLigatures,
-        paginationMode = p.paginationMode.wireName,
-        updatedAtMs = System.currentTimeMillis()
-    )
+    fun releaseTts() = ttsAndProfile.releaseTts()
+    fun startOrToggleTts() = ttsAndProfile.startOrToggleTts()
+    fun continueTtsIfAwaitingChapter() = ttsAndProfile.continueTtsIfAwaitingChapter()
+    fun buildTtsUiState(): ReaderTtsUiState = ttsAndProfile.buildTtsUiState()
+    fun buildTtsActions(): ReaderTtsActions = ttsAndProfile.buildTtsActions()
+    fun buildBookProfileUiState(book: LocalBookRecord): BookProfileUiState =
+        ttsAndProfile.buildBookProfileUiState(book)
 
     fun buildEngineSettingsForChapter(
         p: AppReaderPrefs,
@@ -884,21 +743,7 @@ internal class ReaderSessionController(
     fun persistPrefs(next: AppReaderPrefs, debounceMs: Long = 0L) {
         settingsDraft.prefs = next
         uiRefs.container?.updateTapGrid(buildEngineTapZoneGrid(next.tapZonesForMode(next.paginationMode)))
-        val profileKey = activeBookProfileKey
-        val activeBook = readerUiState.activeBook
-        if (profileKey != null && activeBook != null && readerUiState.perBookProfileActive) {
-            val profileSnapshot = snapshotProfileFromPrefs(profileKey, activeBook.title, next)
-            uiRefs.prefsPersistJob?.cancel()
-            if (debounceMs <= 0L) {
-                scope.launch(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
-            } else {
-                uiRefs.prefsPersistJob = scope.launch {
-                    delay(debounceMs)
-                    withContext(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
-                }
-            }
-            return
-        }
+        if (ttsAndProfile.persistProfileIfActive(next, debounceMs)) return
         uiRefs.prefsPersistJob?.cancel()
         if (debounceMs <= 0L) {
             uiRefs.pendingPrefsSnapshot = null
@@ -1244,19 +1089,7 @@ internal class ReaderSessionController(
 
                 readerUiState.activeBook = updatedRecord
                 libraryState.isHydratingInitialState = false
-                val profileKey = BookProfile.normalizeKey(updatedRecord.fileSha256)
-                val loadedProfile = withContext(dispatchers.io) { bookProfileStore.get(profileKey) }
-                if (loadedProfile != null && loadedProfile.hasAnyOverride()) {
-                    if (globalPrefsSnapshot == null) globalPrefsSnapshot = settingsDraft.prefs
-                    activeBookProfileKey = profileKey
-                    readerUiState.perBookProfileActive = true
-                    settingsDraft.prefs = applyBookProfileToPrefs(globalPrefsSnapshot ?: settingsDraft.prefs, loadedProfile)
-                } else {
-                    globalPrefsSnapshot?.let { settingsDraft.prefs = it }
-                    globalPrefsSnapshot = null
-                    activeBookProfileKey = null
-                    readerUiState.perBookProfileActive = false
-                }
+                ttsAndProfile.applyProfileForOpenedBook(updatedRecord)
                 settingsDraft.detectedEpubCss = null
                 readerUiState.chromeVisible = false
                 settingsDraft.settingsSheetOpen = false
@@ -1349,11 +1182,8 @@ internal class ReaderSessionController(
         readerUiState.isBenchmarkRunning = false
         readerUiState.autoScrollEnabled = false
         readerUiState.autoScrollPaused = false
-        ttsControllerStopInternal()
-        globalPrefsSnapshot?.let { settingsDraft.prefs = it }
-        globalPrefsSnapshot = null
-        activeBookProfileKey = null
-        readerUiState.perBookProfileActive = false
+        ttsAndProfile.stopTts()
+        ttsAndProfile.restoreGlobalPrefsOnClose()
         runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
         flushActiveBookSession(persistToDisk = true, pauseClock = true)
         uiRefs.sessionBookId = null
@@ -1510,7 +1340,8 @@ internal class ReaderSessionController(
                             PlainTextAndFb2ToEpubConverter.convertFileToEpub(
                                 sourceFile = rawTmp,
                                 outputFile = tmp,
-                                fallbackTitle = titleHint.ifBlank { "Imported Book" }
+                                fallbackTitle = titleHint.ifBlank { "Imported Book" },
+                                imageEncoder = OfflineImageWebpEncoder::reencodeIfBeneficial
                             )
                             rawTmp.delete()
                         }
