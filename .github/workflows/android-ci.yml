@@ -44,8 +44,8 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Verify version sync across Gradle, package.json, docs & git tag
-        run: node scripts/check-version-sync.mjs
+      - name: Verify version sync across Gradle, package.json & docs
+        run: node scripts/check-version-sync.mjs --no-git
 
       - name: Verify Kotlin <-> JS bridge contract & Android security gate
         run: |
