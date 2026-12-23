@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.bookflow.reader.TtsSleepTimerOption
+import app.bookflow.reader.OfflineTtsQueue
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.PreferredLookupApp
@@ -40,10 +42,146 @@ internal fun FocusSettingsTab(
     prefs: AppReaderPrefs,
     palette: ResolvedUiPalette,
     autoScrollEnabled: Boolean,
+    ttsState: ReaderTtsUiState = ReaderTtsUiState(),
+    ttsActions: ReaderTtsActions = ReaderTtsActions(),
     onToggleAutoScroll: (Boolean) -> Unit,
     onOpenColorPicker: (ColorSlotTarget) -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
+    // 0. Offline Read Aloud (in-process TextToSpeech, zero network permissions)
+    SectionLabelText("Offline Read Aloud (TTS)", palette)
+    OpaqueSectionCard(palette = palette) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (ttsState.isActive) {
+                            if (ttsState.isPaused) "Read Aloud Paused" else "Reading Aloud"
+                        } else {
+                            "Offline Text-to-Speech"
+                        },
+                        color = palette.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (ttsState.isActive && ttsState.totalParagraphs > 0) {
+                            "Paragraph ${ttsState.currentParagraphIndex + 1}/${ttsState.totalParagraphs} · ${ttsState.voiceLabel}"
+                        } else {
+                            "Local device voice only · pauses on unplug & focus loss"
+                        },
+                        color = palette.textMuted,
+                        fontSize = 10.5.sp
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (ttsState.isActive) {
+                        Surface(
+                            onClick = ttsActions.onPrevParagraph,
+                            color = palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text("Prev", color = palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                        Surface(
+                            onClick = ttsActions.onTogglePauseResume,
+                            color = palette.primarySoft,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.primaryBorder)
+                        ) {
+                            Text(
+                                if (ttsState.isPaused) "Resume" else "Pause",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = ttsActions.onNextParagraph,
+                            color = palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text("Next", color = palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                        Surface(
+                            onClick = ttsActions.onStop,
+                            color = palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text("Stop", color = palette.textMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                    } else {
+                        Surface(
+                            onClick = ttsActions.onStartOrToggle,
+                            color = palette.primary,
+                            shape = RoundedCornerShape(palette.buttonRadius)
+                        ) {
+                            Text(
+                                "Start",
+                                color = palette.onPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = palette.border)
+            StepperSliderRow(
+                label = "Speech Rate",
+                valueText = OfflineTtsQueue.formatMultiplier(ttsState.rate),
+                value = ttsState.rate,
+                valueRange = OfflineTtsQueue.MIN_RATE..OfflineTtsQueue.MAX_RATE,
+                onStepMinus = { ttsActions.onSetRate(OfflineTtsQueue.clampRate(ttsState.rate - 0.1f)) },
+                onStepPlus = { ttsActions.onSetRate(OfflineTtsQueue.clampRate(ttsState.rate + 0.1f)) },
+                onSliderChange = { ttsActions.onSetRate(OfflineTtsQueue.clampRate(it)) },
+                palette = palette
+            )
+            StepperSliderRow(
+                label = "Speech Pitch",
+                valueText = OfflineTtsQueue.formatMultiplier(ttsState.pitch),
+                value = ttsState.pitch,
+                valueRange = OfflineTtsQueue.MIN_PITCH..OfflineTtsQueue.MAX_PITCH,
+                onStepMinus = { ttsActions.onSetPitch(OfflineTtsQueue.clampPitch(ttsState.pitch - 0.05f)) },
+                onStepPlus = { ttsActions.onSetPitch(OfflineTtsQueue.clampPitch(ttsState.pitch + 0.05f)) },
+                onSliderChange = { ttsActions.onSetPitch(OfflineTtsQueue.clampPitch(it)) },
+                palette = palette
+            )
+            Text("Sleep Timer", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                TtsSleepTimerOption.entries.forEach { opt ->
+                    val selected = ttsState.sleepTimerMinutes == opt.minutes
+                    Surface(
+                        onClick = { ttsActions.onSetSleepTimerMinutes(opt.minutes) },
+                        color = if (selected) palette.primarySoft else palette.surfaceInput,
+                        shape = RoundedCornerShape(palette.buttonRadius),
+                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                    ) {
+                        Text(
+                            opt.label,
+                            color = if (selected) palette.primary else palette.text,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // 1. Smart Reading Aids & Auto-Scroll
     SectionLabelText("Smart Reading & Auto-Scroll", palette)
     OpaqueSectionCard(palette = palette) {

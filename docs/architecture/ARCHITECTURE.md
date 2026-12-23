@@ -54,3 +54,9 @@ flowchart TD
    - `AppThemeAndInfoModals.kt` split into `AppThemeAndInfoModals.kt` (theme + book info, ~734 lines), `ReadingCalendarModal.kt` (~615 lines), and `LibraryAndInfoModals.kt` (~549 lines).
    - `AppStateModels.kt` split to extract pure calendar, color/HSV, font-binary, and bubble utilities into `AppStateHelpers.kt` (~574 lines).
    - `ReaderSessionController.kt` splitting is deferred until a local Gradle/JDK environment is available for incremental refactor verification.
+
+5. **Phase 6 Platform & Feature Decisions**
+   - **In-Process Offline TTS:** `OfflineTtsController` runs strictly in-process using local-only Android `TextToSpeech` voices, `AudioFocusRequest`, and a runtime `ACTION_AUDIO_BECOMING_NOISY` receiver. A foreground media service and lockscreen notification are intentionally omitted to keep `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, and `WAKE_LOCK` out of every manifest.
+   - **Offline Format Conversion:** `PlainTextAndFb2ToEpubConverter` (`core:epub`) converts `.txt`/`.fb2` imports into valid EPUB 3.3 archives inside the private books directory before opening them through the standard streaming parser.
+   - **Spine Chunking (Z-4):** Planned via `SpineChunkPlanner` (`core:epub`) and documented in `docs/architecture/SPINE_CHUNKING.md` without changing live reader indexing yet.
+   - **Platform Target:** Targets Android API 36 (`targetSdk = 36`) with `android:enableOnBackInvokedCallback="true"` for predictive back gestures.

@@ -47,6 +47,7 @@ internal fun VisualSettingsTab(
     archive: EpubArchiveSession?,
     palette: ResolvedUiPalette,
     showFontList: Boolean,
+    bookProfileState: BookProfileUiState = BookProfileUiState(),
     onToggleFontList: () -> Unit,
     onImportCustomFontClick: () -> Unit,
     onDeleteCustomFont: (String) -> Unit,
@@ -54,6 +55,55 @@ internal fun VisualSettingsTab(
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
     ReadingModeCard(prefs = prefs, palette = palette, onUpdatePrefs = onUpdatePrefs)
+
+    if (bookProfileState.bookKey.isNotBlank()) {
+        SectionLabelText("Per-Book Profile", palette)
+        OpaqueSectionCard(palette = palette) {
+            Column {
+                SwitchSettingRow(
+                    title = "Custom Typography for This Book",
+                    subtitle = if (bookProfileState.isCustomActive) {
+                        "Changes here save only to this book's profile"
+                    } else {
+                        "Using global defaults — enable to override for this book"
+                    },
+                    checked = bookProfileState.isCustomActive,
+                    onCheckedChange = bookProfileState.onToggleCustom,
+                    palette = palette
+                )
+                if (bookProfileState.isCustomActive) {
+                    HorizontalDivider(color = palette.border)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Profile saved locally by book SHA-256",
+                            color = palette.textMuted,
+                            fontSize = 10.5.sp
+                        )
+                        Surface(
+                            onClick = bookProfileState.onResetToGlobal,
+                            color = palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text(
+                                text = "Use Global",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     SectionLabelText("Typography", palette)
     OpaqueSectionCard(palette = palette) {

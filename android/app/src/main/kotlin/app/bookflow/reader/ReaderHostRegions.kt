@@ -576,6 +576,9 @@ internal fun ReaderChrome(
             onRunLegacyMigration = { controller.runLegacyMigration() },
             onOpenAbout = { libraryState.showAboutModal = true }
         ),
+        ttsState = controller.buildTtsUiState(),
+        ttsActions = controller.buildTtsActions(),
+        bookProfileState = controller.buildBookProfileUiState(bookOpen),
         onQuickHighlightSelection = { hex -> controller.quickHighlightSelection(bookOpen, chapterTitle, hex) },
         onAddNoteSelection = { controller.startAddNoteSelection(chapterTitle) },
         onCopySelection = { controller.copySelectionToClipboard() },
@@ -584,7 +587,10 @@ internal fun ReaderChrome(
             val text = readerUiState.selectedText.trim()
             if (text.isNotEmpty()) {
                 val ok = launchExternalTranslate(text)
-                if (!ok) readerUiState.statusMessage = "No compatible translate app found"
+                if (!ok) {
+                    readerUiState.statusMessage =
+                        "No offline translate app found — BookFlow stays offline (no network permission or model downloads)"
+                }
                 controller.clearSelection()
             }
         },

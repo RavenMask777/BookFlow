@@ -274,6 +274,7 @@ internal class ReaderUiState(
     var edgeHudText by mutableStateOf<String?>(null)
     var autoScrollEnabled by mutableStateOf(false)
     var autoScrollPaused by mutableStateOf(false)
+    var perBookProfileActive by mutableStateOf(false)
     var batteryPercent by mutableIntStateOf(100)
 
     var searchMatches by mutableStateOf<List<InBookSearchMatch>>(emptyList())

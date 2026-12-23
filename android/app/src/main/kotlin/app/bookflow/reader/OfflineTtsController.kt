@@ -1,0 +1,408 @@
+package app.bookflow.reader
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Strictly in-process, zero-permission offline Text-to-Speech controller.
+ *
+ * Uses Android's `TextToSpeech` filtered exclusively to offline local voices
+ * (`!voice.isNetworkConnectionRequired` and no `KEY_FEATURE_NETWORK_SYNTHESIS` flag).
+ * Handles audio focus and runtime `ACTION_AUDIO_BECOMING_NOISY` pauses with NO manifest
+ * `<service>`, `<receiver>`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, or `WAKE_LOCK`.
+ */
+@Stable
+internal class OfflineTtsController(
+    private val context: Context,
+    private val onStatusMessage: (String) -> Unit,
+    private val onChapterFinished: () -> Unit
+) : TextToSpeech.OnInitListener {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private var tts: TextToSpeech? = null
+    private var initialized = false
+    private var initFailed = false
+    private var pendingStartAfterInit = false
+    private var paragraphs: List<String> = emptyList()
+    private var noisyReceiverRegistered = false
+    private var activeFocusRequest: AudioFocusRequest? = null
+    private var pausedByAudioFocus = false
+    private var sleepDeadlineEpochMs = 0L
+
+    var isActive by mutableStateOf(false)
+        private set
+    var isPaused by mutableStateOf(false)
+        private set
+    var currentParagraphIndex by mutableIntStateOf(0)
+        private set
+    var totalParagraphs by mutableIntStateOf(0)
+        private set
+    var currentPreviewText by mutableStateOf("")
+        private set
+    var voiceLabel by mutableStateOf("Offline Voice")
+        private set
+    var rate by mutableFloatStateOf(1.0f)
+        private set
+    var pitch by mutableFloatStateOf(1.0f)
+        private set
+    var sleepTimer by mutableStateOf(TtsSleepTimerOption.OFF)
+        private set
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        mainHandler.post {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (isActive && !isPaused) pauseInternal(fromFocusLoss = false)
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (isActive && !isPaused) pauseInternal(fromFocusLoss = true)
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (isActive && isPaused && pausedByAudioFocus) {
+                        pausedByAudioFocus = false
+                        resume()
+                    }
+                }
+            }
+        }
+    }
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && isActive && !isPaused) {
+                pauseInternal(fromFocusLoss = false)
+                onStatusMessage("Read Aloud paused — audio output disconnected")
+            }
+        }
+    }
+
+    fun startWithParagraphs(newParagraphs: List<String>, startIndex: Int = 0) {
+        val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) {
+            onStatusMessage("No readable text found in this chapter")
+            return
+        }
+        paragraphs = clean
+        totalParagraphs = clean.size
+        currentParagraphIndex = OfflineTtsQueue.clampIndex(startIndex, clean.size)
+        currentPreviewText = clean[currentParagraphIndex].take(120)
+        isActive = true
+        isPaused = false
+        pausedByAudioFocus = false
+        sleepDeadlineEpochMs = OfflineTtsQueue.computeDeadlineEpochMs(sleepTimer, System.currentTimeMillis())
+
+        if (tts == null && !initFailed) {
+            pendingStartAfterInit = true
+            tts = TextToSpeech(context.applicationContext, this)
+            return
+        }
+        if (initFailed || !initialized) {
+            stop()
+            onStatusMessage("Offline TTS engine unavailable on this device")
+            return
+        }
+        speakCurrentParagraph()
+    }
+
+    fun replaceChapterParagraphsAndContinue(newParagraphs: List<String>) {
+        if (!isActive || isPaused) return
+        val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
+        if (clean.isEmpty()) {
+            stop()
+            return
+        }
+        paragraphs = clean
+        totalParagraphs = clean.size
+        currentParagraphIndex = 0
+        currentPreviewText = clean[0].take(120)
+        speakCurrentParagraph()
+    }
+
+    fun togglePauseResume() {
+        if (!isActive) return
+        if (isPaused) resume() else pauseInternal(fromFocusLoss = false)
+    }
+
+    fun pause() {
+        if (isActive && !isPaused) {
+            pauseInternal(fromFocusLoss = false)
+        }
+    }
+
+    private fun pauseInternal(fromFocusLoss: Boolean) {
+        isPaused = true
+        pausedByAudioFocus = fromFocusLoss
+        tts?.stop()
+        unregisterNoisyReceiver()
+        if (!fromFocusLoss) abandonAudioFocus()
+    }
+
+    fun resume() {
+        if (!isActive) return
+        if (OfflineTtsQueue.shouldStopForSleepTimer(
+                sleepTimer,
+                sleepDeadlineEpochMs,
+                System.currentTimeMillis(),
+                reachedChapterEnd = false
+            )
+        ) {
+            stop()
+            onStatusMessage("Sleep timer ended")
+            return
+        }
+        isPaused = false
+        pausedByAudioFocus = false
+        speakCurrentParagraph()
+    }
+
+    fun nextParagraph() {
+        if (!isActive || paragraphs.isEmpty()) return
+        val next = OfflineTtsQueue.nextIndex(currentParagraphIndex, paragraphs.size)
+        if (next == null) {
+            handleChapterEnd()
+            return
+        }
+        currentParagraphIndex = next
+        currentPreviewText = paragraphs[next].take(120)
+        if (!isPaused) speakCurrentParagraph()
+    }
+
+    fun prevParagraph() {
+        if (!isActive || paragraphs.isEmpty()) return
+        val prev = OfflineTtsQueue.prevIndex(currentParagraphIndex, paragraphs.size)
+        currentParagraphIndex = prev
+        currentPreviewText = paragraphs[prev].take(120)
+        if (!isPaused) speakCurrentParagraph()
+    }
+
+    fun adjustRate(delta: Float) {
+        setRate(rate + delta)
+    }
+
+    fun setRate(nextRate: Float) {
+        rate = OfflineTtsQueue.clampRate(nextRate)
+        tts?.setSpeechRate(rate)
+        if (isActive && !isPaused) speakCurrentParagraph()
+    }
+
+    fun adjustPitch(delta: Float) {
+        setPitch(pitch + delta)
+    }
+
+    fun setPitch(nextPitch: Float) {
+        pitch = OfflineTtsQueue.clampPitch(nextPitch)
+        tts?.setPitch(pitch)
+        if (isActive && !isPaused) speakCurrentParagraph()
+    }
+
+    fun setSleepTimerOption(option: TtsSleepTimerOption) {
+        sleepTimer = option
+        sleepDeadlineEpochMs = OfflineTtsQueue.computeDeadlineEpochMs(option, System.currentTimeMillis())
+    }
+
+    fun stop() {
+        pendingStartAfterInit = false
+        isActive = false
+        isPaused = false
+        pausedByAudioFocus = false
+        sleepDeadlineEpochMs = 0L
+        currentPreviewText = ""
+        tts?.stop()
+        unregisterNoisyReceiver()
+        abandonAudioFocus()
+    }
+
+    fun release() {
+        stop()
+        runCatching { tts?.shutdown() }
+        tts = null
+        initialized = false
+    }
+
+    override fun onInit(status: Int) {
+        mainHandler.post {
+            val engine = tts ?: return@post
+            if (status != TextToSpeech.SUCCESS) {
+                initFailed = true
+                pendingStartAfterInit = false
+                stop()
+                onStatusMessage("Offline TTS engine unavailable")
+                return@post
+            }
+
+            val offlineVoice = selectOfflineLocalVoice(engine)
+            if (offlineVoice == null) {
+                initFailed = true
+                pendingStartAfterInit = false
+                stop()
+                onStatusMessage("No offline TTS voice installed — download one in Android Settings")
+                return@post
+            }
+
+            runCatching { engine.voice = offlineVoice }
+            voiceLabel = offlineVoice.locale.displayLanguage.ifBlank { "Offline Voice" }
+            engine.setSpeechRate(rate)
+            engine.setPitch(pitch)
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post {
+                        if (isActive && !isPaused) {
+                            stop()
+                            onStatusMessage("Offline TTS playback stopped")
+                        }
+                    }
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post {
+                        if (!isActive || isPaused) return@post
+                        if (OfflineTtsQueue.shouldStopForSleepTimer(
+                                sleepTimer,
+                                sleepDeadlineEpochMs,
+                                System.currentTimeMillis(),
+                                reachedChapterEnd = false
+                            )
+                        ) {
+                            stop()
+                            onStatusMessage("Sleep timer ended")
+                            return@post
+                        }
+                        val next = OfflineTtsQueue.nextIndex(currentParagraphIndex, paragraphs.size)
+                        if (next != null) {
+                            currentParagraphIndex = next
+                            currentPreviewText = paragraphs[next].take(120)
+                            speakCurrentParagraph()
+                        } else {
+                            handleChapterEnd()
+                        }
+                    }
+                }
+            })
+
+            initialized = true
+            if (pendingStartAfterInit && isActive && !isPaused) {
+                pendingStartAfterInit = false
+                speakCurrentParagraph()
+            }
+        }
+    }
+
+    private fun handleChapterEnd() {
+        if (OfflineTtsQueue.shouldStopForSleepTimer(
+                sleepTimer,
+                sleepDeadlineEpochMs,
+                System.currentTimeMillis(),
+                reachedChapterEnd = true
+            )
+        ) {
+            stop()
+            onStatusMessage("Sleep timer stopped at chapter end")
+            return
+        }
+        onChapterFinished()
+    }
+
+    private fun selectOfflineLocalVoice(engine: TextToSpeech): Voice? {
+        val voices = runCatching { engine.voices }.getOrNull().orEmpty()
+        val offlineVoices = voices.filter { v ->
+            val features = v.features
+            val requiresNetworkFlag = features?.contains(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS) == true
+            !v.isNetworkConnectionRequired && !requiresNetworkFlag
+        }
+        if (offlineVoices.isEmpty()) return null
+        val deviceLocale = Locale.getDefault()
+        return offlineVoices.firstOrNull {
+            it.locale.language.equals(deviceLocale.language, ignoreCase = true) &&
+                it.locale.country.equals(deviceLocale.country, ignoreCase = true)
+        } ?: offlineVoices.firstOrNull {
+            it.locale.language.equals(deviceLocale.language, ignoreCase = true)
+        } ?: offlineVoices.first()
+    }
+
+    private fun speakCurrentParagraph() {
+        val engine = tts ?: return
+        val text = paragraphs.getOrNull(currentParagraphIndex) ?: return
+        if (!requestAudioFocus()) {
+            pauseInternal(fromFocusLoss = false)
+            onStatusMessage("Audio focus unavailable")
+            return
+        }
+        registerNoisyReceiver()
+        engine.setSpeechRate(rate)
+        engine.setPitch(pitch)
+        val utteranceId = "bf-tts-${currentParagraphIndex}-${UUID.randomUUID()}"
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        val req = activeFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setOnAudioFocusChangeListener(focusListener, mainHandler)
+            .build()
+            .also { activeFocusRequest = it }
+        return audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        activeFocusRequest?.let {
+            runCatching { audioManager.abandonAudioFocusRequest(it) }
+        }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(becomingNoisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(becomingNoisyReceiver, filter)
+            }
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return
+        runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
+        noisyReceiverRegistered = false
+    }
+}

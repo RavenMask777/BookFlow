@@ -158,6 +158,9 @@ fun ReaderScreen(
     onPickCustomTextureClick: () -> Unit,
     onOpenColorPicker: (ColorSlotTarget) -> Unit,
     miscActions: ReaderSettingsMiscActions = ReaderSettingsMiscActions(),
+    ttsState: ReaderTtsUiState = ReaderTtsUiState(),
+    ttsActions: ReaderTtsActions = ReaderTtsActions(),
+    bookProfileState: BookProfileUiState = BookProfileUiState(),
     onQuickHighlightSelection: (String) -> Unit,
     onAddNoteSelection: () -> Unit,
     onCopySelection: () -> Unit,
@@ -437,6 +440,25 @@ fun ReaderScreen(
                     )
                 }
 
+                // Offline Read Aloud (TTS) Floating Pill
+                if (ttsState.isActive && !settingsSheetOpen && !tocDrawerOpen) {
+                    ReadAloudFloatingPill(
+                        ttsState = ttsState,
+                        palette = palette,
+                        ttsActions = ttsActions,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(
+                                bottom = when {
+                                    autoScrollEnabled && chromeVisible -> 178.dp
+                                    autoScrollEnabled -> 66.dp
+                                    chromeVisible -> 128.dp
+                                    else -> 14.dp
+                                }
+                            )
+                    )
+                }
+
                 // Developer Telemetry HUD (hidden unless explicitly enabled)
                 if (prefs.developerBenchmarkMode) {
                     Surface(
@@ -653,6 +675,19 @@ fun ReaderScreen(
                                     onDismissRequest = { overflowExpanded = false },
                                     modifier = Modifier.background(palette.surface)
                                 ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (ttsState.isActive) "Stop Read Aloud" else "Read Aloud (Offline TTS)",
+                                                color = palette.text,
+                                                fontSize = 13.sp
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            ttsActions.onStartOrToggle()
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -954,6 +989,19 @@ fun ReaderScreen(
                         ) { BfPaletteIcon(tint = palette.text, size = 18.dp) }
 
                         BottomChromeAction(
+                            label = if (ttsState.isActive) "Stop" else "Listen",
+                            palette = palette,
+                            highlighted = ttsState.isActive,
+                            onClick = ttsActions.onStartOrToggle,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BfHeadphonesIcon(
+                                tint = if (ttsState.isActive) palette.primary else palette.text,
+                                size = 18.dp
+                            )
+                        }
+
+                        BottomChromeAction(
                             label = "Options",
                             palette = palette,
                             highlighted = true,
@@ -981,6 +1029,9 @@ fun ReaderScreen(
                 customFontsCss = customFontsCss,
                 archive = activeArchive,
                 miscActions = miscActions,
+                ttsState = ttsState,
+                ttsActions = ttsActions,
+                bookProfileState = bookProfileState,
                 onUpdatePrefs = onUpdatePrefs,
                 onToggleAutoScroll = onToggleAutoScroll,
                 onImportCustomFontClick = onImportCustomFontClick,
@@ -1078,6 +1129,76 @@ private fun AutoScrollFloatingPill(
             SmallStepButton("+", palette = palette) { onAdjustSpeed(1) }
             Surface(
                 onClick = onStop,
+                color = palette.surfaceCard,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                    BfCloseIcon(tint = palette.textMuted, size = 13.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadAloudFloatingPill(
+    ttsState: ReaderTtsUiState,
+    palette: ResolvedUiPalette,
+    ttsActions: ReaderTtsActions,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = palette.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(1.dp, palette.primaryBorder),
+        shadowElevation = 8.dp,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = ttsActions.onPrevParagraph,
+                color = palette.surfaceCard,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                    BfChevronLeftIcon(tint = palette.text, size = 13.dp)
+                }
+            }
+            Surface(
+                onClick = ttsActions.onTogglePauseResume,
+                color = palette.primarySoft,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    BfPlayPauseIcon(tint = palette.primary, isPlaying = !ttsState.isPaused, size = 15.dp)
+                }
+            }
+            Surface(
+                onClick = ttsActions.onNextParagraph,
+                color = palette.surfaceCard,
+                shape = CircleShape
+            ) {
+                Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                    BfChevronRightIcon(tint = palette.text, size = 13.dp)
+                }
+            }
+            Text(
+                text = if (ttsState.totalParagraphs > 0) {
+                    "¶ ${ttsState.currentParagraphIndex + 1}/${ttsState.totalParagraphs} · ${String.format(Locale.US, "%.1fx", ttsState.rate)}"
+                } else {
+                    String.format(Locale.US, "%.1fx", ttsState.rate)
+                },
+                color = palette.text,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+            Surface(
+                onClick = ttsActions.onStop,
                 color = palette.surfaceCard,
                 shape = CircleShape
             ) {

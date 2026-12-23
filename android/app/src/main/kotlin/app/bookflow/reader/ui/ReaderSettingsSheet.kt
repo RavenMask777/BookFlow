@@ -72,6 +72,36 @@ enum class ColorSlotTarget(val label: String) {
     HIGHLIGHT_DEFAULT("Default Highlight Color")
 }
 
+data class ReaderTtsUiState(
+    val isActive: Boolean = false,
+    val isPaused: Boolean = false,
+    val currentParagraphIndex: Int = 0,
+    val totalParagraphs: Int = 0,
+    val previewText: String = "",
+    val voiceLabel: String = "Offline Voice",
+    val rate: Float = 1.0f,
+    val pitch: Float = 1.0f,
+    val sleepTimerMinutes: Int = 0
+)
+
+data class ReaderTtsActions(
+    val onStartOrToggle: () -> Unit = {},
+    val onTogglePauseResume: () -> Unit = {},
+    val onStop: () -> Unit = {},
+    val onPrevParagraph: () -> Unit = {},
+    val onNextParagraph: () -> Unit = {},
+    val onSetRate: (Float) -> Unit = {},
+    val onSetPitch: (Float) -> Unit = {},
+    val onSetSleepTimerMinutes: (Int) -> Unit = {}
+)
+
+data class BookProfileUiState(
+    val isCustomActive: Boolean = false,
+    val bookKey: String = "",
+    val onToggleCustom: (Boolean) -> Unit = {},
+    val onResetToGlobal: () -> Unit = {}
+)
+
 @Composable
 fun ReaderSettingsSheet(
     prefs: AppReaderPrefs,
@@ -87,6 +117,9 @@ fun ReaderSettingsSheet(
     customFontsCss: String = "",
     archive: EpubArchiveSession? = null,
     miscActions: ReaderSettingsMiscActions = ReaderSettingsMiscActions(),
+    ttsState: ReaderTtsUiState = ReaderTtsUiState(),
+    ttsActions: ReaderTtsActions = ReaderTtsActions(),
+    bookProfileState: BookProfileUiState = BookProfileUiState(),
     onUpdatePrefs: (next: AppReaderPrefs, preserveAnchor: Boolean, debounceMs: Long) -> Unit,
     onToggleAutoScroll: (Boolean) -> Unit,
     onImportCustomFontClick: () -> Unit,
@@ -222,6 +255,7 @@ fun ReaderSettingsSheet(
                             archive = archive,
                             palette = palette,
                             showFontList = showFontList,
+                            bookProfileState = bookProfileState,
                             onToggleFontList = { showFontList = !showFontList },
                             onImportCustomFontClick = onImportCustomFontClick,
                             onDeleteCustomFont = onDeleteCustomFont,
@@ -247,6 +281,8 @@ fun ReaderSettingsSheet(
                             prefs = prefs,
                             palette = palette,
                             autoScrollEnabled = autoScrollEnabled,
+                            ttsState = ttsState,
+                            ttsActions = ttsActions,
                             onToggleAutoScroll = onToggleAutoScroll,
                             onOpenColorPicker = onOpenColorPicker,
                             onUpdatePrefs = onUpdatePrefs

@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -392,6 +393,10 @@ class PrototypeActivity : ComponentActivity() {
                 setActiveWebViewOwner = { activeWebViewOwner = it },
                 setActiveContainer = { activeContainer = it }
             )
+        }
+
+        DisposableEffect(controller) {
+            onDispose { controller.releaseTts() }
         }
 
         val uiPalette by remember(settingsDraft) {

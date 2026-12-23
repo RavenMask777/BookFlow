@@ -101,15 +101,16 @@ Every item ends in an **action**, not a passive report:
 
 Each requires a dedicated design decision or migration plan before writing code:
 
-1. **Offline Text-to-Speech (TTS)** — **largest reader-facing gap vs Moon+.**
-   - Built strictly on Android's offline `android.speech.tts.TextToSpeech` (zero network permission, prefers local voices via `KEY_FEATURE_NETWORK_SYNTHESIS` filter).
-   - Dedicated foreground media-playback notification (play/pause, prev/next paragraph, stop, lockscreen controls), sleep timer (15/30/45/60 min / end of chapter), speech rate & pitch steppers, sentence/paragraph auto-scroll & highlight synced over the bridge, and Bluetooth headset resume/pause.
-   - UI entry point in **Focus** tab + quick toggle button in reader bottom bar.
-2. **On-device selection translation** — explicit user choice of offline model engine with clear one-time model download disclosure (or external intent fallback preserving zero-network promise).
-3. **Per-book typography profiles UI** — built directly on Phase 5's `BookProfile` store.
-4. **Spine chunking (Z-4)** — standalone project with index/anchor/TOC/search/slicing migration.
-5. **Import conversion (TXT & FB2 → EPUB 3.3)** — Kotlin importer reusing `core:epub` writer, WebP re-encoding, EPUBCheck in CI.
-6. **`targetSdk = 36`** — manifest update + predictive-back and edge-to-edge verification.
+- [x] **1. Offline Text-to-Speech (TTS)** — **largest reader-facing gap vs Moon+.**
+  - Added pure `OfflineTtsQueue` (`OfflineTtsQueueTest.kt`) and strictly in-process `OfflineTtsController` using Android's `TextToSpeech` filtered exclusively to offline local voices (`!isNetworkConnectionRequired` and no `KEY_FEATURE_NETWORK_SYNTHESIS` flag).
+  - Supports play/pause/stop, prev/next paragraph, multi-chapter auto-advance, speech rate (`0.5x–2.0x`) & pitch (`0.7x–1.5x`) steppers, sleep timer (`15/30/45/60 min` / `End of chapter`), `AudioFocusRequest`, and runtime `ACTION_AUDIO_BECOMING_NOISY` pause on headphone/Bluetooth disconnect.
+  - UI wired into **Focus** tab, floating `ReadAloudFloatingPill`, reader overflow menu, and reader bottom bar (`Listen`).
+  - *Trade-off / caveat:* Intentionally omits a foreground `<service>` / lockscreen notification (`FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `WAKE_LOCK`) so BookFlow preserves its zero-permission CI security gate (`scripts/check-android-security.mjs`). On-device voice/audio testing pending hardware.
+- [x] **2. On-device selection translation** — keeps zero-network external intent handoff (`ACTION_TRANSLATE` → `ACTION_PROCESS_TEXT` → `ACTION_SEND`) with explicit offline disclosure when no local translator app is installed (no network permission, no in-app model downloads).
+- [x] **3. Per-book typography profiles UI** — wired Phase 5's atomic `BookProfileStore` into `ReaderSessionController` and added the **Per-Book Profile** card in **Visual** (enable custom overrides per book SHA-256, restore global defaults).
+- [x] **4. Spine chunking (Z-4) planner & migration design** — added pure block-boundary `SpineChunkPlanner` (`SpineChunkPlannerTest.kt`) and `docs/architecture/SPINE_CHUNKING.md`. *Live virtualized spine indexing remains deferred until 1 MB+ omnibus device benchmarks validate anchor continuity.*
+- [x] **5. Import conversion (TXT & FB2 → EPUB 3.3)** — added offline `PlainTextAndFb2ToEpubConverter` (`PlainTextAndFb2ConverterTest.kt`) writing valid EPUB 3.3 ZIPs (uncompressed `mimetype` first, EPUB 3.0 OPF, `nav.xhtml`, XML-escaped chapter XHTML) and wired `.txt`/`.text`/`.fb2` into Bookshelf import. *(Image WebP re-encoding deferred.)*
+- [x] **6. `targetSdk = 36` & predictive back** — bumped `targetSdk = 36` in `android/app/build.gradle.kts` and enabled `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml`. *(On-device predictive-back & edge-to-edge verification pending hardware.)*
 
 ---
 

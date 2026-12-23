@@ -501,3 +501,31 @@ fun BfSwapHorizIcon(tint: Color, size: Dp = 17.dp) = VectorGlyph(size, tint) { u
     drawLine(tint, Offset(8f * u, 18.5f * u), Offset(5f * u, 15.5f * u), s.width, StrokeCap.Round)
 }
 
+@Composable
+fun BfHeadphonesIcon(tint: Color, size: Dp = 18.dp) = VectorGlyph(size, tint) { u, s ->
+    drawArc(
+        color = tint,
+        startAngle = 180f,
+        sweepAngle = 180f,
+        useCenter = false,
+        topLeft = Offset(5f * u, 5f * u),
+        size = Size(14f * u, 14f * u),
+        style = s
+    )
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(4f * u, 12f * u),
+        size = Size(3.6f * u, 6.5f * u),
+        cornerRadius = CornerRadius(1.5f * u, 1.5f * u),
+        style = s
+    )
+    drawRoundRect(
+        color = tint,
+        topLeft = Offset(16.4f * u, 12f * u),
+        size = Size(3.6f * u, 6.5f * u),
+        cornerRadius = CornerRadius(1.5f * u, 1.5f * u),
+        style = s
+    )
+}
+
+
