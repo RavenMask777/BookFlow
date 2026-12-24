@@ -104,11 +104,17 @@ export function computeControlledPageBreaks(
   return breaks;
 }
 
+export const MAX_SINGLE_COLUMN_WIDTH_PX = 720;
+export const TWO_COLUMN_MIN_VIEWPORT_PX = 660;
+export const TWO_COLUMN_MIN_COL_WIDTH_PX = 280;
+
 export interface ColumnLayoutSpec {
   columnsPerViewport: number;
   columnWidthPx: number;
   columnGapPx: number;
   contentMaxWidthPx: number;
+  effectiveMarginLeftPx: number;
+  effectiveMarginRightPx: number;
 }
 
 export function computeColumnLayoutSpec(params: {
@@ -116,27 +122,50 @@ export function computeColumnLayoutSpec(params: {
   marginLeftPx: number;
   marginRightPx: number;
   twoColumnOnWide: boolean;
+  allowTwoColumn?: boolean;
 }): ColumnLayoutSpec {
   const rawVw = Number.isFinite(params.viewportWidthPx) ? params.viewportWidthPx : 360;
   const safeVw = Math.max(120, Math.round(rawVw * 1000) / 1000);
   const marginL = Math.max(0, Math.floor(params.marginLeftPx));
   const marginR = Math.max(0, Math.floor(params.marginRightPx));
-  if (params.twoColumnOnWide && safeVw >= 700) {
+  const allowTwo = params.allowTwoColumn !== false;
+  if (allowTwo && params.twoColumnOnWide && safeVw >= TWO_COLUMN_MIN_VIEWPORT_PX) {
     const gap = Math.max(16, marginL + marginR);
-    const colW = Math.max(120, Math.round(((safeVw - marginL - marginR - gap) / 2) * 1000) / 1000);
+    const colW = Math.round(((safeVw - marginL - marginR - gap) / 2) * 1000) / 1000;
+    if (colW >= TWO_COLUMN_MIN_COL_WIDTH_PX) {
+      return {
+        columnsPerViewport: 2,
+        columnWidthPx: colW,
+        columnGapPx: gap,
+        contentMaxWidthPx: colW,
+        effectiveMarginLeftPx: marginL,
+        effectiveMarginRightPx: marginR,
+      };
+    }
+  }
+  const availW = Math.max(120, Math.round((safeVw - marginL - marginR) * 1000) / 1000);
+  if (availW > MAX_SINGLE_COLUMN_WIDTH_PX) {
+    const extraTotal = Math.round((availW - MAX_SINGLE_COLUMN_WIDTH_PX) * 1000) / 1000;
+    const extraLeft = Math.round((extraTotal / 2) * 1000) / 1000;
+    const extraRight = Math.round((extraTotal - extraLeft) * 1000) / 1000;
+    const effL = Math.round((marginL + extraLeft) * 1000) / 1000;
+    const effR = Math.round((marginR + extraRight) * 1000) / 1000;
     return {
-      columnsPerViewport: 2,
-      columnWidthPx: colW,
-      columnGapPx: gap,
-      contentMaxWidthPx: colW,
+      columnsPerViewport: 1,
+      columnWidthPx: MAX_SINGLE_COLUMN_WIDTH_PX,
+      columnGapPx: Math.round((effL + effR) * 1000) / 1000,
+      contentMaxWidthPx: MAX_SINGLE_COLUMN_WIDTH_PX,
+      effectiveMarginLeftPx: effL,
+      effectiveMarginRightPx: effR,
     };
   }
-  const colW = Math.max(120, Math.round((safeVw - marginL - marginR) * 1000) / 1000);
   return {
     columnsPerViewport: 1,
-    columnWidthPx: colW,
+    columnWidthPx: availW,
     columnGapPx: marginL + marginR,
-    contentMaxWidthPx: colW,
+    contentMaxWidthPx: availW,
+    effectiveMarginLeftPx: marginL,
+    effectiveMarginRightPx: marginR,
   };
 }
 

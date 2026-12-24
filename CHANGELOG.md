@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.2.0]
+
+### Phase 7.7 — Tablets & Foldables
+- **Centered Line Width Limit (`L-1`)**: Single-column reading width is now capped at `720px` and centered with balanced side gutters in both Vertical Scroll and Paged modes (including when horizontal text condense is active), keeping anchor hit-testing inside the text column and exact paged column stride.
+- **Automatic Wide-Screen Two-Column Spread (`L-2`)**: `twoColumnOnWide` now defaults to `true` and activates automatically in paged mode on viewports `≥ 660px` whenever each column stays at least `280px` wide (tested across `600px`–`850px`). Narrower screens and large-margin configurations stay single-column automatically.
+- **Adaptive Library Grid (`L-3`)**: Switched the bookshelf grid from fixed 2 columns to `GridCells.Adaptive(minSize = 152.dp)` so tablets and unfolded foldables display 3–6 columns while narrow phones keep 2 columns. Series section headers now span the full row (`maxLineSpan`).
+- **Capped Reader Options Sheet (`L-4`)**: Capped the bottom **Reader Options** sheet width at `600.dp` centered on wide displays while remaining full-width on phones.
+- **Version**: `2.2.0` (`versionCode 20200`).
+
 ## [2.1.0]
 
 ### Phase 7.6 — Backup Safety, Layout Control, Footnotes & Keep Screen On

@@ -1258,17 +1258,21 @@ declare global {
       return style.indentFirstLine ? 1.5 : 0;
     })();
     const trimBlankLines = Boolean(style.trimBlankLines ?? false);
-    const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? false);
+    const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? true);
     const invertImages = Boolean(style.invertImageInDarkMode ?? false);
     const transparentImgBg = Boolean(style.transparentImageBackground ?? false);
     const hasTexture = Boolean(style.hasBackgroundTexture ?? false);
 
+    const isColumnPaged =
+      currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
     const colSpec = computeColumnLayoutSpec({
       viewportWidthPx: vw,
       marginLeftPx: marginL,
       marginRightPx: marginR,
       twoColumnOnWide,
+      allowTwoColumn: isColumnPaged,
     });
+    lastMarginL = colSpec.effectiveMarginLeftPx;
 
     root.style.setProperty('--bf-bg', bg);
     root.style.setProperty('--bf-fg', fg);
@@ -1284,13 +1288,11 @@ declare global {
     root.style.setProperty('--bf-margin-v', `${marginV}px`);
     root.style.setProperty('--bf-text-align', hasAlignOverride ? rawAlign : 'start');
 
-    const isColumnPaged =
-      currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL';
     const condenseSpec = computeCondenseLayoutSpec({
       condensePercent,
       viewportWidthPx: vw,
-      marginLeftPx: marginL,
-      marginRightPx: marginR,
+      marginLeftPx: colSpec.effectiveMarginLeftPx,
+      marginRightPx: colSpec.effectiveMarginRightPx,
       columnWidthPx: colSpec.columnWidthPx,
       columnGapPx: colSpec.columnGapPx,
       isColumnPaged,

@@ -421,4 +421,13 @@ class LibrarySafetyChainTest {
         val roundTripped = AppReaderPrefs.fromJson(AppReaderPrefs(keepScreenOn = true).toJson())
         assertTrue(roundTripped.keepScreenOn)
     }
+
+    @Test
+    fun twoColumnOnWideDefaultsTrueAndRespectsExplicitFalse() {
+        assertTrue(AppReaderPrefs().twoColumnOnWide)
+        val missingField = AppReaderPrefs.fromJson(org.json.JSONObject())
+        assertTrue(missingField.twoColumnOnWide)
+        val explicitFalse = AppReaderPrefs.fromJson(AppReaderPrefs(twoColumnOnWide = false).toJson())
+        assertFalse(explicitFalse.twoColumnOnWide)
+    }
 }

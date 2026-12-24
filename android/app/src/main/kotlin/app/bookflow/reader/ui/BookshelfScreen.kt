@@ -579,7 +579,7 @@ fun BookshelfScreen(
                 }
             } else if (isGridView) {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    columns = GridCells.Adaptive(minSize = 152.dp),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 92.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -587,7 +587,7 @@ fun BookshelfScreen(
                 ) {
                     if (groupBySeries) {
                         seriesGroups.forEach { group ->
-                            item(key = "hdr-${group.title}", span = { GridItemSpan(2) }) {
+                            item(key = "hdr-${group.title}", span = { GridItemSpan(maxLineSpan) }) {
                                 SeriesSectionHeader(group = group, palette = palette)
                             }
                             items(group.books, key = { it.id }) { book ->

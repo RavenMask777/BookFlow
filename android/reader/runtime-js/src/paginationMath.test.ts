@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_SINGLE_COLUMN_WIDTH_PX,
+  TWO_COLUMN_MIN_COL_WIDTH_PX,
+  TWO_COLUMN_MIN_VIEWPORT_PX,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
@@ -565,6 +568,107 @@ test('BUG-13: vertical restore keeps visible text anchor when images load and vi
     );
   }
 });
+
+test('L-1: single-column reading width is capped and centered on wide tablets and foldables', () => {
+  const wideSingle = computeColumnLayoutSpec({
+    viewportWidthPx: 1200,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    twoColumnOnWide: false,
+  });
+  assert.equal(wideSingle.columnsPerViewport, 1);
+  assert.equal(wideSingle.columnWidthPx, MAX_SINGLE_COLUMN_WIDTH_PX);
+  assert.equal(wideSingle.effectiveMarginLeftPx, 240);
+  assert.equal(wideSingle.effectiveMarginRightPx, 240);
+  assert.equal(wideSingle.columnGapPx, 480);
+  assert.equal(
+    wideSingle.effectiveMarginLeftPx + wideSingle.columnWidthPx + wideSingle.effectiveMarginRightPx,
+    1200
+  );
+  assert.equal(wideSingle.columnWidthPx + wideSingle.columnGapPx, 1200);
+
+  // Vertical scroll disables two-column spread so it stays capped and centered even when twoColumnOnWide is true
+  const verticalWide = computeColumnLayoutSpec({
+    viewportWidthPx: 1024,
+    marginLeftPx: 24,
+    marginRightPx: 24,
+    twoColumnOnWide: true,
+    allowTwoColumn: false,
+  });
+  assert.equal(verticalWide.columnsPerViewport, 1);
+  assert.equal(verticalWide.columnWidthPx, MAX_SINGLE_COLUMN_WIDTH_PX);
+  assert.equal(verticalWide.effectiveMarginLeftPx, verticalWide.effectiveMarginRightPx);
+  assert.equal(verticalWide.effectiveMarginLeftPx, 152);
+
+  // Asymmetric user margins preserve relative bias while adding equal centering gutters
+  const asymmetric = computeColumnLayoutSpec({
+    viewportWidthPx: 1000,
+    marginLeftPx: 16,
+    marginRightPx: 32,
+    twoColumnOnWide: false,
+  });
+  assert.equal(asymmetric.columnWidthPx, MAX_SINGLE_COLUMN_WIDTH_PX);
+  assert.equal(asymmetric.effectiveMarginLeftPx, 132);
+  assert.equal(asymmetric.effectiveMarginRightPx, 148);
+  assert.equal(asymmetric.columnWidthPx + asymmetric.columnGapPx, 1000);
+
+  // Condense scaling preserves centered visual column width and gutters on wide screens
+  const condensed = computeCondenseLayoutSpec({
+    condensePercent: 80,
+    viewportWidthPx: 1200,
+    marginLeftPx: wideSingle.effectiveMarginLeftPx,
+    marginRightPx: wideSingle.effectiveMarginRightPx,
+    columnWidthPx: wideSingle.columnWidthPx,
+    columnGapPx: wideSingle.columnGapPx,
+    isColumnPaged: true,
+  });
+  assert.ok(Math.abs(condensed.layoutPaddingLeftPx * condensed.scale - 240) < 0.05);
+  assert.ok(Math.abs(condensed.layoutColumnWidthPx * condensed.scale - MAX_SINGLE_COLUMN_WIDTH_PX) < 0.05);
+  assert.ok(Math.abs((condensed.layoutColumnWidthPx + condensed.layoutColumnGapPx) * condensed.scale - 1200) < 0.05);
+});
+
+test('L-2: two-column spread sweeps 600px to 850px cleanly without cramped columns', () => {
+  const widths = [600, 620, 640, 650, 660, 680, 700, 720, 760, 800, 840, 850];
+  for (const vw of widths) {
+    const spec = computeColumnLayoutSpec({
+      viewportWidthPx: vw,
+      marginLeftPx: 24,
+      marginRightPx: 24,
+      twoColumnOnWide: true,
+      allowTwoColumn: true,
+    });
+    if (vw < TWO_COLUMN_MIN_VIEWPORT_PX) {
+      assert.equal(spec.columnsPerViewport, 1, `Expected 1 column at vw=${vw}`);
+      assert.equal(
+        spec.effectiveMarginLeftPx + spec.columnWidthPx + spec.effectiveMarginRightPx,
+        vw
+      );
+      assert.equal(spec.columnWidthPx + spec.columnGapPx, vw);
+    } else {
+      assert.equal(spec.columnsPerViewport, 2, `Expected 2 columns at vw=${vw}`);
+      assert.ok(
+        spec.columnWidthPx >= TWO_COLUMN_MIN_COL_WIDTH_PX,
+        `Column width ${spec.columnWidthPx} too narrow at vw=${vw}`
+      );
+      assert.equal(
+        spec.effectiveMarginLeftPx + spec.columnWidthPx * 2 + spec.columnGapPx + spec.effectiveMarginRightPx,
+        vw
+      );
+    }
+  }
+
+  // Large user margins on a 700px screen fall back cleanly to 1 column instead of skinny spreads
+  const crampedMargins = computeColumnLayoutSpec({
+    viewportWidthPx: 700,
+    marginLeftPx: 64,
+    marginRightPx: 64,
+    twoColumnOnWide: true,
+    allowTwoColumn: true,
+  });
+  assert.equal(crampedMargins.columnsPerViewport, 1);
+  assert.equal(crampedMargins.columnWidthPx, 572);
+});
+
 
 
 

@@ -311,7 +311,7 @@ internal fun VisualSettingsTab(
                     animationSpeedMs = 320,
                     indentFirstLineEm = 0f,
                     trimBlankLines = false,
-                    twoColumnOnWide = false,
+                    twoColumnOnWide = true,
                     fontLigatures = true,
                     wordSpacingEm = 0f,
                     hangingPunctuation = false,
@@ -660,8 +660,8 @@ private fun AlignmentAndSpacingSection(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
-                title = "Two-Column on Wide Tablets",
-                subtitle = "Single-column enforced on portrait phones",
+                title = "Two-Column on Wide Screens",
+                subtitle = "Auto spread on tablets & foldables (≥ 660px); single column on phones",
                 checked = prefs.twoColumnOnWide,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(twoColumnOnWide = it), true, 0L) },
                 palette = palette

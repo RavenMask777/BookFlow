@@ -893,7 +893,7 @@ data class AppReaderPrefs(
     val marginBottomPx: Int = 24,
     val indentFirstLineEm: Float = 0f,
     val trimBlankLines: Boolean = false,
-    val twoColumnOnWide: Boolean = false,
+    val twoColumnOnWide: Boolean = true,
     val bionicReading: Boolean = false,
     val highlightFirstWord: Boolean = false,
     val autoScrollSpeed: Int = 3,
@@ -1477,7 +1477,7 @@ data class AppReaderPrefs(
                     else -> 0f
                 },
                 trimBlankLines = obj.optBoolean("trimBlankLines", false),
-                twoColumnOnWide = obj.optBoolean("twoColumnOnWide", false),
+                twoColumnOnWide = obj.optBoolean("twoColumnOnWide", true),
                 bionicReading = obj.optBoolean("bionicReading", false),
                 highlightFirstWord = obj.optBoolean("highlightFirstWord", false),
                 autoScrollSpeed = obj.optInt("autoScrollSpeed", 3).coerceIn(1, 10),
