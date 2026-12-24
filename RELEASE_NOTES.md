@@ -1,8 +1,22 @@
-# BookFlow v2.3.0 — Phase 7.8 Reliability & Storage Safeguards (Public Release)
+# BookFlow v2.4.0 — Phase 8 Safety, Speed & CI Hardening (Public Release)
+
+**BookFlow v2.4.0** (`versionCode 20400`, package `app.bookflow.reader`) completes the code-side items of **Phase 8**: fully opaque reader popups and pills, cache-first chapter loading that skips redundant EPUB decompression, stricter CI checks (TypeScript typecheck, Android lint, and failing EPUBCheck), and synced documentation in `TECH_STACK.md`, succeeding `v2.3.0` (**`BookFlow-v2.4.0-universal.apk`**).
+
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.4.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20400`), and the same permanent release signing certificate.
+
+---
+
+## What's New in v2.4.0
+- **Fully Opaque Reader Popups**: Selection menu, edge HUD toast, auto-scroll pill, and Read Aloud pill now render on solid `palette.surface` with no bleed-through.
+- **Faster Cached Chapter Loads**: Checks the in-memory `stageACache` **before** reading and decompressing chapter bytes from the EPUB file.
+- **Stricter Android CI**: Adds `bun run lint` (TypeScript typecheck) and `lintDebug` (Android lint), and fails CI when EPUBCheck reports validation errors on bundled EPUBs.
+- **Synced Tech Stack Docs**: Updates `TECH_STACK.md` file counts and version references to match the repository.
+
+---
+
+## Earlier Release: v2.3.0
 
 **BookFlow v2.3.0** (`versionCode 20300`, package `app.bookflow.reader`) ships **Phase 7.8**: preflight free-space checks before every import and export, reliable open-panel preservation after Android kills the app in the background, and the existing vertical-mode resume fix (`BUG-13`) and resume breadcrumb log (`BUG-12`), succeeding `v2.2.0` (**`BookFlow-v2.3.0-universal.apk`**).
-
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.3.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20300`), and the same permanent release signing certificate.
 
 ---
 

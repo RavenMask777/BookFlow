@@ -716,10 +716,6 @@ class ReaderWebViewOwner(
             }
         }
 
-        val bytes = runCatching {
-            archive.useRetained { it.readEntryBytes(safePath) }
-        }.getOrNull() ?: return notFoundResponse()
-
         if (mime == "application/xhtml+xml" || mime == "text/html") {
             val tStartNs = System.nanoTime()
             val cacheKey = "${archive.manifest.fileSha256}|$safePath|${archive.manifest.language}"
@@ -728,6 +724,9 @@ class ReaderWebViewOwner(
                 stageACache[cacheKey]?.also { cacheHit = true }
             }
             val sanitizeMs = if (stageAHtml == null) {
+                val bytes = runCatching {
+                    archive.useRetained { it.readEntryBytes(safePath) }
+                }.getOrNull() ?: return notFoundResponse()
                 val tSanStart = System.nanoTime()
                 val freshStageA = XhtmlPreparedDocument.sanitizeStageA(
                     rawXhtml = bytes.decodeToString(),
@@ -773,6 +772,9 @@ class ReaderWebViewOwner(
             )
         }
 
+        val bytes = runCatching {
+            archive.useRetained { it.readEntryBytes(safePath) }
+        }.getOrNull() ?: return notFoundResponse()
         return WebResourceResponse(
             mime,
             null,

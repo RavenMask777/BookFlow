@@ -58,6 +58,7 @@ jobs:
       - name: Install JS build tooling & verify TS reader runtime
         run: |
           bun install --frozen-lockfile
+          bun run lint
           bun x tsx --test android/reader/runtime-js/src/*.test.ts
           node android/reader/runtime-js/build.mjs
           git diff --exit-code android/reader/webview/src/main/assets/runtime/reader_runtime.js
@@ -82,8 +83,8 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run Kotlin unit tests and build debug APK
-        run: gradle -p android testDebugUnitTest assembleDebug --stacktrace --console=plain
+      - name: Run Kotlin unit tests, Android lint, and build debug APK
+        run: gradle -p android testDebugUnitTest lintDebug assembleDebug --stacktrace --console=plain
 
       - name: Validate bundled corpus EPUBs with EPUBCheck 5.3
         run: |
@@ -92,14 +93,19 @@ jobs:
           curl -fsSL "https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip" -o /tmp/epubcheck.zip
           unzip -q -o /tmp/epubcheck.zip -d /tmp
           FOUND=0
+          FAILED=0
           while IFS= read -r -d '' epub; do
             FOUND=$((FOUND + 1))
             echo "Validating: ${epub}"
-            java -jar "${EPUBCHECK_DIR}/epubcheck.jar" "${epub}" --quiet || {
-              echo "::warning::EPUBCheck reported issues for ${epub}"
-            }
+            if ! java -jar "${EPUBCHECK_DIR}/epubcheck.jar" "${epub}" --quiet; then
+              echo "::error::EPUBCheck reported validation errors for ${epub}"
+              FAILED=$((FAILED + 1))
+            fi
           done < <(find android/app/src/main/assets -name '*.epub' -print0 2>/dev/null)
-          echo "EPUBCheck 5.3 scanned ${FOUND} bundled EPUB fixture(s)."
+          echo "EPUBCheck 5.3 scanned ${FOUND} bundled EPUB fixture(s), ${FAILED} failed."
+          if (( FAILED > 0 )); then
+            exit 1
+          fi
 
       - name: Verify debug APK version, bundled fonts & strict offline manifest
         run: |

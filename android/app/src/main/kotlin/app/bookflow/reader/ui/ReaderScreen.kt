@@ -289,7 +289,7 @@ fun ReaderScreen(
                 // Edge Swipe HUD Toast (Brightness / Font Size)
                 if (!edgeHudText.isNullOrBlank()) {
                     Surface(
-                        color = palette.surface.copy(alpha = 0.94f),
+                        color = palette.surface,
                         shape = RoundedCornerShape(palette.pillRadius),
                         border = BorderStroke(1.dp, palette.primaryBorder),
                         shadowElevation = 6.dp,
@@ -1052,7 +1052,7 @@ private fun AutoScrollFloatingPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = palette.surface.copy(alpha = 0.96f),
+        color = palette.surface,
         shape = RoundedCornerShape(999.dp),
         border = BorderStroke(1.dp, palette.primaryBorder),
         shadowElevation = 8.dp,
@@ -1102,7 +1102,7 @@ private fun ReadAloudFloatingPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = palette.surface.copy(alpha = 0.96f),
+        color = palette.surface,
         shape = RoundedCornerShape(999.dp),
         border = BorderStroke(1.dp, palette.primaryBorder),
         shadowElevation = 8.dp,
@@ -1181,7 +1181,7 @@ private fun SelectionContextMenuCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = palette.surface.copy(alpha = 0.98f),
+        color = palette.surface,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, palette.primaryBorder),
         shadowElevation = 10.dp,

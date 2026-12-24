@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.4.0]
+
+### Phase 8 — Safety, Cache Speed, Opaque Popups & CI Hardening
+- **Opaque Reader Popups**: Made the selection menu, edge-swipe HUD toast, auto-scroll pill, and Read Aloud pill fully opaque (`palette.surface`) matching the opaque footnote popup and settings sheet.
+- **Chapter Cache Lookup First**: `ReaderWebViewOwner` now checks `stageACache` **before** reading and decompressing HTML/XHTML bytes from the EPUB archive, eliminating redundant ZIP I/O on cache hits.
+- **CI Hardening**: Added TypeScript typecheck (`bun run lint`) and Android lint (`lintDebug`) to `.github/workflows/android-ci.yml`, and made EPUBCheck validation errors fail the CI build instead of warning.
+- **Docs Accuracy**: Synced file counts and version wording in `TECH_STACK.md` with the current repository.
+- **Version**: `2.4.0` (`versionCode 20400`).
+
 ## [2.3.0]
 
 ### Phase 7.8 — Reliability & Storage Safeguards
