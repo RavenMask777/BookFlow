@@ -838,7 +838,7 @@ class EpubSecurityAndParserTest {
                 )
             ),
             spineHtmlDocs = listOf(
-                "<html><body><p class=\"story-copy\">" + "A long sentence of ordinary story narration. ".repeat(10) + "</p></body></html>"
+                "" to ("<html><body><p class=\"story-copy\">" + "A long sentence of ordinary story narration. ".repeat(10) + "</p></body></html>")
             ),
             fallbackSampleText = "Chapter One: The Lantern"
         )
