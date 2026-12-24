@@ -810,5 +810,43 @@ class EpubSecurityAndParserTest {
         assertEquals("Decorative", groupedInv.roles.last().roleLabel)
         assertFalse(groupedInv.roles.first().isDecorative)
     }
+
+    @Test
+    fun displayNameForRoleNeverExposesCssClassAndBodyCoverageDetectsStoryText() {
+        val calibreRole = EpubFontRole(
+            familyKey = "lotm literata",
+            familyName = "LOTM Literata",
+            rawFontFamily = "'LOTM Literata', serif",
+            selectors = listOf("html.calibre", "body.calibre1"),
+            sampleText = "Sample",
+            roleLabel = ".calibre",
+            isBodyRole = false
+        )
+        val display = EpubFontRoleParser.displayNameForRole(calibreRole)
+        assertFalse(display.startsWith("."))
+        assertFalse(display.contains("calibre", ignoreCase = true))
+
+        val inv = EpubFontRoleParser.parseInventory(
+            stylesheets = listOf(
+                EpubFontRoleParser.CssStylesheetInput(
+                    "styles.css",
+                    """
+                    body.titlepage { font-family: 'Title Font', serif; }
+                    .story-copy { font-family: 'Story Literata', serif; }
+                    h1.ch { font-family: 'Foglihten', serif; }
+                    """.trimIndent()
+                )
+            ),
+            spineHtmlDocs = listOf(
+                "<html><body><p class=\"story-copy\">" + "A long sentence of ordinary story narration. ".repeat(10) + "</p></body></html>"
+            ),
+            fallbackSampleText = "Chapter One: The Lantern"
+        )
+        val bodyRole = inv.roles.firstOrNull { it.isBodyRole }
+        assertEquals("story literata", bodyRole?.familyKey)
+        assertEquals("Story text", EpubFontRoleParser.displayNameForRole(bodyRole!!))
+        val headingRole = inv.roles.firstOrNull { it.familyKey == "foglihten" }
+        assertEquals("Chapter One: The Lantern", headingRole?.sampleText)
+    }
 }
 

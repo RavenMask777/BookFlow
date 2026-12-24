@@ -874,15 +874,47 @@ declare global {
       if (!match) continue;
       consumedIds.add(match.id);
 
-      const normalizedDraft = normalizeParagraphDraftText(match.editedText);
-      const frag = document.createDocumentFragment();
-      const lines = normalizedDraft.split('\n');
-      lines.forEach((line, idx) => {
-        if (idx > 0) frag.appendChild(document.createElement('br'));
-        if (line.length > 0) frag.appendChild(document.createTextNode(line));
-      });
-      block.textContent = '';
-      block.appendChild(frag);
+      const nextText = normalizeParagraphDraftText(match.editedText);
+      const origText = cached.origText;
+      let p = 0;
+      const mLen = Math.min(origText.length, nextText.length);
+      while (p < mLen && origText[p] === nextText[p]) p++;
+      let oEnd = origText.length;
+      let nEnd = nextText.length;
+      while (oEnd > p && nEnd > p && origText[oEnd - 1] === nextText[nEnd - 1]) {
+        oEnd--;
+        nEnd--;
+      }
+      const repl = nextText.slice(p, nEnd);
+      const nodes: Text[] = [];
+      const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let t: Node | null;
+      while ((t = tw.nextNode())) nodes.push(t as Text);
+      if (nodes.length > 0 && block.querySelector('em,i,strong,b,a,img,sup,sub,span')) {
+        let off = 0;
+        let placed = false;
+        for (const tn of nodes) {
+          const val = tn.nodeValue || '';
+          const s = off;
+          const e = off + val.length;
+          off = e;
+          if (e < p || (s > oEnd && oEnd >= p)) continue;
+          if (e === p && p < oEnd) continue;
+          const cutS = Math.max(0, p - s);
+          const cutE = Math.min(val.length, oEnd - s);
+          tn.nodeValue = val.slice(0, cutS) + (placed ? '' : repl) + val.slice(cutE);
+          placed = true;
+        }
+        if (!placed) nodes[nodes.length - 1].nodeValue = (nodes[nodes.length - 1].nodeValue || '') + repl;
+      } else {
+        const frag = document.createDocumentFragment();
+        nextText.split('\n').forEach((line, idx) => {
+          if (idx > 0) frag.appendChild(document.createElement('br'));
+          if (line.length > 0) frag.appendChild(document.createTextNode(line));
+        });
+        block.textContent = '';
+        block.appendChild(frag);
+      }
       block.setAttribute('data-bf-para-edit', match.id);
       block.classList.add('bf-para-edited');
     }

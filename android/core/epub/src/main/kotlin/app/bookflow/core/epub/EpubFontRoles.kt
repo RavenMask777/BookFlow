@@ -136,7 +136,8 @@ object EpubFontRoleParser {
         val familyName: String,
         val rawFontFamily: String,
         val selectors: LinkedHashSet<String> = LinkedHashSet(),
-        var isBodyRole: Boolean = false
+        var isBodyRole: Boolean = false,
+        var paragraphTextChars: Long = 0L
     )
 
     private fun parseCssBlocks(
@@ -331,11 +332,54 @@ object EpubFontRoleParser {
         }
     }
 
+    /**
+     * Plain-English label for readers with zero technical jargon or CSS selectors (never `.calibre`).
+     */
+    fun displayNameForRole(role: EpubFontRole): String {
+        if (role.isBodyRole) return "Story text"
+        if (role.isDecorative || role.roleLabel.equals("Decorative", ignoreCase = true)) return "Decorative"
+        val joined = (role.familyName + " " + role.selectors.joinToString(" ")).lowercase()
+        val hasChapterNum = Regex("""\b(chapter[-_]?num(?:ber)?|chap[-_]?num|ch[-_]?num|chnum|chapnum|number)\b""")
+            .containsMatchIn(joined)
+        val hasTitlePage = Regex("""\b(title[-_]?page|half[-_]?title|byline|subtitle|book[-_]?title|author[-_]?name)\b""")
+            .containsMatchIn(joined)
+        val rightMostTargets = role.selectors.map { raw ->
+            raw.substringBefore(':')
+                .split(Regex("""[\s>+~]+"""))
+                .lastOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.lowercase()
+                .orEmpty()
+        }
+        val targetsHeading = rightMostTargets.any { t ->
+            t in setOf("h1", "h2", "h3", "h4", "h5", "h6") ||
+                t.startsWith("h1.") || t.startsWith("h2.") || t.startsWith("h3.") ||
+                t.startsWith("h4.") || t.startsWith("h5.") || t.startsWith("h6.")
+        }
+        return when {
+            hasChapterNum -> "Chapter numbers"
+            role.roleLabel.equals("Headings", ignoreCase = true) || targetsHeading -> "Chapter titles"
+            hasTitlePage -> "Title page"
+            role.roleLabel.equals("Quote", ignoreCase = true) || joined.contains("quote") || joined.contains("epigraph") -> "Quotes"
+            role.roleLabel.equals("Panel", ignoreCase = true) || joined.contains("panel") || joined.contains("system") || joined.contains("stat") || joined.contains("window") -> "Game panels"
+            role.roleLabel.equals("Handwritten", ignoreCase = true) -> "Handwriting"
+            role.roleLabel.equals("Monospace", ignoreCase = true) -> "Code"
+            else -> "Other text"
+        }
+    }
+
+    /** Primary roles shown directly on Screen 1 ("Fonts in this book"). */
+    fun isPrimaryFontRole(role: EpubFontRole): Boolean {
+        if (role.isDecorative) return false
+        return displayNameForRole(role) in setOf("Story text", "Chapter titles", "Chapter numbers")
+    }
+
     fun parseInventory(
         stylesheets: List<CssStylesheetInput>,
         spineHtmlDocs: List<Pair<String, String>>, // (baseDir, html)
         resolveEntry: (String) -> String? = { null },
-        obfuscatedEntries: Set<String> = emptySet()
+        obfuscatedEntries: Set<String> = emptySet(),
+        fallbackSampleText: String? = null
     ): EpubBookFontInventory {
         val rolesByKey = LinkedHashMap<String, MutableRole>()
         val fontFaces = StringBuilder()
@@ -393,14 +437,26 @@ object EpubFontRoleParser {
         }
 
         val bodyRole = rolesByKey.values.firstOrNull { it.isBodyRole }
+            ?: rolesByKey.values
+                .filter { r -> inferRoleLabel(r.familyName, r.selectors.toList(), false) != "Decorative" }
+                .filter { it.paragraphTextChars > 0L }
+                .maxByOrNull { it.paragraphTextChars }
             ?: rolesByKey.values.firstOrNull { r ->
                 r.selectors.any { it.equals("p", ignoreCase = true) }
             }
+            ?: rolesByKey.values.firstOrNull { r ->
+                r.selectors.any { sel ->
+                    val ls = sel.lowercase()
+                    ls.startsWith("body.") && !ls.contains("titlepage") && !ls.contains("title-page")
+                }
+            }
+
+        val resolvedFallback = fallbackSampleText?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_SAMPLE_TEXT
 
         val rawRoles = rolesByKey.values.map { r ->
             val sample = samplesByKey[r.familyKey]
                 ?: fallbackShortSamples[r.familyKey]
-                ?: DEFAULT_SAMPLE_TEXT
+                ?: resolvedFallback
             val isBody = r === bodyRole
             val label = inferRoleLabel(r.familyName, r.selectors.toList(), isBody)
             val decorative = !isBody && label == "Decorative"
@@ -481,15 +537,11 @@ object EpubFontRoleParser {
         } else {
             0
         }
-        val matchersByKey = remainingKeys.associateWith { key ->
-            val role = rolesByKey[key] ?: return@associateWith emptyList()
-            compileSimpleMatchers(role.selectors)
-        }
-        if (matchersByKey.isEmpty()) return
-
+        val allMatchersByKey = rolesByKey.mapValues { (_, role) -> compileSimpleMatchers(role.selectors) }
+        if (allMatchersByKey.isEmpty()) return
         val len = html.length
         var i = scanStart
-        while (i < len && remainingKeys.isNotEmpty()) {
+        while (i < len) {
             val lt = html.indexOf('<', i)
             if (lt < 0) break
             if (lt + 1 >= len) break
@@ -520,24 +572,44 @@ object EpubFontRoleParser {
             val attrPart = if (tagNameEnd < tagContent.length) tagContent.substring(tagNameEnd) else ""
             val classSet = extractClassTokens(attrPart)
 
-            val matchedKeys = matchersByKey.entries.filter { (key, matchers) ->
-                key in remainingKeys && matchers.any { it.matches(tagName, classSet) }
-            }.map { it.key }
+            val needSample = remainingKeys.isNotEmpty()
+            val isParagraph = tagName == "p"
+            if (!needSample && !isParagraph) continue
 
-            if (matchedKeys.isNotEmpty()) {
+            val sampleKeys = if (needSample) {
+                remainingKeys.filter { key ->
+                    allMatchersByKey[key]?.any { it.matches(tagName, classSet) } == true
+                }
+            } else {
+                emptyList()
+            }
+            val coverageKeys = if (isParagraph) {
+                rolesByKey.keys.filter { key ->
+                    allMatchersByKey[key]?.any { it.matches(tagName, classSet) } == true
+                }
+            } else {
+                emptyList()
+            }
+
+            if (sampleKeys.isNotEmpty() || coverageKeys.isNotEmpty()) {
                 val innerText = extractElementPreviewText(html, i, tagName)
-                if (innerText.length >= 3) {
-                    val trimmed = if (innerText.length > MAX_SAMPLE_CHARS) {
-                        innerText.substring(0, MAX_SAMPLE_CHARS - 1).trimEnd() + "…"
-                    } else {
-                        innerText
+                if (innerText.isNotEmpty()) {
+                    for (key in coverageKeys) {
+                        rolesByKey[key]?.let { it.paragraphTextChars += innerText.length.toLong() }
                     }
-                    for (key in matchedKeys) {
-                        if (innerText.length >= 10) {
-                            samplesOut[key] = trimmed
-                            remainingKeys.remove(key)
+                    if (sampleKeys.isNotEmpty() && innerText.length >= 3) {
+                        val trimmed = if (innerText.length > MAX_SAMPLE_CHARS) {
+                            innerText.substring(0, MAX_SAMPLE_CHARS - 1).trimEnd() + "…"
                         } else {
-                            shortSamplesOut.putIfAbsent(key, trimmed)
+                            innerText
+                        }
+                        for (key in sampleKeys) {
+                            if (innerText.length >= 10) {
+                                samplesOut[key] = trimmed
+                                remainingKeys.remove(key)
+                            } else {
+                                shortSamplesOut.putIfAbsent(key, trimmed)
+                            }
                         }
                     }
                 }

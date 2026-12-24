@@ -12,16 +12,17 @@ There are zero `.rs` files, no `Cargo.toml`, no JNI/NDK bindings, and no C/C++ n
 
 | Language | Active File Count | Where It's Used |
 | :--- | :---: | :--- |
-| **Kotlin** (`.kt`) | 43 files | Entire native Android app, UI (Jetpack Compose), EPUB parser/exporter, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
-| **TypeScript / TSX** (`.ts`, `.tsx`) | 4 runtime + 3 tests in `android/`; 14 in `src/` | Reader WebView runtime (`android/reader/runtime-js/`) and the GitHub Pages showcase site (`src/`) |
-| **JavaScript / ESM** (`.js`, `.mjs`) | 1 bundle + 2 scripts | Compiled `reader_runtime.js` injected into WebView chapters, runtime bundler (`build.mjs`), and keystore setup script (`scripts/init-release-keystore.mjs`) |
-| **Kotlin DSL** (`.kts`) | 10 files in `android/` (+ 1 archived) | Gradle build configuration (`settings.gradle.kts`, `build.gradle.kts`, module build scripts) |
+| **Kotlin** (`.kt`) | 84 files | Entire native Android app, UI (Jetpack Compose), EPUB parser/exporter/editing moat, offline TTS, per-book profiles, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
+| **TypeScript / TSX** (`.ts`, `.tsx`) | 8 in `android/`; 14 in `src/` | Reader WebView runtime & tests (`android/reader/runtime-js/`) and the GitHub Pages showcase site (`src/`) |
+| **JavaScript / ESM** (`.js`, `.mjs`) | 1 bundle + 5 scripts | Compiled `reader_runtime.js` injected into WebView chapters, runtime bundler (`build.mjs`), and repo CI guard/tooling scripts (`scripts/`) |
+| **Kotlin DSL** (`.kts`) | 10 files in `android/` | Gradle build configuration (`settings.gradle.kts`, `build.gradle.kts`, module build scripts) |
 | **XML** (`.xml`) | 11 files | `AndroidManifest.xml`, launcher icons, styles, strings, and `FileProvider` paths (`android/app/src/main/`) |
 | **HTML / CSS** (`.html`, `.css`) | 4 HTML, 2 CSS | Showcase entry point (`index.html`, `src/index.css`) and bundled sample EPUB chapters / reader styles |
 | **YAML** (`.yml`) | 3 files | GitHub Actions CI, APK release signing/publishing, and GitHub Pages deployment (`.github/workflows/`) |
 | **TOML / Properties / ProGuard** | 1 `.toml`, 2 `.properties`, 1 `.pro` | Gradle version catalog (`libs.versions.toml`), Gradle config, and R8 shrinking rules |
+| **JSON Schema** (`.json`) | 1 contract schema | Kotlin ↔ JS bridge contract (`schemas/bridge-contract.schema.json`) |
 | **Markdown** (`.md`) | 12 files | Documentation, changelog, release notes, licenses, and disclaimer |
-| **Java** (`.java`) | 0 active (1 archived) | Only present in the archived legacy v1.x wrapper (`old-bookflow/native-android/java/.../MainActivity.java`) |
+| **Java** (`.java`) | **0 files** | Not used |
 | **Rust / C / C++ / Go / Python** | **0 files** | Not used |
 
 ---
@@ -33,11 +34,13 @@ There are zero `.rs` files, no `Cargo.toml`, no JNI/NDK bindings, and no C/C++ n
 BookFlow v2.0.x is a multi-module native Kotlin + Jetpack Compose project:
 
 - **`:app` (`android/app/`) — Kotlin + Jetpack Compose + XML**
-  - `PrototypeActivity.kt`, `ReaderActivityHelpers.kt` — Activity lifecycle, chapter navigation, brightness, benchmarks, and bridge orchestration.
-  - `data/` — `AppStateModels.kt`, `LibraryRepository.kt`, `ExternalShareTargets.kt` (preferences, bookmarks, annotations, paragraph edits, glossary rules, AI app share targets).
-  - `ui/` — `BookshelfScreen.kt`, `ReaderScreen.kt`, `ReaderSettingsSheet.kt`, `BookDrawers.kt`, `ModalsAndDrawers.kt`, `AppThemeAndInfoModals.kt`, `ImageGalleryModal.kt`, `BookFlowBitmapCache.kt`, `UiTheme.kt`, `IconsAndBrand.kt`.
+  - `PrototypeActivity.kt`, `ReaderActivityHelpers.kt`, `ReaderSessionController.kt` — Activity lifecycle, chapter navigation, brightness, benchmarks, and bridge orchestration.
+  - Session delegates — `ReaderTtsAndProfileDelegate.kt`, `ReaderExportAndShareDelegate.kt`, `ReaderSelectionActionsDelegate.kt`, plus `OfflineTtsController.kt`.
+  - `data/` — `AppStateModels.kt`, `LibraryRepository.kt`, `BookProfileStore.kt`, `ExternalShareTargets.kt` (preferences, per-book typography profiles, bookmarks, annotations, paragraph edits, glossary rules, AI app share targets).
+  - `ui/` — `BookshelfScreen.kt`, `ReaderScreen.kt`, `ReaderSettingsSheet.kt`, `Settings*Tab.kt` (6-tab split), `BookDrawers.kt`, `ModalsAndDrawers.kt`, `AppThemeAndInfoModals.kt`, `ImageGalleryModal.kt`, `BookFlowBitmapCache.kt`, `UiTheme.kt`, `IconsAndBrand.kt`.
+  - `baseline-prof.txt` — Android ART baseline profile for startup and hot-path compilation.
   - `res/` — XML resources (adaptive icon vectors, styles, strings, `file_paths.xml`) and `AndroidManifest.xml` (zero network permissions).
-  - `src/test/` — Kotlin JUnit tests (`PrototypeConfigTest.kt`, `UiAndLibraryModelTest.kt`).
+  - `src/test/` — Kotlin JUnit tests (`PrototypeConfigTest.kt`, `UiAndLibraryModelTest.kt`, and Phase 3–6 unit/contract tests).
 
 - **`:core:common` (`android/core/common/`) — Kotlin**
   - `AppDispatchers.kt`, `PerfRecorder.kt`, and stress tests.
@@ -51,7 +54,10 @@ BookFlow v2.0.x is a multi-module native Kotlin + Jetpack Compose project:
   - `FontDeobfuscator.kt` — IDPF and Adobe EPUB font deobfuscation.
   - `XhtmlPreparedDocument.kt` — XHTML sanitizer, self-closing non-void tag expansion, and CSP injection.
   - `EpubTermExportEngine.kt` — non-destructive Find & Replace + paragraph-edit EPUB exporter.
-  - `src/test/` — `EpubSecurityAndParserTest.kt`, `EpubTermExportTest.kt`.
+  - `EpubEditingMoatEngine.kt` — change report builder, book-wide replace, consistency/health checks.
+  - `PlainTextAndFb2ToEpubConverter.kt` — offline TXT and FB2 → EPUB conversion pipeline.
+  - `SpineChunkPlanner.kt` — large-chapter spine chunking planner.
+  - `src/test/` — `EpubSecurityAndParserTest.kt`, `EpubTermExportTest.kt`, and fuzz/editing tests.
 
 - **`:reader:style` (`android/reader/style/`) — Kotlin (+ WOFF2 assets)**
   - `BundledFontCatalog.kt` — metadata and CSS generation for the 11 bundled OFL-1.1 fonts (54 `.woff2` files).
@@ -88,10 +94,11 @@ Runs locally inside the sandboxed Android WebView for every open chapter:
 - `.github/workflows/release-apk.yml` — builds, R8-minifies, signs, verifies, and publishes universal release APKs.
 - `.github/workflows/deploy-pages.yml` — deploys the showcase site to GitHub Pages.
 - `scripts/init-release-keystore.mjs` — local helper for generating a release keystore.
+- `scripts/check-version-sync.mjs` — verifies version consistency across Gradle, `package.json`, docs, and git tags (`--allow-ahead` floor mode for CI, strict exact tag match for releases).
+- `scripts/check-bridge-contract.mjs` — validates Kotlin ↔ JS bridge parity against `schemas/bridge-contract.schema.json`.
+- `scripts/check-android-security.mjs` — enforces zero forbidden network/background permissions in Android manifests.
 
-### 5. Archived Legacy App (`old-bookflow/`) — **React + TypeScript + Capacitor (Java)**
-
-Preserved only for historical reference from `v1.0.0–v1.6.0` (45 `.ts`, 26 `.tsx`, and 1 Capacitor `MainActivity.java`). It is not built into the current `v2.0.x` Android APK.
+*(Legacy v1.0.0–v1.6.0 history is preserved in git at tag `v1-legacy` and is no longer checked into the working tree.)*
 
 ---
 

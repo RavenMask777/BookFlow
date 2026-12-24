@@ -24,9 +24,46 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 
 private val FILENAME_SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
+
+internal const val MAX_EPUB_IMPORT_BYTES = 100L * 1024L * 1024L
+internal const val MAX_CONVERTIBLE_BOOK_IMPORT_BYTES = 32L * 1024L * 1024L
+internal const val MAX_BACKUP_IMPORT_BYTES = 25L * 1024L * 1024L
+internal const val MAX_TEXTURE_IMPORT_BYTES = 20L * 1024L * 1024L
+
+internal fun copyStreamBounded(
+    input: InputStream,
+    output: OutputStream,
+    maxBytes: Long,
+    label: String
+): Long {
+    val buf = ByteArray(16 * 1024)
+    var total = 0L
+    while (true) {
+        val read = input.read(buf)
+        if (read <= 0) break
+        total += read
+        if (total > maxBytes) {
+            val maxMb = (maxBytes / (1024L * 1024L)).coerceAtLeast(1L)
+            error("$label exceeds ${maxMb} MB limit")
+        }
+        output.write(buf, 0, read)
+    }
+    return total
+}
+
+internal fun readInputStreamBounded(
+    input: InputStream,
+    maxBytes: Long,
+    label: String
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    copyStreamBounded(input, out, maxBytes, label)
+    return out.toByteArray()
+}
 
 internal fun readDeviceBatteryPercent(context: Context): Int =
     runCatching {

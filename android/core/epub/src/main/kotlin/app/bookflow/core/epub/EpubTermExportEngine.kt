@@ -1,6 +1,5 @@
 package app.bookflow.core.epub
 
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.util.Locale
@@ -51,30 +50,7 @@ object EpubTermExportEngine {
     private val SCRIPT_BLOCK_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
     private val BODY_OPEN_REGEX = Regex("<body\\b", RegexOption.IGNORE_CASE)
 
-    private val COMMON_ENTITIES = mapOf(
-        "amp" to "&",
-        "lt" to "<",
-        "gt" to ">",
-        "quot" to "\"",
-        "apos" to "'",
-        "nbsp" to "\u00A0",
-        "mdash" to "\u2014",
-        "ndash" to "\u2013",
-        "rsquo" to "\u2019",
-        "lsquo" to "\u2018",
-        "rdquo" to "\u201D",
-        "ldquo" to "\u201C",
-        "hellip" to "\u2026",
-        "copy" to "\u00A9",
-        "reg" to "\u00AE",
-        "trade" to "\u2122",
-        "ensp" to "\u2002",
-        "emsp" to "\u2003",
-        "thinsp" to "\u2009",
-        "shy" to "\u00AD",
-        "prime" to "\u2032",
-        "Prime" to "\u2033"
-    )
+    private val COMMON_ENTITIES = HtmlNamedEntities.MAP
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 
@@ -267,6 +243,240 @@ object EpubTermExportEngine {
         val normalized = editedText.replace("\r\n", "\n").replace('\r', '\n').trim()
         val lines = normalized.split('\n')
         return lines.joinToString("<br/>") { escapeXmlText(it) }
+    }
+
+    private sealed class InnerSegment {
+        data class Markup(val raw: String, val isBr: Boolean = false) : InnerSegment()
+        data class TextNode(
+            val raw: String,
+            val decoded: String,
+            val start: Int,
+            val end: Int
+        ) : InnerSegment()
+    }
+
+    private data class TextSpanDiff(
+        val origStart: Int,
+        val origEnd: Int,
+        val replacement: String
+    )
+
+    /**
+     * Computes word-level (with char-level trimming) non-overlapping diffs between [orig] and [edited]
+     * so inline HTML tags (`<em>`, `<strong>`, `<a href>`, `<img/>`, `id=...`) surrounding untouched
+     * text stay intact during paragraph edits (BUG-1).
+     */
+    private fun computeTextDiffs(orig: String, edited: String): List<TextSpanDiff> {
+        if (orig == edited) return emptyList()
+        var p = 0
+        val minLen = minOf(orig.length, edited.length)
+        while (p < minLen && orig[p] == edited[p]) p++
+        var sOrig = orig.length
+        var sEdit = edited.length
+        while (sOrig > p && sEdit > p && orig[sOrig - 1] == edited[sEdit - 1]) {
+            sOrig--
+            sEdit--
+        }
+        val origMid = orig.substring(p, sOrig)
+        val editMid = edited.substring(p, sEdit)
+        // Tokenize the changed middle region by word/non-word boundaries to support multiple disjoint edits.
+        val tokenRegex = Regex("""\S+|\s+""")
+        val oTokens = tokenRegex.findAll(origMid).toList()
+        val eTokens = tokenRegex.findAll(editMid).toList()
+        val m = oTokens.size
+        val n = eTokens.size
+        if (m == 0 || n == 0 || m.toLong() * n.toLong() > 160_000L) {
+            return listOf(TextSpanDiff(p, sOrig, editMid))
+        }
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in m - 1 downTo 0) {
+            for (j in n - 1 downTo 0) {
+                dp[i][j] = if (oTokens[i].value == eTokens[j].value) {
+                    1 + dp[i + 1][j + 1]
+                } else {
+                    maxOf(dp[i + 1][j], dp[i][j + 1])
+                }
+            }
+        }
+        val rawDiffs = ArrayList<TextSpanDiff>()
+        var i = 0
+        var j = 0
+        var oCursor = p
+        var eCursor = p
+        var pendingOrigStart = -1
+        var pendingOrigEnd = -1
+        val pendingRepl = StringBuilder()
+
+        fun flushPending() {
+            if (pendingOrigStart >= 0) {
+                rawDiffs.add(TextSpanDiff(pendingOrigStart, pendingOrigEnd, pendingRepl.toString()))
+                pendingOrigStart = -1
+                pendingOrigEnd = -1
+                pendingRepl.setLength(0)
+            }
+        }
+
+        while (i < m && j < n) {
+            if (oTokens[i].value == eTokens[j].value) {
+                flushPending()
+                oCursor += oTokens[i].value.length
+                eCursor += eTokens[j].value.length
+                i++
+                j++
+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                if (pendingOrigStart < 0) {
+                    pendingOrigStart = oCursor
+                    pendingOrigEnd = oCursor
+                }
+                oCursor += oTokens[i].value.length
+                pendingOrigEnd = oCursor
+                i++
+            } else {
+                if (pendingOrigStart < 0) {
+                    pendingOrigStart = oCursor
+                    pendingOrigEnd = oCursor
+                }
+                pendingRepl.append(eTokens[j].value)
+                eCursor += eTokens[j].value.length
+                j++
+            }
+        }
+        while (i < m) {
+            if (pendingOrigStart < 0) {
+                pendingOrigStart = oCursor
+                pendingOrigEnd = oCursor
+            }
+            oCursor += oTokens[i].value.length
+            pendingOrigEnd = oCursor
+            i++
+        }
+        while (j < n) {
+            if (pendingOrigStart < 0) {
+                pendingOrigStart = oCursor
+                pendingOrigEnd = oCursor
+            }
+            pendingRepl.append(eTokens[j].value)
+            eCursor += eTokens[j].value.length
+            j++
+        }
+        flushPending()
+        return rawDiffs
+    }
+
+    /**
+     * Rewrites inner XHTML of a paragraph while preserving inline tags, attributes, images,
+     * IDs, footnote links, and untouched XML entities (BUG-1).
+     */
+    internal fun rewriteParagraphInnerPreservingMarkup(innerRaw: String, editedText: String): String {
+        if (innerRaw.indexOf('<') < 0) {
+            return formatEditedParagraphInnerXhtml(editedText)
+        }
+        val normalizedEdited = editedText.replace("\r\n", "\n").replace('\r', '\n').trim()
+        val segments = ArrayList<InnerSegment>()
+        val visible = StringBuilder(innerRaw.length)
+        val skipStack = ArrayList<String>()
+        var i = 0
+        val len = innerRaw.length
+        while (i < len) {
+            if (innerRaw[i] == '<') {
+                val stop = when {
+                    innerRaw.startsWith("<!--", i) -> innerRaw.indexOf("-->", i + 4).let { if (it >= 0) it + 3 else len }
+                    innerRaw.startsWith("<![CDATA[", i) -> innerRaw.indexOf("]]>", i + 9).let { if (it >= 0) it + 3 else len }
+                    innerRaw.startsWith("<?", i) -> innerRaw.indexOf("?>", i + 2).let { if (it >= 0) it + 2 else len }
+                    innerRaw.startsWith("<!", i) -> findTagEnd(innerRaw, i + 2)
+                    else -> findTagEnd(innerRaw, i + 1)
+                }
+                val rawTag = innerRaw.substring(i, stop)
+                val wasSkipping = skipStack.isNotEmpty()
+                if (!rawTag.startsWith("<!--") && !rawTag.startsWith("<![CDATA[") && !rawTag.startsWith("<?") && !rawTag.startsWith("<!")) {
+                    updateSkipStack(rawTag, skipStack)
+                }
+                val parsed = if (!wasSkipping) extractTagName(rawTag) else null
+                val isBr = parsed != null && !parsed.first && parsed.second.first == "br"
+                segments.add(InnerSegment.Markup(rawTag, isBr = isBr))
+                if (isBr && skipStack.isEmpty()) {
+                    visible.append(' ')
+                }
+                i = stop
+            } else {
+                val nextTag = innerRaw.indexOf('<', i)
+                val stop = if (nextTag >= 0) nextTag else len
+                val rawChunk = innerRaw.substring(i, stop)
+                if (skipStack.isNotEmpty()) {
+                    segments.add(InnerSegment.Markup(rawChunk))
+                } else {
+                    val decoded = decodeEntitiesForMatching(rawChunk)
+                    val startOff = visible.length
+                    visible.append(decoded)
+                    segments.add(InnerSegment.TextNode(rawChunk, decoded, startOff, visible.length))
+                }
+                i = stop
+            }
+        }
+
+        val origVisible = visible.toString()
+        val leadingWs = origVisible.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) 0 else it }
+        val trailingWs = origVisible.indexOfLast { !it.isWhitespace() }.let { if (it < 0) origVisible.length else it + 1 }
+        val origTrimmed = origVisible.substring(leadingWs, trailingWs)
+        val diffs = computeTextDiffs(origTrimmed, normalizedEdited).map {
+            TextSpanDiff(it.origStart + leadingWs, it.origEnd + leadingWs, it.replacement)
+        }
+        if (diffs.isEmpty()) return innerRaw
+
+        val out = StringBuilder(innerRaw.length + normalizedEdited.length)
+        var diffIdx = 0
+        for (seg in segments) {
+            when (seg) {
+                is InnerSegment.Markup -> out.append(seg.raw)
+                is InnerSegment.TextNode -> {
+                    val nodeStart = seg.start
+                    val nodeEnd = seg.end
+                    var cursor = nodeStart
+                    var touched = false
+                    while (diffIdx < diffs.size) {
+                        val d = diffs[diffIdx]
+                        // Pure insertion anchored at this node's start/inside this node
+                        val isPureInsertHere = d.origStart == d.origEnd && d.origStart in nodeStart..nodeEnd &&
+                            (nodeEnd > nodeStart || d.origStart == nodeStart)
+                        if (!isPureInsertHere && d.origEnd <= nodeStart) {
+                            diffIdx++
+                            continue
+                        }
+                        if (!isPureInsertHere && d.origStart >= nodeEnd) break
+                        touched = true
+                        val overlapStart = maxOf(nodeStart, d.origStart)
+                        val overlapEnd = minOf(nodeEnd, d.origEnd)
+                        if (overlapStart > cursor) {
+                            out.append(escapeXmlText(seg.decoded.substring(cursor - nodeStart, overlapStart - nodeStart)))
+                        }
+                        if (d.origStart >= nodeStart && d.origStart <= nodeEnd) {
+                            val lines = d.replacement.split('\n')
+                            out.append(lines.joinToString("<br/>") { escapeXmlText(it) })
+                        }
+                        cursor = maxOf(cursor, overlapEnd)
+                        if (d.origEnd <= nodeEnd) {
+                            diffIdx++
+                            if (d.origEnd == nodeEnd && d.origStart == d.origEnd) break
+                        } else {
+                            break
+                        }
+                    }
+                    if (!touched) {
+                        out.append(seg.raw)
+                    } else if (cursor < nodeEnd) {
+                        out.append(escapeXmlText(seg.decoded.substring(cursor - nodeStart, nodeEnd - nodeStart)))
+                    }
+                }
+            }
+        }
+        // Append any trailing pure insertion beyond the last text node
+        while (diffIdx < diffs.size) {
+            val d = diffs[diffIdx++]
+            if (d.replacement.isNotEmpty()) {
+                out.append(d.replacement.split('\n').joinToString("<br/>") { escapeXmlText(it) })
+            }
+        }
+        return out.toString()
     }
 
     private data class OpenElementFrame(
@@ -480,7 +690,7 @@ object EpubTermExportEngine {
                                         if (matchedIdx >= 0) {
                                             consumed[matchedIdx] = true
                                             out.setLength(frame.innerOutStart)
-                                            out.append(formatEditedParagraphInnerXhtml(activeEdits[matchedIdx].editedText))
+                                            out.append(rewriteParagraphInnerPreservingMarkup(innerRaw, activeEdits[matchedIdx].editedText))
                                             replacedCount++
                                         }
                                     }
@@ -764,7 +974,9 @@ object EpubTermExportEngine {
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
                 if (entry.isDirectory || !isProseArchiveEntry(entry.name)) continue
-                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                val bytes = zip.getInputStream(entry).use {
+                    ArchivePathGuard.readBoundedStream(it, entry.compressedSize, expectedSizeHint = entry.size)
+                }
                 var text = String(bytes, Charsets.UTF_8)
                 val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
                 val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {
@@ -818,7 +1030,9 @@ object EpubTermExportEngine {
                 val allEntries = zip.entries().toList().filterNot { it.isDirectory }
                 val mimetypeEntry = allEntries.firstOrNull { it.name.equals("mimetype", ignoreCase = true) }
                 val mimeBytes = if (mimetypeEntry != null) {
-                    zip.getInputStream(mimetypeEntry).use { it.readBytes() }
+                    zip.getInputStream(mimetypeEntry).use {
+                        ArchivePathGuard.readBoundedStream(it, mimetypeEntry.compressedSize, maxBytes = 4096)
+                    }
                 } else {
                     "application/epub+zip".toByteArray(Charsets.US_ASCII)
                 }
@@ -837,7 +1051,9 @@ object EpubTermExportEngine {
                         continue
                     }
 
-                    val rawBytes = zip.getInputStream(entry).use { it.readBytes() }
+                    val rawBytes = zip.getInputStream(entry).use {
+                        ArchivePathGuard.readBoundedStream(it, entry.compressedSize, expectedSizeHint = entry.size)
+                    }
                     val originalText = String(rawBytes, Charsets.UTF_8)
                     val entryEdits = filterParagraphEditsForEntry(entry.name, activeParaEdits)
                     val (afterPara, paraCount) = if (entryEdits.isNotEmpty()) {

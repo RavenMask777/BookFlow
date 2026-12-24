@@ -421,5 +421,45 @@ class EpubTermExportTest {
             dst.delete()
         }
     }
+
+    @Test
+    fun preserveInlineMarkupOnParagraphEdit() {
+        val xhtml = """<html><body><p>Hello <em>bright</em> world<a id="fn1" href="#n1">1</a> with <img src="ornament.png" alt=""/> charm.</p></body></html>"""
+        val (out, count) = EpubTermExportEngine.replaceParagraphsInXhtml(
+            xhtml,
+            listOf(
+                ParagraphReplacementSpec(
+                    chapterHref = null,
+                    originalText = "Hello bright world1 with charm.",
+                    editedText = "Greetings bright planet1 with grace."
+                )
+            )
+        )
+        assertEquals(1, count)
+        assertTrue(out.contains("<em>bright</em>"))
+        assertTrue(out.contains("""<a id="fn1" href="#n1">1</a>"""))
+        assertTrue(out.contains("""<img src="ornament.png" alt=""/>"""))
+        assertTrue(out.contains("Greetings "))
+        assertTrue(out.contains(" planet"))
+        assertTrue(out.contains(" grace."))
+    }
+
+    @Test
+    fun replaceTermsMatchesNamedHtmlEntitiesAndPreservesAccents() {
+        val xhtml = """<html><body><p>At Caf&eacute; Kaelin we met again.</p></body></html>"""
+        val kaelin = EpubTermExportEngine.compileTermReplacer(
+            listOf(TermReplacementSpec("Kaelin", "Kaelen", caseSensitive = true, wholeWord = true))
+        )!!
+        val (out1, c1) = kaelin.replaceVisibleProseInXhtml(xhtml)
+        assertEquals(1, c1)
+        assertTrue(out1.contains("Caf&eacute; Kaelen") || out1.contains("Café Kaelen"))
+
+        val cafe = EpubTermExportEngine.compileTermReplacer(
+            listOf(TermReplacementSpec("Café", "Bistro", caseSensitive = true, wholeWord = true))
+        )!!
+        val (out2, c2) = cafe.replaceVisibleProseInXhtml(xhtml)
+        assertEquals(1, c2)
+        assertTrue(out2.contains("At Bistro Kaelin"))
+    }
 }
 

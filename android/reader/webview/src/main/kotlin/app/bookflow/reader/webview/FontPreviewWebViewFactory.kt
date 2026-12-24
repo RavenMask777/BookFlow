@@ -190,7 +190,7 @@ object FontPreviewWebViewFactory {
                 ?.let { sanitizeCssValue(it, bodyFont) }
                 ?: bodyFont
             itemsHtml.append("<div class=\"sample\" style=\"font-family:")
-                .append(sampleFont)
+                .append(escapeHtml(sampleFont))
                 .append(";\">")
                 .append(escapeHtml(sample.text))
                 .append("</div>")

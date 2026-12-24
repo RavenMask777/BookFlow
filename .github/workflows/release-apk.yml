@@ -32,6 +32,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Determine release tag, monotonic versionCode & check whether release is needed
         id: meta
@@ -84,6 +86,15 @@ jobs:
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify strict version sync across Gradle, package.json, docs & git tag
+        if: steps.meta.outputs.should_release == 'true'
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            node scripts/check-version-sync.mjs
+          else
+            node scripts/check-version-sync.mjs --allow-ahead
+          fi
 
   build-apk:
     needs: prepare

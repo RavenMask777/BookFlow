@@ -8,13 +8,11 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.ArchivePathGuard
 import app.bookflow.core.epub.BookReplaceMatch
 import app.bookflow.core.epub.EpubArchiveSession
-import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.PlainTextAndFb2ToEpubConverter
@@ -42,7 +40,6 @@ import app.bookflow.reader.data.CorpusDescriptor
 import app.bookflow.reader.data.CustomFontRecord
 import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.ExternalAppTarget
-import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.TapZoneChoice
@@ -63,7 +60,6 @@ import app.bookflow.reader.ui.BookProfileUiState
 import app.bookflow.reader.ui.ReaderTtsActions
 import app.bookflow.reader.ui.ReaderTtsUiState
 import app.bookflow.reader.ui.SettingsTabId
-import app.bookflow.reader.ui.ShareSheetMode
 import app.bookflow.reader.webview.ReaderWebViewCallbacks
 import app.bookflow.reader.webview.ReaderWebViewOwner
 import app.bookflow.reader.webview.SelectionBounds
@@ -683,6 +679,34 @@ internal class ReaderSessionController(
     fun buildBookProfileUiState(book: LocalBookRecord): BookProfileUiState =
         ttsAndProfile.buildBookProfileUiState(book)
 
+    private val exportAndShare = ReaderExportAndShareDelegate(
+        context = context,
+        cacheDir = cacheDir,
+        scope = scope,
+        dispatchers = dispatchers,
+        repository = repository,
+        libraryState = libraryState,
+        settingsDraft = settingsDraft,
+        readerUiState = readerUiState,
+        getActiveArchive = getActiveArchive,
+        onPersistPrefs = { next -> persistPrefs(next) }
+    )
+
+    private val selectionActions = ReaderSelectionActionsDelegate(
+        context = context,
+        scope = scope,
+        dispatchers = dispatchers,
+        repository = repository,
+        settingsDraft = settingsDraft,
+        readerUiState = readerUiState,
+        uiRefs = uiRefs,
+        getActiveArchive = getActiveArchive,
+        onReapplyDecorations = { reapplyCurrentChapterDecorations() },
+        onNavigateChapter = { idx, startAtLastPage, fragment ->
+            navigateChapter(idx, startAtLastPage = startAtLastPage, fragment = fragment)
+        }
+    )
+
     fun buildEngineSettingsForChapter(
         p: AppReaderPrefs,
         bookId: String?,
@@ -747,7 +771,7 @@ internal class ReaderSessionController(
         uiRefs.prefsPersistJob?.cancel()
         if (debounceMs <= 0L) {
             uiRefs.pendingPrefsSnapshot = null
-            scope.launch(dispatchers.io) {
+            scope.launch(dispatchers.ioWrite) {
                 repository.savePrefs(globalToPersist)
             }
         } else {
@@ -756,7 +780,7 @@ internal class ReaderSessionController(
                 delay(debounceMs)
                 val snapshot = uiRefs.pendingPrefsSnapshot ?: return@launch
                 uiRefs.pendingPrefsSnapshot = null
-                withContext(dispatchers.io) {
+                withContext(dispatchers.ioWrite) {
                     repository.savePrefs(snapshot)
                 }
             }
@@ -875,7 +899,7 @@ internal class ReaderSessionController(
         readerUiState.activeBook = updated
         libraryState.books = nextList
         if (persistToDisk) {
-            scope.launch(dispatchers.io) { repository.saveBooks(nextList) }
+            scope.launch(dispatchers.ioWrite) { repository.saveBooks(nextList) }
         }
     }
 
@@ -1046,7 +1070,7 @@ internal class ReaderSessionController(
             ) + readerUiState.bookmarks
         }
         readerUiState.bookmarks = nextList
-        scope.launch(dispatchers.io) { repository.saveBookmarks(nextList) }
+        scope.launch(dispatchers.ioWrite) { repository.saveBookmarks(nextList) }
     }
 
     fun openBookRecord(record: LocalBookRecord, isStartupAutoResume: Boolean = false) {
@@ -1087,6 +1111,18 @@ internal class ReaderSessionController(
                 uiRefs.pendingDailySeconds.clear()
                 uiRefs.dirtyProgress = false
 
+                val chapterCount = loaded.manifest.spine.size.coerceAtLeast(1)
+                val targetCh = updatedRecord.lastChapterIndex.coerceIn(0, chapterCount - 1)
+                BookFlowApplication.recordBreadcrumb(
+                    "resume",
+                    "book=${updatedRecord.id} ch=$targetCh page=${updatedRecord.lastPageIndex} auto=$isStartupAutoResume"
+                )
+                readerUiState.chapterCount = chapterCount
+                readerUiState.currentChapterIdx = targetCh
+                readerUiState.currentPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
+                readerUiState.totalPages = updatedRecord.lastTotalPagesInChapter.coerceAtLeast(1)
+                readerUiState.lastAnchor = null
+
                 readerUiState.activeBook = updatedRecord
                 libraryState.isHydratingInitialState = false
                 ttsAndProfile.applyProfileForOpenedBook(updatedRecord)
@@ -1112,13 +1148,8 @@ internal class ReaderSessionController(
 
                 val nextBooks = (listOf(updatedRecord) + libraryState.books.filterNot { it.id == updatedRecord.id })
                 libraryState.books = nextBooks
-                withContext(dispatchers.io) { repository.saveBooks(nextBooks) }
+                withContext(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
 
-                readerUiState.chapterCount = loaded.manifest.spine.size.coerceAtLeast(1)
-                val targetCh = updatedRecord.lastChapterIndex.coerceIn(0, readerUiState.chapterCount - 1)
-                readerUiState.currentChapterIdx = targetCh
-                readerUiState.currentPage = updatedRecord.lastPageIndex.coerceAtLeast(0)
-                readerUiState.totalPages = updatedRecord.lastTotalPagesInChapter.coerceAtLeast(1)
                 val savedVerticalAnchor = if (
                     settingsDraft.prefs.paginationMode == PaginationMode.VERTICAL_SCROLL &&
                     (updatedRecord.lastAnchorPath.isNotBlank() ||
@@ -1273,7 +1304,7 @@ internal class ReaderSessionController(
                 if (existing == null) {
                     val nextBooks = listOf(record) + libraryState.books
                     libraryState.books = nextBooks
-                    withContext(dispatchers.io) { repository.saveBooks(nextBooks) }
+                    withContext(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
                 }
                 openBookRecord(record)
             }.onFailure { err ->
@@ -1296,7 +1327,7 @@ internal class ReaderSessionController(
                 if (added.isNotEmpty()) {
                     val nextBooks = added + libraryState.books
                     libraryState.books = nextBooks
-                    withContext(dispatchers.io) { repository.saveBooks(nextBooks) }
+                    withContext(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
                     Toast.makeText(context, "Loaded ${added.size} built-in test books", Toast.LENGTH_SHORT).show()
                 }
             }.onFailure { err ->
@@ -1318,7 +1349,7 @@ internal class ReaderSessionController(
                         )
                     }
                 }
-                val importedRecord = withContext(dispatchers.io) {
+                val importOutcome = withContext(dispatchers.io) {
                     repository.booksDir.mkdirs()
                     val tmp = File(repository.booksDir, "import-${System.currentTimeMillis()}.epub.tmp")
                     val displayName = queryUriDisplayName(context, uri, "imported.epub")
@@ -1331,8 +1362,12 @@ internal class ReaderSessionController(
                     }
                     try {
                         val targetWrite = rawTmp ?: tmp
+                        val maxImportBytes = if (needsConversion) MAX_CONVERTIBLE_BOOK_IMPORT_BYTES else MAX_EPUB_IMPORT_BYTES
+                        val importLabel = if (needsConversion) "Book file" else "EPUB file"
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(targetWrite).use { output -> input.copyTo(output) }
+                            FileOutputStream(targetWrite).use { output ->
+                                copyStreamBounded(input, output, maxImportBytes, importLabel)
+                            }
                         } ?: error("Cannot read selected book file")
 
                         if (rawTmp != null) {
@@ -1364,7 +1399,7 @@ internal class ReaderSessionController(
                         }
                         val coverPath = repository.extractCoverIfPresent(probe, bookId)
                         val prev = libraryState.books.firstOrNull { it.id == bookId }
-                        val record = (prev ?: LocalBookRecord(
+                        val baseRecord = (prev ?: LocalBookRecord(
                             id = bookId,
                             title = probe.manifest.title,
                             author = probe.manifest.author,
@@ -1386,16 +1421,21 @@ internal class ReaderSessionController(
                             fileSha256 = probe.manifest.fileSha256
                         )
                         probe.close()
-                        record
+                        val (recordWithPending, appliedPending) = repository.applyPendingProgressToBook(baseRecord)
+                        recordWithPending to appliedPending
                     } catch (t: Throwable) {
                         rawTmp?.delete()
                         tmp.delete()
                         throw t
                     }
                 }
+                val (importedRecord, appliedPendingProgress) = importOutcome
                 val nextBooks = listOf(importedRecord) + libraryState.books.filterNot { it.id == importedRecord.id }
                 libraryState.books = nextBooks
-                withContext(dispatchers.io) { repository.saveBooks(nextBooks) }
+                withContext(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
+                if (appliedPendingProgress) {
+                    Toast.makeText(context, "Restored saved reading progress", Toast.LENGTH_SHORT).show()
+                }
                 openBookRecord(importedRecord)
             }.onFailure { err ->
                 if (!takePersistablePermission) {
@@ -1509,8 +1549,9 @@ internal class ReaderSessionController(
             runCatching {
                 val fileName = queryUriDisplayName(context, uri, "texture.jpg")
                 val bytes = withContext(dispatchers.io) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: error("Unable to read image")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        readInputStreamBounded(input, MAX_TEXTURE_IMPORT_BYTES, "Texture image")
+                    } ?: error("Unable to read image")
                 }
                 val savedFile = withContext(dispatchers.io) {
                     repository.saveCustomTextureFile(fileName, bytes)
@@ -1530,38 +1571,7 @@ internal class ReaderSessionController(
         }
     }
 
-    fun handleExportBackupUri(uri: Uri?) {
-        val scopedIds = libraryState.pendingExportBookIds
-        libraryState.pendingExportBookIds = null
-        if (uri == null) return
-        scope.launch {
-            runCatching {
-                val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
-                val exportBookmarks = if (scopedIds.isNullOrEmpty()) readerUiState.bookmarks else readerUiState.bookmarks.filter { it.bookId in scopedIds }
-                val exportAnnotations = if (scopedIds.isNullOrEmpty()) readerUiState.annotations else readerUiState.annotations.filter { it.bookId in scopedIds }
-                val exportEdits = if (scopedIds.isNullOrEmpty()) readerUiState.paragraphEdits else readerUiState.paragraphEdits.filter { it.bookId in scopedIds }
-                val json = withContext(dispatchers.io) {
-                    repository.exportBackupJson(
-                        exportBooks,
-                        exportBookmarks,
-                        settingsDraft.prefs,
-                        exportAnnotations,
-                        readerUiState.glossary,
-                        exportEdits
-                    )
-                }
-                withContext(dispatchers.io) {
-                    writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    }
-                }
-                val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
-                Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
-            }.onFailure { err ->
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
-            }
-        }
-    }
+    fun handleExportBackupUri(uri: Uri?) = exportAndShare.handleExportBackupUri(uri)
 
     fun removeBooksByIds(ids: Set<String>) {
         if (ids.isEmpty()) return
@@ -1578,7 +1588,7 @@ internal class ReaderSessionController(
         readerUiState.bookmarks = nextBookmarks
         readerUiState.annotations = nextAnnotations
         readerUiState.paragraphEdits = nextParaEdits
-        scope.launch(dispatchers.io) {
+        scope.launch(dispatchers.ioWrite) {
             targets.forEach { repository.deleteBookFiles(it) }
             repository.saveBooks(nextBooks)
             repository.saveBookmarks(nextBookmarks)
@@ -1587,323 +1597,22 @@ internal class ReaderSessionController(
         }
     }
 
-    fun handleImportBackupUri(uri: Uri?) {
-        if (uri == null) return
-        scope.launch {
-            runCatching {
-                val raw = withContext(dispatchers.io) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("Unable to read backup file")
-                }
-                val imported = withContext(dispatchers.io) {
-                    repository.importFullBackupJson(
-                        raw,
-                        libraryState.books,
-                        readerUiState.bookmarks,
-                        readerUiState.annotations,
-                        readerUiState.glossary,
-                        readerUiState.paragraphEdits
-                    )
-                }
-                libraryState.books = imported.books
-                readerUiState.bookmarks = imported.bookmarks
-                readerUiState.annotations = imported.annotations
-                readerUiState.glossary = imported.glossary
-                readerUiState.paragraphEdits = imported.paragraphEdits
-                if (imported.prefs != null) {
-                    persistPrefs(imported.prefs)
-                }
-                withContext(dispatchers.io) {
-                    repository.saveBooks(imported.books)
-                    repository.saveBookmarks(imported.bookmarks)
-                    repository.saveAnnotations(imported.annotations)
-                    repository.saveGlossary(imported.glossary)
-                    repository.saveParagraphEdits(imported.paragraphEdits)
-                }
-                Toast.makeText(context, "Backup restored cleanly", Toast.LENGTH_SHORT).show()
-            }.onFailure { err ->
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
-            }
-        }
-    }
+    fun handleImportBackupUri(uri: Uri?) = exportAndShare.handleImportBackupUri(uri)
 
-    fun handleSaveGalleryImageUri(uri: Uri?) {
-        val pending = readerUiState.pendingExportImage
-        readerUiState.pendingExportImage = null
-        if (uri == null || pending == null) return
-        scope.launch {
-            runCatching {
-                withContext(dispatchers.io) {
-                    writeSafOutputStream(context, uri, "Unable to write image file") { out ->
-                        out.write(pending.second)
-                    }
-                }
-                readerUiState.statusMessage = "Saved ${pending.first}"
-            }.onFailure { err ->
-                readerUiState.statusMessage = "Save failed: ${err.message}"
-            }
-        }
-    }
+    fun handleSaveGalleryImageUri(uri: Uri?) = exportAndShare.handleSaveGalleryImageUri(uri)
 
-    fun handleExportAllImagesZipUri(uri: Uri?) {
-        val archive = getActiveArchive()
-        val paths = readerUiState.bookImagePaths
-        if (uri == null || archive == null || paths.isEmpty()) return
-        scope.launch {
-            runCatching {
-                val count = withContext(dispatchers.io) {
-                    writeSafOutputStream(context, uri, "Unable to create ZIP archive") { out ->
-                        EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
-                    }
-                }
-                readerUiState.statusMessage = "Exported $count images to ZIP"
-            }.onFailure { err ->
-                readerUiState.statusMessage = "ZIP export failed: ${err.message}"
-            }
-        }
-    }
+    fun handleExportAllImagesZipUri(uri: Uri?) = exportAndShare.handleExportAllImagesZipUri(uri)
 
-    fun openExportChangeReport(targetBook: LocalBookRecord) {
-        if (readerUiState.isBuildingExportReport) return
-        val sourceFile = File(targetBook.filePath)
-        if (!sourceFile.isFile) {
-            readerUiState.statusMessage = "Source EPUB file not found"
-            return
-        }
-        val activeSpecs = readerUiState.glossary
-            .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
-            .map {
-                TermReplacementSpec(
-                    originalTerm = it.originalTerm,
-                    replacementTerm = it.replacementTerm,
-                    caseSensitive = it.caseSensitive,
-                    wholeWord = it.wholeWord,
-                    enabled = it.enabled
-                )
-            }
-        val bookParaEdits = readerUiState.paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
-        val activeArchiveSnapshot = getActiveArchive()
-        readerUiState.isBuildingExportReport = true
-        readerUiState.statusMessage = "Checking chapters before export..."
-        scope.launch {
-            runCatching {
-                withContext(dispatchers.io) {
-                    val manifest = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
-                        activeArchiveSnapshot.manifest
-                    } else if (bookParaEdits.isNotEmpty() || activeSpecs.isNotEmpty()) {
-                        runCatching {
-                            EpubStreamingParser.openSession(
-                                epubFile = sourceFile,
-                                bookId = targetBook.id,
-                                knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
-                            ).use { it.manifest }
-                        }.getOrNull()
-                    } else {
-                        null
-                    }
-                    val spineHrefByIdx = manifest?.spine?.associate { it.index to it.href }.orEmpty()
-                    val paraSpecs = bookParaEdits.map { edit ->
-                        edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
-                    }
-                    EpubEditingMoatEngine.buildExportChangeReport(
-                        sourceEpub = sourceFile,
-                        manifest = manifest,
-                        rules = activeSpecs,
-                        paragraphEdits = paraSpecs
-                    )
-                }
-            }.onSuccess { report ->
-                readerUiState.isBuildingExportReport = false
-                if (report.modifiedChapterCount == 0) {
-                    readerUiState.pendingExportChangeReport = null
-                    readerUiState.pendingModifiedEpubBook = null
-                    readerUiState.statusMessage = "No active edits match this EPUB"
-                } else {
-                    readerUiState.pendingModifiedEpubBook = targetBook
-                    readerUiState.pendingExportChangeReport = report
-                }
-            }.onFailure { err ->
-                readerUiState.isBuildingExportReport = false
-                readerUiState.pendingExportChangeReport = null
-                readerUiState.pendingModifiedEpubBook = null
-                readerUiState.statusMessage = "Could not build change report: ${err.message}"
-            }
-        }
-    }
+    fun openExportChangeReport(targetBook: LocalBookRecord) =
+        exportAndShare.openExportChangeReport(targetBook)
 
-    fun handleExportModifiedEpubUri(uri: Uri?) {
-        val targetBook = readerUiState.pendingModifiedEpubBook ?: readerUiState.activeBook
-        readerUiState.pendingModifiedEpubBook = null
-        if (uri == null || targetBook == null) return
-        val activeSpecs = readerUiState.glossary
-            .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
-            .map {
-                TermReplacementSpec(
-                    originalTerm = it.originalTerm,
-                    replacementTerm = it.replacementTerm,
-                    caseSensitive = it.caseSensitive,
-                    wholeWord = it.wholeWord,
-                    enabled = it.enabled
-                )
-            }
-        val bookParaEdits = readerUiState.paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
-        val activeArchiveSnapshot = getActiveArchive()
-        scope.launch {
-            runCatching {
-                val res = withContext(dispatchers.io) {
-                    val spineHrefByIdx = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
-                        activeArchiveSnapshot.manifest.spine.associate { it.index to it.href }
-                    } else if (bookParaEdits.isNotEmpty()) {
-                        runCatching {
-                            EpubStreamingParser.openSession(
-                                epubFile = File(targetBook.filePath),
-                                bookId = targetBook.id,
-                                knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
-                            ).use { sess ->
-                                sess.manifest.spine.associate { it.index to it.href }
-                            }
-                        }.getOrDefault(emptyMap())
-                    } else {
-                        emptyMap()
-                    }
-                    val paraSpecs = bookParaEdits.map { edit ->
-                        edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
-                    }
-                    val tempExport = File(cacheDir, "export-${System.currentTimeMillis()}.epub.tmp")
-                    BookFlowApplication.recordBreadcrumb("export_start", "rules=${activeSpecs.size}")
-                    try {
-                        val exportResult = FileOutputStream(tempExport).use { out ->
-                            EpubTermExportEngine.exportModifiedEpub(
-                                sourceEpub = File(targetBook.filePath),
-                                outputStream = out,
-                                rules = activeSpecs,
-                                paragraphEdits = paraSpecs
-                            )
-                        }
-                        writeSafOutputStream(context, uri, "Unable to open destination EPUB stream") { dest ->
-                            tempExport.inputStream().use { src -> src.copyTo(dest) }
-                        }
-                        exportResult
-                    } finally {
-                        tempExport.delete()
-                    }
-                }
-                BookFlowApplication.recordBreadcrumb("export_done", "ch=${res.modifiedEntryCount} terms=${res.totalReplacements} paras=${res.replacedParagraphs}")
-                readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
-            }.onFailure { err ->
-                BookFlowApplication.recordBreadcrumb("export_fail", err.javaClass.simpleName)
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
-            }
-        }
-    }
+    fun handleExportModifiedEpubUri(uri: Uri?) = exportAndShare.handleExportModifiedEpubUri(uri)
 
-    fun shareBytesViaFileProvider(fileName: String, mimeType: String, bytes: ByteArray, chooserTitle: String) {
-        scope.launch {
-            runCatching {
-                val uri = withContext(dispatchers.io) {
-                    val safe = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "asset.bin" }
-                    val dir = File(cacheDir, "shared_assets").apply { mkdirs() }
-                    val target = File(dir, safe)
-                    FileOutputStream(target).use { it.write(bytes) }
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
-                }
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = mimeType
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri(null, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(intent, chooserTitle))
-            }.onFailure { err ->
-                readerUiState.statusMessage = "Share failed: ${err.message}"
-            }
-        }
-    }
+    fun shareBytesViaFileProvider(fileName: String, mimeType: String, bytes: ByteArray, chooserTitle: String) =
+        exportAndShare.shareBytesViaFileProvider(fileName, mimeType, bytes, chooserTitle)
 
-    fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) {
-        val archive = getActiveArchive() ?: return
-        val bookOpen = readerUiState.activeBook ?: return
-        val spineItem = archive.manifest.spine.getOrNull(readerUiState.currentChapterIdx) ?: return
-        val chTitle = spineItem.title.ifBlank { "Chapter ${readerUiState.currentChapterIdx + 1}" }
-        val activeSpecs = readerUiState.glossary
-            .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
-            .map {
-                TermReplacementSpec(
-                    originalTerm = it.originalTerm,
-                    replacementTerm = it.replacementTerm,
-                    caseSensitive = it.caseSensitive,
-                    wholeWord = it.wholeWord,
-                    enabled = it.enabled
-                )
-            }
-        val chParaSpecs = readerUiState.paragraphEdits
-            .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == readerUiState.currentChapterIdx }
-            .map { it.toExportSpec(spineItem.href) }
-
-        scope.launch {
-            runCatching {
-                val fileUri = withContext(dispatchers.io) {
-                    val rawBytes = archive.useRetained { it.readEntryBytes(spineItem.href) }
-                        ?: error("Unable to read chapter bytes")
-                    val rawXhtml = String(rawBytes, Charsets.UTF_8)
-                    val contentText = when (format) {
-                        ChapterShareFormat.TXT -> EpubTermExportEngine.extractChapterPlainText(
-                            xhtml = rawXhtml,
-                            rules = activeSpecs,
-                            paragraphEdits = chParaSpecs,
-                            chapterTitle = chTitle
-                        )
-                        ChapterShareFormat.HTML -> EpubTermExportEngine.prepareChapterHtmlForShare(
-                            rawXhtml = rawXhtml,
-                            rules = activeSpecs,
-                            paragraphEdits = chParaSpecs
-                        )
-                    }
-                    val slug = bookOpen.title
-                        .replace(SLUG_REGEX, "_")
-                        .trim('_')
-                        .take(40)
-                        .ifBlank { "chapter" }
-                    val dir = File(cacheDir, "shared_chapters").apply { mkdirs() }
-                    val outFile = File(dir, "${slug}_ch${readerUiState.currentChapterIdx + 1}.${format.extension}")
-                    outFile.writeText(contentText, Charsets.UTF_8)
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                }
-                val subject = "${bookOpen.title} — $chTitle"
-                if (directTarget != null) {
-                    val launched = ExternalShareHelper.launchFileTarget(
-                        context = context,
-                        target = directTarget,
-                        fileUri = fileUri,
-                        mimeType = format.mimeType,
-                        subject = subject
-                    )
-                    if (!launched) {
-                        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = format.mimeType
-                            putExtra(Intent.EXTRA_STREAM, fileUri)
-                            putExtra(Intent.EXTRA_SUBJECT, subject)
-                            clipData = ClipData.newRawUri(subject, fileUri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(fallbackIntent, "Share ${format.label}"))
-                    }
-                } else {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = format.mimeType
-                        putExtra(Intent.EXTRA_STREAM, fileUri)
-                        putExtra(Intent.EXTRA_SUBJECT, subject)
-                        clipData = ClipData.newRawUri(subject, fileUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share ${format.label}"))
-                }
-                readerUiState.shareTextCandidate = null
-            }.onFailure { err ->
-                readerUiState.statusMessage = "Chapter share failed: ${err.message}"
-            }
-        }
-    }
+    fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) =
+        exportAndShare.shareCurrentChapterFile(format, directTarget)
 
     fun runInBookSearch(query: String) {
         val archive = getActiveArchive() ?: return
@@ -2064,113 +1773,22 @@ internal class ReaderSessionController(
         Toast.makeText(context, "Benchmark report copied", Toast.LENGTH_SHORT).show()
     }
 
-    fun clearSelection() {
-        readerUiState.selectedText = ""
-        readerUiState.selectionBounds = null
-        readerUiState.selectionParagraph = null
-        uiRefs.owner?.clearSelection()
-    }
+    fun clearSelection() = selectionActions.clearSelection()
 
-    fun quickHighlightSelection(book: LocalBookRecord, chapterTitle: String, hex: String) {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        val newAnn = AnnotationRecord(
-            id = "ann-${System.currentTimeMillis()}",
-            bookId = book.id,
-            chapterIndex = readerUiState.currentChapterIdx,
-            chapterTitle = chapterTitle,
-            pageIndex = readerUiState.currentPage,
-            quoteExact = quote,
-            elementPath = readerUiState.lastAnchor?.elementPath ?: "root",
-            colorHex = hex,
-            style = settingsDraft.prefs.defaultHighlightStyle,
-            note = "",
-            createdAtMs = System.currentTimeMillis()
-        )
-        val nextList = listOf(newAnn) + readerUiState.annotations
-        readerUiState.annotations = nextList
-        scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
-        readerUiState.selectedText = ""
-        readerUiState.selectionBounds = null
-        uiRefs.owner?.clearSelection()
-        reapplyCurrentChapterDecorations()
-        readerUiState.statusMessage = "Highlighted"
-    }
+    fun quickHighlightSelection(book: LocalBookRecord, chapterTitle: String, hex: String) =
+        selectionActions.quickHighlightSelection(book, chapterTitle, hex)
 
-    fun startAddNoteSelection(chapterTitle: String) {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        readerUiState.noteDraftState = NoteDraftState(
-            quoteExact = quote,
-            chapterIndex = readerUiState.currentChapterIdx,
-            chapterTitle = chapterTitle,
-            pageIndex = readerUiState.currentPage,
-            elementPath = readerUiState.lastAnchor?.elementPath ?: "root",
-            initialColorHex = settingsDraft.prefs.defaultHighlightColorHex,
-            initialStyle = settingsDraft.prefs.defaultHighlightStyle
-        )
-        uiRefs.owner?.clearSelection()
-        readerUiState.selectedText = ""
-        readerUiState.selectionBounds = null
-    }
+    fun startAddNoteSelection(chapterTitle: String) =
+        selectionActions.startAddNoteSelection(chapterTitle)
 
-    fun copySelectionToClipboard() {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("BookFlow Selection", quote))
-        readerUiState.selectedText = ""
-        readerUiState.selectionBounds = null
-        uiRefs.owner?.clearSelection()
-        readerUiState.statusMessage = "Copied to clipboard"
-    }
+    fun copySelectionToClipboard() = selectionActions.copySelectionToClipboard()
 
-    fun lookupSelection() {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        readerUiState.lookupTerm = quote.take(80)
-        readerUiState.selectedText = ""
-        readerUiState.selectionBounds = null
-        uiRefs.owner?.clearSelection()
-    }
+    fun lookupSelection() = selectionActions.lookupSelection()
 
-    fun addGlossaryFromSelection() {
-        val quote = readerUiState.selectedText.trim().take(64)
-        if (quote.isEmpty()) return
-        readerUiState.glossaryPrefill = quote
-        readerUiState.showGlossaryDrawer = true
-        clearSelection()
-    }
+    fun addGlossaryFromSelection() = selectionActions.addGlossaryFromSelection()
 
-    fun editParagraphFromSelection(book: LocalBookRecord, chapterTitle: String) {
-        val paraInfo = readerUiState.selectionParagraph
-        val fallbackQuote = readerUiState.selectedText.trim()
-        val rawOrig = paraInfo?.originalText?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackQuote
-        if (rawOrig.isEmpty()) return
-        val elemPath = paraInfo?.elementPath?.takeIf { it.isNotBlank() }
-            ?: (readerUiState.lastAnchor?.elementPath ?: "root")
-        val normOrig = rawOrig.replace(WS_NBSP_REGEX, " ").trim()
-        val existingPara = readerUiState.paragraphEdits.firstOrNull { rec ->
-            rec.bookId == book.id &&
-                rec.chapterIndex == readerUiState.currentChapterIdx &&
-                ((elemPath != "root" && rec.elementPath == elemPath) ||
-                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig)
-        }
-        val chHref = getActiveArchive()?.manifest?.spine?.getOrNull(readerUiState.currentChapterIdx)?.href.orEmpty()
-        readerUiState.paragraphDraftState = ParagraphDraftState(
-            existingId = existingPara?.id,
-            bookId = book.id,
-            chapterIndex = readerUiState.currentChapterIdx,
-            chapterHref = existingPara?.chapterHref?.ifBlank { chHref } ?: chHref,
-            chapterTitle = chapterTitle,
-            elementPath = existingPara?.elementPath ?: elemPath,
-            originalText = existingPara?.originalText ?: rawOrig,
-            initialEditedText = existingPara?.editedText
-                ?: paraInfo?.currentText?.takeIf { it.isNotBlank() }
-                ?: rawOrig
-        )
-        clearSelection()
-    }
+    fun editParagraphFromSelection(book: LocalBookRecord, chapterTitle: String) =
+        selectionActions.editParagraphFromSelection(book, chapterTitle)
 
     fun addBookGlossaryRuleQuick(
         bookId: String,
@@ -2178,41 +1796,7 @@ internal class ReaderSessionController(
         replacement: String,
         wholeWord: Boolean,
         caseSensitive: Boolean
-    ) {
-        val orig = original.trim()
-        val repl = replacement.trim()
-        if (orig.isEmpty() || repl.isEmpty() || orig == repl) return
-        val existing = readerUiState.glossary.firstOrNull {
-            it.bookId == bookId &&
-                it.originalTerm.equals(orig, ignoreCase = !caseSensitive) &&
-                it.caseSensitive == caseSensitive
-        }
-        val now = System.currentTimeMillis()
-        val next = if (existing != null) {
-            readerUiState.glossary.map { r ->
-                if (r.id == existing.id) {
-                    r.copy(replacementTerm = repl, wholeWord = wholeWord, enabled = true)
-                } else r
-            }
-        } else {
-            val rule = GlossaryRuleRecord(
-                id = "gl-$now-${orig.hashCode().toUInt()}",
-                bookId = bookId,
-                originalTerm = orig,
-                replacementTerm = repl,
-                caseSensitive = caseSensitive,
-                wholeWord = wholeWord,
-                enabled = true,
-                createdAtMs = now
-            )
-            listOf(rule) + readerUiState.glossary
-        }
-        readerUiState.glossary = next
-        scope.launch(dispatchers.io) { repository.saveGlossary(next) }
-        reapplyCurrentChapterDecorations()
-        BookFlowApplication.recordBreadcrumb("glossary_quick_add", "whole=$wholeWord case=$caseSensitive")
-        readerUiState.statusMessage = "Rule added: $orig → $repl"
-    }
+    ) = selectionActions.addBookGlossaryRuleQuick(bookId, original, replacement, wholeWord, caseSensitive)
 
     fun applyBookWideReplace(
         book: LocalBookRecord,
@@ -2221,124 +1805,16 @@ internal class ReaderSessionController(
         replacement: String,
         caseSensitive: Boolean,
         wholeWord: Boolean
-    ) {
-        val needle = query.trim()
-        if (matches.isEmpty() || needle.isEmpty()) return
-        val now = System.currentTimeMillis()
-        val updated = readerUiState.paragraphEdits.toMutableList()
-        var appliedCount = 0
-        for ((idx, match) in matches.withIndex()) {
-            val normOrig = match.originalParagraph.replace(WS_NBSP_REGEX, " ").trim()
-            if (normOrig.isEmpty()) continue
-            val existingIdx = updated.indexOfFirst { rec ->
-                rec.bookId == book.id &&
-                    rec.chapterIndex == match.chapterIndex &&
-                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig
-            }
-            val baseText = if (existingIdx >= 0) updated[existingIdx].editedText else match.originalParagraph
-            val nextEdited = EpubEditingMoatEngine.applyReplaceToParagraph(
-                text = baseText,
-                query = needle,
-                replacement = replacement,
-                caseSensitive = caseSensitive,
-                wholeWord = wholeWord
-            )
-            if (nextEdited == baseText) continue
-            if (existingIdx >= 0) {
-                updated[existingIdx] = updated[existingIdx].copy(
-                    editedText = nextEdited,
-                    enabled = true,
-                    updatedAtMs = now
-                )
-            } else {
-                updated.add(
-                    0,
-                    ParagraphEditRecord(
-                        id = "pe-$now-$idx-${match.chapterIndex}",
-                        bookId = book.id,
-                        chapterIndex = match.chapterIndex,
-                        chapterHref = match.chapterHref,
-                        chapterTitle = match.chapterTitle,
-                        elementPath = match.elementPath,
-                        originalText = match.originalParagraph,
-                        editedText = nextEdited,
-                        enabled = true,
-                        updatedAtMs = now
-                    )
-                )
-            }
-            appliedCount++
-        }
-        if (appliedCount == 0) {
-            readerUiState.statusMessage = "No selected paragraphs changed"
-            return
-        }
-        readerUiState.paragraphEdits = updated
-        scope.launch(dispatchers.io) { repository.saveParagraphEdits(updated) }
-        reapplyCurrentChapterDecorations()
-        BookFlowApplication.recordBreadcrumb("book_replace_apply", "paras=$appliedCount")
-        readerUiState.statusMessage = "Updated $appliedCount ${if (appliedCount == 1) "paragraph" else "paragraphs"} across book"
-    }
+    ) = selectionActions.applyBookWideReplace(book, matches, query, replacement, caseSensitive, wholeWord)
 
-    fun shareQuoteFromSelection() {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        readerUiState.quoteShareText = quote
-        clearSelection()
-    }
+    fun shareQuoteFromSelection() = selectionActions.shareQuoteFromSelection()
 
-    fun shareTextFromSelection() {
-        val quote = readerUiState.selectedText.trim()
-        if (quote.isEmpty()) return
-        readerUiState.shareSheetInitialMode = ShareSheetMode.SELECTION
-        readerUiState.shareTextCandidate = quote
-        clearSelection()
-    }
+    fun shareTextFromSelection() = selectionActions.shareTextFromSelection()
 
-    fun shareChapterFromSelection(chapterTitle: String) {
-        readerUiState.shareSheetInitialMode = ShareSheetMode.CHAPTER_TXT
-        readerUiState.shareTextCandidate = readerUiState.selectedText.trim().ifBlank { chapterTitle }
-        clearSelection()
-    }
+    fun shareChapterFromSelection(chapterTitle: String) =
+        selectionActions.shareChapterFromSelection(chapterTitle)
 
-    fun jumpToFootnoteSource() {
-        val fn = readerUiState.activeFootnote
-        readerUiState.activeFootnote = null
-        val href = fn?.href?.trim().orEmpty()
-        if (href.isEmpty()) return
-        val pathOnly = href.substringBefore('#').trim()
-        val frag = href.substringAfter('#', "").ifBlank { null }
-        if (pathOnly.isEmpty()) {
-            if (frag != null) {
-                uiRefs.owner?.goToAnchor(
-                    DurableAnchor(elementPath = "root", elementId = frag),
-                    fragment = frag
-                )
-            }
-            return
-        }
-        val spine = getActiveArchive()?.manifest?.spine.orEmpty()
-        val pathName = pathOnly.substringAfterLast('/')
-        val spineMatch = spine.firstOrNull {
-            it.href.equals(pathOnly, ignoreCase = true) ||
-                it.href.substringAfterLast('/').equals(pathName, ignoreCase = true)
-        }
-        if (spineMatch != null) {
-            if (spineMatch.index == readerUiState.currentChapterIdx && frag != null) {
-                uiRefs.owner?.goToAnchor(
-                    DurableAnchor(elementPath = "root", elementId = frag),
-                    fragment = frag
-                )
-            } else {
-                navigateChapter(spineMatch.index, startAtLastPage = false, fragment = frag)
-            }
-        } else if (frag != null) {
-            uiRefs.owner?.goToAnchor(
-                DurableAnchor(elementPath = "root", elementId = frag),
-                fragment = frag
-            )
-        }
-    }
+    fun jumpToFootnoteSource() = selectionActions.jumpToFootnoteSource()
 
     suspend fun hydrateInitialState(
         explicitBookId: String?,

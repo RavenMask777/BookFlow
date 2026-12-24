@@ -2,6 +2,28 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.0.27]
+
+### Font Screen Redesign, Editing Accuracy & Data-Safety Hardening
+- **Two-Screen Font Picker (`Fonts in this book`)**:
+  - Replaced the technical font-role table with a plain-English two-screen flow: **Fonts in this book** (showing `Keep the book's layout` defaulting to On, primary cards for `Story text`, `Chapter titles`, and `Chapter numbers` with real book-sample previews and `Original` / `Change` controls, a collapsible `Other text` section, and a `Use all original fonts` reset button that leaves size, spacing, and colors untouched) and a dedicated **font picker** sub-screen with a live `Original` / `New font` preview toggle, curated descriptions, and `More fonts and import`.
+  - Never shows CSS selectors or class names (such as `.calibre`). Changing `Story text` writes a per-book role mapping without turning off `Keep the book's layout`.
+  - Fixed body-role detection when books omit `body`/`p` CSS rules (via paragraph text coverage) and added chapter-title sample fallback text.
+  - Fixed HTML-attribute escaping of double-quoted `font-family` names in `FontPreviewWebViewFactory`.
+- **Inline Markup & Named HTML Entity Preservation (`BUG-1`, `BUG-2`)**:
+  - Paragraph edits now diff and rewrite only changed text spans in both EPUB export (`EpubTermExportEngine`) and live WebView rendering (`readerRuntime.ts`), keeping `<em>`, `<strong>`, footnotes (`<a id="fn1" href="#n1">`), `<img/>`, and untouched entities intact.
+  - Expanded named HTML entity decoding (`HtmlNamedEntities`) to ~170+ Latin-1, Latin-Ext, Greek, punctuation, arrow, and math entities so term matching works across entities like `&eacute;`.
+- **Backup v3, Atomic Saves, Save Ordering & Stream Limits (`BUG-3`–`BUG-9`, `BUG-12`)**:
+  - Upgraded backup format to **v3** (backward-compatible with v2): preserves `category`, `series`, `tags`, `fileSha256`, and per-book `bookProfiles`; saves unmatched book progress to `pending_backup_progress_v1.json`, reports restored/waiting counts, and applies waiting progress automatically when those books are imported later.
+  - Hardened `LibraryRepository` and `BookProfileStore` atomic writes to `fd.sync()` and `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` (with `REPLACE_EXISTING` fallback) without deleting the target file beforehand.
+  - Added a serialized FIFO `ioWrite` dispatcher (`AppDispatchers.ioWrite`) so all repository and profile writes complete in exact order without blocking EPUB reads.
+  - Bounded ZIP entry reads in `EpubEditingMoatEngine` via `ArchivePathGuard.readBoundedStream` and capped user-selected EPUB/TXT/FB2, backup restore, and custom texture stream reads.
+  - Updated `openBookRecord` resume ordering so `chapterCount`, chapter/page indices, and breadcrumbs are set before switching the active book.
+- **UI Polish (`BUG-10`, `BUG-11`)**:
+  - `ErrorDetailDialog` now shows a plain-English summary by default, moves raw technical details behind a toggle, and adds a **Copy details** button.
+  - `SelectionContextMenuCard` now splits chips across two rows with editing actions (`Edit Para`, `Replace`, `Note`, `Copy`) on the top row so `Edit Para` is never clipped on narrow screens.
+- **Version**: `2.0.27` (`versionCode 20027`).
+
 ## [2.0.26]
 
 ### Phases 2–6, Drop-Cap Overhaul, Bottom-Only Status Bar & Code Audit Fixes

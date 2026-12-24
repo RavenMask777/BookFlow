@@ -1,0 +1,402 @@
+package app.bookflow.reader
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import app.bookflow.core.common.AppDispatchers
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubEditingMoatEngine
+import app.bookflow.core.epub.EpubStreamingParser
+import app.bookflow.core.epub.EpubTermExportEngine
+import app.bookflow.core.epub.TermReplacementSpec
+import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.ChapterShareFormat
+import app.bookflow.reader.data.ExternalAppTarget
+import app.bookflow.reader.data.ExternalShareHelper
+import app.bookflow.reader.data.LibraryRepository
+import app.bookflow.reader.data.LocalBookRecord
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Self-contained delegate owning SAF backup import/export, gallery image saving,
+ * change-report generation, modified EPUB export, and FileProvider chapter/asset sharing.
+ * Extracted from `ReaderSessionController` to keep session orchestration focused and readable.
+ */
+internal class ReaderExportAndShareDelegate(
+    private val context: Context,
+    private val cacheDir: File,
+    private val scope: CoroutineScope,
+    private val dispatchers: AppDispatchers,
+    private val repository: LibraryRepository,
+    private val libraryState: LibraryState,
+    private val settingsDraft: SettingsDraft,
+    private val readerUiState: ReaderUiState,
+    private val getActiveArchive: () -> EpubArchiveSession?,
+    private val onPersistPrefs: (AppReaderPrefs) -> Unit
+) {
+
+    fun handleExportBackupUri(uri: Uri?) {
+        val scopedIds = libraryState.pendingExportBookIds
+        libraryState.pendingExportBookIds = null
+        if (uri == null) return
+        scope.launch {
+            runCatching {
+                val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
+                val exportBookmarks = if (scopedIds.isNullOrEmpty()) readerUiState.bookmarks else readerUiState.bookmarks.filter { it.bookId in scopedIds }
+                val exportAnnotations = if (scopedIds.isNullOrEmpty()) readerUiState.annotations else readerUiState.annotations.filter { it.bookId in scopedIds }
+                val exportEdits = if (scopedIds.isNullOrEmpty()) readerUiState.paragraphEdits else readerUiState.paragraphEdits.filter { it.bookId in scopedIds }
+                val json = withContext(dispatchers.io) {
+                    repository.exportBackupJson(
+                        exportBooks,
+                        exportBookmarks,
+                        settingsDraft.prefs,
+                        exportAnnotations,
+                        readerUiState.glossary,
+                        exportEdits
+                    )
+                }
+                withContext(dispatchers.io) {
+                    writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
+                Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+            }
+        }
+    }
+
+    fun handleImportBackupUri(uri: Uri?) {
+        if (uri == null) return
+        scope.launch {
+            runCatching {
+                val raw = withContext(dispatchers.io) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        readInputStreamBounded(input, MAX_BACKUP_IMPORT_BYTES, "Backup file")
+                    }?.toString(Charsets.UTF_8)
+                        ?: error("Unable to read backup file")
+                }
+                val imported = withContext(dispatchers.ioWrite) {
+                    repository.importFullBackupJson(
+                        raw,
+                        libraryState.books,
+                        readerUiState.bookmarks,
+                        readerUiState.annotations,
+                        readerUiState.glossary,
+                        readerUiState.paragraphEdits
+                    )
+                }
+                libraryState.books = imported.books
+                readerUiState.bookmarks = imported.bookmarks
+                readerUiState.annotations = imported.annotations
+                readerUiState.glossary = imported.glossary
+                readerUiState.paragraphEdits = imported.paragraphEdits
+                if (imported.prefs != null) {
+                    onPersistPrefs(imported.prefs)
+                }
+                withContext(dispatchers.ioWrite) {
+                    repository.saveBooks(imported.books)
+                    repository.saveBookmarks(imported.bookmarks)
+                    repository.saveAnnotations(imported.annotations)
+                    repository.saveGlossary(imported.glossary)
+                    repository.saveParagraphEdits(imported.paragraphEdits)
+                }
+                val msg = if (imported.pendingBooksCount > 0) {
+                    "${imported.restoredBooksCount} restored, ${imported.pendingBooksCount} waiting for their books"
+                } else {
+                    "Backup restored cleanly"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+            }
+        }
+    }
+
+    fun handleSaveGalleryImageUri(uri: Uri?) {
+        val pending = readerUiState.pendingExportImage
+        readerUiState.pendingExportImage = null
+        if (uri == null || pending == null) return
+        scope.launch {
+            runCatching {
+                withContext(dispatchers.io) {
+                    writeSafOutputStream(context, uri, "Unable to write image file") { out ->
+                        out.write(pending.second)
+                    }
+                }
+                readerUiState.statusMessage = "Saved ${pending.first}"
+            }.onFailure { err ->
+                readerUiState.statusMessage = "Save failed: ${err.message}"
+            }
+        }
+    }
+
+    fun handleExportAllImagesZipUri(uri: Uri?) {
+        val archive = getActiveArchive()
+        val paths = readerUiState.bookImagePaths
+        if (uri == null || archive == null || paths.isEmpty()) return
+        scope.launch {
+            runCatching {
+                val count = withContext(dispatchers.io) {
+                    writeSafOutputStream(context, uri, "Unable to create ZIP archive") { out ->
+                        EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
+                    }
+                }
+                readerUiState.statusMessage = "Exported $count images to ZIP"
+            }.onFailure { err ->
+                readerUiState.statusMessage = "ZIP export failed: ${err.message}"
+            }
+        }
+    }
+
+    fun openExportChangeReport(targetBook: LocalBookRecord) {
+        if (readerUiState.isBuildingExportReport) return
+        val sourceFile = File(targetBook.filePath)
+        if (!sourceFile.isFile) {
+            readerUiState.statusMessage = "Source EPUB file not found"
+            return
+        }
+        val activeSpecs = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
+            .map {
+                TermReplacementSpec(
+                    originalTerm = it.originalTerm,
+                    replacementTerm = it.replacementTerm,
+                    caseSensitive = it.caseSensitive,
+                    wholeWord = it.wholeWord,
+                    enabled = it.enabled
+                )
+            }
+        val bookParaEdits = readerUiState.paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
+        val activeArchiveSnapshot = getActiveArchive()
+        readerUiState.isBuildingExportReport = true
+        readerUiState.statusMessage = "Checking chapters before export..."
+        scope.launch {
+            runCatching {
+                withContext(dispatchers.io) {
+                    val manifest = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
+                        activeArchiveSnapshot.manifest
+                    } else if (bookParaEdits.isNotEmpty() || activeSpecs.isNotEmpty()) {
+                        runCatching {
+                            EpubStreamingParser.openSession(
+                                epubFile = sourceFile,
+                                bookId = targetBook.id,
+                                knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
+                            ).use { it.manifest }
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val spineHrefByIdx = manifest?.spine?.associate { it.index to it.href }.orEmpty()
+                    val paraSpecs = bookParaEdits.map { edit ->
+                        edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
+                    }
+                    EpubEditingMoatEngine.buildExportChangeReport(
+                        sourceEpub = sourceFile,
+                        manifest = manifest,
+                        rules = activeSpecs,
+                        paragraphEdits = paraSpecs
+                    )
+                }
+            }.onSuccess { report ->
+                readerUiState.isBuildingExportReport = false
+                if (report.modifiedChapterCount == 0) {
+                    readerUiState.pendingExportChangeReport = null
+                    readerUiState.pendingModifiedEpubBook = null
+                    readerUiState.statusMessage = "No active edits match this EPUB"
+                } else {
+                    readerUiState.pendingModifiedEpubBook = targetBook
+                    readerUiState.pendingExportChangeReport = report
+                }
+            }.onFailure { err ->
+                readerUiState.isBuildingExportReport = false
+                readerUiState.pendingExportChangeReport = null
+                readerUiState.pendingModifiedEpubBook = null
+                readerUiState.statusMessage = "Could not build change report: ${err.message}"
+            }
+        }
+    }
+
+    fun handleExportModifiedEpubUri(uri: Uri?) {
+        val targetBook = readerUiState.pendingModifiedEpubBook ?: readerUiState.activeBook
+        readerUiState.pendingModifiedEpubBook = null
+        if (uri == null || targetBook == null) return
+        val activeSpecs = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
+            .map {
+                TermReplacementSpec(
+                    originalTerm = it.originalTerm,
+                    replacementTerm = it.replacementTerm,
+                    caseSensitive = it.caseSensitive,
+                    wholeWord = it.wholeWord,
+                    enabled = it.enabled
+                )
+            }
+        val bookParaEdits = readerUiState.paragraphEdits.filter { it.enabled && it.bookId == targetBook.id }
+        val activeArchiveSnapshot = getActiveArchive()
+        scope.launch {
+            runCatching {
+                val res = withContext(dispatchers.io) {
+                    val spineHrefByIdx = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
+                        activeArchiveSnapshot.manifest.spine.associate { it.index to it.href }
+                    } else if (bookParaEdits.isNotEmpty()) {
+                        runCatching {
+                            EpubStreamingParser.openSession(
+                                epubFile = File(targetBook.filePath),
+                                bookId = targetBook.id,
+                                knownSha256 = targetBook.fileSha256.takeIf { it.isNotBlank() }
+                            ).use { sess ->
+                                sess.manifest.spine.associate { it.index to it.href }
+                            }
+                        }.getOrDefault(emptyMap())
+                    } else {
+                        emptyMap()
+                    }
+                    val paraSpecs = bookParaEdits.map { edit ->
+                        edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
+                    }
+                    val tempExport = File(cacheDir, "export-${System.currentTimeMillis()}.epub.tmp")
+                    BookFlowApplication.recordBreadcrumb("export_start", "rules=${activeSpecs.size}")
+                    try {
+                        val exportResult = FileOutputStream(tempExport).use { out ->
+                            EpubTermExportEngine.exportModifiedEpub(
+                                sourceEpub = File(targetBook.filePath),
+                                outputStream = out,
+                                rules = activeSpecs,
+                                paragraphEdits = paraSpecs
+                            )
+                        }
+                        writeSafOutputStream(context, uri, "Unable to open destination EPUB stream") { dest ->
+                            tempExport.inputStream().use { src -> src.copyTo(dest) }
+                        }
+                        exportResult
+                    } finally {
+                        tempExport.delete()
+                    }
+                }
+                BookFlowApplication.recordBreadcrumb("export_done", "ch=${res.modifiedEntryCount} terms=${res.totalReplacements} paras=${res.replacedParagraphs}")
+                readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
+            }.onFailure { err ->
+                BookFlowApplication.recordBreadcrumb("export_fail", err.javaClass.simpleName)
+                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+            }
+        }
+    }
+
+    fun shareBytesViaFileProvider(fileName: String, mimeType: String, bytes: ByteArray, chooserTitle: String) {
+        scope.launch {
+            runCatching {
+                val uri = withContext(dispatchers.io) {
+                    val safe = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "asset.bin" }
+                    val dir = File(cacheDir, "shared_assets").apply { mkdirs() }
+                    val target = File(dir, safe)
+                    FileOutputStream(target).use { it.write(bytes) }
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+                }
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, chooserTitle))
+            }.onFailure { err ->
+                readerUiState.statusMessage = "Share failed: ${err.message}"
+            }
+        }
+    }
+
+    fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) {
+        val archive = getActiveArchive() ?: return
+        val bookOpen = readerUiState.activeBook ?: return
+        val spineItem = archive.manifest.spine.getOrNull(readerUiState.currentChapterIdx) ?: return
+        val chTitle = spineItem.title.ifBlank { "Chapter ${readerUiState.currentChapterIdx + 1}" }
+        val activeSpecs = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
+            .map {
+                TermReplacementSpec(
+                    originalTerm = it.originalTerm,
+                    replacementTerm = it.replacementTerm,
+                    caseSensitive = it.caseSensitive,
+                    wholeWord = it.wholeWord,
+                    enabled = it.enabled
+                )
+            }
+        val chParaSpecs = readerUiState.paragraphEdits
+            .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == readerUiState.currentChapterIdx }
+            .map { it.toExportSpec(spineItem.href) }
+
+        scope.launch {
+            runCatching {
+                val fileUri = withContext(dispatchers.io) {
+                    val rawBytes = archive.useRetained { it.readEntryBytes(spineItem.href) }
+                        ?: error("Unable to read chapter bytes")
+                    val rawXhtml = String(rawBytes, Charsets.UTF_8)
+                    val contentText = when (format) {
+                        ChapterShareFormat.TXT -> EpubTermExportEngine.extractChapterPlainText(
+                            xhtml = rawXhtml,
+                            rules = activeSpecs,
+                            paragraphEdits = chParaSpecs,
+                            chapterTitle = chTitle
+                        )
+                        ChapterShareFormat.HTML -> EpubTermExportEngine.prepareChapterHtmlForShare(
+                            rawXhtml = rawXhtml,
+                            rules = activeSpecs,
+                            paragraphEdits = chParaSpecs
+                        )
+                    }
+                    val slug = bookOpen.title
+                        .replace(SLUG_REGEX, "_")
+                        .trim('_')
+                        .take(40)
+                        .ifBlank { "chapter" }
+                    val dir = File(cacheDir, "shared_chapters").apply { mkdirs() }
+                    val outFile = File(dir, "${slug}_ch${readerUiState.currentChapterIdx + 1}.${format.extension}")
+                    outFile.writeText(contentText, Charsets.UTF_8)
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                }
+                val subject = "${bookOpen.title} — $chTitle"
+                if (directTarget != null) {
+                    val launched = ExternalShareHelper.launchFileTarget(
+                        context = context,
+                        target = directTarget,
+                        fileUri = fileUri,
+                        mimeType = format.mimeType,
+                        subject = subject
+                    )
+                    if (!launched) {
+                        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = format.mimeType
+                            putExtra(Intent.EXTRA_STREAM, fileUri)
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            clipData = ClipData.newRawUri(subject, fileUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(fallbackIntent, "Share ${format.label}"))
+                    }
+                } else {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = format.mimeType
+                        putExtra(Intent.EXTRA_STREAM, fileUri)
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        clipData = ClipData.newRawUri(subject, fileUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share ${format.label}"))
+                }
+                readerUiState.shareTextCandidate = null
+            }.onFailure { err ->
+                readerUiState.statusMessage = "Chapter share failed: ${err.message}"
+            }
+        }
+    }
+}

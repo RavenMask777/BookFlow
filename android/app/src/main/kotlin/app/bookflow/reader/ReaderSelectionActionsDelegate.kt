@@ -1,0 +1,313 @@
+package app.bookflow.reader
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import app.bookflow.core.common.AppDispatchers
+import app.bookflow.core.epub.BookReplaceMatch
+import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubEditingMoatEngine
+import app.bookflow.core.model.DurableAnchor
+import app.bookflow.reader.data.AnnotationRecord
+import app.bookflow.reader.data.GlossaryRuleRecord
+import app.bookflow.reader.data.LibraryRepository
+import app.bookflow.reader.data.LocalBookRecord
+import app.bookflow.reader.data.ParagraphEditRecord
+import app.bookflow.reader.ui.ShareSheetMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * Self-contained delegate owning in-chapter text selection actions, quick highlights/notes,
+ * clipboard/lookup triggers, paragraph edits, quick glossary rules, book-wide replace application,
+ * and footnote backlink jumps. Extracted from `ReaderSessionController`.
+ */
+internal class ReaderSelectionActionsDelegate(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val dispatchers: AppDispatchers,
+    private val repository: LibraryRepository,
+    private val settingsDraft: SettingsDraft,
+    private val readerUiState: ReaderUiState,
+    private val uiRefs: ReaderUiRefs,
+    private val getActiveArchive: () -> EpubArchiveSession?,
+    private val onReapplyDecorations: () -> Unit,
+    private val onNavigateChapter: (Int, Boolean, String?) -> Unit
+) {
+
+    fun clearSelection() {
+        readerUiState.selectedText = ""
+        readerUiState.selectionBounds = null
+        readerUiState.selectionParagraph = null
+        uiRefs.owner?.clearSelection()
+    }
+
+    fun quickHighlightSelection(book: LocalBookRecord, chapterTitle: String, hex: String) {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        val newAnn = AnnotationRecord(
+            id = "ann-${System.currentTimeMillis()}",
+            bookId = book.id,
+            chapterIndex = readerUiState.currentChapterIdx,
+            chapterTitle = chapterTitle,
+            pageIndex = readerUiState.currentPage,
+            quoteExact = quote,
+            elementPath = readerUiState.lastAnchor?.elementPath ?: "root",
+            colorHex = hex,
+            style = settingsDraft.prefs.defaultHighlightStyle,
+            note = "",
+            createdAtMs = System.currentTimeMillis()
+        )
+        val nextList = listOf(newAnn) + readerUiState.annotations
+        readerUiState.annotations = nextList
+        scope.launch(dispatchers.ioWrite) { repository.saveAnnotations(nextList) }
+        readerUiState.selectedText = ""
+        readerUiState.selectionBounds = null
+        uiRefs.owner?.clearSelection()
+        onReapplyDecorations()
+        readerUiState.statusMessage = "Highlighted"
+    }
+
+    fun startAddNoteSelection(chapterTitle: String) {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        readerUiState.noteDraftState = NoteDraftState(
+            quoteExact = quote,
+            chapterIndex = readerUiState.currentChapterIdx,
+            chapterTitle = chapterTitle,
+            pageIndex = readerUiState.currentPage,
+            elementPath = readerUiState.lastAnchor?.elementPath ?: "root",
+            initialColorHex = settingsDraft.prefs.defaultHighlightColorHex,
+            initialStyle = settingsDraft.prefs.defaultHighlightStyle
+        )
+        uiRefs.owner?.clearSelection()
+        readerUiState.selectedText = ""
+        readerUiState.selectionBounds = null
+    }
+
+    fun copySelectionToClipboard() {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("BookFlow Selection", quote))
+        readerUiState.selectedText = ""
+        readerUiState.selectionBounds = null
+        uiRefs.owner?.clearSelection()
+        readerUiState.statusMessage = "Copied to clipboard"
+    }
+
+    fun lookupSelection() {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        readerUiState.lookupTerm = quote.take(80)
+        readerUiState.selectedText = ""
+        readerUiState.selectionBounds = null
+        uiRefs.owner?.clearSelection()
+    }
+
+    fun addGlossaryFromSelection() {
+        val quote = readerUiState.selectedText.trim().take(64)
+        if (quote.isEmpty()) return
+        readerUiState.glossaryPrefill = quote
+        readerUiState.showGlossaryDrawer = true
+        clearSelection()
+    }
+
+    fun editParagraphFromSelection(book: LocalBookRecord, chapterTitle: String) {
+        val paraInfo = readerUiState.selectionParagraph
+        val fallbackQuote = readerUiState.selectedText.trim()
+        val rawOrig = paraInfo?.originalText?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackQuote
+        if (rawOrig.isEmpty()) return
+        val elemPath = paraInfo?.elementPath?.takeIf { it.isNotBlank() }
+            ?: (readerUiState.lastAnchor?.elementPath ?: "root")
+        val normOrig = rawOrig.replace(WS_NBSP_REGEX, " ").trim()
+        val existingPara = readerUiState.paragraphEdits.firstOrNull { rec ->
+            rec.bookId == book.id &&
+                rec.chapterIndex == readerUiState.currentChapterIdx &&
+                ((elemPath != "root" && rec.elementPath == elemPath) ||
+                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig)
+        }
+        val chHref = getActiveArchive()?.manifest?.spine?.getOrNull(readerUiState.currentChapterIdx)?.href.orEmpty()
+        readerUiState.paragraphDraftState = ParagraphDraftState(
+            existingId = existingPara?.id,
+            bookId = book.id,
+            chapterIndex = readerUiState.currentChapterIdx,
+            chapterHref = existingPara?.chapterHref?.ifBlank { chHref } ?: chHref,
+            chapterTitle = chapterTitle,
+            elementPath = existingPara?.elementPath ?: elemPath,
+            originalText = existingPara?.originalText ?: rawOrig,
+            initialEditedText = existingPara?.editedText
+                ?: paraInfo?.currentText?.takeIf { it.isNotBlank() }
+                ?: rawOrig
+        )
+        clearSelection()
+    }
+
+    fun addBookGlossaryRuleQuick(
+        bookId: String,
+        original: String,
+        replacement: String,
+        wholeWord: Boolean,
+        caseSensitive: Boolean
+    ) {
+        val orig = original.trim()
+        val repl = replacement.trim()
+        if (orig.isEmpty() || repl.isEmpty() || orig == repl) return
+        val existing = readerUiState.glossary.firstOrNull {
+            it.bookId == bookId &&
+                it.originalTerm.equals(orig, ignoreCase = !caseSensitive) &&
+                it.caseSensitive == caseSensitive
+        }
+        val now = System.currentTimeMillis()
+        val next = if (existing != null) {
+            readerUiState.glossary.map { r ->
+                if (r.id == existing.id) {
+                    r.copy(replacementTerm = repl, wholeWord = wholeWord, enabled = true)
+                } else r
+            }
+        } else {
+            val rule = GlossaryRuleRecord(
+                id = "gl-$now-${orig.hashCode().toUInt()}",
+                bookId = bookId,
+                originalTerm = orig,
+                replacementTerm = repl,
+                caseSensitive = caseSensitive,
+                wholeWord = wholeWord,
+                enabled = true,
+                createdAtMs = now
+            )
+            listOf(rule) + readerUiState.glossary
+        }
+        readerUiState.glossary = next
+        scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
+        onReapplyDecorations()
+        BookFlowApplication.recordBreadcrumb("glossary_quick_add", "whole=$wholeWord case=$caseSensitive")
+        readerUiState.statusMessage = "Rule added: $orig → $repl"
+    }
+
+    fun applyBookWideReplace(
+        book: LocalBookRecord,
+        matches: List<BookReplaceMatch>,
+        query: String,
+        replacement: String,
+        caseSensitive: Boolean,
+        wholeWord: Boolean
+    ) {
+        val needle = query.trim()
+        if (matches.isEmpty() || needle.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val updated = readerUiState.paragraphEdits.toMutableList()
+        var appliedCount = 0
+        for ((idx, match) in matches.withIndex()) {
+            val normOrig = match.originalParagraph.replace(WS_NBSP_REGEX, " ").trim()
+            if (normOrig.isEmpty()) continue
+            val existingIdx = updated.indexOfFirst { rec ->
+                rec.bookId == book.id &&
+                    rec.chapterIndex == match.chapterIndex &&
+                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig
+            }
+            val baseText = if (existingIdx >= 0) updated[existingIdx].editedText else match.originalParagraph
+            val nextEdited = EpubEditingMoatEngine.applyReplaceToParagraph(
+                text = baseText,
+                query = needle,
+                replacement = replacement,
+                caseSensitive = caseSensitive,
+                wholeWord = wholeWord
+            )
+            if (nextEdited == baseText) continue
+            if (existingIdx >= 0) {
+                updated[existingIdx] = updated[existingIdx].copy(
+                    editedText = nextEdited,
+                    enabled = true,
+                    updatedAtMs = now
+                )
+            } else {
+                updated.add(
+                    0,
+                    ParagraphEditRecord(
+                        id = "pe-$now-$idx-${match.chapterIndex}",
+                        bookId = book.id,
+                        chapterIndex = match.chapterIndex,
+                        chapterHref = match.chapterHref,
+                        chapterTitle = match.chapterTitle,
+                        elementPath = match.elementPath,
+                        originalText = match.originalParagraph,
+                        editedText = nextEdited,
+                        enabled = true,
+                        updatedAtMs = now
+                    )
+                )
+            }
+            appliedCount++
+        }
+        if (appliedCount == 0) {
+            readerUiState.statusMessage = "No selected paragraphs changed"
+            return
+        }
+        readerUiState.paragraphEdits = updated
+        scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(updated) }
+        onReapplyDecorations()
+        BookFlowApplication.recordBreadcrumb("book_replace_apply", "paras=$appliedCount")
+        readerUiState.statusMessage = "Updated $appliedCount ${if (appliedCount == 1) "paragraph" else "paragraphs"} across book"
+    }
+
+    fun shareQuoteFromSelection() {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        readerUiState.quoteShareText = quote
+        clearSelection()
+    }
+
+    fun shareTextFromSelection() {
+        val quote = readerUiState.selectedText.trim()
+        if (quote.isEmpty()) return
+        readerUiState.shareSheetInitialMode = ShareSheetMode.SELECTION
+        readerUiState.shareTextCandidate = quote
+        clearSelection()
+    }
+
+    fun shareChapterFromSelection(chapterTitle: String) {
+        readerUiState.shareSheetInitialMode = ShareSheetMode.CHAPTER_TXT
+        readerUiState.shareTextCandidate = readerUiState.selectedText.trim().ifBlank { chapterTitle }
+        clearSelection()
+    }
+
+    fun jumpToFootnoteSource() {
+        val fn = readerUiState.activeFootnote
+        readerUiState.activeFootnote = null
+        val href = fn?.href?.trim().orEmpty()
+        if (href.isEmpty()) return
+        val pathOnly = href.substringBefore('#').trim()
+        val frag = href.substringAfter('#', "").ifBlank { null }
+        if (pathOnly.isEmpty()) {
+            if (frag != null) {
+                uiRefs.owner?.goToAnchor(
+                    DurableAnchor(elementPath = "root", elementId = frag),
+                    fragment = frag
+                )
+            }
+            return
+        }
+        val spine = getActiveArchive()?.manifest?.spine.orEmpty()
+        val pathName = pathOnly.substringAfterLast('/')
+        val spineMatch = spine.firstOrNull {
+            it.href.equals(pathOnly, ignoreCase = true) ||
+                it.href.substringAfterLast('/').equals(pathName, ignoreCase = true)
+        }
+        if (spineMatch != null) {
+            if (spineMatch.index == readerUiState.currentChapterIdx && frag != null) {
+                uiRefs.owner?.goToAnchor(
+                    DurableAnchor(elementPath = "root", elementId = frag),
+                    fragment = frag
+                )
+            } else {
+                onNavigateChapter(spineMatch.index, false, frag)
+            }
+        } else if (frag != null) {
+            uiRefs.owner?.goToAnchor(
+                DurableAnchor(elementPath = "root", elementId = frag),
+                fragment = frag
+            )
+        }
+    }
+}

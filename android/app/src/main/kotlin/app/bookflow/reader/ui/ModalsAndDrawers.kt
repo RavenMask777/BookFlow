@@ -89,6 +89,7 @@ import app.bookflow.reader.style.BundledFontCatalog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 
 @Composable
 fun HsvColorPickerDialog(
@@ -983,6 +984,27 @@ fun RemoveBookConfirmDialog(
     )
 }
 
+private fun friendlyErrorSummary(raw: String): String {
+    val firstLine = raw.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val lower = raw.lowercase()
+    return when {
+        "zipbomb" in lower || "decompression cap" in lower || "compression ratio" in lower ->
+            "This book contains a file that is too large to open safely."
+        "exceeds" in lower && "mb limit" in lower ->
+            firstLine.substringAfter(": ").ifBlank { "The selected file is too large to import." }
+        "filenotfound" in lower || "no such file" in lower ->
+            "A needed file could not be found. It may have been moved or deleted."
+        "permission" in lower || "securityexception" in lower ->
+            "BookFlow doesn't have permission to read or write that file."
+        "json" in lower && ("backup" in lower || "end of input" in lower || "value" in lower) ->
+            "That file doesn't look like a valid BookFlow backup."
+        "outofmemory" in lower ->
+            "Your device ran low on memory while handling this file."
+        else ->
+            "Something went wrong while completing that action. You can copy the details below if you want to report it."
+    }
+}
+
 @Composable
 fun ErrorDetailDialog(
     title: String,
@@ -990,6 +1012,9 @@ fun ErrorDetailDialog(
     palette: ResolvedUiPalette,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var showDetails by remember(details) { mutableStateOf(false) }
+    val summary = remember(details) { friendlyErrorSummary(details) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.surface,
@@ -997,12 +1022,40 @@ fun ErrorDetailDialog(
         textContentColor = palette.textMuted,
         title = { Text(title) },
         text = {
-            Text(
-                text = details,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = summary,
+                    color = palette.text,
+                    fontSize = 13.5.sp
+                )
+                TextButton(
+                    onClick = { showDetails = !showDetails },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (showDetails) "Hide technical details" else "Show technical details",
+                        color = palette.primary,
+                        fontSize = 12.sp
+                    )
+                }
+                if (showDetails) {
+                    Text(
+                        text = details,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("BookFlow Error Details", details))
+                Toast.makeText(context, "Error details copied", Toast.LENGTH_SHORT).show()
+            }) {
+                Text("Copy details", color = palette.textMuted)
+            }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {

@@ -287,7 +287,7 @@ internal fun BookshelfHost(
                 if (it.id == target.id) it.copy(isFavorite = !it.isFavorite) else it
             }
             libraryState.books = nextBooks
-            scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+            scope.launch(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
         },
         onOpenBookInfo = {
             controller.flushActiveBookSession(persistToDisk = false)
@@ -669,7 +669,7 @@ internal fun DrawersHost(
             onDeleteBookmark = { bmId ->
                 val nextList = readerUiState.bookmarks.filterNot { it.id == bmId }
                 readerUiState.bookmarks = nextList
-                scope.launch(dispatchers.io) { repository.saveBookmarks(nextList) }
+                scope.launch(dispatchers.ioWrite) { repository.saveBookmarks(nextList) }
             },
             onSelectAnnotation = { ann ->
                 controller.navigateChapter(ann.chapterIndex, startAtLastPage = false, explicitTargetPage = ann.pageIndex)
@@ -691,7 +691,7 @@ internal fun DrawersHost(
             onDeleteAnnotation = { annId ->
                 val nextList = readerUiState.annotations.filterNot { it.id == annId }
                 readerUiState.annotations = nextList
-                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                scope.launch(dispatchers.ioWrite) { repository.saveAnnotations(nextList) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onOpenImageGallery = { imgIdx -> readerUiState.imageGalleryIndex = imgIdx },
@@ -720,7 +720,7 @@ internal fun DrawersHost(
                 )
                 val next = listOf(rule) + readerUiState.glossary
                 readerUiState.glossary = next
-                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onEditRule = { ruleId, orig, repl, caseSens, wholeW, isGlobal ->
@@ -736,7 +736,7 @@ internal fun DrawersHost(
                     } else r
                 }
                 readerUiState.glossary = next
-                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onToggleRule = { ruleId ->
@@ -744,13 +744,13 @@ internal fun DrawersHost(
                     if (it.id == ruleId) it.copy(enabled = !it.enabled) else it
                 }
                 readerUiState.glossary = next
-                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onDeleteRule = { ruleId ->
                 val next = readerUiState.glossary.filterNot { it.id == ruleId }
                 readerUiState.glossary = next
-                scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onToggleParagraphEdit = { editId ->
@@ -758,7 +758,7 @@ internal fun DrawersHost(
                     if (it.id == editId) it.copy(enabled = !it.enabled, updatedAtMs = System.currentTimeMillis()) else it
                 }
                 readerUiState.paragraphEdits = next
-                scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onEditParagraphRecord = { rec ->
@@ -777,7 +777,7 @@ internal fun DrawersHost(
             onDeleteParagraphEdit = { editId ->
                 val next = readerUiState.paragraphEdits.filterNot { it.id == editId }
                 readerUiState.paragraphEdits = next
-                scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(next) }
                 controller.reapplyCurrentChapterDecorations()
             },
             onExportModifiedEpub = {
@@ -914,7 +914,7 @@ internal fun SheetsHost(
             onDelete = {
                 val nextList = readerUiState.annotations.filterNot { it.id == ann.id }
                 readerUiState.annotations = nextList
-                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                scope.launch(dispatchers.ioWrite) { repository.saveAnnotations(nextList) }
                 readerUiState.activeAnnotationPreview = null
                 controller.reapplyCurrentChapterDecorations()
                 readerUiState.statusMessage = "Highlight deleted"
@@ -953,7 +953,7 @@ internal fun SheetsHost(
                     listOf(rec) + readerUiState.annotations
                 }
                 readerUiState.annotations = nextList
-                scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                scope.launch(dispatchers.ioWrite) { repository.saveAnnotations(nextList) }
                 readerUiState.noteDraftState = null
                 controller.reapplyCurrentChapterDecorations()
                 readerUiState.statusMessage = if (draft.existingId != null) "Note updated" else "Note saved"
@@ -962,7 +962,7 @@ internal fun SheetsHost(
                 {
                     val nextList = readerUiState.annotations.filterNot { it.id == draft.existingId }
                     readerUiState.annotations = nextList
-                    scope.launch(dispatchers.io) { repository.saveAnnotations(nextList) }
+                    scope.launch(dispatchers.ioWrite) { repository.saveAnnotations(nextList) }
                     readerUiState.noteDraftState = null
                     controller.reapplyCurrentChapterDecorations()
                     readerUiState.statusMessage = "Highlight deleted"
@@ -1072,7 +1072,7 @@ internal fun SheetsHost(
                     listOf(rec) + readerUiState.paragraphEdits
                 }
                 readerUiState.paragraphEdits = nextList
-                scope.launch(dispatchers.io) { repository.saveParagraphEdits(nextList) }
+                scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(nextList) }
                 readerUiState.paragraphDraftState = null
                 controller.reapplyCurrentChapterDecorations()
                 readerUiState.statusMessage = if (draft.existingId != null) "Paragraph edit updated" else "Paragraph edit saved"
@@ -1081,7 +1081,7 @@ internal fun SheetsHost(
                 {
                     val nextList = readerUiState.paragraphEdits.filterNot { it.id == draft.existingId }
                     readerUiState.paragraphEdits = nextList
-                    scope.launch(dispatchers.io) { repository.saveParagraphEdits(nextList) }
+                    scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(nextList) }
                     readerUiState.paragraphDraftState = null
                     controller.reapplyCurrentChapterDecorations()
                     readerUiState.statusMessage = "Paragraph reverted to original"
@@ -1249,7 +1249,7 @@ internal fun SheetsHost(
                     }
                     readerUiState.glossary = next
                     readerUiState.activeEditProvenance = null
-                    scope.launch(dispatchers.io) { repository.saveGlossary(next) }
+                    scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                     controller.reapplyCurrentChapterDecorations()
                     readerUiState.statusMessage = "Disabled rule: ${matchingRule.originalTerm}"
                 }
@@ -1258,7 +1258,7 @@ internal fun SheetsHost(
                     val next = readerUiState.paragraphEdits.filterNot { it.id == matchingPara.id }
                     readerUiState.paragraphEdits = next
                     readerUiState.activeEditProvenance = null
-                    scope.launch(dispatchers.io) { repository.saveParagraphEdits(next) }
+                    scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(next) }
                     controller.reapplyCurrentChapterDecorations()
                     readerUiState.statusMessage = "Reverted paragraph to original"
                 }
@@ -1574,7 +1574,7 @@ internal fun ModalsHost(
                 if (readerUiState.activeBook?.id == fresh.id) {
                     readerUiState.activeBook = readerUiState.activeBook?.copy(isFavorite = !fresh.isFavorite)
                 }
-                scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+                scope.launch(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
             },
             onSetRating = { newRating ->
                 val nextBooks = libraryState.books.map {
@@ -1584,7 +1584,7 @@ internal fun ModalsHost(
                 if (readerUiState.activeBook?.id == fresh.id) {
                     readerUiState.activeBook = readerUiState.activeBook?.copy(rating = newRating)
                 }
-                scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+                scope.launch(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
             },
             onUpdateMetadata = { category, series, tags ->
                 val nextBooks = libraryState.books.map {
@@ -1594,7 +1594,7 @@ internal fun ModalsHost(
                 if (readerUiState.activeBook?.id == fresh.id) {
                     readerUiState.activeBook = readerUiState.activeBook?.copy(category = category, series = series, tags = tags)
                 }
-                scope.launch(dispatchers.io) { repository.saveBooks(nextBooks) }
+                scope.launch(dispatchers.ioWrite) { repository.saveBooks(nextBooks) }
                 readerUiState.statusMessage = "Book metadata saved"
             },
             onExportModifiedEpub = {
@@ -1626,7 +1626,7 @@ internal fun ModalsHost(
                 readerUiState.bookmarks = nextBookmarks
                 readerUiState.annotations = nextAnnotations
                 readerUiState.paragraphEdits = nextParaEdits
-                scope.launch(dispatchers.io) {
+                scope.launch(dispatchers.ioWrite) {
                     repository.deleteBookFiles(target)
                     repository.saveBooks(nextBooks)
                     repository.saveBookmarks(nextBookmarks)
@@ -1781,7 +1781,7 @@ internal fun ReaderEffectsHost(
         if (libraryState.isHydratingInitialState) return@LaunchedEffect
         delay(350L)
         val snapshot = settingsDraft.prefs
-        withContext(dispatchers.io) { repository.savePrefs(snapshot) }
+        withContext(dispatchers.ioWrite) { repository.savePrefs(snapshot) }
     }
 
     LaunchedEffect(
@@ -1870,7 +1870,7 @@ internal fun ReaderEffectsHost(
                 uiRefs.prefsPersistJob?.cancel()
                 uiRefs.pendingPrefsSnapshot?.let { pending ->
                     uiRefs.pendingPrefsSnapshot = null
-                    scope.launch(dispatchers.io) { repository.savePrefs(pending) }
+                    scope.launch(dispatchers.ioWrite) { repository.savePrefs(pending) }
                 }
                 controller.flushActiveBookSession(persistToDisk = true, pauseClock = true)
             },
@@ -1885,7 +1885,7 @@ internal fun ReaderEffectsHost(
                     settingsDraft.prefs = next
                     uiRefs.prefsPersistJob?.cancel()
                     uiRefs.pendingPrefsSnapshot = null
-                    scope.launch(dispatchers.io) { repository.savePrefs(next) }
+                    scope.launch(dispatchers.ioWrite) { repository.savePrefs(next) }
                 }
                 applyWindowBrightness(-1f)
             }

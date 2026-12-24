@@ -181,11 +181,11 @@ internal class ReaderTtsAndProfileDelegate(
         val profileSnapshot = snapshotProfileFromPrefs(profileKey, activeBook.title, next)
         profilePersistJob?.cancel()
         if (debounceMs <= 0L) {
-            scope.launch(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
+            scope.launch(dispatchers.ioWrite) { bookProfileStore.upsert(profileSnapshot) }
         } else {
             profilePersistJob = scope.launch {
                 delay(debounceMs)
-                withContext(dispatchers.io) { bookProfileStore.upsert(profileSnapshot) }
+                withContext(dispatchers.ioWrite) { bookProfileStore.upsert(profileSnapshot) }
             }
         }
         return mergedGlobal
@@ -199,12 +199,12 @@ internal class ReaderTtsAndProfileDelegate(
             activeBookProfileKey = key
             readerUiState.perBookProfileActive = true
             val profile = snapshotProfileFromPrefs(key, book.title, settingsDraft.prefs)
-            scope.launch(dispatchers.io) { bookProfileStore.upsert(profile) }
+            scope.launch(dispatchers.ioWrite) { bookProfileStore.upsert(profile) }
             readerUiState.statusMessage = "Custom profile enabled for this book"
         } else {
             val restored = globalPrefsSnapshot ?: settingsDraft.prefs
             restoreGlobalPrefsOnClose()
-            scope.launch(dispatchers.io) { bookProfileStore.remove(key) }
+            scope.launch(dispatchers.ioWrite) { bookProfileStore.remove(key) }
             onApplyPrefs(restored, true, 0L)
             readerUiState.statusMessage = "Restored global typography defaults"
         }

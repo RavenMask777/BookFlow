@@ -3,10 +3,21 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
 const skipGit = process.argv.includes('--no-git');
+const allowAhead = process.argv.includes('--allow-ahead');
 const root = process.cwd();
 
 function readText(relPath) {
   return readFileSync(resolve(root, relPath), 'utf8');
+}
+
+function toVersionCode(version) {
+  const parts = String(version || '')
+    .split('.')
+    .map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) {
+    return -1;
+  }
+  return parts[0] * 10000 + parts[1] * 100 + parts[2];
 }
 
 const checks = [];
@@ -41,6 +52,7 @@ const releaseNotesVersion = releaseNotesMatch ? releaseNotesMatch[1] : '';
 checks.push({ source: 'RELEASE_NOTES.md (title)', version: releaseNotesVersion });
 
 // 6. Latest semver git tag (vX.Y.Z)
+let gitCheck = null;
 if (!skipGit && existsSync(resolve(root, '.git'))) {
   try {
     const out = execFileSync(
@@ -50,11 +62,7 @@ if (!skipGit && existsSync(resolve(root, '.git'))) {
     ).trim();
     const latestTag = out.split('\n').map((s) => s.trim()).find(Boolean) || '';
     const tagMatch = latestTag.match(/^v(\d+\.\d+\.\d+)$/);
-    if (!tagMatch) {
-      checks.push({ source: 'git tag (latest vX.Y.Z)', version: '' });
-    } else {
-      checks.push({ source: 'git tag (latest vX.Y.Z)', version: tagMatch[1] });
-    }
+    gitCheck = { source: 'git tag (latest vX.Y.Z)', version: tagMatch ? tagMatch[1] : '' };
   } catch (err) {
     console.error(`Failed to read git tags: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
@@ -63,8 +71,9 @@ if (!skipGit && existsSync(resolve(root, '.git'))) {
   console.log('Skipping git tag check (.git directory not present).');
 }
 
-const missing = checks.filter((c) => !c.version);
 const expected = pkgVersion;
+const expectedCode = toVersionCode(expected);
+const missing = checks.filter((c) => !c.version);
 const mismatched = checks.filter((c) => c.version !== expected);
 
 for (const c of checks) {
@@ -72,11 +81,34 @@ for (const c of checks) {
   console.log(`[${status}] ${c.source}: ${c.version || '<missing>'}`);
 }
 
-if (!expected || missing.length > 0 || mismatched.length > 0) {
+let gitFailed = false;
+if (gitCheck) {
+  const tagCode = toVersionCode(gitCheck.version);
+  if (!gitCheck.version || tagCode < 0) {
+    console.log(`[MISMATCH] ${gitCheck.source}: <missing>`);
+    gitFailed = true;
+  } else if (gitCheck.version === expected) {
+    console.log(`[OK] ${gitCheck.source}: ${gitCheck.version}`);
+  } else if (allowAhead && expectedCode >= tagCode) {
+    console.log(`[OK] ${gitCheck.source}: ${gitCheck.version} (repo ahead: ${expected})`);
+  } else if (allowAhead) {
+    console.log(`[BEHIND] ${gitCheck.source}: ${gitCheck.version} (repo ${expected} is older)`);
+    gitFailed = true;
+  } else {
+    console.log(`[MISMATCH] ${gitCheck.source}: ${gitCheck.version}`);
+    gitFailed = true;
+  }
+}
+
+if (!expected || expectedCode < 0 || missing.length > 0 || mismatched.length > 0 || gitFailed) {
   console.error(
-    `\nVersion sync check failed! All sources must agree on "${expected || '<valid X.Y.Z>'}".`
+    `\nVersion sync check failed! All file sources must agree on "${expected || '<valid X.Y.Z>'}"${allowAhead ? ' and not trail the latest git tag' : ', including the latest git tag'}.`
   );
   process.exit(1);
 }
 
-console.log(`\nVersion sync verified: all ${checks.length} sources agree on v${expected}.`);
+const totalSources = checks.length + (gitCheck ? 1 : 0);
+console.log(
+  `\nVersion sync verified: all ${totalSources} sources ${allowAhead ? 'satisfy' : 'agree on'} v${expected}.`
+);
+

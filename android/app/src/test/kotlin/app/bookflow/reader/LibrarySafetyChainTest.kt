@@ -219,4 +219,79 @@ class LibrarySafetyChainTest {
         assertEquals(120, app.bookflow.core.model.scaleMarginPx(96, 2.5f, true)) // coerced to 2.0f -> 192 -> 120
         assertEquals(0, app.bookflow.core.model.scaleMarginPx(0, 1.8f, true))
     }
+
+    @Test
+    fun backupV3PreservesCategorySeriesTagsBookProfilesAndPendingProgress() {
+        val srcDir = Files.createTempDirectory("bf-backup-v3-src").toFile()
+        val dstDir = Files.createTempDirectory("bf-backup-v3-dst").toFile()
+        try {
+            val srcRepo = LibraryRepository(srcDir)
+            val srcProfiles = app.bookflow.reader.data.BookProfileStore(srcDir)
+            val sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+            srcProfiles.upsert(
+                app.bookflow.core.model.BookProfile(
+                    fileSha256 = sha,
+                    displayName = "Dune",
+                    fontSizePx = 21,
+                    lineHeight = 1.65f,
+                    updatedAtMs = 5000L
+                )
+            )
+            val book = LocalBookRecord(
+                id = "book-abcdef0123456789",
+                title = "Dune",
+                author = "Frank Herbert",
+                filePath = File(srcRepo.booksDir, "dune.epub").absolutePath,
+                lastChapterIndex = 4,
+                lastPageIndex = 7,
+                overallPercent = 42,
+                category = "Sci-Fi",
+                series = "Dune Chronicles",
+                tags = listOf("classic", "desert"),
+                fileSha256 = sha
+            )
+            val json = srcRepo.exportBackupJson(
+                books = listOf(book),
+                bookmarks = emptyList(),
+                prefs = AppReaderPrefs()
+            )
+            val parsedRoot = org.json.JSONObject(json)
+            assertEquals(3, parsedRoot.getInt("version"))
+
+            val dstRepo = LibraryRepository(dstDir)
+            val imported = dstRepo.importFullBackupJson(
+                jsonText = json,
+                currentBooks = emptyList(),
+                currentBookmarks = emptyList(),
+                currentAnnotations = emptyList(),
+                currentGlossary = emptyList()
+            )
+            assertEquals(0, imported.restoredBooksCount)
+            assertEquals(1, imported.pendingBooksCount)
+            assertEquals(1, imported.restoredProfilesCount)
+
+            val dstProfile = app.bookflow.reader.data.BookProfileStore(dstDir).get(sha)
+            assertEquals(21, dstProfile?.fontSizePx)
+
+            val newlyImported = LocalBookRecord(
+                id = "book-abcdef0123456789",
+                title = "Dune",
+                author = "Frank Herbert",
+                filePath = File(dstRepo.booksDir, "dune.epub").absolutePath,
+                fileSha256 = sha
+            )
+            val (merged, applied) = dstRepo.applyPendingProgressToBook(newlyImported)
+            assertTrue(applied)
+            assertEquals(4, merged.lastChapterIndex)
+            assertEquals(7, merged.lastPageIndex)
+            assertEquals(42, merged.overallPercent)
+            assertEquals("Sci-Fi", merged.category)
+            assertEquals("Dune Chronicles", merged.series)
+            assertEquals(listOf("classic", "desert"), merged.tags)
+            assertTrue(dstRepo.loadPendingBackupProgress().isEmpty())
+        } finally {
+            srcDir.deleteRecursively()
+            dstDir.deleteRecursively()
+        }
+    }
 }

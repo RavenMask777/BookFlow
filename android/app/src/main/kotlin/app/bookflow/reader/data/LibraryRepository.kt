@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 
 data class BackupImportResult(
@@ -13,7 +16,10 @@ data class BackupImportResult(
     val prefs: AppReaderPrefs?,
     val annotations: List<AnnotationRecord>,
     val glossary: List<GlossaryRuleRecord>,
-    val paragraphEdits: List<ParagraphEditRecord> = emptyList()
+    val paragraphEdits: List<ParagraphEditRecord> = emptyList(),
+    val restoredBooksCount: Int = 0,
+    val pendingBooksCount: Int = 0,
+    val restoredProfilesCount: Int = 0
 )
 
 /**
@@ -29,6 +35,8 @@ class LibraryRepository(private val rootDir: File) {
     private val annotationsFile = File(rootDir, "annotations_v2.json")
     private val glossaryFile = File(rootDir, "glossary_v2.json")
     private val paragraphEditsFile = File(rootDir, "paragraph_edits_v2.json")
+    private val pendingProgressFile = File(rootDir, "pending_backup_progress_v1.json")
+    private val bookProfileStore = BookProfileStore(rootDir)
 
     val booksDir = File(rootDir, "books").apply { mkdirs() }
     val coversDir = File(rootDir, "covers").apply { mkdirs() }
@@ -229,16 +237,106 @@ class LibraryRepository(private val rootDir: File) {
         }
     }
 
+    fun loadPendingBackupProgress(): Map<String, JSONObject> = synchronized(lockFor(pendingProgressFile)) {
+        lastWrittenContent.remove(pendingProgressFile.absolutePath)
+        return readJsonWithBackup(pendingProgressFile, emptyMap()) { text ->
+            val obj = JSONObject(text)
+            val out = LinkedHashMap<String, JSONObject>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val entry = obj.optJSONObject(key)
+                if (key.isNotBlank() && entry != null) {
+                    out[key] = entry
+                }
+            }
+            out
+        }
+    }
+
+    private fun savePendingBackupProgress(entries: Map<String, JSONObject>) {
+        val root = JSONObject()
+        entries.entries.sortedBy { it.key }.forEach { (k, v) -> root.put(k, v) }
+        writeAtomic(pendingProgressFile, root.toString())
+    }
+
+    /**
+     * Checks if a newly imported book has waiting backup progress (matched by id or fileSha256).
+     * If matched, merges it onto [record], removes the consumed pending entry, and returns the updated record.
+     */
+    fun applyPendingProgressToBook(record: LocalBookRecord): Pair<LocalBookRecord, Boolean> {
+        val pending = loadPendingBackupProgress()
+        if (pending.isEmpty()) return record to false
+        val matchedKey = pending.entries.firstOrNull { (k, obj) ->
+            k == record.id ||
+                (record.fileSha256.isNotBlank() &&
+                    obj.optString("fileSha256", "").equals(record.fileSha256, ignoreCase = true))
+        }?.key ?: return record to false
+        val p = pending[matchedKey] ?: return record to false
+        val merged = mergeBookWithProgressJson(record, p)
+        val remaining = pending.toMutableMap().apply { remove(matchedKey) }
+        savePendingBackupProgress(remaining)
+        return merged to true
+    }
+
+    private fun mergeBookWithProgressJson(book: LocalBookRecord, p: JSONObject): LocalBookRecord {
+        val importedDaily = mutableMapOf<String, Long>()
+        importedDaily.putAll(book.dailySeconds)
+        val dailyObj = p.optJSONObject("dailySeconds")
+        if (dailyObj != null) {
+            val keys = dailyObj.keys()
+            while (keys.hasNext()) {
+                val day = keys.next()
+                val v = dailyObj.optLong(day, 0L)
+                if (v > (importedDaily[day] ?: 0L)) importedDaily[day] = v
+            }
+        }
+        val importedTagsArr = p.optJSONArray("tags")
+        val mergedTags = if (importedTagsArr != null) {
+            buildList {
+                for (i in 0 until importedTagsArr.length()) {
+                    val t = importedTagsArr.optString(i, "").trim()
+                    if (t.isNotEmpty()) add(t)
+                }
+            }.ifEmpty { book.tags }
+        } else {
+            book.tags
+        }
+        val importedCategory = p.optString("category", "").trim().ifEmpty { book.category }
+        val importedSeries = p.optString("series", "").trim().ifEmpty { book.series }
+        return book.copy(
+            lastChapterIndex = p.optInt("lastChapterIndex", book.lastChapterIndex),
+            lastPageIndex = p.optInt("lastPageIndex", book.lastPageIndex),
+            lastTotalPagesInChapter = p.optInt("lastTotalPagesInChapter", book.lastTotalPagesInChapter),
+            lastAnchorPath = p.optString("lastAnchorPath", book.lastAnchorPath),
+            lastAnchorId = p.optString("lastAnchorId", book.lastAnchorId),
+            lastChapterProgress = if (p.has("lastChapterProgress")) {
+                p.optDouble("lastChapterProgress", book.lastChapterProgress).takeIf { it.isFinite() }?.coerceIn(-1.0, 1.0) ?: book.lastChapterProgress
+            } else {
+                book.lastChapterProgress
+            },
+            overallPercent = p.optInt("overallPercent", book.overallPercent),
+            isFavorite = p.optBoolean("isFavorite", book.isFavorite),
+            rating = p.optInt("rating", book.rating).coerceIn(0, 5),
+            readingSeconds = maxOf(book.readingSeconds, p.optLong("readingSeconds", 0L)),
+            dailySeconds = importedDaily,
+            category = importedCategory,
+            series = importedSeries,
+            tags = mergedTags
+        )
+    }
+
     fun exportBackupJson(
         books: List<LocalBookRecord>,
         bookmarks: List<BookmarkRecord>,
         prefs: AppReaderPrefs,
         annotations: List<AnnotationRecord> = emptyList(),
         glossary: List<GlossaryRuleRecord> = emptyList(),
-        paragraphEdits: List<ParagraphEditRecord> = emptyList()
+        paragraphEdits: List<ParagraphEditRecord> = emptyList(),
+        bookProfilesJson: JSONArray? = null
     ): String {
         val root = JSONObject()
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
         val progressArr = JSONArray()
         books.forEach { b ->
@@ -246,6 +344,12 @@ class LibraryRepository(private val rootDir: File) {
                 JSONObject()
                     .put("id", b.id)
                     .put("title", b.title)
+                    .apply {
+                        if (b.fileSha256.isNotBlank()) put("fileSha256", b.fileSha256)
+                        if (b.category.isNotBlank()) put("category", b.category)
+                        if (b.series.isNotBlank()) put("series", b.series)
+                        if (b.tags.isNotEmpty()) put("tags", JSONArray(b.tags))
+                    }
                     .put("lastChapterIndex", b.lastChapterIndex)
                     .put("lastPageIndex", b.lastPageIndex)
                     .put("lastTotalPagesInChapter", b.lastTotalPagesInChapter)
@@ -264,6 +368,7 @@ class LibraryRepository(private val rootDir: File) {
         root.put("annotations", JSONArray(annotations.map { it.toJson() }))
         root.put("glossary", JSONArray(glossary.map { it.toJson() }))
         root.put("paragraphEdits", JSONArray(paragraphEdits.map { it.toJson() }))
+        root.put("bookProfiles", bookProfilesJson ?: bookProfileStore.exportJsonArray())
         root.put("prefs", prefs.toJson())
         return root.toString(2)
     }
@@ -289,46 +394,41 @@ class LibraryRepository(private val rootDir: File) {
         val prefs = root.optJSONObject("prefs")?.let { AppReaderPrefs.fromJson(it) }
 
         val progressById = mutableMapOf<String, JSONObject>()
+        val progressBySha = mutableMapOf<String, String>()
         val progressArr = root.optJSONArray("booksProgress")
         if (progressArr != null) {
             for (i in 0 until progressArr.length()) {
                 val obj = progressArr.optJSONObject(i) ?: continue
                 val id = obj.optString("id")
-                if (id.isNotBlank()) progressById[id] = obj
+                if (id.isNotBlank()) {
+                    progressById[id] = obj
+                    val sha = obj.optString("fileSha256", "").trim().lowercase()
+                    if (sha.isNotEmpty()) progressBySha[sha] = id
+                }
             }
         }
 
+        val matchedProgressIds = mutableSetOf<String>()
+        var restoredBooksCount = 0
         val mergedBooks = currentBooks.map { book ->
-            val p = progressById[book.id] ?: return@map book
-            val importedDaily = mutableMapOf<String, Long>()
-            importedDaily.putAll(book.dailySeconds)
-            val dailyObj = p.optJSONObject("dailySeconds")
-            if (dailyObj != null) {
-                val keys = dailyObj.keys()
-                while (keys.hasNext()) {
-                    val day = keys.next()
-                    val v = dailyObj.optLong(day, 0L)
-                    if (v > (importedDaily[day] ?: 0L)) importedDaily[day] = v
-                }
-            }
-            book.copy(
-                lastChapterIndex = p.optInt("lastChapterIndex", book.lastChapterIndex),
-                lastPageIndex = p.optInt("lastPageIndex", book.lastPageIndex),
-                lastTotalPagesInChapter = p.optInt("lastTotalPagesInChapter", book.lastTotalPagesInChapter),
-                lastAnchorPath = p.optString("lastAnchorPath", book.lastAnchorPath),
-                lastAnchorId = p.optString("lastAnchorId", book.lastAnchorId),
-                lastChapterProgress = if (p.has("lastChapterProgress")) {
-                    p.optDouble("lastChapterProgress", book.lastChapterProgress).takeIf { it.isFinite() }?.coerceIn(-1.0, 1.0) ?: book.lastChapterProgress
-                } else {
-                    book.lastChapterProgress
-                },
-                overallPercent = p.optInt("overallPercent", book.overallPercent),
-                isFavorite = p.optBoolean("isFavorite", book.isFavorite),
-                rating = p.optInt("rating", book.rating).coerceIn(0, 5),
-                readingSeconds = maxOf(book.readingSeconds, p.optLong("readingSeconds", 0L)),
-                dailySeconds = importedDaily
-            )
+            val matchedId = when {
+                progressById.containsKey(book.id) -> book.id
+                book.fileSha256.isNotBlank() -> progressBySha[book.fileSha256.lowercase()]
+                else -> null
+            } ?: return@map book
+            val p = progressById[matchedId] ?: return@map book
+            matchedProgressIds.add(matchedId)
+            restoredBooksCount++
+            mergeBookWithProgressJson(book, p)
         }
+
+        val unmatched = progressById.filterKeys { it !in matchedProgressIds }
+        if (unmatched.isNotEmpty()) {
+            val nextPending = loadPendingBackupProgress().toMutableMap()
+            unmatched.forEach { (id, obj) -> nextPending[id] = obj }
+            savePendingBackupProgress(nextPending)
+        }
+        val restoredProfilesCount = bookProfileStore.mergeFromJsonArray(root.optJSONArray("bookProfiles"))
 
         val importedBmArr = root.optJSONArray("bookmarks")
         val mergedBookmarks = currentBookmarks.toMutableList()
@@ -380,7 +480,10 @@ class LibraryRepository(private val rootDir: File) {
             prefs = prefs,
             annotations = mergedAnnotations.sortedByDescending { it.createdAtMs },
             glossary = mergedGlossary,
-            paragraphEdits = mergedParaEdits.sortedByDescending { it.updatedAtMs }
+            paragraphEdits = mergedParaEdits.sortedByDescending { it.updatedAtMs },
+            restoredBooksCount = restoredBooksCount,
+            pendingBooksCount = unmatched.size,
+            restoredProfilesCount = restoredProfilesCount
         )
     }
 
@@ -392,21 +495,30 @@ class LibraryRepository(private val rootDir: File) {
                 return
             }
             rootDir.mkdirs()
+            val payload = content.toByteArray(Charsets.UTF_8)
             val tmp = File(rootDir, "${target.name}.tmp")
             val bak = backupFileFor(target)
-            tmp.writeText(content)
+            FileOutputStream(tmp).use { out ->
+                out.write(payload)
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
             if (target.isFile && target.length() > 0L) {
                 runCatching { target.copyTo(bak, overwrite = true) }
             }
-            if (target.exists() && !target.delete()) {
-                target.writeText(content)
-                tmp.delete()
-                if (dedupeSmall) lastWrittenContent[key] = content
-                return
-            }
-            if (!tmp.renameTo(target)) {
-                target.writeText(content)
-                tmp.delete()
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
             }
             if (dedupeSmall) lastWrittenContent[key] = content
         }

@@ -40,13 +40,13 @@ All 11 reading font families packaged inside `android/reader/style/src/main/asse
 
 ---
 
-## 3. GitHub Pages Portal & Build Tooling (`src/`, `package.json`, `old-bookflow/`)
+## 3. GitHub Pages Portal & Build Tooling (`src/`, `package.json`)
 
 | Package | Usage | License |
 | :--- | :--- | :--- |
-| **React & React DOM** | GitHub Pages UI (`src/`) & archived v1.x reference (`old-bookflow/`) | MIT |
+| **React & React DOM** | GitHub Pages showcase UI (`src/`) | MIT |
 | **Lucide React** | Vector UI icons (`lucide-react`) | ISC |
 | **Tailwind CSS** | Utility styling (`tailwindcss`, `@tailwindcss/vite`) | MIT |
 | **Vite & vite-plugin-pwa** | Static bundle & PWA manifest tooling | MIT |
 | **esbuild & TypeScript** | WebView runtime bundle & static type checking | MIT / Apache-2.0 |
-| **JSZip** | Retained for archived v1.x reference tooling (`old-bookflow/`) | MIT OR GPL-3.0-or-later |
+| **JSZip** | Unused dependency currently listed in `package.json` (no active imports; pending lockfile refresh) | MIT OR GPL-3.0-or-later |

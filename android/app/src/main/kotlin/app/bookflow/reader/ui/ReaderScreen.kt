@@ -1213,15 +1213,21 @@ private fun SelectionContextMenuCard(
                 }
             }
 
-            // Action chips row
+            // Primary editing actions row (always visible without scrolling)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                SelectionActionChip("Copy", palette, onCopy)
-                SelectionActionChip("Note", palette, onNote)
                 SelectionActionChip("Edit Para", palette, onEditPara)
                 SelectionActionChip("Replace", palette, onReplace)
+                SelectionActionChip("Note", palette, onNote)
+                SelectionActionChip("Copy", palette, onCopy)
+            }
+            // Secondary lookup & sharing actions row
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 SelectionActionChip("Share", palette, onShare)
                 SelectionActionChip("Share Ch", palette, onShareChapter)
                 SelectionActionChip("Lookup", palette, onLookup)

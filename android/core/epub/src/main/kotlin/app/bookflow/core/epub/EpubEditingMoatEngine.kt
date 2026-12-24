@@ -214,7 +214,9 @@ object EpubEditingMoatEngine {
                 val ext = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 if (ext != "xhtml" && ext != "html" && ext != "htm" && ext != "ncx") continue
                 val normEntry = normalizePath(entry.name)
-                val xhtml = zip.getInputStream(entry).use { it.readBytes() }.toString(Charsets.UTF_8)
+                val xhtml = zip.getInputStream(entry).use {
+                    ArchivePathGuard.readBoundedStream(it, entry.compressedSize, expectedSizeHint = entry.size)
+                }.toString(Charsets.UTF_8)
                 val entryEdits = activeParaEdits.filter { spec ->
                     val target = spec.chapterHref?.takeIf { it.isNotBlank() } ?: return@filter true
                     normalizePath(target).equals(normEntry, ignoreCase = true)

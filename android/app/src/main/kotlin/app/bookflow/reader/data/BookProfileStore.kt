@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Atomic, backup-protected store for per-book [BookProfile] records keyed by `fileSha256`.
@@ -54,6 +57,34 @@ class BookProfileStore(private val baseDir: File) {
         return current
     }
 
+    fun exportJsonArray(): JSONArray {
+        val arr = JSONArray()
+        loadAll().entries
+            .sortedBy { it.key }
+            .forEach { (_, p) -> arr.put(p.toJson()) }
+        return arr
+    }
+
+    fun mergeFromJsonArray(arr: JSONArray?): Int {
+        if (arr == null || arr.length() == 0) return 0
+        val current = loadAll().toMutableMap()
+        var mergedCount = 0
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val incoming = obj.toBookProfile() ?: continue
+            if (!incoming.hasAnyOverride()) continue
+            val existing = current[incoming.fileSha256]
+            if (existing == null || incoming.updatedAtMs >= existing.updatedAtMs) {
+                current[incoming.fileSha256] = incoming
+                mergedCount++
+            }
+        }
+        if (mergedCount > 0) {
+            saveAll(current)
+        }
+        return mergedCount
+    }
+
     fun saveAll(profiles: Map<String, BookProfile>) {
         baseDir.mkdirs()
         val arr = JSONArray()
@@ -67,15 +98,24 @@ class BookProfileStore(private val baseDir: File) {
             out.flush()
             runCatching { out.fd.sync() }
         }
-        if (primaryFile.isFile) {
+        if (primaryFile.isFile && primaryFile.length() > 0L) {
             runCatching {
                 primaryFile.copyTo(backupFile, overwrite = true)
             }
-            primaryFile.delete()
         }
-        if (!tmp.renameTo(primaryFile)) {
-            primaryFile.writeBytes(payload)
-            runCatching { tmp.delete() }
+        try {
+            Files.move(
+                tmp.toPath(),
+                primaryFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                tmp.toPath(),
+                primaryFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
         }
     }
 

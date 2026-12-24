@@ -1,10 +1,30 @@
-# BookFlow v2.0.26 — Offline TTS, TXT/FB2 Import, Per-Book Profiles & Editing Moat (Public Release)
+# BookFlow v2.0.27 — Font Picker Redesign, Markup-Safe Edits & Backup v3 (Public Release)
 
-**BookFlow v2.0.26** (`versionCode 20026`, package `app.bookflow.reader`) rolls up **Phases 2–6** alongside major reader fixes: **Offline Read Aloud (TTS)**, **Per-Book Typography Profiles**, **TXT & FB2 → EPUB 3.3 offline import** (with WebP image optimization), the **Phase 3 Editing Moat**, **Android 16 (`targetSdk = 36`) + predictive back**, a **Drop-Cap overhaul**, **bottom-only centered status bar**, **prose-only indentation**, and **code-audit bug fixes**, succeeding `v2.0.25` (**`BookFlow-v2.0.26-universal.apk`**).
+**BookFlow v2.0.27** (`versionCode 20027`, package `app.bookflow.reader`) introduces a plain-English two-screen **Fonts in this book** redesign, preserves inline tags and named HTML entities during editing and export, upgrades backups to **v3** (including shelves/tags, per-book profiles, and waiting progress), hardens atomic saves and stream bounds, and polishes the error dialog and text selection menu, succeeding `v2.0.26` (**`BookFlow-v2.0.27-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.26-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20026`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.0.27-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20027`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.0.27
+
+### Redesigned Font Picker (`Fonts in this book`)
+- **Two Simple Screens**: **Fonts in this book** defaults `Keep the book's layout` to On and presents plain-English cards for `Story text`, `Chapter titles`, and `Chapter numbers` with real book-sample previews (no CSS selectors or `.calibre` labels), collapsible `Other text`, and `Use all original fonts`.
+- **Dedicated Picker Sub-Screen**: Toggle **Original / New font** in a larger preview box, pick from curated plain-English descriptions, or expand **More fonts and import**.
+- **Preview Escaping & Role Detection**: Fixed double-quoted `font-family` escaping in `FontPreviewWebViewFactory`, added paragraph-coverage detection for Story text, and added chapter-title sample fallbacks.
+
+### Editing Accuracy & Data Safety
+- **Inline Markup Preservation**: Paragraph edits now patch only changed text spans in both exported EPUBs and the live reader, keeping italics, bold, footnotes, images, and untouched entities intact.
+- **Named HTML Entities**: Added ~170+ HTML named entities (such as `&eacute;`) so term rules match accented text accurately.
+- **Backup v3 & Waiting Progress**: Preserves `category`, `series`, `tags`, `fileSha256`, and per-book profiles (`bookProfiles`). Unmatched entries wait safely until those books are imported later, restoring progress automatically.
+- **Atomic Saves & Ordering**: Switched repository and profile saves to `fd.sync()` + `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` without deleting targets first, serialized onto a FIFO `ioWrite` dispatcher.
+- **Stream Caps & UI Polish**: Bounded ZIP reads in `EpubEditingMoatEngine` and user-selected book/backup/texture imports; added plain-English summaries, expandable details, and **Copy details** to `ErrorDetailDialog`; split the text selection menu into two rows so **Edit Para** is never clipped.
+
+---
+
+## Earlier Release: v2.0.26
+
+**BookFlow v2.0.26** (`versionCode 20026`, package `app.bookflow.reader`) rolls up **Phases 2–6** alongside major reader fixes: **Offline Read Aloud (TTS)**, **Per-Book Typography Profiles**, **TXT & FB2 → EPUB 3.3 offline import** (with WebP image optimization), the **Phase 3 Editing Moat**, **Android 16 (`targetSdk = 36`) + predictive back**, a **Drop-Cap overhaul**, **bottom-only centered status bar**, **prose-only indentation**, and **code-audit bug fixes**, succeeding `v2.0.25` (**`BookFlow-v2.0.26-universal.apk`**).
 
 ## What's New in v2.0.26
 

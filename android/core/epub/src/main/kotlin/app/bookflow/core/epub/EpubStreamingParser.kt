@@ -377,11 +377,14 @@ class EpubArchiveSession(
                 scanned++
             }
 
+            val fallbackSample = manifest.spine.firstOrNull { it.title.isNotBlank() }?.title
+                ?: manifest.title.takeIf { it.isNotBlank() }
             val inventory = EpubFontRoleParser.parseInventory(
                 stylesheets = stylesheets,
                 spineHtmlDocs = spineDocs,
                 resolveEntry = { normalized -> resolveNormalizedEntryName(normalized) },
-                obfuscatedEntries = manifest.obfuscatedFonts.keys
+                obfuscatedEntries = manifest.obfuscatedFonts.keys,
+                fallbackSampleText = fallbackSample
             )
             if (!closed) {
                 cachedFontRoleInventory = inventory

@@ -118,31 +118,33 @@ internal fun VisualSettingsTab(
             )
             HorizontalDivider(color = palette.border)
 
+            val mappedRoleCount = if (bookKey.isNotBlank()) prefs.fontRoleMappingsForBook(bookKey).size else 0
             val activeFontLabel = when {
-                prefs.fontId.equals("epub-default", ignoreCase = true) -> "EPUB Default"
+                mappedRoleCount > 0 -> "$mappedRoleCount changed"
+                prefs.fontId.equals("epub-default", ignoreCase = true) -> "Original"
                 else -> prefs.customFonts.firstOrNull { it.id == prefs.fontId }?.name
                     ?: fontManifest.firstOrNull { it.id.equals(prefs.fontId, ignoreCase = true) }?.familyName
-                    ?: prefs.fontId
+                    ?: "Changed"
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleFontList)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Font Family", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Fonts in this book", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "${fontManifest.size} offline OFL + ${prefs.customFonts.size} custom fonts",
+                        "Keep the original, or pick your own",
                         color = palette.textMuted,
-                        fontSize = 10.5.sp
+                        fontSize = 11.sp
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(activeFontLabel, color = palette.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(activeFontLabel, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
                 }
             }
