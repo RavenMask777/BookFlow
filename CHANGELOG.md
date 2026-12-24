@@ -2,6 +2,13 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.4.2]
+
+### CI Fix — EPUBCheck 5.3 Validation on Bundled Corpus EPUBs
+- Added the required `<meta property="dcterms:modified">` metadata element to `OEBPS/content.opf` in all three bundled test EPUBs (`01-literary-latin-ext.epub`, `02-stress-long-chapter.epub`, and `03-rtl-cjk-ruby.epub`).
+- Declared `properties="svg"` on `ch1.xhtml` in `01-literary-latin-ext.epub/OEBPS/content.opf` for its inline `<svg>` diagram.
+- **Version**: `2.4.2` (`versionCode 20402`).
+
 ## [2.4.1]
 
 ### CI Fix — Android Lint (`lintDebug`)

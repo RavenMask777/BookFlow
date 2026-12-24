@@ -8,7 +8,7 @@
 
 BookFlow is a **zero-network, offline EPUB / TXT / FB2 reader for Android** built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, run book-wide **Consistency & Health Checks**, listen with **Offline Read Aloud (TTS)**, tune **Per-Book Typography Profiles**, send chapters to installed AI apps with **Chapter Sharing**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.4.1-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![Version](https://img.shields.io/badge/version-v2.4.2-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
 [![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)

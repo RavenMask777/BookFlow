@@ -43,10 +43,11 @@ test('computeReleaseVersionCode increases monotonically across major/minor/patch
   assert.equal(computeReleaseVersionCode('2.3.0'), 20300);
   assert.equal(computeReleaseVersionCode('2.4.0'), 20400);
   assert.equal(computeReleaseVersionCode('2.4.1'), 20401);
-  assert.equal(CURRENT_RELEASE_VERSION, '2.4.1');
-  assert.equal(CURRENT_RELEASE_VERSION_CODE, 20401);
-  assert.equal(CURRENT_RELEASE_APK_NAME, 'BookFlow-v2.4.1-universal.apk');
-  assert.ok(computeReleaseVersionCode('2.4.1') > computeReleaseVersionCode('2.4.0'));
+  assert.equal(computeReleaseVersionCode('2.4.2'), 20402);
+  assert.equal(CURRENT_RELEASE_VERSION, '2.4.2');
+  assert.equal(CURRENT_RELEASE_VERSION_CODE, 20402);
+  assert.equal(CURRENT_RELEASE_APK_NAME, 'BookFlow-v2.4.2-universal.apk');
+  assert.ok(computeReleaseVersionCode('2.4.2') > computeReleaseVersionCode('2.4.1'));
 });
 
 test('evaluateUpgradePath handles v1.6.0, v2_beta, and fresh installs accurately', () => {
@@ -54,7 +55,7 @@ test('evaluateUpgradePath handles v1.6.0, v2_beta, and fresh installs accurately
   assert.equal(fromV1.canUpdateInPlace, true);
   assert.equal(fromV1.preservesLibraryAutomatically, true);
   assert.match(fromV1.summary, /app\.bookflow\.reader/);
-  assert.match(fromV1.summary, /BookFlow-v2\.4\.1-universal\.apk/);
+  assert.match(fromV1.summary, /BookFlow-v2\.4\.2-universal\.apk/);
 
   const fromBeta = evaluateUpgradePath('v2_beta');
   assert.equal(fromBeta.canUpdateInPlace, false);
