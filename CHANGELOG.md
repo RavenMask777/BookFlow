@@ -19,6 +19,10 @@ All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in th
   - Added a serialized FIFO `ioWrite` dispatcher (`AppDispatchers.ioWrite`) so all repository and profile writes complete in exact order without blocking EPUB reads.
   - Bounded ZIP entry reads in `EpubEditingMoatEngine` via `ArchivePathGuard.readBoundedStream` and capped user-selected EPUB/TXT/FB2, backup restore, and custom texture stream reads.
   - Updated `openBookRecord` resume ordering so `chapterCount`, chapter/page indices, and breadcrumbs are set before switching the active book.
+- **Vertical Scroll Anchor & Crash-Restore Fix (`BUG-13`)**:
+  - Async remeasures after image transforms, font loading, and image load/error now preserve the visible text anchor in `VERTICAL_SCROLL` instead of passing `currentPage` (which scrolled to `currentPage * viewportHeight` and drifted downward across app switches and viewport height changes). Paged modes are unchanged.
+  - Preserved vertical anchor state across `goToAnchor`, `applyStyle`, `resize`, and `scroll`; hardened `onRendererCrashed` to retain pending/saved anchors and ignore the single pre-restore `scrollY = 0` location event emitted before `goToAnchor` runs.
+  - Raised the CI hard limit on `reader_runtime.js` from 72 KiB (`73,728` bytes) to 80 KiB (`81,920` bytes) per Phase 8 of the roadmap (keeping 64 KiB as the target).
 - **UI Polish (`BUG-10`, `BUG-11`)**:
   - `ErrorDetailDialog` now shows a plain-English summary by default, moves raw technical details behind a toggle, and adds a **Copy details** button.
   - `SelectionContextMenuCard` now splits chips across two rows with editing actions (`Edit Para`, `Replace`, `Note`, `Copy`) on the top row so `Edit Para` is never clipped on narrow screens.

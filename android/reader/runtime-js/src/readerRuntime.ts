@@ -11,7 +11,7 @@ import {
   isStaleSession,
   normalizeSelectionRect,
   PaginationMode,
-  shouldPreserveEndOnReflow,
+  resolveAsyncRemeasureParams,
 } from './paginationMath';
 import { processInlineImagesInContainer } from './imageTransform';
 import {
@@ -164,6 +164,9 @@ declare global {
   let currentAnchorTarget: DurableAnchor | null = null;
   let lastPreservedAnchorEl: Element | null = null;
   let lastPreservedAnchorTopPx: number | null = null;
+  let verticalAnchorEl: Element | null = null;
+  let verticalAnchorTopPx: number | null = null;
+  let lastVerticalProgrammaticY: number | null = null;
   let lastReportedSignature = '';
   let lastMarginV = 24;
   let lastMarginL = 24;
@@ -1618,11 +1621,18 @@ declare global {
         },
         () => {
           if (epochAtTransform !== appliedStyleEpoch) return;
-          const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+          const remeasure = resolveAsyncRemeasureParams({
+            mode: currentMode,
+            currentPage,
+            pendingScrollToEnd,
+            userMovedSinceLoad,
+          });
           measureAndReportLayout(
-            keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
+            remeasure.requestedPage,
             false,
-            keepAtEnd
+            remeasure.scrollToEnd,
+            null,
+            remeasure.preserveVerticalAnchor
           );
         }
       );
@@ -1631,6 +1641,9 @@ declare global {
     }
 
     if (!isColumnPaged && !style.scrollToEnd && (prevMode !== currentMode || style.targetPage === 0)) {
+      verticalAnchorEl = null;
+      verticalAnchorTopPx = null;
+      lastVerticalProgrammaticY = 0;
       window.scrollTo(0, 0);
     }
 
@@ -1652,11 +1665,18 @@ declare global {
     if (!fonts || !fonts.ready || fonts.status === 'loaded') return;
     fonts.ready.then(() => {
       if (epoch !== appliedStyleEpoch) return;
-      const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+      const remeasure = resolveAsyncRemeasureParams({
+        mode: currentMode,
+        currentPage,
+        pendingScrollToEnd,
+        userMovedSinceLoad,
+      });
       measureAndReportLayout(
-        keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
-        !keepAtEnd,
-        keepAtEnd
+        remeasure.requestedPage,
+        !remeasure.scrollToEnd,
+        remeasure.scrollToEnd,
+        null,
+        remeasure.preserveVerticalAnchor
       );
       sendToKotlin('fontsSettled', { epoch });
     }).catch(() => {});
@@ -1673,11 +1693,18 @@ declare global {
       img.dataset.bfLoadBound = '1';
       const onSettled = () => {
         if (epoch !== appliedStyleEpoch) return;
-        const keepAtEnd = shouldPreserveEndOnReflow(pendingScrollToEnd, userMovedSinceLoad);
+        const remeasure = resolveAsyncRemeasureParams({
+          mode: currentMode,
+          currentPage,
+          pendingScrollToEnd,
+          userMovedSinceLoad,
+        });
         measureAndReportLayout(
-          keepAtEnd ? Number.MAX_SAFE_INTEGER : currentPage,
+          remeasure.requestedPage,
           false,
-          keepAtEnd
+          remeasure.scrollToEnd,
+          null,
+          remeasure.preserveVerticalAnchor
         );
       };
       img.addEventListener('load', onSettled, { once: true });
@@ -1689,7 +1716,8 @@ declare global {
     requestedPage?: number,
     skipIfUnchanged = false,
     scrollToEnd = false,
-    preserveAnchorEl?: Element | null
+    preserveAnchorEl?: Element | null,
+    preserveVerticalAnchor = false
   ): void {
     const start = performance.now();
     const { vw, vh } = getExactViewport();
@@ -1724,15 +1752,38 @@ declare global {
       nextPageCount = Math.max(1, Math.ceil(totalH / vh));
       if (scrollToEnd) {
         const bottomY = Math.max(0, totalH - vh);
+        lastVerticalProgrammaticY = bottomY;
         window.scrollTo({ top: bottomY, left: 0, behavior: 'auto' });
         nextPage = Math.max(0, nextPageCount - 1);
       } else if (typeof requestedPage === 'number' && requestedPage > 0) {
         const clampedReq = clampPageIndex(requestedPage, nextPageCount);
         const maxScrollY = Math.max(0, totalH - vh);
         const targetY = clampedReq >= nextPageCount - 1 ? maxScrollY : clampedReq * vh;
+        lastVerticalProgrammaticY = targetY;
         window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
         nextPage = clampedReq;
       } else {
+        if (
+          preserveVerticalAnchor &&
+          verticalAnchorEl &&
+          verticalAnchorEl.isConnected &&
+          typeof verticalAnchorTopPx === 'number' &&
+          Number.isFinite(verticalAnchorTopPx)
+        ) {
+          const curY = window.scrollY || 0;
+          const maxScrollY = Math.max(0, totalH - vh);
+          const nextY = computeAnchoredVerticalScrollY({
+            currentScrollY: curY,
+            elementTopPx: verticalAnchorEl.getBoundingClientRect().top,
+            desiredTopPx: verticalAnchorTopPx,
+            maxScrollY,
+          });
+          if (Math.abs(nextY - curY) >= 1) {
+            lastVerticalProgrammaticY = nextY;
+            window.scrollTo({ top: nextY, left: 0, behavior: 'auto' });
+            lastReportedScrollY = nextY;
+          }
+        }
         nextPage = clampPageIndex(Math.round((window.scrollY || 0) / vh), nextPageCount);
       }
     }
@@ -1890,6 +1941,9 @@ declare global {
     } else {
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
       const targetY = currentPage >= pageCount - 1 ? maxScroll : currentPage * vh;
+      lastVerticalProgrammaticY = targetY;
+      verticalAnchorEl = null;
+      verticalAnchorTopPx = null;
       window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
     }
     reportCurrentLocation();
@@ -1968,21 +2022,30 @@ declare global {
       goToPage(targetPage);
     } else if (align === 'start') {
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+      const preScrollY = window.scrollY || 0;
       const targetTop = getStableElementRect(targetEl).top;
       const targetDesiredTop =
         typeof desiredTopPx === 'number' && Number.isFinite(desiredTopPx)
           ? desiredTopPx
           : Math.max(0, lastMarginT);
       const nextY = computeAnchoredVerticalScrollY({
-        currentScrollY: window.scrollY || 0,
+        currentScrollY: preScrollY,
         elementTopPx: targetTop,
         desiredTopPx: targetDesiredTop,
         maxScrollY: maxScroll,
       });
+      lastVerticalProgrammaticY = nextY;
+      verticalAnchorEl = targetEl;
+      verticalAnchorTopPx = targetTop - (nextY - preScrollY);
       window.scrollTo({ top: nextY, left: 0, behavior: 'auto' });
       reportCurrentLocation();
     } else {
+      verticalAnchorEl = targetEl;
+      verticalAnchorTopPx = null;
       targetEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+      if (Math.abs(targetEl.getBoundingClientRect().top) < vh) {
+        verticalAnchorTopPx = targetEl.getBoundingClientRect().top;
+      }
       reportCurrentLocation();
     }
   }
@@ -1999,9 +2062,19 @@ declare global {
       lastPreservedAnchorTopPx = null;
       if (typeof anchor.chapterProgress === 'number') {
         if (currentMode === 'VERTICAL_SCROLL') {
-          const { vh } = getExactViewport();
+          const { vw, vh } = getExactViewport();
           const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
-          window.scrollTo({ top: Math.round(anchor.chapterProgress * maxScroll), left: 0, behavior: 'auto' });
+          const targetY = Math.round(anchor.chapterProgress * maxScroll);
+          lastVerticalProgrammaticY = targetY;
+          window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
+          if (targetY > 0 && Math.abs((window.scrollY || 0) - targetY) <= 2) {
+            const leaf = findFirstVisibleLeafBlock(ensureContentWrapper(), vw, vh);
+            verticalAnchorEl = leaf;
+            verticalAnchorTopPx = leaf ? leaf.getBoundingClientRect().top : null;
+          } else {
+            verticalAnchorEl = null;
+            verticalAnchorTopPx = null;
+          }
           reportCurrentLocation();
         } else if (pageCount > 1) {
           goToPage(Math.round(anchor.chapterProgress * (pageCount - 1)));
@@ -2073,9 +2146,12 @@ declare global {
               newMaxScroll: postMaxScroll,
               anchorDeltaPx,
             });
+            lastVerticalProgrammaticY = restoredY;
             window.scrollTo({ top: restoredY, left: 0, behavior: 'auto' });
             lastPreservedAnchorEl = preAnchorEl;
             lastPreservedAnchorTopPx = preAnchorTop ?? null;
+            verticalAnchorEl = preAnchorEl;
+            verticalAnchorTopPx = preAnchorTop ?? null;
           } else if (shouldPreserveAnchor && preAnchorEl && preAnchorEl.isConnected) {
             lastPreservedAnchorEl = preAnchorEl;
             lastPreservedAnchorTopPx = null;
@@ -2088,13 +2164,22 @@ declare global {
             data.payload?.targetPage,
             false,
             pendingScrollToEnd,
-            shouldPreserveAnchor ? preAnchorEl : null
+            shouldPreserveAnchor ? preAnchorEl : null,
+            shouldPreserveAnchor && postIsVertical
           );
           break;
         }
-        case 'measure':
-          measureAndReportLayout(data.payload?.targetPage);
+        case 'measure': {
+          const reqPage = data.payload?.targetPage;
+          measureAndReportLayout(
+            reqPage,
+            false,
+            false,
+            null,
+            currentMode === 'VERTICAL_SCROLL' && reqPage == null
+          );
           break;
+        }
         case 'goToPage':
           pendingScrollToEnd = false;
           goToPage(Number(data.payload?.index ?? 0));
@@ -2104,6 +2189,9 @@ declare global {
           userMovedSinceLoad = false;
           const { vh } = getExactViewport();
           const maxY = Math.max(0, document.documentElement.scrollHeight - vh);
+          lastVerticalProgrammaticY = maxY;
+          verticalAnchorEl = null;
+          verticalAnchorTopPx = null;
           window.scrollTo({ top: maxY, left: 0, behavior: 'auto' });
           currentPage = Math.max(0, pageCount - 1);
           reportCurrentLocation();
@@ -2275,6 +2363,7 @@ declare global {
       pendingScrollToEnd = false;
       lastPreservedAnchorEl = null;
       lastPreservedAnchorTopPx = null;
+      lastVerticalProgrammaticY = null;
     },
     { passive: true }
   );
@@ -2285,6 +2374,16 @@ declare global {
   window.addEventListener(
     'scroll',
     () => {
+      if (currentMode === 'VERTICAL_SCROLL') {
+        const curYNow = Math.round(window.scrollY || 0);
+        const isProgrammaticNow =
+          lastVerticalProgrammaticY !== null && Math.abs(curYNow - lastVerticalProgrammaticY) <= 2;
+        if (!isProgrammaticNow) {
+          lastVerticalProgrammaticY = null;
+          verticalAnchorEl = null;
+          verticalAnchorTopPx = null;
+        }
+      }
       if (scrollSyncTimer !== null) window.clearTimeout(scrollSyncTimer);
       const delayMs = currentMode === 'VERTICAL_SCROLL' ? 200 : 120;
       scrollSyncTimer = window.setTimeout(() => {
@@ -2302,6 +2401,16 @@ declare global {
           }
         } else if (currentMode === 'VERTICAL_SCROLL') {
           const curY = Math.round(window.scrollY || 0);
+          const isProgrammatic =
+            lastVerticalProgrammaticY !== null && Math.abs(curY - lastVerticalProgrammaticY) <= 2;
+          if (isProgrammatic) {
+            lastVerticalProgrammaticY = null;
+          }
+          if (!isProgrammatic || !verticalAnchorEl || !verticalAnchorEl.isConnected) {
+            const leaf = curY > 0 ? findFirstVisibleLeafBlock(ensureContentWrapper(), vw, vh) : null;
+            verticalAnchorEl = leaf;
+            verticalAnchorTopPx = leaf ? leaf.getBoundingClientRect().top : null;
+          }
           const next = clampPageIndex(Math.round(curY / vh), pageCount);
           const pageChanged = next !== currentPage;
           if (pageChanged) {
@@ -2355,14 +2464,20 @@ declare global {
             newMaxScroll: postMaxScroll,
             anchorDeltaPx,
           });
+          lastVerticalProgrammaticY = restoredY;
           window.scrollTo({ top: restoredY, left: 0, behavior: 'auto' });
+          if (preAnchorEl && preAnchorEl.isConnected) {
+            verticalAnchorEl = preAnchorEl;
+            verticalAnchorTopPx = preAnchorTop ?? preAnchorEl.getBoundingClientRect().top;
+          }
         }
 
         measureAndReportLayout(
           isVertical ? undefined : (preAnchorEl ? undefined : currentPage),
           !preAnchorEl,
           false,
-          preAnchorEl
+          preAnchorEl,
+          isVertical && preScrollY > 0
         );
       }, 80);
     },

@@ -243,6 +243,49 @@ export function shouldPreserveEndOnReflow(
   return Boolean(pendingScrollToEnd && !userMovedSinceLoad);
 }
 
+export interface AsyncRemeasureParams {
+  requestedPage: number | undefined;
+  scrollToEnd: boolean;
+  preserveVerticalAnchor: boolean;
+}
+
+/**
+ * Resolves measureAndReportLayout arguments for async remeasures (font ready,
+ * image load, image transform). In VERTICAL_SCROLL, never passes currentPage
+ * (which would scroll to currentPage * viewportHeight and drift down); instead
+ * keeps the visible text anchor. Paged modes remain unchanged.
+ */
+export function resolveAsyncRemeasureParams(params: {
+  mode: PaginationMode;
+  currentPage: number;
+  pendingScrollToEnd: boolean;
+  userMovedSinceLoad: boolean;
+}): AsyncRemeasureParams {
+  const keepAtEnd = shouldPreserveEndOnReflow(
+    params.pendingScrollToEnd,
+    params.userMovedSinceLoad
+  );
+  if (keepAtEnd) {
+    return {
+      requestedPage: Number.MAX_SAFE_INTEGER,
+      scrollToEnd: true,
+      preserveVerticalAnchor: false,
+    };
+  }
+  if (params.mode === 'VERTICAL_SCROLL') {
+    return {
+      requestedPage: undefined,
+      scrollToEnd: false,
+      preserveVerticalAnchor: true,
+    };
+  }
+  return {
+    requestedPage: params.currentPage,
+    scrollToEnd: false,
+    preserveVerticalAnchor: false,
+  };
+}
+
 export function clampPageIndex(index: number, pageCount: number): number {
   if (!Number.isFinite(index)) return 0;
   const maxIndex = Math.max(0, pageCount - 1);

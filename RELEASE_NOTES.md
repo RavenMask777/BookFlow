@@ -18,6 +18,7 @@
 - **Named HTML Entities**: Added ~170+ HTML named entities (such as `&eacute;`) so term rules match accented text accurately.
 - **Backup v3 & Waiting Progress**: Preserves `category`, `series`, `tags`, `fileSha256`, and per-book profiles (`bookProfiles`). Unmatched entries wait safely until those books are imported later, restoring progress automatically.
 - **Atomic Saves & Ordering**: Switched repository and profile saves to `fd.sync()` + `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)` without deleting targets first, serialized onto a FIFO `ioWrite` dispatcher.
+- **Vertical Scroll Position Stability (`BUG-13`)**: Fixed vertical mode jumping downward after switching apps or returning from a killed WebView renderer by keeping the visible text anchor through font loads, image loads, image transforms, and viewport height changes instead of scrolling to `currentPage * viewportHeight`. Paged mode is unchanged.
 - **Stream Caps & UI Polish**: Bounded ZIP reads in `EpubEditingMoatEngine` and user-selected book/backup/texture imports; added plain-English summaries, expandable details, and **Copy details** to `ErrorDetailDialog`; split the text selection menu into two rows so **Edit Para** is never clipped.
 
 ---

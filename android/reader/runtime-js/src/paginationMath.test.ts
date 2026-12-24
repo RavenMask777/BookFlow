@@ -15,6 +15,7 @@ import {
   formatCrispTranslateY,
   isStaleSession,
   normalizeSelectionRect,
+  resolveAsyncRemeasureParams,
   shouldPreserveEndOnReflow,
   snapCssOffsetToPhysicalPixel,
 } from './paginationMath';
@@ -414,5 +415,156 @@ test('computeScaledColumnScrollWidth keeps paged column count exact under conden
   assert.equal(scaledExp, 4000);
   assert.equal(computeColumnPageCount(scaledExp, 400), 10);
 });
+
+test('BUG-13: resolveAsyncRemeasureParams omits currentPage in vertical mode and keeps paged modes unchanged', () => {
+  assert.deepEqual(
+    resolveAsyncRemeasureParams({
+      mode: 'VERTICAL_SCROLL',
+      currentPage: 5,
+      pendingScrollToEnd: false,
+      userMovedSinceLoad: false,
+    }),
+    {
+      requestedPage: undefined,
+      scrollToEnd: false,
+      preserveVerticalAnchor: true,
+    }
+  );
+
+  // End-of-chapter reflow preservation still works when user has not moved
+  assert.deepEqual(
+    resolveAsyncRemeasureParams({
+      mode: 'VERTICAL_SCROLL',
+      currentPage: 5,
+      pendingScrollToEnd: true,
+      userMovedSinceLoad: false,
+    }),
+    {
+      requestedPage: Number.MAX_SAFE_INTEGER,
+      scrollToEnd: true,
+      preserveVerticalAnchor: false,
+    }
+  );
+
+  // Once user scrolls/touches, end-of-chapter flag does not pull back to end
+  assert.deepEqual(
+    resolveAsyncRemeasureParams({
+      mode: 'VERTICAL_SCROLL',
+      currentPage: 5,
+      pendingScrollToEnd: true,
+      userMovedSinceLoad: true,
+    }),
+    {
+      requestedPage: undefined,
+      scrollToEnd: false,
+      preserveVerticalAnchor: true,
+    }
+  );
+
+  // Paged modes remain completely unchanged (still pass currentPage)
+  assert.deepEqual(
+    resolveAsyncRemeasureParams({
+      mode: 'PROTO_A_NATIVE_SCROLL',
+      currentPage: 7,
+      pendingScrollToEnd: false,
+      userMovedSinceLoad: false,
+    }),
+    {
+      requestedPage: 7,
+      scrollToEnd: false,
+      preserveVerticalAnchor: false,
+    }
+  );
+  assert.deepEqual(
+    resolveAsyncRemeasureParams({
+      mode: 'PROTO_A_JS_SCROLL',
+      currentPage: 3,
+      pendingScrollToEnd: false,
+      userMovedSinceLoad: true,
+    }),
+    {
+      requestedPage: 3,
+      scrollToEnd: false,
+      preserveVerticalAnchor: false,
+    }
+  );
+});
+
+test('BUG-13: vertical restore keeps visible text anchor when images load and viewport height changes', () => {
+  // Initial layout after restore (e.g. reopen or WebView renderer kill)
+  let vh = 800;
+  let totalH = 9600;
+  const anchorDesiredTop = 40;
+  let anchorDocTop = 3640; // Restored paragraph sits 40px below viewport top at scrollY = 3600
+  let scrollY = computeAnchoredVerticalScrollY({
+    currentScrollY: 0,
+    elementTopPx: anchorDocTop,
+    desiredTopPx: anchorDesiredTop,
+    maxScrollY: totalH - vh,
+  });
+  let currentPage = clampPageIndex(Math.round(scrollY / vh), Math.max(1, Math.ceil(totalH / vh)));
+  assert.equal(scrollY, 3600);
+  assert.equal(currentPage, 5); // Rounding 3600 / 800 = 4.5 -> page 5
+
+  // Simulate returning from app switch: images above the anchor finish loading,
+  // viewport height changes, and font/transform remeasures fire in sequence.
+  const events = [
+    { label: 'image 1 loads (+380px) while vh shrinks to 660', imageDeltaPx: 380, nextVh: 660 },
+    { label: 'image 2 loads (+260px) while vh grows to 920', imageDeltaPx: 260, nextVh: 920 },
+    { label: 'image transform remeasure with vh at 840', imageDeltaPx: 40, nextVh: 840 },
+    { label: 'fonts ready remeasure (+120px) with vh at 780', imageDeltaPx: 120, nextVh: 780 },
+  ];
+
+  // Contrast: old buggy behavior using currentPage * vh would drift wildly off the anchor
+  let buggyScrollY = scrollY;
+  let buggyPage = currentPage;
+  let buggyAnchorDocTop = anchorDocTop;
+  for (const ev of events) {
+    buggyAnchorDocTop += ev.imageDeltaPx;
+    const buggyTotalH = totalH + (buggyAnchorDocTop - anchorDocTop);
+    const buggyPageCount = Math.max(1, Math.ceil(buggyTotalH / ev.nextVh));
+    const clampedReq = clampPageIndex(buggyPage, buggyPageCount);
+    buggyScrollY = clampedReq * ev.nextVh;
+    buggyPage = clampedReq;
+  }
+  const buggyAnchorViewportTop = buggyAnchorDocTop - buggyScrollY;
+  assert.ok(
+    Math.abs(buggyAnchorViewportTop - anchorDesiredTop) > 400,
+    `Expected legacy currentPage*vh behavior to drift far from anchor, got delta ${buggyAnchorViewportTop - anchorDesiredTop}`
+  );
+
+  // Fixed behavior: every async remeasure uses resolveAsyncRemeasureParams and keeps the anchor pinned
+  for (const ev of events) {
+    anchorDocTop += ev.imageDeltaPx;
+    totalH += ev.imageDeltaPx;
+    vh = ev.nextVh;
+
+    const params = resolveAsyncRemeasureParams({
+      mode: 'VERTICAL_SCROLL',
+      currentPage,
+      pendingScrollToEnd: false,
+      userMovedSinceLoad: false,
+    });
+    assert.equal(params.requestedPage, undefined, `${ev.label} must not pass requestedPage`);
+    assert.equal(params.preserveVerticalAnchor, true, `${ev.label} must preserve vertical anchor`);
+
+    const elementTopBeforeAdjust = anchorDocTop - scrollY;
+    scrollY = computeAnchoredVerticalScrollY({
+      currentScrollY: scrollY,
+      elementTopPx: elementTopBeforeAdjust,
+      desiredTopPx: anchorDesiredTop,
+      maxScrollY: Math.max(0, totalH - vh),
+    });
+    currentPage = clampPageIndex(Math.round(scrollY / vh), Math.max(1, Math.ceil(totalH / vh)));
+
+    const anchorViewportTopAfter = anchorDocTop - scrollY;
+    assert.equal(
+      anchorViewportTopAfter,
+      anchorDesiredTop,
+      `${ev.label} shifted visible text anchor`
+    );
+  }
+});
+
 
 

@@ -105,6 +105,7 @@ internal class AppReaderWebViewCallbacks(
 ) : ReaderWebViewCallbacks {
 
     override fun onDocumentReady(sessionId: String) {
+        uiRefs.suppressNextVerticalLocation = false
         runCatching { File(filesDir, "pending_open_book_id.txt").delete() }
         settingsDraft.styleVersion += 1
         val bookId = readerUiState.activeBook?.id
@@ -196,6 +197,9 @@ internal class AppReaderWebViewCallbacks(
                 fragment = fragToApply
             )
         } else if (shouldRestoreAnchor && anchorToRestore != null && !hadPendingTarget && owner != null) {
+            if (mode == PaginationMode.VERTICAL_SCROLL) {
+                uiRefs.suppressNextVerticalLocation = true
+            }
             owner.goToAnchor(anchorToRestore, alignStart = true)
         } else if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
             owner.scrollToPageNative(targetIdx, container.width)
@@ -225,6 +229,10 @@ internal class AppReaderWebViewCallbacks(
         anchor: DurableAnchor,
         pageHint: PageHint?
     ) {
+        if (uiRefs.suppressNextVerticalLocation) {
+            uiRefs.suppressNextVerticalLocation = false
+            return
+        }
         readerUiState.lastAnchor = anchor
         if (pageHint != null) {
             readerUiState.currentPage = pageHint.index
@@ -371,9 +379,23 @@ internal class AppReaderWebViewCallbacks(
         runCatching {
             val recreated = owner.createWebView(container.context)
             container.attachWebView(recreated)
+            val restoreAnchor = uiRefs.pendingAnchorRestoreTarget
+                ?: readerUiState.lastAnchor
+                ?: readerUiState.activeBook?.takeIf {
+                    settingsDraft.prefs.paginationMode == PaginationMode.VERTICAL_SCROLL &&
+                        it.lastChapterIndex == readerUiState.currentChapterIdx &&
+                        (it.lastAnchorPath.isNotBlank() || it.lastAnchorId.isNotBlank() || it.lastChapterProgress > 0.0)
+                }?.let { book ->
+                    DurableAnchor(
+                        elementPath = book.lastAnchorPath.ifBlank { "root" },
+                        elementId = book.lastAnchorId.takeIf { it.isNotBlank() },
+                        chapterProgress = book.lastChapterProgress.coerceIn(0.0, 1.0)
+                    )
+                }
             readerUiState.pendingTargetPage = null
-            uiRefs.pendingAnchorRestoreTarget = readerUiState.lastAnchor
-            uiRefs.pendingAnchorRestoreOnLayout = readerUiState.lastAnchor != null
+            uiRefs.suppressNextVerticalLocation = false
+            uiRefs.pendingAnchorRestoreTarget = restoreAnchor
+            uiRefs.pendingAnchorRestoreOnLayout = restoreAnchor != null
             owner.loadChapter(readerUiState.currentChapterIdx)
         }.onFailure { err ->
             readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
@@ -937,6 +959,7 @@ internal class ReaderSessionController(
         readerUiState.lastAnchor = null
         uiRefs.pendingAnchorRestoreOnLayout = false
         uiRefs.pendingAnchorRestoreTarget = null
+        uiRefs.suppressNextVerticalLocation = false
         readerUiState.selectedText = ""
         readerUiState.selectionBounds = null
         readerUiState.shareTextCandidate = null
@@ -1142,6 +1165,7 @@ internal class ReaderSessionController(
                 readerUiState.selectionParagraph = null
                 uiRefs.pendingAnchorRestoreOnLayout = false
                 uiRefs.pendingAnchorRestoreTarget = null
+                uiRefs.suppressNextVerticalLocation = false
                 readerUiState.pullState = PullStateUpdate()
                 readerUiState.searchMatches = emptyList()
                 readerUiState.lastSearchedQuery = ""
@@ -1239,6 +1263,7 @@ internal class ReaderSessionController(
         readerUiState.selectionParagraph = null
         uiRefs.pendingAnchorRestoreOnLayout = false
         uiRefs.pendingAnchorRestoreTarget = null
+        uiRefs.suppressNextVerticalLocation = false
         readerUiState.pullState = PullStateUpdate()
         readerUiState.bookImagePaths = emptyList()
         readerUiState.bookImageRefs = emptyList()

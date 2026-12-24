@@ -101,6 +101,7 @@ internal class ReaderUiRefs {
     var dirtyProgress: Boolean = false
     var pendingAnchorRestoreOnLayout: Boolean = false
     var pendingAnchorRestoreTarget: DurableAnchor? = null
+    var suppressNextVerticalLocation: Boolean = false
 }
 
 /**

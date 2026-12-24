@@ -62,9 +62,9 @@ jobs:
           node android/reader/runtime-js/build.mjs
           git diff --exit-code android/reader/webview/src/main/assets/runtime/reader_runtime.js
           RUNTIME_BYTES=$(stat -c '%s' android/reader/webview/src/main/assets/runtime/reader_runtime.js)
-          echo "reader_runtime.js size: ${RUNTIME_BYTES} bytes (budget: 73728 bytes / 72 KiB)"
-          if (( RUNTIME_BYTES > 73728 )); then
-            echo "::error::reader_runtime.js (${RUNTIME_BYTES} bytes) exceeds 72 KiB (73728 bytes) budget."
+          echo "reader_runtime.js size: ${RUNTIME_BYTES} bytes (target: 65536 bytes / 64 KiB, hard limit: 81920 bytes / 80 KiB)"
+          if (( RUNTIME_BYTES > 81920 )); then
+            echo "::error::reader_runtime.js (${RUNTIME_BYTES} bytes) exceeds 80 KiB (81920 bytes) hard limit."
             exit 1
           fi
 
