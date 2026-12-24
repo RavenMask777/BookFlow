@@ -1,10 +1,13 @@
-# BookFlow v2.4.0 — Phase 8 Safety, Speed & CI Hardening (Public Release)
+# BookFlow v2.4.1 — Phase 8 Safety, Speed & CI Hardening (Public Release)
 
-**BookFlow v2.4.0** (`versionCode 20400`, package `app.bookflow.reader`) completes the code-side items of **Phase 8**: fully opaque reader popups and pills, cache-first chapter loading that skips redundant EPUB decompression, stricter CI checks (TypeScript typecheck, Android lint, and failing EPUBCheck), and synced documentation in `TECH_STACK.md`, succeeding `v2.3.0` (**`BookFlow-v2.4.0-universal.apk`**).
+**BookFlow v2.4.1** (`versionCode 20401`, package `app.bookflow.reader`) is a patch on `v2.4.0` fixing the Android lint `RestrictedApi` check on `PrototypeActivity.dispatchKeyEvent` and enabling full lint output in CI, succeeding `v2.3.0` (**`BookFlow-v2.4.1-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.4.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20400`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.4.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20401`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.4.1
+- **Android Lint CI Fix**: Suppresses the AndroidX `RestrictedApi` false-positive on `PrototypeActivity.dispatchKeyEvent` (volume-key page turns) and prints full lint reports to stdout in CI.
 
 ## What's New in v2.4.0
 - **Fully Opaque Reader Popups**: Selection menu, edge HUD toast, auto-scroll pill, and Read Aloud pill now render on solid `palette.surface` with no bleed-through.

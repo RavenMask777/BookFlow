@@ -1,5 +1,6 @@
 package app.bookflow.reader
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
@@ -271,6 +272,9 @@ class PrototypeActivity : ComponentActivity() {
         return false
     }
 
+    // ComponentActivity inherits @RestrictTo(LIBRARY_GROUP_PREFIX) from androidx.core;
+    // overriding Activity.dispatchKeyEvent is the standard Android API for volume-key page turns.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val container = activeContainer
         if (container != null && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {

@@ -2,6 +2,13 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.4.1]
+
+### CI Fix — Android Lint (`lintDebug`)
+- Suppressed AndroidX's `RestrictedApi` false-positive on `PrototypeActivity.dispatchKeyEvent` (standard `Activity` override used for volume-key page turns).
+- Enabled full lint text output to stdout in `android/app/build.gradle.kts` so CI prints every lint error immediately.
+- **Version**: `2.4.1` (`versionCode 20401`).
+
 ## [2.4.0]
 
 ### Phase 8 — Safety, Cache Speed, Opaque Popups & CI Hardening
