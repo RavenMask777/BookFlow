@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }
 
 // Opt-in build-time runtime bundle task (`-Pbookflow.buildRuntime=true`).
