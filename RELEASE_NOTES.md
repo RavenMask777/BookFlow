@@ -1,4 +1,21 @@
-# BookFlow v2.0.27 — Font Picker Redesign, Markup-Safe Edits & Backup v3 (Public Release)
+# BookFlow v2.1.0 — Phase 7.6 Safety, Layout Control & Keep Screen On (Public Release)
+
+**BookFlow v2.1.0** (`versionCode 20100`, package `app.bookflow.reader`) adopts `v2.x.y` versioning and ships **Phase 7.6**: smarter backup restoration using `lastReadAtMs`, clean **Keep the book's layout** switch semantics, truncate-safe export writes, inline-wrapper-safe footnote popups, and a reader-only **Keep Screen On** toggle, succeeding `v2.0.27` (**`BookFlow-v2.1.0-universal.apk`**).
+
+> **Upgrading from v1.6.0 or v2.0.x:** Install **`BookFlow-v2.1.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20100`), and the same permanent release signing certificate.
+
+---
+
+## What's New in v2.1.0
+- **Backup Last-Read Preservation (`N-3`)**: Exports `lastReadAtMs` per book and keeps the newer reading position when restoring an older or legacy v2 backup.
+- **Keep the Book's Layout Switch (`F-9`)**: Adjusting font size, scale, weight, spacing, alignment, italic, underline, or hyphenation no longer turns off **Keep the book's layout** — only that switch changes it.
+- **Truncate-Safe Exports (`N-1`, `N-6`)**: Opens SAF/MediaStore exports with `"wt"` mode and deletes partial files only after writing has started.
+- **Footnote Popup Wrapper Fix (`F-7`)**: Ignores inline wrappers like `<sup class="footnote-ref">` when checking whether a link sits inside a footnote container.
+- **Keep Screen On (`AWAKE`)**: Added a **Keep Screen On** switch under **Focus → Brightness & Reading Ruler**, active only while reading a book.
+
+---
+
+## Earlier Release: v2.0.27
 
 **BookFlow v2.0.27** (`versionCode 20027`, package `app.bookflow.reader`) introduces a plain-English two-screen **Fonts in this book** redesign, preserves inline tags and named HTML entities during editing and export, upgrades backups to **v3** (including shelves/tags, per-book profiles, and waiting progress), hardens atomic saves and stream bounds, and polishes the error dialog and text selection menu, succeeding `v2.0.26` (**`BookFlow-v2.0.27-universal.apk`**).
 

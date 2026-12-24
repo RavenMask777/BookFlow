@@ -131,20 +131,38 @@ internal fun queryUriDisplayName(context: Context, uri: Uri, fallback: String): 
     return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { fallback } ?: fallback
 }
 
+internal inline fun <T> writeWithCleanupGuard(
+    openStream: () -> OutputStream?,
+    onDeletePartial: () -> Unit,
+    errorMessage: String,
+    writer: (OutputStream) -> T
+): T {
+    var writingStarted = false
+    try {
+        val stream = openStream() ?: error(errorMessage)
+        return stream.use { out ->
+            writingStarted = true
+            writer(out)
+        }
+    } catch (err: Throwable) {
+        if (writingStarted) {
+            runCatching { onDeletePartial() }
+        }
+        throw err
+    }
+}
+
 internal inline fun <T> writeSafOutputStream(
     context: Context,
     uri: Uri,
     errorMessage: String,
     writer: (OutputStream) -> T
-): T {
-    try {
-        val stream = context.contentResolver.openOutputStream(uri) ?: error(errorMessage)
-        return stream.use(writer)
-    } catch (err: Throwable) {
-        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-        throw err
-    }
-}
+): T = writeWithCleanupGuard(
+    openStream = { context.contentResolver.openOutputStream(uri, "wt") },
+    onDeletePartial = { DocumentsContract.deleteDocument(context.contentResolver, uri) },
+    errorMessage = errorMessage,
+    writer = writer
+)
 
 internal fun saveImageBytesToMediaStoreOrPrivate(
     context: Context,
@@ -163,7 +181,7 @@ internal fun saveImageBytesToMediaStoreOrPrivate(
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
         if (uri != null) {
             try {
-                val stream = context.contentResolver.openOutputStream(uri)
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
                     ?: error("Unable to open MediaStore output stream")
                 stream.use { out -> out.write(bytes) }
                 cv.clear()

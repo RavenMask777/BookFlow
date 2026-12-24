@@ -103,6 +103,14 @@ class PrototypeActivity : ComponentActivity() {
         }
     }
 
+    private fun applyKeepScreenOn(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     private fun syncWithSystemBrightnessState() {
         val nowAuto = isSystemAutoBrightnessEnabled(this)
         val switchedToAuto = !lastObservedSystemAutoBrightness && nowAuto
@@ -441,6 +449,7 @@ class PrototypeActivity : ComponentActivity() {
             isLightPalette = uiPalette.isLight,
             applySystemBars = ::applySystemBars,
             applyWindowBrightness = ::applyWindowBrightness,
+            applyKeepScreenOn = ::applyKeepScreenOn,
             registerLifecycleHooks = { onPauseFlush, onResumeClock, onAutoBrightnessEnabled ->
                 onActivityPauseFlush = onPauseFlush
                 onActivityResumeClock = onResumeClock

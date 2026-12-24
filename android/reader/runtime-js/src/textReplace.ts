@@ -924,6 +924,40 @@ export function isSemanticNoteref(epubTypeOrRole: string): boolean {
   return /(?:^|\s)(?:noteref|doc-noteref)(?:\s|$)/.test(meta);
 }
 
+const INLINE_NOTE_WRAPPER_TAGS = new Set([
+  'sup',
+  'sub',
+  'span',
+  'em',
+  'strong',
+  'i',
+  'b',
+  'small',
+  'a',
+  'abbr',
+  'cite',
+  'code',
+  'mark',
+]);
+
+export function isInlineFootnoteWrapperTag(tagName: string): boolean {
+  return INLINE_NOTE_WRAPPER_TAGS.has((tagName || '').toLowerCase());
+}
+
+/**
+ * Skips inline formatting wrappers (e.g. `<sup class="footnote-ref">`, `<span class="footnote">`)
+ * when looking for an enclosing block note container so footnote reference popups are not blocked.
+ */
+export function findNonInlineAncestor<T extends { tagName: string; parentElement: T | null }>(
+  start: T | null
+): T | null {
+  let cur: T | null = start;
+  while (cur && isInlineFootnoteWrapperTag(cur.tagName)) {
+    cur = cur.parentElement;
+  }
+  return cur;
+}
+
 export function extractSameChapterFragment(rawHref: string, currentPathname = ''): string | null {
   const href = (rawHref || '').trim();
   if (!href) return null;

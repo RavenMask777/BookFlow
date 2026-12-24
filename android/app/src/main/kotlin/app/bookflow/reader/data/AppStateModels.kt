@@ -901,6 +901,7 @@ data class AppReaderPrefs(
     val defaultHighlightColorHex: String = "#FACC15",
     val preferredLookupApp: PreferredLookupApp = PreferredLookupApp.BUILTIN,
     val brightnessFraction: Float = -1f,
+    val keepScreenOn: Boolean = false,
     val hideNotificationPanel: Boolean = true,
     val bluelightFilter: Int = 0,
     val screenDimmer: Int = 0,
@@ -1283,6 +1284,7 @@ data class AppReaderPrefs(
         put("defaultHighlightColorHex", defaultHighlightColorHex)
         put("preferredLookupApp", preferredLookupApp.wireId)
         put("brightnessFraction", brightnessFraction.toDouble())
+        put("keepScreenOn", keepScreenOn)
         put("hideNotificationPanel", hideNotificationPanel)
         put("bluelightFilter", bluelightFilter)
         put("screenDimmer", screenDimmer)
@@ -1483,6 +1485,7 @@ data class AppReaderPrefs(
                 defaultHighlightColorHex = normalizeHex(obj.optString("defaultHighlightColorHex", ""), "#FACC15"),
                 preferredLookupApp = PreferredLookupApp.fromWire(obj.optString("preferredLookupApp", "builtin")),
                 brightnessFraction = obj.optDouble("brightnessFraction", -1.0).toFloat(),
+                keepScreenOn = obj.optBoolean("keepScreenOn", false),
                 hideNotificationPanel = obj.optBoolean("hideNotificationPanel", true),
                 bluelightFilter = obj.optInt("bluelightFilter", 0).coerceIn(0, 60),
                 screenDimmer = obj.optInt("screenDimmer", 0).coerceIn(0, 70),

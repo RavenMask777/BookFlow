@@ -304,18 +304,30 @@ class LibraryRepository(private val rootDir: File) {
         }
         val importedCategory = p.optString("category", "").trim().ifEmpty { book.category }
         val importedSeries = p.optString("series", "").trim().ifEmpty { book.series }
+        val incomingReadAt = p.optLong("lastReadAtMs", 0L).coerceAtLeast(0L)
+        val localReadAt = book.lastReadAtMs.coerceAtLeast(0L)
+        val localHasProgress = localReadAt > 0L ||
+            book.lastChapterIndex > 0 ||
+            book.lastPageIndex > 0 ||
+            book.overallPercent > 0
+        val useIncomingPosition = shouldAdoptBackupPosition(
+            localLastReadAtMs = localReadAt,
+            localHasProgress = localHasProgress,
+            incomingLastReadAtMs = incomingReadAt
+        )
         return book.copy(
-            lastChapterIndex = p.optInt("lastChapterIndex", book.lastChapterIndex),
-            lastPageIndex = p.optInt("lastPageIndex", book.lastPageIndex),
-            lastTotalPagesInChapter = p.optInt("lastTotalPagesInChapter", book.lastTotalPagesInChapter),
-            lastAnchorPath = p.optString("lastAnchorPath", book.lastAnchorPath),
-            lastAnchorId = p.optString("lastAnchorId", book.lastAnchorId),
-            lastChapterProgress = if (p.has("lastChapterProgress")) {
+            lastChapterIndex = if (useIncomingPosition) p.optInt("lastChapterIndex", book.lastChapterIndex) else book.lastChapterIndex,
+            lastPageIndex = if (useIncomingPosition) p.optInt("lastPageIndex", book.lastPageIndex) else book.lastPageIndex,
+            lastTotalPagesInChapter = if (useIncomingPosition) p.optInt("lastTotalPagesInChapter", book.lastTotalPagesInChapter) else book.lastTotalPagesInChapter,
+            lastAnchorPath = if (useIncomingPosition) p.optString("lastAnchorPath", book.lastAnchorPath) else book.lastAnchorPath,
+            lastAnchorId = if (useIncomingPosition) p.optString("lastAnchorId", book.lastAnchorId) else book.lastAnchorId,
+            lastChapterProgress = if (useIncomingPosition && p.has("lastChapterProgress")) {
                 p.optDouble("lastChapterProgress", book.lastChapterProgress).takeIf { it.isFinite() }?.coerceIn(-1.0, 1.0) ?: book.lastChapterProgress
             } else {
                 book.lastChapterProgress
             },
-            overallPercent = p.optInt("overallPercent", book.overallPercent),
+            overallPercent = if (useIncomingPosition) p.optInt("overallPercent", book.overallPercent) else book.overallPercent,
+            lastReadAtMs = maxOf(localReadAt, incomingReadAt),
             isFavorite = p.optBoolean("isFavorite", book.isFavorite),
             rating = p.optInt("rating", book.rating).coerceIn(0, 5),
             readingSeconds = maxOf(book.readingSeconds, p.optLong("readingSeconds", 0L)),
@@ -357,6 +369,7 @@ class LibraryRepository(private val rootDir: File) {
                     .put("lastAnchorId", b.lastAnchorId)
                     .put("lastChapterProgress", b.lastChapterProgress)
                     .put("overallPercent", b.overallPercent)
+                    .put("lastReadAtMs", b.lastReadAtMs)
                     .put("isFavorite", b.isFavorite)
                     .put("rating", b.rating)
                     .put("readingSeconds", b.readingSeconds)
@@ -526,5 +539,16 @@ class LibraryRepository(private val rootDir: File) {
 
     companion object {
         private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9._-]")
+
+        internal fun shouldAdoptBackupPosition(
+            localLastReadAtMs: Long,
+            localHasProgress: Boolean,
+            incomingLastReadAtMs: Long
+        ): Boolean {
+            if (!localHasProgress) return true
+            if (incomingLastReadAtMs <= 0L) return false
+            if (localLastReadAtMs <= 0L) return true
+            return incomingLastReadAtMs >= localLastReadAtMs
+        }
     }
 }

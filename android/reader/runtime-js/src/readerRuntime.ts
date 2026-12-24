@@ -37,6 +37,7 @@ import {
   extractSameChapterFragment,
   findMatchingParagraphEdit,
   isDropCapSpanCandidate,
+  findNonInlineAncestor,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   isSemanticNoteref,
@@ -2260,8 +2261,10 @@ declare global {
     const linkText = (link.textContent || '').trim();
     const targetEl = findFragmentTargetElement(fragId);
     const explicitNoteref = isSemanticNoteref(epubType);
-    const insideNoteContainer = !explicitNoteref && Boolean(link.parentElement?.closest(NOTE_CONTAINER_SELECTOR));
-    const targetOutsideNote = Boolean(targetEl && !targetEl.closest(NOTE_CONTAINER_SELECTOR));
+    const linkContainerEl = findNonInlineAncestor(link.parentElement);
+    const insideNoteContainer = !explicitNoteref && Boolean(linkContainerEl?.closest(NOTE_CONTAINER_SELECTOR));
+    const targetBlockEl = findNonInlineAncestor(targetEl);
+    const targetOutsideNote = Boolean(targetEl && (!targetBlockEl || !targetBlockEl.closest(NOTE_CONTAINER_SELECTOR)));
     const isBacklink = isLikelyFootnoteBacklink(
       epubType,
       linkText,

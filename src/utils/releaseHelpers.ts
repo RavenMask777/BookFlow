@@ -8,7 +8,7 @@ export interface UpgradeRecommendation {
   steps: string[];
 }
 
-export const CURRENT_RELEASE_VERSION = '2.0.27';
+export const CURRENT_RELEASE_VERSION = '2.1.0';
 
 export function computeReleaseVersionCode(versionName: string): number {
   const cleaned =

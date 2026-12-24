@@ -294,4 +294,131 @@ class LibrarySafetyChainTest {
             dstDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun olderBackupDoesNotOverwriteNewerReadingPosition() {
+        val srcDir = Files.createTempDirectory("bf-n3-src").toFile()
+        val dstDir = Files.createTempDirectory("bf-n3-dst").toFile()
+        try {
+            val sha = "1111111111111111111111111111111111111111111111111111111111111111"
+            val oldBook = LocalBookRecord(
+                id = "b-n3",
+                title = "Novel",
+                author = "Author",
+                filePath = File(srcDir, "novel.epub").absolutePath,
+                fileSha256 = sha,
+                lastChapterIndex = 2,
+                lastPageIndex = 3,
+                overallPercent = 15,
+                lastReadAtMs = 1_000L,
+                readingSeconds = 600L
+            )
+            val json = LibraryRepository(srcDir).exportBackupJson(
+                books = listOf(oldBook),
+                bookmarks = emptyList(),
+                prefs = AppReaderPrefs()
+            )
+            assertEquals(1_000L, org.json.JSONObject(json).getJSONArray("booksProgress").getJSONObject(0).getLong("lastReadAtMs"))
+
+            val newerLocal = oldBook.copy(
+                lastChapterIndex = 9,
+                lastPageIndex = 12,
+                overallPercent = 74,
+                lastReadAtMs = 5_000L,
+                readingSeconds = 400L
+            )
+            val dstRepo = LibraryRepository(dstDir)
+            val result = dstRepo.importFullBackupJson(json, listOf(newerLocal), emptyList(), emptyList(), emptyList())
+            val merged = result.books.single()
+            assertEquals(9, merged.lastChapterIndex)
+            assertEquals(12, merged.lastPageIndex)
+            assertEquals(74, merged.overallPercent)
+            assertEquals(5_000L, merged.lastReadAtMs)
+            assertEquals(600L, merged.readingSeconds)
+
+            // Newer backup DOES replace an older local reading position
+            val olderLocal = oldBook.copy(
+                lastChapterIndex = 0,
+                lastPageIndex = 1,
+                overallPercent = 2,
+                lastReadAtMs = 500L
+            )
+            val updated = dstRepo.importFullBackupJson(json, listOf(olderLocal), emptyList(), emptyList(), emptyList()).books.single()
+            assertEquals(2, updated.lastChapterIndex)
+            assertEquals(3, updated.lastPageIndex)
+            assertEquals(15, updated.overallPercent)
+            assertEquals(1_000L, updated.lastReadAtMs)
+
+            // Legacy v2 backup without lastReadAtMs does not wipe a local book that already has progress
+            assertFalse(LibraryRepository.shouldAdoptBackupPosition(localLastReadAtMs = 2_000L, localHasProgress = true, incomingLastReadAtMs = 0L))
+            assertTrue(LibraryRepository.shouldAdoptBackupPosition(localLastReadAtMs = 0L, localHasProgress = false, incomingLastReadAtMs = 0L))
+        } finally {
+            srcDir.deleteRecursively()
+            dstDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun writeWithCleanupGuardDoesNotDeleteWhenOpenFailsAndDeletesAfterWriteStarts() {
+        var deletedOnOpenFailure = false
+        val openFailure = runCatching {
+            writeWithCleanupGuard(
+                openStream = { null },
+                onDeletePartial = { deletedOnOpenFailure = true },
+                errorMessage = "cannot open",
+                writer = { it.write(byteArrayOf(1)) }
+            )
+        }
+        assertTrue(openFailure.isFailure)
+        assertFalse("Must not delete existing destination when open fails", deletedOnOpenFailure)
+
+        var deletedOnOpenThrow = false
+        val openThrow = runCatching {
+            writeWithCleanupGuard(
+                openStream = { throw java.io.IOException("denied") },
+                onDeletePartial = { deletedOnOpenThrow = true },
+                errorMessage = "cannot open",
+                writer = { it.write(byteArrayOf(1)) }
+            )
+        }
+        assertTrue(openThrow.isFailure)
+        assertFalse("Must not delete existing destination when open throws", deletedOnOpenThrow)
+
+        var deletedAfterWriteStart = false
+        val writeFailure = runCatching {
+            writeWithCleanupGuard(
+                openStream = { java.io.ByteArrayOutputStream() },
+                onDeletePartial = { deletedAfterWriteStart = true },
+                errorMessage = "cannot open",
+                writer = { out ->
+                    out.write(byteArrayOf(1, 2, 3))
+                    throw java.io.IOException("disk full")
+                }
+            )
+        }
+        assertTrue(writeFailure.isFailure)
+        assertTrue("Should clean up partial file after writing started", deletedAfterWriteStart)
+
+        // Overwriting a larger file via truncate ("wt") semantics leaves zero trailing bytes
+        val target = Files.createTempFile("bf-n1-truncate", ".epub").toFile()
+        try {
+            target.writeBytes(ByteArray(1024) { 0x5A })
+            writeWithCleanupGuard(
+                openStream = { java.io.FileOutputStream(target, false) },
+                onDeletePartial = { target.delete() },
+                errorMessage = "cannot open",
+                writer = { out -> out.write("short".toByteArray()) }
+            )
+            assertEquals("short", target.readText())
+        } finally {
+            target.delete()
+        }
+    }
+
+    @Test
+    fun keepScreenOnDefaultsFalseAndRoundTripsThroughPrefsJson() {
+        assertFalse(AppReaderPrefs().keepScreenOn)
+        val roundTripped = AppReaderPrefs.fromJson(AppReaderPrefs(keepScreenOn = true).toJson())
+        assertTrue(roundTripped.keepScreenOn)
+    }
 }

@@ -1712,6 +1712,7 @@ internal fun ReaderEffectsHost(
     isLightPalette: Boolean,
     applySystemBars: (SystemBarsVisibility, Boolean) -> Unit,
     applyWindowBrightness: (Float) -> Unit,
+    applyKeepScreenOn: (Boolean) -> Unit = {},
     registerLifecycleHooks: (
         onPauseFlush: (() -> Unit)?,
         onResumeClock: (() -> Unit)?,
@@ -1775,6 +1776,11 @@ internal fun ReaderEffectsHost(
     LaunchedEffect(settingsDraft.prefs.brightnessFraction, readerUiState.activeBook?.id, libraryState.isHydratingInitialState) {
         if (libraryState.isHydratingInitialState) return@LaunchedEffect
         applyWindowBrightness(if (readerUiState.activeBook != null) settingsDraft.prefs.brightnessFraction else -1f)
+    }
+
+    LaunchedEffect(settingsDraft.prefs.keepScreenOn, readerUiState.activeBook?.id, libraryState.isHydratingInitialState) {
+        if (libraryState.isHydratingInitialState) return@LaunchedEffect
+        applyKeepScreenOn(readerUiState.activeBook != null && settingsDraft.prefs.keepScreenOn)
     }
 
     LaunchedEffect(settingsDraft.prefs.brightnessFraction, libraryState.isHydratingInitialState) {

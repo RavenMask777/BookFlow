@@ -340,6 +340,14 @@ internal fun FocusSettingsTab(
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
+                title = "Keep Screen On",
+                subtitle = "Prevent the screen from sleeping while reading a book",
+                checked = prefs.keepScreenOn,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(keepScreenOn = it), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
                 title = "Reading Ruler Overlay",
                 subtitle = "Draggable reading band or underline focus guide",
                 checked = prefs.readingRuler,

@@ -2,6 +2,17 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.1.0]
+
+### Phase 7.6 — Backup Safety, Layout Control, Footnotes & Keep Screen On
+- **Versioning**: Switched to `v2.x.y` (`x` increments for features/behavior changes, `y` for minor/CI fixes within a release).
+- **Backup Last-Read Protection (`N-3`)**: Backup v3 now exports `lastReadAtMs` per book; restoring an older backup (or a legacy v2 backup missing timestamps) never overwrites a newer reading position while still merging additive stats and metadata (`dailySeconds`, `readingSeconds`, `category`, `series`, `tags`).
+- **Keep Book's Layout Control (`F-9`)**: Changing font size, scale, weight, italic, underline, hyphenation, alignment, spacing, or importing a custom font no longer flips `followEpubCss` off — only the **Keep the book's layout** switch toggles it.
+- **Safe Export Overwrites (`N-1`, `N-6`)**: `writeSafOutputStream` and MediaStore writes now open with `"wt"` truncate mode so overwriting a larger file cannot leave stale trailing bytes, and failure cleanup deletes the destination URI only after writing has actually started.
+- **Footnote Reference Popups (`F-7`)**: Inline wrappers such as `<sup class="footnote-ref">` or `<span class="footnote-marker">` are now skipped when checking for an enclosing block note container so footnote popups and backlinks both fire reliably.
+- **Keep Screen On (`AWAKE`)**: Added a **Keep Screen On** toggle in **Focus → Brightness & Reading Ruler** (`FLAG_KEEP_SCREEN_ON`), active only while reading a book and cleared automatically on the bookshelf.
+- **Version**: `2.1.0` (`versionCode 20100`).
+
 ## [2.0.27]
 
 ### Font Screen Redesign, Editing Accuracy & Data-Safety Hardening

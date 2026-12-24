@@ -23,6 +23,8 @@ import {
   extractSameChapterFragment,
   findMatchingParagraphEdit,
   isDropCapSpanCandidate,
+  findNonInlineAncestor,
+  isInlineFootnoteWrapperTag,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
   isSemanticNoteref,
@@ -558,6 +560,25 @@ test('isSemanticNoteref matches epub:type=noteref and role=doc-noteref without m
   assert.equal(isLikelyFootnoteReference('', '1', 'footnote-1'), true);
   // Backlink id on the footnote body link still routes as a backlink.
   assert.equal(isLikelyFootnoteBacklink('', '1', 'footnote-ref-1', true, true), true);
+});
+
+test('F-7: findNonInlineAncestor skips inline footnote wrappers without skipping block note containers', () => {
+  type FakeNode = { tagName: string; cls: string; parentElement: FakeNode | null };
+  const bodyP: FakeNode = { tagName: 'P', cls: '', parentElement: null };
+  const supRef: FakeNode = { tagName: 'SUP', cls: 'footnote-ref', parentElement: bodyP };
+  const spanWrap: FakeNode = { tagName: 'SPAN', cls: 'footnote-marker', parentElement: supRef };
+  assert.equal(isInlineFootnoteWrapperTag('SUP'), true);
+  assert.equal(isInlineFootnoteWrapperTag('span'), true);
+  assert.equal(isInlineFootnoteWrapperTag('aside'), false);
+  assert.equal(isInlineFootnoteWrapperTag('P'), false);
+  assert.equal(findNonInlineAncestor(supRef), bodyP);
+  assert.equal(findNonInlineAncestor(spanWrap), bodyP);
+
+  const asideNote: FakeNode = { tagName: 'ASIDE', cls: 'footnote', parentElement: null };
+  const noteP: FakeNode = { tagName: 'P', cls: '', parentElement: asideNote };
+  const noteSpan: FakeNode = { tagName: 'SPAN', cls: '', parentElement: noteP };
+  assert.equal(findNonInlineAncestor(noteSpan), noteP);
+  assert.equal(findNonInlineAncestor(asideNote), asideNote);
 });
 
 test('shouldUnwrapLeakedFormattingRun catches unclosed sup/small runs wrapping story prose while preserving footnotes', () => {

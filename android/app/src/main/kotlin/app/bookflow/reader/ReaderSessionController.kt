@@ -514,7 +514,7 @@ internal class AppReaderControllerListener(
         readerUiState.edgeHudText = "Font Size $newFontSizePx px"
         if (newFontSizePx != settingsDraft.prefs.fontSizePx) {
             controller.updateAndApplyPrefs(
-                settingsDraft.prefs.copy(fontSizePx = newFontSizePx, followEpubCss = false),
+                settingsDraft.prefs.copy(fontSizePx = newFontSizePx),
                 preserveAnchor = true,
                 debounceMs = 0L
             )
@@ -1536,8 +1536,7 @@ internal class ReaderSessionController(
                 updateAndApplyPrefs(
                     settingsDraft.prefs.copy(
                         customFonts = nextFonts,
-                        fontId = fontId,
-                        followEpubCss = false
+                        fontId = fontId
                     ),
                     preserveAnchor = true,
                     debounceMs = 0L
