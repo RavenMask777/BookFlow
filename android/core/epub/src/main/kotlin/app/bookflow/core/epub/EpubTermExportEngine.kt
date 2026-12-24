@@ -309,7 +309,23 @@ object EpubTermExportEngine {
 
         fun flushPending() {
             if (pendingOrigStart >= 0) {
-                rawDiffs.add(TextSpanDiff(pendingOrigStart, pendingOrigEnd, pendingRepl.toString()))
+                var aStart = pendingOrigStart
+                var aEnd = pendingOrigEnd
+                var repl = pendingRepl.toString()
+                // Trim shared leading/trailing characters so edits beside inline tags (e.g. "world1" -> "planet1")
+                // never pull adjacent footnote markers or punctuation out of their tags.
+                var lead = 0
+                val maxLead = minOf(aEnd - aStart, repl.length)
+                while (lead < maxLead && orig[aStart + lead] == repl[lead]) lead++
+                var tail = 0
+                val maxTail = minOf((aEnd - aStart) - lead, repl.length - lead)
+                while (tail < maxTail && orig[aEnd - 1 - tail] == repl[repl.length - 1 - tail]) tail++
+                aStart += lead
+                aEnd -= tail
+                repl = repl.substring(lead, repl.length - tail)
+                if (aStart < aEnd || repl.isNotEmpty()) {
+                    rawDiffs.add(TextSpanDiff(aStart, aEnd, repl))
+                }
                 pendingOrigStart = -1
                 pendingOrigEnd = -1
                 pendingRepl.setLength(0)
@@ -375,6 +391,7 @@ object EpubTermExportEngine {
         val segments = ArrayList<InnerSegment>()
         val visible = StringBuilder(innerRaw.length)
         val skipStack = ArrayList<String>()
+        var prevVisibleSpace = false
         var i = 0
         val len = innerRaw.length
         while (i < len) {
@@ -394,8 +411,9 @@ object EpubTermExportEngine {
                 val parsed = if (!wasSkipping) extractTagName(rawTag) else null
                 val isBr = parsed != null && !parsed.first && parsed.second.first == "br"
                 segments.add(InnerSegment.Markup(rawTag, isBr = isBr))
-                if (isBr && skipStack.isEmpty()) {
+                if (isBr && skipStack.isEmpty() && !prevVisibleSpace) {
                     visible.append(' ')
+                    prevVisibleSpace = true
                 }
                 i = stop
             } else {
@@ -405,10 +423,45 @@ object EpubTermExportEngine {
                 if (skipStack.isNotEmpty()) {
                     segments.add(InnerSegment.Markup(rawChunk))
                 } else {
-                    val decoded = decodeEntitiesForMatching(rawChunk)
-                    val startOff = visible.length
-                    visible.append(decoded)
-                    segments.add(InnerSegment.TextNode(rawChunk, decoded, startOff, visible.length))
+                    // Preserve leading whitespace verbatim as Markup when the previous visible char
+                    // was already whitespace (e.g. `" with " + <img/> + " charm."`) so visible matches
+                    // browser-collapsed paragraph text 1:1 without eating spaces around inline images.
+                    val decodedFull = decodeEntitiesForMatching(rawChunk)
+                    val collapsedLeadWs = if (prevVisibleSpace) {
+                        var k = 0
+                        while (k < decodedFull.length && decodedFull[k].isWhitespace()) k++
+                        k
+                    } else {
+                        0
+                    }
+                    if (collapsedLeadWs > 0 && decodedFull == rawChunk) {
+                        segments.add(InnerSegment.Markup(rawChunk.substring(0, collapsedLeadWs)))
+                        val restRaw = rawChunk.substring(collapsedLeadWs)
+                        if (restRaw.isNotEmpty()) {
+                            val startOff = visible.length
+                            visible.append(restRaw)
+                            segments.add(InnerSegment.TextNode(restRaw, restRaw, startOff, visible.length))
+                            prevVisibleSpace = restRaw.last().isWhitespace()
+                        }
+                    } else if (collapsedLeadWs > 0) {
+                        // Raw chunk contains entities: split decoded text cleanly
+                        val restDec = decodedFull.substring(collapsedLeadWs)
+                        if (restDec.isEmpty()) {
+                            segments.add(InnerSegment.Markup(rawChunk))
+                        } else {
+                            val startOff = visible.length
+                            visible.append(restDec)
+                            segments.add(InnerSegment.TextNode(rawChunk, restDec, startOff, visible.length))
+                            prevVisibleSpace = restDec.last().isWhitespace()
+                        }
+                    } else {
+                        val startOff = visible.length
+                        visible.append(decodedFull)
+                        segments.add(InnerSegment.TextNode(rawChunk, decodedFull, startOff, visible.length))
+                        if (decodedFull.isNotEmpty()) {
+                            prevVisibleSpace = decodedFull.last().isWhitespace()
+                        }
+                    }
                 }
                 i = stop
             }
@@ -422,6 +475,32 @@ object EpubTermExportEngine {
             TextSpanDiff(it.origStart + leadingWs, it.origEnd + leadingWs, it.replacement)
         }
         if (diffs.isEmpty()) return innerRaw
+
+        // On a complete rewrite where no original word survives and there are no protected
+        // elements (images, SVGs, or links/anchors), emit clean formatted XHTML without empty inline tags
+        // or leftover leading/trailing whitespace.
+        val hasProtectedTag = segments.any { seg ->
+            seg is InnerSegment.Markup && (
+                seg.raw.contains("<img", ignoreCase = true) ||
+                    seg.raw.contains("<svg", ignoreCase = true) ||
+                    Regex("""<a[\s>]""", RegexOption.IGNORE_CASE).containsMatchIn(seg.raw)
+                )
+        }
+        if (!hasProtectedTag) {
+            val origMask = BooleanArray(origVisible.length) { true }
+            for (d in diffs) {
+                for (idx in d.origStart until minOf(d.origEnd, origMask.size)) {
+                    origMask[idx] = false
+                }
+            }
+            val wordRanges = Regex("""[\p{L}\p{N}]+""").findAll(origVisible)
+            val keptAnyWord = wordRanges.any { m ->
+                m.range.all { idx -> idx < origMask.size && origMask[idx] }
+            }
+            if (!keptAnyWord) {
+                return formatEditedParagraphInnerXhtml(editedText)
+            }
+        }
 
         val out = StringBuilder(innerRaw.length + normalizedEdited.length)
         var diffIdx = 0
