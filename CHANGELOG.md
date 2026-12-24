@@ -2,6 +2,14 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.3.0]
+
+### Phase 7.8 — Reliability & Storage Safeguards
+- **Free-Space Checks Before Import & Export (`REL-2`)**: Added `requireSufficientFreeSpace` preflight checks before EPUB/TXT/FB2 import, custom font import, background texture import, modified EPUB export, backup export/restore, and image ZIP export. A low-storage phone now shows a clear plain-English message with required/available MB and changes nothing (never dumping a stack trace). Backups use a smaller `2 MB` cushion so users can still rescue their library when storage is tight.
+- **Background Process-Death Panel Restore (`REL-1`)**: Fixed `openBookRecord` so startup auto-resume (`isStartupAutoResume = true`) preserves `rememberSaveable` states (`settingsSheetOpen`, `settingsTab`, `tocDrawerOpen`, `showGlossaryDrawer`, `lastSearchedQuery`) instead of wiping them out immediately after Android recreates the activity.
+- **Previously Shipped in Phase 7.8**: `BUG-13` (vertical-mode anchor preservation across async remeasures and renderer kill) and `BUG-12` (resume breadcrumb logging + ordered state initialization before `activeBook`).
+- **Version**: `2.3.0` (`versionCode 20300`).
+
 ## [2.2.0]
 
 ### Phase 7.7 — Tablets & Foldables

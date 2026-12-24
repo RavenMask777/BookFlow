@@ -430,4 +430,41 @@ class LibrarySafetyChainTest {
         val explicitFalse = AppReaderPrefs.fromJson(AppReaderPrefs(twoColumnOnWide = false).toJson())
         assertFalse(explicitFalse.twoColumnOnWide)
     }
+
+    @Test
+    fun freeSpacePreflightChecksAndFormatting() {
+        val mb = 1024L * 1024L
+        assertTrue(hasSufficientFreeSpace(usableBytes = 30L * mb, requiredBytes = 10L * mb, safetyBufferBytes = 16L * mb))
+        assertFalse(hasSufficientFreeSpace(usableBytes = 25L * mb, requiredBytes = 10L * mb, safetyBufferBytes = 16L * mb))
+        // Overflow guard returns false instead of wrapping negative
+        assertFalse(hasSufficientFreeSpace(usableBytes = 100L * mb, requiredBytes = Long.MAX_VALUE, safetyBufferBytes = 16L * mb))
+        // Backup rescue buffer allows small JSON exports even when storage is tight
+        assertTrue(hasSufficientFreeSpace(usableBytes = 3L * mb, requiredBytes = 256L * 1024L, safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES))
+        assertFalse(hasSufficientFreeSpace(usableBytes = 1L * mb, requiredBytes = 256L * 1024L, safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES))
+
+        assertEquals("0.0 MB", formatStorageMb(0L))
+        assertEquals("1.5 MB", formatStorageMb(1536L * 1024L))
+        assertEquals("26 MB", formatStorageMb(26L * mb))
+
+        val tempDir = Files.createTempDirectory("bf-rel2-space").toFile()
+        try {
+            val thrown = runCatching {
+                requireSufficientFreeSpace(
+                    targetDir = tempDir,
+                    requiredBytes = Long.MAX_VALUE / 2,
+                    actionLabel = "import book"
+                )
+            }.exceptionOrNull()
+            assertTrue("Expected InsufficientStorageException", thrown is InsufficientStorageException)
+            assertTrue(thrown!!.message!!.contains("No files were changed"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun startupAutoResumePreservesSavedPanels() {
+        assertFalse(shouldResetOpenPanelsOnOpenBook(isStartupAutoResume = true))
+        assertTrue(shouldResetOpenPanelsOnOpenBook(isStartupAutoResume = false))
+    }
 }

@@ -33,6 +33,64 @@ internal const val MAX_EPUB_IMPORT_BYTES = 100L * 1024L * 1024L
 internal const val MAX_CONVERTIBLE_BOOK_IMPORT_BYTES = 32L * 1024L * 1024L
 internal const val MAX_BACKUP_IMPORT_BYTES = 25L * 1024L * 1024L
 internal const val MAX_TEXTURE_IMPORT_BYTES = 20L * 1024L * 1024L
+internal const val MIN_STORAGE_SAFETY_BUFFER_BYTES = 16L * 1024L * 1024L
+internal const val MIN_BACKUP_STORAGE_BUFFER_BYTES = 2L * 1024L * 1024L
+
+internal class InsufficientStorageException(message: String) : IllegalStateException(message)
+
+internal fun hasSufficientFreeSpace(
+    usableBytes: Long,
+    requiredBytes: Long,
+    safetyBufferBytes: Long = MIN_STORAGE_SAFETY_BUFFER_BYTES
+): Boolean {
+    val safeRequired = requiredBytes.coerceAtLeast(0L)
+    val safeBuffer = safetyBufferBytes.coerceAtLeast(0L)
+    val needed = if (safeRequired > Long.MAX_VALUE - safeBuffer) Long.MAX_VALUE else safeRequired + safeBuffer
+    return usableBytes >= needed
+}
+
+internal fun formatStorageMb(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    val mb = safe.toDouble() / (1024.0 * 1024.0)
+    return if (mb >= 10.0) {
+        "${kotlin.math.ceil(mb).toLong()} MB"
+    } else {
+        String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
+}
+
+internal fun requireSufficientFreeSpace(
+    targetDir: File,
+    requiredBytes: Long,
+    actionLabel: String,
+    safetyBufferBytes: Long = MIN_STORAGE_SAFETY_BUFFER_BYTES
+) {
+    val probeDir = when {
+        targetDir.exists() -> targetDir
+        targetDir.parentFile?.exists() == true -> targetDir.parentFile!!
+        else -> {
+            runCatching { targetDir.mkdirs() }
+            targetDir
+        }
+    }
+    if (!probeDir.exists()) return
+    val usable = probeDir.usableSpace
+    if (!hasSufficientFreeSpace(usable, requiredBytes, safetyBufferBytes)) {
+        val needed = requiredBytes.coerceAtLeast(0L) + safetyBufferBytes.coerceAtLeast(0L)
+        throw InsufficientStorageException(
+            "Not enough storage space to $actionLabel. Need about ${formatStorageMb(needed)}, " +
+                "available ${formatStorageMb(usable)}. No files were changed."
+        )
+    }
+}
+
+internal fun queryUriDeclaredSizeBytes(context: Context, uri: Uri): Long =
+    runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    }.getOrDefault(-1L)
+
+internal fun shouldResetOpenPanelsOnOpenBook(isStartupAutoResume: Boolean): Boolean =
+    !isStartupAutoResume
 
 internal fun copyStreamBounded(
     input: InputStream,

@@ -1151,9 +1151,13 @@ internal class ReaderSessionController(
                 ttsAndProfile.applyProfileForOpenedBook(updatedRecord)
                 settingsDraft.detectedEpubCss = null
                 readerUiState.chromeVisible = false
-                settingsDraft.settingsSheetOpen = false
-                readerUiState.tocDrawerOpen = false
-                readerUiState.showGlossaryDrawer = false
+                if (shouldResetOpenPanelsOnOpenBook(isStartupAutoResume)) {
+                    settingsDraft.settingsSheetOpen = false
+                    readerUiState.tocDrawerOpen = false
+                    readerUiState.showGlossaryDrawer = false
+                    readerUiState.searchMatches = emptyList()
+                    readerUiState.lastSearchedQuery = ""
+                }
                 readerUiState.imageGalleryIndex = null
                 readerUiState.quoteShareText = null
                 readerUiState.shareTextCandidate = null
@@ -1167,8 +1171,6 @@ internal class ReaderSessionController(
                 uiRefs.pendingAnchorRestoreTarget = null
                 uiRefs.suppressNextVerticalLocation = false
                 readerUiState.pullState = PullStateUpdate()
-                readerUiState.searchMatches = emptyList()
-                readerUiState.lastSearchedQuery = ""
 
                 val nextBooks = (listOf(updatedRecord) + libraryState.books.filterNot { it.id == updatedRecord.id })
                 libraryState.books = nextBooks
@@ -1389,6 +1391,20 @@ internal class ReaderSessionController(
                         val targetWrite = rawTmp ?: tmp
                         val maxImportBytes = if (needsConversion) MAX_CONVERTIBLE_BOOK_IMPORT_BYTES else MAX_EPUB_IMPORT_BYTES
                         val importLabel = if (needsConversion) "Book file" else "EPUB file"
+                        val declaredLen = queryUriDeclaredSizeBytes(context, uri)
+                        if (declaredLen > maxImportBytes) {
+                            error("$importLabel exceeds ${maxImportBytes / (1024L * 1024L)} MB limit")
+                        }
+                        val estimatedWriteBytes = if (declaredLen > 0L) {
+                            if (needsConversion) declaredLen * 2L else declaredLen
+                        } else {
+                            2L * 1024L * 1024L
+                        }
+                        requireSufficientFreeSpace(
+                            targetDir = repository.booksDir,
+                            requiredBytes = estimatedWriteBytes,
+                            actionLabel = "import book"
+                        )
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             FileOutputStream(targetWrite).use { output ->
                                 copyStreamBounded(input, output, maxImportBytes, importLabel)
@@ -1463,7 +1479,10 @@ internal class ReaderSessionController(
                 }
                 openBookRecord(importedRecord)
             }.onFailure { err ->
-                if (!takePersistablePermission) {
+                if (err is InsufficientStorageException) {
+                    readerUiState.statusMessage = err.message
+                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                } else if (!takePersistablePermission) {
                     readerUiState.statusMessage = "Could not open file as EPUB"
                 } else {
                     readerUiState.fatalErrorText = err.stackTraceToString().take(2000)
@@ -1485,12 +1504,15 @@ internal class ReaderSessionController(
                 }
                 val maxFontBytes = 30L * 1024L * 1024L
                 val bytes = withContext(dispatchers.io) {
-                    val declaredLen = runCatching {
-                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-                    }.getOrDefault(-1L)
+                    val declaredLen = queryUriDeclaredSizeBytes(context, uri)
                     if (declaredLen > maxFontBytes) {
                         error("Font file exceeds 30 MB limit")
                     }
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = declaredLen.coerceAtLeast(1024L * 1024L),
+                        actionLabel = "import font"
+                    )
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(16 * 1024)
@@ -1573,6 +1595,15 @@ internal class ReaderSessionController(
             runCatching {
                 val fileName = queryUriDisplayName(context, uri, "texture.jpg")
                 val bytes = withContext(dispatchers.io) {
+                    val declaredLen = queryUriDeclaredSizeBytes(context, uri)
+                    if (declaredLen > MAX_TEXTURE_IMPORT_BYTES) {
+                        error("Texture image exceeds ${MAX_TEXTURE_IMPORT_BYTES / (1024L * 1024L)} MB limit")
+                    }
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = declaredLen.coerceAtLeast(1024L * 1024L),
+                        actionLabel = "import texture"
+                    )
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         readInputStreamBounded(input, MAX_TEXTURE_IMPORT_BYTES, "Texture image")
                     } ?: error("Unable to read image")

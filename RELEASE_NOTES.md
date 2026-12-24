@@ -1,8 +1,21 @@
-# BookFlow v2.2.0 — Phase 7.7 Tablets & Foldables (Public Release)
+# BookFlow v2.3.0 — Phase 7.8 Reliability & Storage Safeguards (Public Release)
+
+**BookFlow v2.3.0** (`versionCode 20300`, package `app.bookflow.reader`) ships **Phase 7.8**: preflight free-space checks before every import and export, reliable open-panel preservation after Android kills the app in the background, and the existing vertical-mode resume fix (`BUG-13`) and resume breadcrumb log (`BUG-12`), succeeding `v2.2.0` (**`BookFlow-v2.3.0-universal.apk`**).
+
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.3.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20300`), and the same permanent release signing certificate.
+
+---
+
+## What's New in v2.3.0
+- **Free-Space Preflight Checks (`REL-2`)**: Checks available storage before importing EPUB/TXT/FB2 books, fonts, or textures, and before exporting EPUBs, image ZIPs, or backups. Low storage shows a clear message with required vs. available MB and leaves existing files untouched. Backups keep a smaller `2 MB` buffer so you can rescue your library even when storage is tight.
+- **Process-Death Panel Restore (`REL-1`)**: Preserves saved reader options, contents/bookmarks drawer, glossary drawer, and last search query when Android restarts the app after reclaiming memory in the background.
+- **Already Included (`BUG-13`, `BUG-12`)**: Vertical-mode async remeasures preserve the visible text anchor instead of jumping to `currentPage * viewportHeight`, and resume breadcrumbs log chapter/page restoration cleanly.
+
+---
+
+## Earlier Release: v2.2.0
 
 **BookFlow v2.2.0** (`versionCode 20200`, package `app.bookflow.reader`) ships **Phase 7.7**: centered single-column reading width on wide screens, automatic two-column spreads on tablets and foldables (`≥ 660px`), an adaptive bookshelf grid, and a width-capped **Reader Options** panel, succeeding `v2.1.0` (**`BookFlow-v2.2.0-universal.apk`**).
-
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.2.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20200`), and the same permanent release signing certificate.
 
 ---
 

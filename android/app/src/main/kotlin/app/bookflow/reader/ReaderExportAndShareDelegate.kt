@@ -62,15 +62,27 @@ internal class ReaderExportAndShareDelegate(
                         exportEdits
                     )
                 }
+                val jsonBytes = json.toByteArray(Charsets.UTF_8)
                 withContext(dispatchers.io) {
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = jsonBytes.size.toLong(),
+                        actionLabel = "export backup",
+                        safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES
+                    )
                     writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.write(jsonBytes)
                     }
                 }
                 val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
                 Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                if (err is InsufficientStorageException) {
+                    readerUiState.statusMessage = err.message
+                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                } else {
+                    readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                }
             }
         }
     }
@@ -80,6 +92,16 @@ internal class ReaderExportAndShareDelegate(
         scope.launch {
             runCatching {
                 val raw = withContext(dispatchers.io) {
+                    val declaredLen = queryUriDeclaredSizeBytes(context, uri)
+                    if (declaredLen > MAX_BACKUP_IMPORT_BYTES) {
+                        error("Backup file exceeds ${MAX_BACKUP_IMPORT_BYTES / (1024L * 1024L)} MB limit")
+                    }
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = declaredLen.coerceAtLeast(256L * 1024L),
+                        actionLabel = "restore backup",
+                        safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES
+                    )
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         readInputStreamBounded(input, MAX_BACKUP_IMPORT_BYTES, "Backup file")
                     }?.toString(Charsets.UTF_8)
@@ -117,7 +139,12 @@ internal class ReaderExportAndShareDelegate(
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }.onFailure { err ->
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                if (err is InsufficientStorageException) {
+                    readerUiState.statusMessage = err.message
+                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                } else {
+                    readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                }
             }
         }
     }
@@ -147,13 +174,23 @@ internal class ReaderExportAndShareDelegate(
         scope.launch {
             runCatching {
                 val count = withContext(dispatchers.io) {
+                    requireSufficientFreeSpace(
+                        targetDir = cacheDir,
+                        requiredBytes = (paths.size.toLong() * 256L * 1024L).coerceAtLeast(1024L * 1024L),
+                        actionLabel = "export images",
+                        safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES
+                    )
                     writeSafOutputStream(context, uri, "Unable to create ZIP archive") { out ->
                         EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
                     }
                 }
                 readerUiState.statusMessage = "Exported $count images to ZIP"
             }.onFailure { err ->
-                readerUiState.statusMessage = "ZIP export failed: ${err.message}"
+                readerUiState.statusMessage = if (err is InsufficientStorageException) {
+                    err.message
+                } else {
+                    "ZIP export failed: ${err.message}"
+                }
             }
         }
     }
@@ -264,12 +301,18 @@ internal class ReaderExportAndShareDelegate(
                     val paraSpecs = bookParaEdits.map { edit ->
                         edit.toExportSpec(spineHrefByIdx[edit.chapterIndex])
                     }
+                    val sourceFile = File(targetBook.filePath)
+                    requireSufficientFreeSpace(
+                        targetDir = cacheDir,
+                        requiredBytes = sourceFile.length().coerceAtLeast(1024L * 1024L),
+                        actionLabel = "export EPUB"
+                    )
                     val tempExport = File(cacheDir, "export-${System.currentTimeMillis()}.epub.tmp")
                     BookFlowApplication.recordBreadcrumb("export_start", "rules=${activeSpecs.size}")
                     try {
                         val exportResult = FileOutputStream(tempExport).use { out ->
                             EpubTermExportEngine.exportModifiedEpub(
-                                sourceEpub = File(targetBook.filePath),
+                                sourceEpub = sourceFile,
                                 outputStream = out,
                                 rules = activeSpecs,
                                 paragraphEdits = paraSpecs
@@ -287,7 +330,12 @@ internal class ReaderExportAndShareDelegate(
                 readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
             }.onFailure { err ->
                 BookFlowApplication.recordBreadcrumb("export_fail", err.javaClass.simpleName)
-                readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                if (err is InsufficientStorageException) {
+                    readerUiState.statusMessage = err.message
+                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                } else {
+                    readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                }
             }
         }
     }
