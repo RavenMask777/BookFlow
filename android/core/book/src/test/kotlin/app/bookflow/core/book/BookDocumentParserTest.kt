@@ -188,4 +188,21 @@ class BookDocumentParserTest {
         assertEquals("No.", edited.blocks[1].effectiveText)
         assertEquals("Indeed.", edited.blocks[2].effectiveText)
     }
+
+    @Test
+    fun formatPlainTextPrependsMissingTitleAndSkipsDuplicateHeading() {
+        val withHeading = "<body><h1>Chapter One</h1><p>Opening line.</p></body>"
+        val docWithHeading = BookPipeline.run(originalMarkup = withHeading, chapterHref = "ch1.xhtml")
+        assertEquals(
+            "Chapter One\n\nOpening line.",
+            docWithHeading.formatPlainText(chapterTitle = "chapter one")
+        )
+
+        val withoutHeading = "<body><p>Opening line.</p><p>Second line.</p></body>"
+        val docWithoutHeading = BookPipeline.run(originalMarkup = withoutHeading, chapterHref = "ch2.xhtml")
+        assertEquals(
+            "Chapter Two\n\nOpening line.\n\nSecond line.",
+            docWithoutHeading.formatPlainText(chapterTitle = "Chapter Two")
+        )
+    }
 }

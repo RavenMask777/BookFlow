@@ -12,16 +12,16 @@ There are zero `.rs` files, no `Cargo.toml`, no JNI/NDK bindings, and no C/C++ n
 
 | Language | Active File Count | Where It's Used |
 | :--- | :---: | :--- |
-| **Kotlin** (`.kt`) | 86 files | Entire native Android app, UI (Jetpack Compose), EPUB parser/exporter/editing moat, offline TTS, per-book profiles, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
+| **Kotlin** (`.kt`) | 93 files | Entire native Android app, UI (Jetpack Compose), `:core:book` pipeline, EPUB parser/exporter/editing moat, offline TTS, per-book profiles, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
 | **TypeScript / TSX** (`.ts`, `.tsx`) | 8 in `android/`; 14 in `src/` | Reader WebView runtime & tests (`android/reader/runtime-js/`) and the GitHub Pages showcase site (`src/`) |
 | **JavaScript / ESM** (`.js`, `.mjs`) | 1 bundle + 5 scripts | Compiled `reader_runtime.js` injected into WebView chapters, runtime bundler (`build.mjs`), and repo CI guard/tooling scripts (`scripts/`) |
-| **Kotlin DSL** (`.kts`) | 10 files in `android/` | Gradle build configuration (`settings.gradle.kts`, `build.gradle.kts`, module build scripts) |
+| **Kotlin DSL** (`.kts`) | 11 files in `android/` | Gradle build configuration (`settings.gradle.kts`, `build.gradle.kts`, module build scripts) |
 | **XML** (`.xml`) | 11 files | `AndroidManifest.xml`, launcher icons, styles, strings, and `FileProvider` paths (`android/app/src/main/`) |
 | **HTML / CSS** (`.html`, `.css`) | 3 HTML, 1 CSS | Showcase entry point (`index.html`, `src/index.css`) and bundled HTML assets |
 | **YAML** (`.yml`) | 3 files | GitHub Actions CI, APK release signing/publishing, and GitHub Pages deployment (`.github/workflows/`) |
 | **TOML / Properties / ProGuard** | 1 `.toml`, 2 `.properties`, 1 `.pro` | Gradle version catalog (`libs.versions.toml`), Gradle config, and R8 shrinking rules |
 | **JSON / Schema** (`.json`) | 5 files | Package manifests, config, and Kotlin ↔ JS bridge contract (`schemas/bridge-contract.schema.json`) |
-| **Markdown** (`.md`) | 23 files | Documentation, changelog, release notes, roadmaps, licenses, and disclaimer |
+| **Markdown** (`.md`) | 15 files | Documentation, changelog, release notes, roadmaps, licenses, and disclaimer |
 | **Java** (`.java`) | **0 files** | Not used |
 | **Rust / C / C++ / Go / Python** | **0 files** | Not used |
 
@@ -47,6 +47,10 @@ BookFlow v2.x is a multi-module native Kotlin + Jetpack Compose project:
 
 - **`:core:model` (`android/core/model/`) — Kotlin**
   - `BookModels.kt` — shared domain models, pagination/transition enums, anchors, and fonts.
+
+- **`:core:book` (`android/core/book/`) — Kotlin (+ `org.jsoup:jsoup:1.24.1`, MIT)**
+  - `SourceSpan.kt`, `BookDocument.kt`, `BookDocumentParser.kt`, `BookPipeline.kt`, `BookSearchEngine.kt` — canonical single-pipeline document parser, exact source-span tracking, two-pass D-1 paragraph-edit matching, speech-clean extraction, edited-book search, and exact-path replace discovery powering Read Aloud, Search, Dictionary Lookup, Book Tools, and Share Chapter as TXT.
+  - `src/test/` — `BookDocumentParserTest.kt`, `BookSearchEngineTest.kt`.
 
 - **`:core:epub` (`android/core/epub/`) — Kotlin**
   - `ArchivePathGuard.kt` — ZIP path traversal and decompression bomb protection.

@@ -69,4 +69,79 @@ object BookSearchEngine {
         term: String,
         caseSensitive: Boolean = false
     ): Int = searchChapter(document, term, caseSensitive = caseSensitive)?.matchCount ?: 0
+
+    /**
+     * Scans a single parsed chapter for Book-wide Find & Replace hits while preserving each
+     * matching block's exact body-relative [BlockNode.structuralPath].
+     *
+     * Matches against each block's pre-term-rule source text (`block.visibleText`) so every
+     * produced edit record matches both live WebView rendering and `BookPipeline` cleanly without
+     * fighting glossary term rules.
+     */
+    fun findReplaceCandidates(
+        document: EditedBookDocument,
+        query: String,
+        caseSensitive: Boolean = false,
+        wholeWord: Boolean = false,
+        maxMatches: Int = 200
+    ): List<BlockReplaceCandidate> {
+        val needle = query.trim()
+        if (needle.isEmpty() || maxMatches <= 0) return emptyList()
+
+        val ignoreCase = !caseSensitive
+        val results = ArrayList<BlockReplaceCandidate>()
+        val seenParaCounts = HashMap<String, Int>()
+
+        for (edited in document.blocks) {
+            if (results.size >= maxMatches) break
+            // Source text stored in ParagraphEditRecord.originalText is always the block's pre-term text.
+            val sourceText = edited.block.visibleText
+            if (sourceText.isEmpty()) continue
+            val occIdx = seenParaCounts[sourceText] ?: 0
+            seenParaCounts[sourceText] = occIdx + 1
+
+            var hit = sourceText.indexOf(needle, startIndex = 0, ignoreCase = ignoreCase)
+            while (hit >= 0) {
+                val end = hit + needle.length
+                val prevOk = !wholeWord || hit == 0 || !isWordChar(sourceText[hit - 1])
+                val nextOk = !wholeWord || end >= sourceText.length || !isWordChar(sourceText[end])
+                if (prevOk && nextOk) {
+                    val snStart = (hit - 38).coerceAtLeast(0)
+                    val snEnd = (end + 38).coerceAtMost(sourceText.length)
+                    val prefix = if (snStart > 0) "…" else ""
+                    val suffix = if (snEnd < sourceText.length) "…" else ""
+                    results.add(
+                        BlockReplaceCandidate(
+                            blockId = edited.block.blockId,
+                            structuralPath = edited.block.structuralPath,
+                            originalText = sourceText,
+                            matchedText = sourceText.substring(hit, end),
+                            previewSnippet = "$prefix${sourceText.substring(snStart, snEnd)}$suffix",
+                            occurrenceIndex = occIdx,
+                            matchOffset = hit
+                        )
+                    )
+                    break // One entry per block so paragraph edits map 1:1.
+                }
+                hit = sourceText.indexOf(needle, startIndex = hit + 1, ignoreCase = ignoreCase)
+            }
+        }
+        return results
+    }
+
+    private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 }
+
+/**
+ * Exact-path match returned by [BookSearchEngine.findReplaceCandidates] for non-destructive
+ * bulk paragraph edits.
+ */
+data class BlockReplaceCandidate(
+    val blockId: String,
+    val structuralPath: String,
+    val originalText: String,
+    val matchedText: String,
+    val previewSnippet: String,
+    val occurrenceIndex: Int,
+    val matchOffset: Int
+)

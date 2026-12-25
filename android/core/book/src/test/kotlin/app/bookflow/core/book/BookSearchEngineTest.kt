@@ -62,4 +62,37 @@ class BookSearchEngineTest {
         assertNull(BookSearchEngine.searchChapter(edited, "   "))
         assertNull(BookSearchEngine.searchChapter(edited, "nonexistent-phrase"))
     }
+
+    @Test
+    fun findsReplaceCandidatesWithExactStructuralPaths() {
+        val xhtml = """
+            <html><body>
+              <p>Hello Kaelen.</p>
+              <p>Kaelensky is unrelated.</p>
+              <div><p>Hello Kaelen.</p></div>
+            </body></html>
+        """.trimIndent()
+
+        val edited = BookPipeline.run(
+            originalMarkup = xhtml,
+            chapterHref = "OEBPS/ch5.xhtml",
+            termRules = listOf(TermRule(original = "Kaelen", replacement = "Caelan", wholeWord = true))
+        )
+
+        val candidates = BookSearchEngine.findReplaceCandidates(
+            document = edited,
+            query = "Kaelen",
+            caseSensitive = false,
+            wholeWord = true
+        )
+
+        assertEquals(2, candidates.size)
+        assertEquals("p[0]", candidates[0].structuralPath)
+        assertEquals(0, candidates[0].occurrenceIndex)
+        assertEquals("Hello Kaelen.", candidates[0].originalText)
+
+        assertEquals("div[2]/p[0]", candidates[1].structuralPath)
+        assertEquals(1, candidates[1].occurrenceIndex)
+        assertEquals("Hello Kaelen.", candidates[1].originalText)
+    }
 }

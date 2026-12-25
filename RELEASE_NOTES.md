@@ -1,10 +1,19 @@
-# BookFlow v2.7.0 — One Book, One Pipeline: Search & Lookup on `:core:book` (Public Release)
+# BookFlow v2.9.0 — One Book, One Pipeline: Share Chapter TXT & Docs Sync (Public Release)
 
-**BookFlow v2.7.0** (`versionCode 20700`, package `app.bookflow.reader`) moves **In-Book Search** and **Dictionary Lookup** counts onto the `:core:book` pipeline so they match edited prose and stay off the UI thread, succeeding `v2.6.0` (**`BookFlow-v2.7.0-universal.apk`**).
+**BookFlow v2.9.0** (`versionCode 20900`, package `app.bookflow.reader`) completes the plain-text consumer migration onto `:core:book` by moving **Share Chapter as TXT** onto `BookPipeline` and syncing `ARCHITECTURE.md` and `TECH_STACK.md`, succeeding `v2.8.0` (**`BookFlow-v2.9.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.7.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20700`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.9.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20900`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.9.0
+- **Consistent Shared Chapter Text**: Sharing a chapter as `.txt` now runs through `:core:book` (`BookPipeline.run(...).formatPlainText(chapterTitle)`), matching Read Aloud, Search, Lookup, and Book Tools while avoiding duplicate chapter title headers.
+- **Updated Architecture & Tech Stack Docs**: Adds `:core:book` (`jsoup 1.24.1`) to `ARCHITECTURE.md` and `TECH_STACK.md`, syncs exact file counts (`93` Kotlin files, `11` Gradle `.kts` files), and documents the `80 KiB` runtime hard cap.
+
+## What's New in v2.8.0
+- **Edited-Book Consistency Checker**: Scans chapters through `:core:book` (`BookPipeline`), so terms already fixed by glossary rules stop showing up as inconsistent spelling variants.
+- **Exact-Path Book-Wide Find & Replace**: Preserves every match's exact paragraph path (`p[0]`, `div[2]/p[0]`) instead of falling back to `"root"`, and merges existing paragraph edits by exact path first so identical short lines like `"Yes."` never overwrite each other.
+- **Pre-Term-Rule Source Matching**: Bulk replace matches against each block's pre-glossary text so committed edits stay aligned with both live reading and EPUB export.
 
 ## What's New in v2.7.0
 - **Edited-Book Search**: In-book search now runs through `:core:book` (`BookPipeline` + `BookSearchEngine`), finding paragraph edits and glossary replacements while skipping `<head>`, `<style>`, and `<script>` tags, joining inline formatting cleanly, decoding HTML entities, and jumping directly to matching block IDs when available.

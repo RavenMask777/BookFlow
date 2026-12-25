@@ -55,13 +55,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.BookSearchEngine
+import app.bookflow.core.book.EditedBookDocument
+import app.bookflow.core.book.TermRule
 import app.bookflow.core.epub.BookHealthIssue
 import app.bookflow.core.epub.BookHealthReport
 import app.bookflow.core.epub.BookReplaceMatch
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubExportChangeReport
-import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.HealthIssueSeverity
 import app.bookflow.core.epub.ProperNameCluster
 import app.bookflow.reader.data.GlossaryRuleRecord
@@ -262,6 +266,13 @@ fun EditProvenanceDialog(
 /**
  * Three-tab Editing Studio modal: Consistency Checker, Book-Wide Find & Replace, and Book Health Report.
  */
+private data class LoadedToolChapter(
+    val index: Int,
+    val title: String,
+    val href: String,
+    val document: EditedBookDocument
+)
+
 @Composable
 fun BookToolsModal(
     archive: EpubArchiveSession,
@@ -279,17 +290,58 @@ fun BookToolsModal(
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val scope = rememberCoroutineScope()
 
-    var chaptersCache by remember(archive) { mutableStateOf<List<Triple<Int, String, String>>?>(null) }
-    var isLoadingChapters by remember(archive) { mutableStateOf(false) }
+    val activeTermRules = remember(bookId, glossaryRules) {
+        glossaryRules
+            .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+            .map { rule ->
+                TermRule(
+                    original = rule.originalTerm,
+                    replacement = rule.replacementTerm,
+                    caseSensitive = rule.caseSensitive,
+                    wholeWord = rule.wholeWord,
+                    enabled = rule.enabled
+                )
+            }
+    }
+    val activeParaEdits = remember(bookId, paragraphEdits) {
+        paragraphEdits.filter { it.enabled && it.bookId == bookId }
+    }
 
-    LaunchedEffect(archive) {
+    var chaptersCache by remember(archive, activeTermRules, activeParaEdits) {
+        mutableStateOf<List<LoadedToolChapter>?>(null)
+    }
+    var isLoadingChapters by remember(archive, activeTermRules, activeParaEdits) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(archive, activeTermRules, activeParaEdits) {
         if (chaptersCache == null) {
             isLoadingChapters = true
             val loaded = withContext(Dispatchers.IO) {
                 archive.manifest.spine.map { item ->
                     val raw = archive.readSpineItemText(item.index)
-                    val plain = EpubTermExportEngine.extractChapterPlainText(raw, chapterTitle = null)
-                    Triple(item.index, item.title.ifBlank { "Chapter ${item.index + 1}" }, plain)
+                    val chOverrides = activeParaEdits
+                        .filter { it.chapterIndex == item.index }
+                        .map { rec ->
+                            BlockOverride(
+                                elementPath = rec.elementPath,
+                                originalText = rec.originalText,
+                                editedText = rec.editedText,
+                                enabled = rec.enabled
+                            )
+                        }
+                    val doc = BookPipeline.run(
+                        originalMarkup = raw,
+                        chapterHref = item.href,
+                        paragraphOverrides = chOverrides,
+                        termRules = activeTermRules
+                    )
+                    LoadedToolChapter(
+                        index = item.index,
+                        title = item.title.ifBlank { "Chapter ${item.index + 1}" },
+                        href = item.href,
+                        document = doc
+                    )
                 }
             }
             chaptersCache = loaded
@@ -350,7 +402,9 @@ fun BookToolsModal(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (activeTab) {
                         0 -> ConsistencyCheckerTab(
-                            chapters = chaptersCache,
+                            chapters = remember(chaptersCache) {
+                                chaptersCache?.map { Triple(it.index, it.title, it.document.extractPlainText()) }
+                            },
                             isLoading = isLoadingChapters,
                             existingReplacedTerms = glossaryRules
                                 .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
@@ -367,7 +421,6 @@ fun BookToolsModal(
                         )
                         1 -> BookWideFindReplaceTab(
                             chapters = chaptersCache,
-                            chapterHrefs = archive.manifest.spine.map { it.href },
                             isLoading = isLoadingChapters,
                             palette = palette,
                             onApplySelected = onApplySelectedReplaces,
@@ -507,8 +560,7 @@ private fun ConsistencyCheckerTab(
 
 @Composable
 private fun BookWideFindReplaceTab(
-    chapters: List<Triple<Int, String, String>>?,
-    chapterHrefs: List<String>,
+    chapters: List<LoadedToolChapter>?,
     isLoading: Boolean,
     palette: ResolvedUiPalette,
     onApplySelected: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
@@ -587,13 +639,33 @@ private fun BookWideFindReplaceTab(
             Button(
                 onClick = {
                     val src = chapters ?: return@Button
-                    val found = EpubEditingMoatEngine.findBookWideReplaceMatches(
-                        chapters = src,
-                        chapterHrefs = chapterHrefs,
-                        query = query,
-                        caseSensitive = caseSensitive,
-                        wholeWord = wholeWord
-                    )
+                    val found = ArrayList<BookReplaceMatch>()
+                    val maxTotal = 200
+                    for (chapter in src) {
+                        if (found.size >= maxTotal) break
+                        val candidates = BookSearchEngine.findReplaceCandidates(
+                            document = chapter.document,
+                            query = query,
+                            caseSensitive = caseSensitive,
+                            wholeWord = wholeWord,
+                            maxMatches = maxTotal - found.size
+                        )
+                        for (c in candidates) {
+                            found.add(
+                                BookReplaceMatch(
+                                    matchId = "${chapter.index}:${c.structuralPath}:${c.matchOffset}",
+                                    chapterIndex = chapter.index,
+                                    chapterHref = chapter.href,
+                                    chapterTitle = chapter.title,
+                                    elementPath = c.structuralPath,
+                                    originalParagraph = c.originalText,
+                                    matchedText = c.matchedText,
+                                    previewSnippet = c.previewSnippet,
+                                    occurrenceIndex = c.occurrenceIndex
+                                )
+                            )
+                        }
+                    }
                     matches = found
                     checkedIds = found.map { it.matchId }.toSet()
                     hasSearched = true

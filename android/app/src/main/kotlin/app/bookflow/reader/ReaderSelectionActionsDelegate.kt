@@ -201,10 +201,24 @@ internal class ReaderSelectionActionsDelegate(
         for ((idx, match) in matches.withIndex()) {
             val normOrig = match.originalParagraph.replace(WS_NBSP_REGEX, " ").trim()
             if (normOrig.isEmpty()) continue
-            val existingIdx = updated.indexOfFirst { rec ->
-                rec.bookId == book.id &&
-                    rec.chapterIndex == match.chapterIndex &&
-                    rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig
+            val exactPathIdx = if (match.elementPath != "root" && match.elementPath.isNotBlank()) {
+                updated.indexOfFirst { rec ->
+                    rec.bookId == book.id &&
+                        rec.chapterIndex == match.chapterIndex &&
+                        rec.elementPath == match.elementPath
+                }
+            } else {
+                -1
+            }
+            val existingIdx = if (exactPathIdx >= 0) {
+                exactPathIdx
+            } else {
+                updated.indexOfFirst { rec ->
+                    rec.bookId == book.id &&
+                        rec.chapterIndex == match.chapterIndex &&
+                        (rec.elementPath == "root" || match.elementPath == "root") &&
+                        rec.originalText.replace(WS_NBSP_REGEX, " ").trim() == normOrig
+                }
             }
             val baseText = if (existingIdx >= 0) updated[existingIdx].editedText else match.originalParagraph
             val nextEdited = EpubEditingMoatEngine.applyReplaceToParagraph(

@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubEditingMoatEngine
@@ -390,12 +393,31 @@ internal class ReaderExportAndShareDelegate(
                         ?: error("Unable to read chapter bytes")
                     val rawXhtml = String(rawBytes, Charsets.UTF_8)
                     val contentText = when (format) {
-                        ChapterShareFormat.TXT -> EpubTermExportEngine.extractChapterPlainText(
-                            xhtml = rawXhtml,
-                            rules = activeSpecs,
-                            paragraphEdits = chParaSpecs,
-                            chapterTitle = chTitle
-                        )
+                        ChapterShareFormat.TXT -> {
+                            val termRules = activeSpecs.map { spec ->
+                                TermRule(
+                                    original = spec.originalTerm,
+                                    replacement = spec.replacementTerm,
+                                    caseSensitive = spec.caseSensitive,
+                                    wholeWord = spec.wholeWord,
+                                    enabled = spec.enabled
+                                )
+                            }
+                            val paraOverrides = chParaSpecs.map { spec ->
+                                BlockOverride(
+                                    elementPath = spec.elementPath,
+                                    originalText = spec.originalText,
+                                    editedText = spec.editedText,
+                                    enabled = spec.enabled
+                                )
+                            }
+                            BookPipeline.run(
+                                originalMarkup = rawXhtml,
+                                chapterHref = spineItem.href,
+                                paragraphOverrides = paraOverrides,
+                                termRules = termRules
+                            ).formatPlainText(chapterTitle = chTitle)
+                        }
                         ChapterShareFormat.HTML -> EpubTermExportEngine.prepareChapterHtmlForShare(
                             rawXhtml = rawXhtml,
                             rules = activeSpecs,

@@ -2,6 +2,23 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.9.0]
+
+### Phase 9.5 — One Book, One Pipeline (Share Chapter TXT & Architecture Sync)
+- **Migrated Share Chapter as TXT to `:core:book`**: Added `EditedBookDocument.formatPlainText(chapterTitle)` (prepends the chapter title only when the first non-empty block does not already match it) and routed `ChapterShareFormat.TXT` in `ReaderExportAndShareDelegate` through `BookPipeline.run` so shared plain text matches Read Aloud, Search, Lookup, and Book Tools. `ChapterShareFormat.HTML` stays on `EpubTermExportEngine.prepareChapterHtmlForShare` to keep original markup/CSS intact.
+- **Docs Sync (`ARCHITECTURE.md`, `TECH_STACK.md`)**: Added `:core:book` (`org.jsoup:jsoup:1.24.1`, MIT) to the module topology diagram and tech stack breakdown, updated the `reader_runtime.js` budget doc to the `80 KiB (81,920 bytes)` CI hard limit, synced exact repo file counts (`93` `.kt`, `11` `.kts`, `15` `.md`), and documented all Phase 9 unified consumers.
+- **Unit Tests**: Added `formatPlainTextPrependsMissingTitleAndSkipsDuplicateHeading` in `BookDocumentParserTest`.
+- **Version**: `2.9.0` (`versionCode 20900`).
+
+## [2.8.0]
+
+### Phase 9.4 — One Book, One Pipeline (Book Tools & Exact-Path Bulk Replace on `:core:book`)
+- **Added `BookSearchEngine.findReplaceCandidates` (`:core:book`)**: Returns `BlockReplaceCandidate` items with each matching block's exact body-relative `structuralPath` (replacing hardcoded `"root"` matches) and pre-term-rule `originalText` so bulk edits never fight glossary term rules.
+- **Migrated `BookToolsModal` to `BookPipeline`**: Parses chapters once through `BookPipeline.run` on `Dispatchers.IO`. **Consistency** now scans the edited prose (so already-fixed glossary terms stop appearing as false variant clusters), and **Book-Wide Find & Replace** maps every match to its exact `structuralPath`.
+- **Collision-Safe Bulk Edit Merging**: Updated `ReaderSelectionActionsDelegate.applyBookWideReplace` to match existing `ParagraphEditRecord`s by exact `elementPath` before falling back to `originalText`, preventing repeated short lines like `"Yes."` from overwriting each other.
+- **Unit Tests**: Added `findsReplaceCandidatesWithExactStructuralPaths` in `BookSearchEngineTest`.
+- **Version**: `2.8.0` (`versionCode 20800`).
+
 ## [2.7.0]
 
 ### Phase 9.3 — One Book, One Pipeline (Search & Lookup on `:core:book`)

@@ -43,6 +43,19 @@ data class EditedBookDocument(
             .filter { it.isNotEmpty() }
             .joinToString("\n\n")
 
+    fun formatPlainText(chapterTitle: String? = null): String {
+        val body = extractPlainText()
+        val title = chapterTitle?.trim().orEmpty()
+        if (title.isEmpty()) return body
+        if (body.isEmpty()) return title
+        val firstNonEmpty = blocks.firstOrNull { it.effectiveText.isNotEmpty() }?.effectiveText
+        return if (firstNonEmpty != null && firstNonEmpty.equals(title, ignoreCase = true)) {
+            body
+        } else {
+            "$title\n\n$body"
+        }
+    }
+
     fun extractSpokenParagraphs(): List<SpokenBlock> =
         blocks.asSequence()
             .filter { it.effectiveSpokenText.isNotEmpty() && !it.block.isFootnoteContainer }
