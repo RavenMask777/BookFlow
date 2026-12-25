@@ -2,6 +2,12 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.10.1]
+
+### CI Fix — `:app:compileDebugKotlin`
+- Fixed `OfflineTtsQueue.extractChapterForSpeech` reading `editedDoc.source.language` instead of `editedDoc.language` (`EditedBookDocument` exposes the parsed document on `source`).
+- **Version**: `2.10.1` (`versionCode 21001`).
+
 ## [2.10.0]
 
 ### Phase E — Read Aloud Reliability & Preferences (`TTS-7`, `TTS-8`, `TTS-9`, `TTS-10`)

@@ -1,10 +1,13 @@
-# BookFlow v2.10.0 — Read Aloud Reliability & Preferences (Public Release)
+# BookFlow v2.10.1 — Read Aloud Reliability & CI Fix (Public Release)
 
-**BookFlow v2.10.0** (`versionCode 21000`, package `app.bookflow.reader`) fixes four Read Aloud bugs (`TTS-7`–`TTS-10`): skipping empty chapters, tracking playback independently of browsing, matching offline voices to the book/chapter language, and saving speech speed and pitch, succeeding `v2.9.0` (**`BookFlow-v2.10.0-universal.apk`**).
+**BookFlow v2.10.1** (`versionCode 21001`, package `app.bookflow.reader`) fixes the `:app:compileDebugKotlin` error in `OfflineTtsQueue` (`editedDoc.source.language`) introduced in `v2.10.0` (**`BookFlow-v2.10.1-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.10.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21000`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.10.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21001`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.10.1
+- **CI Compilation Fix**: Updated `OfflineTtsQueue.extractChapterForSpeech` to read `editedDoc.source.language` from `EditedBookDocument`.
 
 ## What's New in v2.10.0
 - **Skips Empty Chapters (`TTS-7`)**: Read Aloud now advances automatically past cover, title, or illustration-only chapters instead of stopping playback.

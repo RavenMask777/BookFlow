@@ -103,7 +103,7 @@ object OfflineTtsQueue {
                 out.addAll(splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS))
             }
         }
-        val lang = editedDoc.language?.trim()?.takeIf { it.isNotEmpty() }
+        val lang = editedDoc.source.language?.trim()?.takeIf { it.isNotEmpty() }
             ?: defaultLanguage?.trim()?.takeIf { it.isNotEmpty() }
         return SpokenChapterResult(out, lang)
     }
