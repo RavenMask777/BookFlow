@@ -1,10 +1,15 @@
-# BookFlow v2.6.0 — One Book, One Pipeline: Read Aloud on `:core:book` (Public Release)
+# BookFlow v2.7.0 — One Book, One Pipeline: Search & Lookup on `:core:book` (Public Release)
 
-**BookFlow v2.6.0** (`versionCode 20600`, package `app.bookflow.reader`) connects **Offline Read Aloud (TTS)** to the new `:core:book` document pipeline so spoken playback matches edited prose, succeeding `v2.5.1` (**`BookFlow-v2.6.0-universal.apk`**).
+**BookFlow v2.7.0** (`versionCode 20700`, package `app.bookflow.reader`) moves **In-Book Search** and **Dictionary Lookup** counts onto the `:core:book` pipeline so they match edited prose and stay off the UI thread, succeeding `v2.6.0` (**`BookFlow-v2.7.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.6.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20600`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.7.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20700`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.7.0
+- **Edited-Book Search**: In-book search now runs through `:core:book` (`BookPipeline` + `BookSearchEngine`), finding paragraph edits and glossary replacements while skipping `<head>`, `<style>`, and `<script>` tags, joining inline formatting cleanly, decoding HTML entities, and jumping directly to matching block IDs when available.
+- **Off-Main-Thread Lookup Counts**: Dictionary lookup now counts matching occurrences in the edited chapter asynchronously on an I/O thread instead of stripping tags with regex on the UI thread.
+- **Removed Dead Regex Strippers**: Eliminated `TAG_STRIPPER_REGEX` and `WS_COLLAPSE_REGEX` from `ReaderSessionController.kt`.
 
 ## What's New in v2.6.0
 - **Read Aloud Speaks Your Edits**: Offline TTS now runs through `:core:book` / `BookPipeline`, reading paragraph edits and glossary term replacements aloud to match what you see on screen.

@@ -8,6 +8,10 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.BookSearchEngine
+import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.ArchivePathGuard
@@ -81,8 +85,6 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal val TAG_STRIPPER_REGEX = Regex("<[^>]+>")
-internal val WS_COLLAPSE_REGEX = Regex("\\s+")
 internal val WS_NBSP_REGEX = Regex("[\\s\\u00A0]+")
 internal val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9._-]")
 internal val SLUG_REGEX = Regex("[^a-zA-Z0-9._-]+")
@@ -1665,16 +1667,23 @@ internal class ReaderSessionController(
 
     fun runInBookSearch(query: String) {
         val archive = getActiveArchive() ?: return
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) {
+            readerUiState.searchMatches = emptyList()
+            readerUiState.lastSearchedQuery = ""
+            readerUiState.isSearching = false
+            return
+        }
         val bookId = readerUiState.activeBook?.id
-        val activeSpecs = readerUiState.glossary
+        val termRules = readerUiState.glossary
             .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
-            .map {
-                TermReplacementSpec(
-                    originalTerm = it.originalTerm,
-                    replacementTerm = it.replacementTerm,
-                    caseSensitive = it.caseSensitive,
-                    wholeWord = it.wholeWord,
-                    enabled = it.enabled
+            .map { rule ->
+                TermRule(
+                    original = rule.originalTerm,
+                    replacement = rule.replacementTerm,
+                    caseSensitive = rule.caseSensitive,
+                    wholeWord = rule.wholeWord,
+                    enabled = rule.enabled
                 )
             }
         val bookParaEdits = if (bookId != null) {
@@ -1686,66 +1695,42 @@ internal class ReaderSessionController(
         uiRefs.searchJob = scope.launch {
             readerUiState.isSearching = true
             val matches = withContext(dispatchers.io) {
-                val compiledReplacer = if (activeSpecs.isEmpty()) {
-                    null
-                } else {
-                    EpubTermExportEngine.compileTermReplacer(activeSpecs)
-                }
-                val qLower = query.lowercase()
                 val found = mutableListOf<InBookSearchMatch>()
                 for (item in archive.manifest.spine) {
                     ensureActive()
                     val rawBytes = archive.readEntryBytes(item.href) ?: continue
-                    val chParaSpecs = bookParaEdits
+                    val chParaOverrides = bookParaEdits
                         .filter { it.chapterIndex == item.index }
-                        .map { it.toExportSpec(item.href) }
-                    val xhtmlWithPara = if (chParaSpecs.isEmpty()) {
-                        String(rawBytes, Charsets.UTF_8)
-                    } else {
-                        EpubTermExportEngine.replaceParagraphsInXhtml(
-                            String(rawBytes, Charsets.UTF_8),
-                            chParaSpecs
-                        ).first
-                    }
-                    val rawPlain = xhtmlWithPara
-                        .replace(TAG_STRIPPER_REGEX, " ")
-                        .replace(WS_COLLAPSE_REGEX, " ")
-                        .trim()
-                    val plain = if (compiledReplacer == null) {
-                        rawPlain
-                    } else {
-                        compiledReplacer.replacePlainText(rawPlain).first
-                    }
-                    val plainLower = plain.lowercase()
-                    val idx = plainLower.indexOf(qLower)
-                    if (idx >= 0) {
-                        var count = 0
-                        var scan = idx
-                        while (scan >= 0) {
-                            count++
-                            scan = plainLower.indexOf(qLower, scan + qLower.length.coerceAtLeast(1))
-                        }
-                        val start = (idx - 36).coerceAtLeast(0)
-                        val end = (idx + query.length + 72).coerceAtMost(plain.length)
-                        val snippet = (if (start > 0) "…" else "") +
-                            plain.substring(start, end) +
-                            (if (end < plain.length) "…" else "")
-                        found.add(
-                            InBookSearchMatch(
-                                chapterIndex = item.index,
-                                chapterTitle = item.title,
-                                fragmentId = null,
-                                snippet = snippet,
-                                matchCount = count
+                        .map { rec ->
+                            BlockOverride(
+                                elementPath = rec.elementPath,
+                                originalText = rec.originalText,
+                                editedText = rec.editedText,
+                                enabled = rec.enabled
                             )
+                        }
+                    val editedDoc = BookPipeline.run(
+                        originalMarkup = String(rawBytes, Charsets.UTF_8),
+                        chapterHref = item.href,
+                        paragraphOverrides = chParaOverrides,
+                        termRules = termRules
+                    )
+                    val hit = BookSearchEngine.searchChapter(editedDoc, trimmedQuery) ?: continue
+                    found.add(
+                        InBookSearchMatch(
+                            chapterIndex = item.index,
+                            chapterTitle = item.title,
+                            fragmentId = hit.firstFragmentId,
+                            snippet = hit.snippet,
+                            matchCount = hit.matchCount
                         )
-                        if (found.size >= 40) break
-                    }
+                    )
+                    if (found.size >= 40) break
                 }
                 found
             }
             readerUiState.searchMatches = matches
-            readerUiState.lastSearchedQuery = query.trim()
+            readerUiState.lastSearchedQuery = trimmedQuery
             readerUiState.isSearching = false
         }
     }

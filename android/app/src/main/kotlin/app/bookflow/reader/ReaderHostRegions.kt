@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.BookSearchEngine
+import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.DiagnosticReportWriter
 import app.bookflow.core.common.PerfRecorder
@@ -973,22 +977,54 @@ internal fun SheetsHost(
     }
 
     readerUiState.lookupTerm?.let { term ->
-        val chapterMatches = remember(term, readerUiState.currentChapterIdx, activeArchive) {
-            val bytes = activeArchive?.manifest?.spine?.getOrNull(readerUiState.currentChapterIdx)
-                ?.let { activeArchive.readEntryBytes(it.href) }
-            if (bytes == null) 0 else {
-                val plain = String(bytes, Charsets.UTF_8).replace(TAG_STRIPPER_REGEX, " ")
-                var count = 0
-                var fromIdx = 0
-                if (term.isNotEmpty()) {
-                    while (true) {
-                        val hit = plain.indexOf(term, fromIdx, ignoreCase = true)
-                        if (hit < 0) break
-                        count += 1
-                        fromIdx = hit + term.length
+        var chapterMatches by remember(term, readerUiState.currentChapterIdx, activeArchive) {
+            mutableIntStateOf(0)
+        }
+        val lookupBookId = readerUiState.activeBook?.id
+        val lookupChapterIdx = readerUiState.currentChapterIdx
+        val lookupChapterHref = activeArchive?.manifest?.spine
+            ?.getOrNull(lookupChapterIdx)?.href.orEmpty()
+        val lookupParaOverrides = remember(lookupBookId, lookupChapterIdx, readerUiState.paragraphEdits) {
+            if (lookupBookId == null) {
+                emptyList()
+            } else {
+                readerUiState.paragraphEdits
+                    .filter { it.enabled && it.bookId == lookupBookId && it.chapterIndex == lookupChapterIdx }
+                    .map { rec ->
+                        BlockOverride(
+                            elementPath = rec.elementPath,
+                            originalText = rec.originalText,
+                            editedText = rec.editedText,
+                            enabled = rec.enabled
+                        )
                     }
+            }
+        }
+        val lookupTermRules = remember(lookupBookId, readerUiState.glossary) {
+            readerUiState.glossary
+                .filter { it.enabled && (it.bookId == null || it.bookId == lookupBookId) }
+                .map { rule ->
+                    TermRule(
+                        original = rule.originalTerm,
+                        replacement = rule.replacementTerm,
+                        caseSensitive = rule.caseSensitive,
+                        wholeWord = rule.wholeWord,
+                        enabled = rule.enabled
+                    )
                 }
-                count
+        }
+        LaunchedEffect(term, lookupChapterHref, activeArchive, lookupParaOverrides, lookupTermRules) {
+            chapterMatches = withContext(dispatchers.io) {
+                val archive = activeArchive ?: return@withContext 0
+                if (lookupChapterHref.isEmpty()) return@withContext 0
+                val bytes = archive.readEntryBytes(lookupChapterHref) ?: return@withContext 0
+                val editedDoc = BookPipeline.run(
+                    originalMarkup = String(bytes, Charsets.UTF_8),
+                    chapterHref = lookupChapterHref,
+                    paragraphOverrides = lookupParaOverrides,
+                    termRules = lookupTermRules
+                )
+                BookSearchEngine.countOccurrencesInChapter(editedDoc, term)
             }
         }
         DictionaryLookupDialog(

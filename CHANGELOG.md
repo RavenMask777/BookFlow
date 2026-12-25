@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.7.0]
+
+### Phase 9.3 — One Book, One Pipeline (Search & Lookup on `:core:book`)
+- **Added `BookSearchEngine` (`:core:book`)**: Searches the canonical `EditedBookDocument` directly using index-safe `String.indexOf(..., ignoreCase)` matching (safe against length-changing Unicode case folds), skipping `<head>`, `<title>`, `<style>`, `<script>`, `<svg>`, and preserving `firstFragmentId` when a matching block has an `id`.
+- **Migrated In-Book Search (`runInBookSearch`)**: Replaced regex tag-stripping + separate `EpubTermExportEngine` search path in `ReaderSessionController` with `BookPipeline.run` + `BookSearchEngine.searchChapter`, so search finds edited prose across inline tags (`<em>`, `<strong>`), decodes HTML entities, protects `<pre>` blocks from term rules, and jumps to the matching block `fragmentId`.
+- **Migrated Dictionary Lookup Chapter Count**: Moved `DictionaryLookupDialog`'s occurrence count in `ReaderHostRegions` off main-thread regex stripping onto `BookPipeline.run` + `BookSearchEngine.countOccurrencesInChapter` executed asynchronously on `dispatchers.io`.
+- **Removed Dead Regex Strippers**: Deleted `TAG_STRIPPER_REGEX` and `WS_COLLAPSE_REGEX` from `ReaderSessionController.kt`.
+- **Unit Tests**: Added `BookSearchEngineTest` covering edited-book matching, inline tag joining, HTML entity decoding, `<pre>` protection, `<head>`/`<style>`/`<script>` exclusion, and `firstFragmentId` preservation.
+- **Version**: `2.7.0` (`versionCode 20700`).
+
 ## [2.6.0]
 
 ### Phase 9.2 — One Book, One Pipeline (Read Aloud on `:core:book`)
