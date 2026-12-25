@@ -1565,7 +1565,12 @@ declare global {
       `;
 
     const backlinkSel = '#bf-reader-content a[epub\\:type~="backlink"],#bf-reader-content a[role="doc-backlink"],#bf-reader-content a[href*="#fnref"],#bf-reader-content a[href*="#fn_ref"],#bf-reader-content a[href*="#fn-ref"],#bf-reader-content a[href*="#ftnref"],#bf-reader-content a[href*="#note_ref"],#bf-reader-content a[href*="#note-ref"],#bf-reader-content a[href*="#noteref"],#bf-reader-content a[href*="#back"],#bf-reader-content a[class*="backlink"],#bf-reader-content a[class*="footnote-back"]';
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}#bf-reader-content figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}#bf-reader-content img,#bf-reader-content svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}#bf-reader-content img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}#bf-reader-content img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}#bf-reader-content pre,#bf-reader-content code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}#bf-reader-content table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}.bf-tts-para{box-shadow:inset 3px 0 0 var(--bf-link);background:rgba(56,189,248,.10);border-radius:4px}[data-bf-tts-word="1"]{background:rgba(250,204,21,.38);box-shadow:0 0 0 1px rgba(250,204,21,.55);border-radius:3px}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
+    const ttsBaseBg = isDarkTheme ? 'rgba(180,104,12,.30)' : 'rgba(245,158,11,.20)';
+    const ttsLitBg = isDarkTheme ? 'rgba(217,132,14,.74)' : 'rgba(245,158,11,.54)';
+    const ttsLitFg = isDarkTheme ? '#fff' : '#1c1917';
+    const ttsDimOp = isDarkTheme ? '.42' : '.46';
+    const ttsCss = `#bf-reader-content.bf-tts-active :is(p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th):not(.bf-tts-para):not(.bf-tts-anc){opacity:${ttsDimOp};transition:opacity .18s ease}.bf-tts-para{opacity:1!important}[data-bf-tts-seg]{padding:1px 0;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}[data-bf-tts-seg="r"]{background:${ttsBaseBg}}[data-bf-tts-seg="l"]{background:${ttsLitBg};color:${ttsLitFg}}`;
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}#bf-reader-content figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}#bf-reader-content img,#bf-reader-content svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}#bf-reader-content img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}#bf-reader-content img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}#bf-reader-content pre,#bf-reader-content code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}#bf-reader-content table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
 
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
     if (sanitizeKey !== lastSanitizeKey) {
@@ -2234,64 +2239,100 @@ declare global {
   }
 
   let activeTtsParaEl: Element | null = null;
+  let activeTtsAncEls: Element[] = [];
 
-  function clearTtsHighlight() {
-    unwrapSpans(ensureContentWrapper(), 'data-bf-tts-word');
+  function clearTtsHighlight(keepDim = false) {
+    const wrapper = ensureContentWrapper();
     if (activeTtsParaEl) {
+      unwrapSpans(activeTtsParaEl as HTMLElement, 'data-bf-tts-seg');
+      activeTtsParaEl.normalize();
       activeTtsParaEl.classList.remove('bf-tts-para');
       activeTtsParaEl = null;
+    } else {
+      unwrapSpans(wrapper, 'data-bf-tts-seg');
     }
+    for (let i = 0; i < activeTtsAncEls.length; i++) activeTtsAncEls[i].classList.remove('bf-tts-anc');
+    activeTtsAncEls = [];
+    if (!keepDim) wrapper.classList.remove('bf-tts-active');
   }
 
-  function wrapTtsWordInBlock(block: Element, text: string, wordStart: number, wordEnd: number): Element | null {
-    const word = text.slice(wordStart, wordEnd).trim();
-    if (!word) return null;
-    const prefix = text.slice(0, wordStart);
-    let occurrence = 0;
-    let searchAt = 0;
-    while (searchAt < prefix.length) {
-      const found = prefix.indexOf(word, searchAt);
-      if (found < 0) break;
-      occurrence++;
-      searchAt = found + Math.max(1, word.length);
-    }
+  function wrapRangeText(node: Text, from: number, to: number, kind: 'l' | 'r'): HTMLSpanElement | null {
+    if (to <= from) return null;
+    const range = document.createRange();
+    range.setStart(node, from);
+    range.setEnd(node, to);
+    const span = document.createElement('span');
+    span.setAttribute('data-bf-tts-seg', kind);
+    try { range.surroundContents(span); return span; } catch { return null; }
+  }
+
+  function paintTtsProgressInBlock(block: Element, text: string, wordStart: number, wordEnd: number): Element | null {
+    const nodes: Array<{ node: Text; start: number; end: number }> = [];
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     let cur = walker.nextNode() as Text | null;
-    let seen = 0;
-    let fallbackNode: Text | null = null;
-    let fallbackIdx = -1;
+    let totalLen = 0;
     while (cur) {
       const pEl = cur.parentElement;
-      if (pEl && !pEl.closest('script,style,rt,rp,a[role="doc-noteref"],sup[epub\\:type~="noteref"]')) {
-        const val = cur.nodeValue || '';
-        let pos = 0;
-        while (pos < val.length) {
-          const hit = val.indexOf(word, pos);
-          if (hit < 0) break;
-          if (fallbackNode === null) { fallbackNode = cur; fallbackIdx = hit; }
-          if (seen === occurrence) {
-            const range = document.createRange();
-            range.setStart(cur, hit);
-            range.setEnd(cur, hit + word.length);
-            const span = document.createElement('span');
-            span.setAttribute('data-bf-tts-word', '1');
-            try { range.surroundContents(span); return span; } catch { return null; }
-          }
-          seen++;
-          pos = hit + Math.max(1, word.length);
-        }
+      const val = cur.nodeValue || '';
+      if (val.length > 0 && pEl && !pEl.closest('script,style,rt,rp,a[role="doc-noteref"],sup[epub\\:type~="noteref"]')) {
+        nodes.push({ node: cur, start: totalLen, end: totalLen + val.length });
+        totalLen += val.length;
       }
       cur = walker.nextNode() as Text | null;
     }
-    if (fallbackNode && fallbackIdx >= 0) {
-      const range = document.createRange();
-      range.setStart(fallbackNode, fallbackIdx);
-      range.setEnd(fallbackNode, fallbackIdx + word.length);
-      const span = document.createElement('span');
-      span.setAttribute('data-bf-tts-word', '1');
-      try { range.surroundContents(span); return span; } catch { return null; }
+    if (nodes.length === 0) return null;
+
+    let litEnd = 0;
+    if (text && wordStart >= 0 && wordEnd > wordStart) {
+      const word = text.slice(wordStart, wordEnd).trim();
+      let matchedEnd = -1;
+      if (word) {
+        let occ = 0;
+        let at = 0;
+        while (at < wordStart) {
+          const hit = text.indexOf(word, at);
+          if (hit < 0 || hit >= wordStart) break;
+          occ++;
+          at = hit + Math.max(1, word.length);
+        }
+        let seen = 0;
+        let fallbackEnd = -1;
+        for (let i = 0; i < nodes.length && matchedEnd < 0; i++) {
+          const val = nodes[i].node.nodeValue || '';
+          let pos = 0;
+          while (pos < val.length) {
+            const hit = val.indexOf(word, pos);
+            if (hit < 0) break;
+            const absEnd = nodes[i].start + hit + word.length;
+            if (fallbackEnd < 0) fallbackEnd = absEnd;
+            if (seen === occ) { matchedEnd = absEnd; break; }
+            seen++;
+            pos = hit + Math.max(1, word.length);
+          }
+        }
+        if (matchedEnd < 0) matchedEnd = fallbackEnd;
+      }
+      litEnd = matchedEnd >= 0 ? matchedEnd : Math.round((wordEnd / Math.max(1, text.length)) * totalLen);
     }
-    return null;
+
+    let focusSpan: Element | null = null;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const { node, start, end } = nodes[i];
+      const len = end - start;
+      if (litEnd <= start) {
+        const s = wrapRangeText(node, 0, len, 'r');
+        if (litEnd <= 0 && !focusSpan && s) focusSpan = s;
+      } else if (litEnd >= end) {
+        const s = wrapRangeText(node, 0, len, 'l');
+        if (!focusSpan && s) focusSpan = s;
+      } else {
+        const cut = litEnd - start;
+        wrapRangeText(node, cut, len, 'r');
+        const lit = wrapRangeText(node, 0, cut, 'l');
+        if (lit) focusSpan = lit;
+      }
+    }
+    return focusSpan;
   }
 
   function applyTtsHighlight(p: {
@@ -2303,8 +2344,8 @@ declare global {
     wordEnd?: number;
     followScroll?: boolean;
   }) {
-    clearTtsHighlight();
-    if (!p.active) return;
+    if (!p.active) { clearTtsHighlight(false); return; }
+    clearTtsHighlight(true);
     const wrapper = ensureContentWrapper();
     let targetEl: Element | null =
       (p.elementId ? findFragmentTargetElement(p.elementId) : null) ||
@@ -2319,27 +2360,43 @@ declare global {
         }
       }
     }
-    if (!targetEl) return;
+    if (!targetEl) { wrapper.classList.remove('bf-tts-active'); return; }
+    wrapper.classList.add('bf-tts-active');
     targetEl.classList.add('bf-tts-para');
     activeTtsParaEl = targetEl;
+    let anc = targetEl.parentElement;
+    while (anc && anc !== wrapper) {
+      anc.classList.add('bf-tts-anc');
+      activeTtsAncEls.push(anc);
+      anc = anc.parentElement;
+    }
+
     const ws = Number(p.wordStart ?? -1);
     const we = Number(p.wordEnd ?? -1);
-    const wordEl = (p.text && ws >= 0 && we > ws) ? wrapTtsWordInBlock(targetEl, p.text, ws, we) : null;
-    const focusEl = wordEl || targetEl;
+    const focusEl = paintTtsProgressInBlock(targetEl, p.text || '', ws, we) || targetEl;
     const { vw, vh } = getExactViewport();
-    let rect = getStableElementRect(focusEl);
+    const pickActiveLineRect = (el: Element): DOMRect => {
+      const rects = el.getClientRects();
+      for (let i = rects.length - 1; i >= 0; i--) {
+        if (rects[i].height > 0 && rects[i].width > 0) return rects[i];
+      }
+      return getStableElementRect(el);
+    };
+    let rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : getStableElementRect(targetEl);
     if (p.followScroll !== false && vh > 0 && vw > 0) {
       if (currentMode === 'VERTICAL_SCROLL') {
-        if (rect.top < lastMarginT + 20 || rect.bottom > vh - lastMarginB - 96) {
+        const targetCenter = vh * 0.42;
+        const curCenter = rect.top + rect.height * 0.5;
+        if (Math.abs(curCenter - targetCenter) > 32 || rect.top < lastMarginT + 12 || rect.bottom > vh - lastMarginB - 92) {
           const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
-          const nextY = Math.max(0, Math.min(maxScroll, (window.scrollY || 0) + rect.top - Math.round(vh * 0.34)));
+          const curY = window.scrollY || 0;
+          const nextY = Math.max(0, Math.min(maxScroll, curY + curCenter - targetCenter));
           lastVerticalProgrammaticY = nextY;
           window.scrollTo({ top: nextY, left: 0, behavior: 'smooth' });
-          const shiftedTop = rect.top - (nextY - (window.scrollY || 0));
-          const shiftedBot = shiftedTop + rect.height;
+          const shiftedTop = rect.top - (nextY - curY);
           sendToKotlin('ttsAnchorRect', {
             top: Math.max(0, Math.min(1, shiftedTop / vh)),
-            bottom: Math.max(0, Math.min(1, shiftedBot / vh)),
+            bottom: Math.max(0, Math.min(1, (shiftedTop + rect.height) / vh)),
           });
           return;
         }
@@ -2348,7 +2405,7 @@ declare global {
         const targetPage = clampPageIndex(Math.floor((absLeft + 4) / vw), pageCount);
         if (targetPage !== currentPage) {
           goToPage(targetPage);
-          rect = getStableElementRect(focusEl);
+          rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : getStableElementRect(targetEl);
         }
       }
     }

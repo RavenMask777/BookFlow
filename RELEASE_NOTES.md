@@ -1,10 +1,15 @@
-# BookFlow v2.12.0 — Top-Corner Gestures & Live Read Aloud Highlighting (Public Release)
+# BookFlow v2.13.0 — Amber Read Aloud Sweep & Focus Dimming (Public Release)
 
-**BookFlow v2.12.0** (`versionCode 21200`, package `app.bookflow.reader`) fixes top-left and top-right corner taps, adds live paragraph and word-by-word highlighting during Read Aloud with automatic scrolling/page turning, and syncs the Reading Ruler directly with spoken lines, succeeding `v2.11.0` (**`BookFlow-v2.12.0-universal.apk`**).
+**BookFlow v2.13.0** (`versionCode 21300`, package `app.bookflow.reader`) upgrades Read Aloud follow-along to a tight warm amber progressive highlight ribbon with page focus dimming and centered smooth auto-scroll, succeeding `v2.12.0` (**`BookFlow-v2.13.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.12.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21200`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.13.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21300`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.13.0
+- **Warm Amber Progressive Follow-Along**: Replaces the blue sidebar box with a tight amber/gold inline text highlight—bright golden-amber sweeps progressively across the spoken words with crisp contrast ink while the rest of the active paragraph glows in soft translucent amber.
+- **Focus Dimming**: Gently dims surrounding paragraphs while Read Aloud is speaking (and preserves your spot when paused) so your eyes stay locked on the active text.
+- **Centered Auto-Scroll & Exact Line Ruler Tracking**: Smoothly glides the active spoken line to ~42% of the screen height in vertical scroll mode and tracks the exact wrapped line with the Reading Ruler.
 
 ## What's New in v2.12.0
 - **Working Top-Left & Top-Right Corner Taps**: Tapping the top status/cutout strip now triggers your configured Top-Left and Top-Right 9-grid actions when menus are hidden. Gesture settings now clearly label the separate bottom mini status bar corner toggles.

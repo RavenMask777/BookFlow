@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.13.0]
+
+### Read Aloud Follow-Along Visual Upgrade (Amber Sweep, Focus Dimming & Centered Scroll)
+- **Tight Warm Amber Inline Highlight**: Replaced the full-width cyan block highlight and left bar with a theme-aware inline amber/gold highlight ribbon (`box-decoration-break: clone`) that hugs the active paragraph text tightly. The spoken portion sweeps progressively left-to-right in bright golden-amber (`[data-bf-tts-seg="l"]`) behind crisp ink (`#fff` dark / `#1c1917` light) while the remaining active paragraph holds a softer warm amber tint (`[data-bf-tts-seg="r"]`).
+- **Page Focus Dimming (Android 8+ Compatible)**: Dims non-active prose blocks (`.bf-tts-active`, opacity `.42` dark / `.46` light) while keeping the active paragraph and its ancestor chain (`.bf-tts-anc`, no `:has()` dependency) at full opacity without flickering between words.
+- **Centered Vertical Follow-Along & Line-Level Ruler Sync**: Smoothly centers the active spoken line at ~42% viewport height in `VERTICAL_SCROLL` mode whenever it drifts by more than `32px` (or approaches top/bottom margins), and reports the exact wrapped line rect (`getClientRects()`) so `ReadingRulerOverlay` tracks line-by-line inside multi-line paragraphs.
+- **Runtime**: Rebuilt `reader_runtime.js` (`80,021` bytes, under the `81,920`-byte CI hard cap).
+- **Version**: `2.13.0` (`versionCode 21300`).
+
 ## [2.12.0]
 
 ### Top-Corner Tap Zones & Live Read Aloud Highlighting / Reading Ruler Sync
