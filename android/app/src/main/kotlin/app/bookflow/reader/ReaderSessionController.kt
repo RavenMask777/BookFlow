@@ -258,6 +258,10 @@ internal class AppReaderWebViewCallbacks(
         readerUiState.selectionParagraph = if (active) paragraph else null
     }
 
+    override fun onTtsAnchorRect(topRatio: Float, bottomRatio: Float) {
+        controller.handleTtsAnchorRect(topRatio, bottomRatio)
+    }
+
     override fun onAnnotationTapped(annotationId: String) {
         val match = readerUiState.annotations.firstOrNull { it.id == annotationId } ?: return
         readerUiState.activeAnnotationPreview = match
@@ -462,42 +466,7 @@ internal class AppReaderControllerListener(
 
     override fun onZoneTapped(col: Int, row: Int, action: NineZoneAction) {
         val idx = (row * 3 + col).coerceIn(0, 8)
-        val activeZones = settingsDraft.prefs.tapZonesForMode(settingsDraft.prefs.paginationMode)
-        val rawChoice = activeZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
-        when (resolveEffectiveTapZoneChoice(rawChoice, idx)) {
-            TapZoneChoice.PREV_PAGE -> controller.turnPage(forward = false)
-            TapZoneChoice.NEXT_PAGE -> controller.turnPage(forward = true)
-            TapZoneChoice.TOGGLE_CHROME -> readerUiState.chromeVisible = !readerUiState.chromeVisible
-            TapZoneChoice.NEXT_CHAPTER -> {
-                if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
-                    controller.navigateChapterWithTransition(
-                        readerUiState.currentChapterIdx + 1,
-                        startAtLastPage = false,
-                        forwardEnter = true
-                    )
-                }
-            }
-            TapZoneChoice.PREV_CHAPTER -> {
-                if (readerUiState.currentChapterIdx > 0) {
-                    controller.navigateChapterWithTransition(
-                        readerUiState.currentChapterIdx - 1,
-                        startAtLastPage = true,
-                        forwardEnter = false
-                    )
-                }
-            }
-            TapZoneChoice.BOOKMARKS -> controller.toggleBookmarkAtCurrentPosition()
-            TapZoneChoice.TOC -> {
-                readerUiState.tocDrawerTab = 0
-                readerUiState.tocDrawerOpen = true
-            }
-            TapZoneChoice.OPTIONS -> {
-                settingsDraft.settingsTab = SettingsTabId.VISUAL
-                settingsDraft.settingsSheetOpen = true
-            }
-            TapZoneChoice.NONE,
-            TapZoneChoice.DEFAULT -> Unit
-        }
+        controller.executeTapZoneCell(idx)
     }
 
     override fun onBrightnessGesture(newBrightness: Float) {
@@ -693,10 +662,57 @@ internal class ReaderSessionController(
     fun releaseTts() = ttsAndProfile.releaseTts()
     fun startOrToggleTts() = ttsAndProfile.startOrToggleTts()
     fun continueTtsIfAwaitingChapter() = ttsAndProfile.continueTtsIfAwaitingChapter()
+    fun isTtsSpeaking(): Boolean = ttsAndProfile.isTtsSpeaking()
+    fun handleTtsAnchorRect(topRatio: Float, bottomRatio: Float) {
+        if (!ttsAndProfile.isTtsOnCurrentChapter()) return
+        if (!topRatio.isFinite() || !bottomRatio.isFinite()) return
+        readerUiState.ttsLineTopRatio = topRatio.coerceIn(0f, 1f)
+        readerUiState.ttsLineBottomRatio = bottomRatio.coerceIn(topRatio.coerceIn(0f, 1f), 1f)
+    }
     fun buildTtsUiState(): ReaderTtsUiState = ttsAndProfile.buildTtsUiState()
     fun buildTtsActions(): ReaderTtsActions = ttsAndProfile.buildTtsActions()
     fun buildBookProfileUiState(book: LocalBookRecord): BookProfileUiState =
         ttsAndProfile.buildBookProfileUiState(book)
+
+    fun executeTapZoneCell(cellIndex: Int) {
+        val idx = cellIndex.coerceIn(0, 8)
+        val activeZones = settingsDraft.prefs.tapZonesForMode(settingsDraft.prefs.paginationMode)
+        val rawChoice = activeZones.getOrElse(idx) { TapZoneChoice.DEFAULT }
+        when (resolveEffectiveTapZoneChoice(rawChoice, idx)) {
+            TapZoneChoice.PREV_PAGE -> turnPage(forward = false)
+            TapZoneChoice.NEXT_PAGE -> turnPage(forward = true)
+            TapZoneChoice.TOGGLE_CHROME -> readerUiState.chromeVisible = !readerUiState.chromeVisible
+            TapZoneChoice.NEXT_CHAPTER -> {
+                if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
+                    navigateChapterWithTransition(
+                        readerUiState.currentChapterIdx + 1,
+                        startAtLastPage = false,
+                        forwardEnter = true
+                    )
+                }
+            }
+            TapZoneChoice.PREV_CHAPTER -> {
+                if (readerUiState.currentChapterIdx > 0) {
+                    navigateChapterWithTransition(
+                        readerUiState.currentChapterIdx - 1,
+                        startAtLastPage = true,
+                        forwardEnter = false
+                    )
+                }
+            }
+            TapZoneChoice.BOOKMARKS -> toggleBookmarkAtCurrentPosition()
+            TapZoneChoice.TOC -> {
+                readerUiState.tocDrawerTab = 0
+                readerUiState.tocDrawerOpen = true
+            }
+            TapZoneChoice.OPTIONS -> {
+                settingsDraft.settingsTab = SettingsTabId.VISUAL
+                settingsDraft.settingsSheetOpen = true
+            }
+            TapZoneChoice.NONE,
+            TapZoneChoice.DEFAULT -> Unit
+        }
+    }
 
     private val exportAndShare = ReaderExportAndShareDelegate(
         context = context,
@@ -944,6 +960,9 @@ internal class ReaderSessionController(
             uiRefs.container?.transitionCoordinator?.cancel()
         }
         val clamped = idx.coerceIn(0, (archive.manifest.spine.size - 1).coerceAtLeast(0))
+        if (!ttsAndProfile.isTtsOnCurrentChapter() || clamped != readerUiState.currentChapterIdx) {
+            ttsAndProfile.clearHighlightOverlayOnly()
+        }
         readerUiState.currentChapterIdx = clamped
         readerUiState.activeBook = readerUiState.activeBook?.copy(
             lastChapterIndex = clamped,
@@ -1095,6 +1114,7 @@ internal class ReaderSessionController(
 
     fun openBookRecord(record: LocalBookRecord, isStartupAutoResume: Boolean = false) {
         if (readerUiState.activeBook != null && readerUiState.activeBook?.id != record.id) {
+            ttsAndProfile.stopTts()
             flushActiveBookSession(persistToDisk = true, pauseClock = true)
         }
         uiRefs.container?.transitionCoordinator?.cancel()

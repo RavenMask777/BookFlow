@@ -82,7 +82,9 @@ data class ReaderTtsUiState(
     val voiceLabel: String = "Offline Voice",
     val rate: Float = 1.0f,
     val pitch: Float = 1.0f,
-    val sleepTimerMinutes: Int = 0
+    val sleepTimerMinutes: Int = 0,
+    val activeLineTopRatio: Float? = null,
+    val activeLineBottomRatio: Float? = null
 )
 
 data class ReaderTtsActions(

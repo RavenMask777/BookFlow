@@ -568,6 +568,8 @@ internal fun ReaderChrome(
         onDeleteCustomFont = { fontId -> controller.deleteCustomFont(fontId) },
         onPickCustomTextureClick = { launchers.launchCustomTexturePicker() },
         onOpenColorPicker = { target -> settingsDraft.activeColorPickerTarget = target },
+        onTopLeftCornerTap = { controller.executeTapZoneCell(0) },
+        onTopRightCornerTap = { controller.executeTapZoneCell(2) },
         miscActions = ReaderSettingsMiscActions(
             onExportBackupClick = {
                 controller.flushActiveBookSession(persistToDisk = false)
@@ -1832,15 +1834,17 @@ internal fun ReaderEffectsHost(
         withContext(dispatchers.ioWrite) { repository.savePrefs(snapshot) }
     }
 
+    val isTtsSpeakingNow = controller.isTtsSpeaking()
     LaunchedEffect(
         readerUiState.autoScrollEnabled,
         readerUiState.autoScrollPaused,
+        isTtsSpeakingNow,
         overlayOpen,
         settingsDraft.prefs.autoScrollSpeed,
         settingsDraft.prefs.paginationMode,
         readerUiState.activeBook?.id
     ) {
-        if (!inReader || !readerUiState.autoScrollEnabled || readerUiState.autoScrollPaused || overlayOpen) {
+        if (!inReader || !readerUiState.autoScrollEnabled || readerUiState.autoScrollPaused || isTtsSpeakingNow || overlayOpen) {
             return@LaunchedEffect
         }
         if (settingsDraft.prefs.paginationMode == PaginationMode.VERTICAL_SCROLL) {

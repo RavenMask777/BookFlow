@@ -1,5 +1,7 @@
 package app.bookflow.reader.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -174,7 +176,9 @@ fun ReaderScreen(
     onCopyBenchmarkJson: () -> Unit,
     onDismissStatusMessage: () -> Unit,
     onJumpToFootnoteSource: () -> Unit = {},
-    onDismissFootnote: () -> Unit = {}
+    onDismissFootnote: () -> Unit = {},
+    onTopLeftCornerTap: () -> Unit = {},
+    onTopRightCornerTap: () -> Unit = {}
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -216,11 +220,40 @@ fun ReaderScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         ) {
-            Spacer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(steadyTopInsets)
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(steadyTopInsets)
+                )
+                if (!chromeVisible && !settingsSheetOpen && !tocDrawerOpen) {
+                    val cornerInteractionLeft = remember { MutableInteractionSource() }
+                    val cornerInteractionRight = remember { MutableInteractionSource() }
+                    Row(modifier = Modifier.matchParentSize()) {
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = cornerInteractionLeft,
+                                    indication = null,
+                                    onClick = onTopLeftCornerTap
+                                )
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = cornerInteractionRight,
+                                    indication = null,
+                                    onClick = onTopRightCornerTap
+                                )
+                        )
+                    }
+                }
+            }
 
             // Reading Viewport Area
             Box(
@@ -254,14 +287,32 @@ fun ReaderScreen(
                 if (prefs.readingRuler) {
                     val maxY = (readerBoxHeightPx - prefs.readingRulerHeightPx).coerceAtLeast(80f)
                     val clampedY = rulerY.coerceIn(24f, maxY)
+                    val ttsFollowY = if (ttsState.isActive) {
+                        val topRatio = ttsState.activeLineTopRatio
+                        val bottomRatio = ttsState.activeLineBottomRatio ?: topRatio
+                        if (topRatio != null && bottomRatio != null && readerBoxHeightPx > 1f) {
+                            val centerY = ((topRatio + bottomRatio) * 0.5f) * readerBoxHeightPx
+                            (centerY - prefs.readingRulerHeightPx * 0.5f).coerceIn(24f, maxY)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                    val targetY = ttsFollowY ?: clampedY
+                    val animatedY by animateFloatAsState(
+                        targetValue = targetY,
+                        animationSpec = tween(durationMillis = if (ttsFollowY != null) 160 else 0),
+                        label = "readingRulerFollow"
+                    )
                     ReadingRulerOverlay(
                         style = prefs.readingRulerStyle,
                         heightPx = prefs.readingRulerHeightPx.toFloat(),
                         opacity = prefs.readingRulerOpacity,
-                        topY = clampedY,
+                        topY = animatedY,
                         accentColor = palette.primary,
                         onDragY = { delta ->
-                            rulerY = (rulerY + delta).coerceIn(24f, maxY)
+                            rulerY = ((ttsFollowY ?: rulerY) + delta).coerceIn(24f, maxY)
                         }
                     )
                 }

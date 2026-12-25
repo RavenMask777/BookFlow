@@ -67,18 +67,49 @@ internal class ReaderTtsAndProfileDelegate(
                 startIdx = nextStartIdx,
                 followInUi = userStillOnFinishedChapter
             )
+        },
+        onSpeechHighlight = { update ->
+            if (update == null) {
+                readerUiState.ttsLineTopRatio = null
+                readerUiState.ttsLineBottomRatio = null
+                uiRefs.owner?.clearTtsHighlight()
+            } else if (ttsChapterIdx == readerUiState.currentChapterIdx) {
+                uiRefs.owner?.updateTtsHighlight(
+                    elementId = update.elementId,
+                    elementPath = update.structuralPath,
+                    text = update.text,
+                    wordStart = update.wordStart,
+                    wordEnd = update.wordEnd,
+                    followScroll = true
+                )
+            }
         }
     )
+
+    fun isTtsSpeaking(): Boolean = ttsController.isActive && !ttsController.isPaused
+
+    fun isTtsOnCurrentChapter(): Boolean =
+        ttsController.isActive && ttsChapterIdx == readerUiState.currentChapterIdx
+
+    fun clearHighlightOverlayOnly() {
+        readerUiState.ttsLineTopRatio = null
+        readerUiState.ttsLineBottomRatio = null
+        uiRefs.owner?.clearTtsHighlight()
+    }
 
     fun stopTts() {
         ttsAwaitingChapterAdvance = false
         ttsChapterIdx = -1
+        readerUiState.ttsLineTopRatio = null
+        readerUiState.ttsLineBottomRatio = null
         ttsController.stop()
     }
 
     fun releaseTts() {
         ttsAwaitingChapterAdvance = false
         ttsChapterIdx = -1
+        readerUiState.ttsLineTopRatio = null
+        readerUiState.ttsLineBottomRatio = null
         ttsController.release()
     }
 
@@ -120,7 +151,8 @@ internal class ReaderTtsAndProfileDelegate(
                 ttsController.startWithParagraphs(
                     newParagraphs = spoken.paragraphs,
                     startIndex = spoken.startIndex,
-                    languageTag = spoken.languageTag
+                    languageTag = spoken.languageTag,
+                    newUtteranceMeta = spoken.utteranceMeta
                 )
             } else {
                 // Skip empty cover/title/illustration chapters and start on the next readable one.
@@ -179,12 +211,14 @@ internal class ReaderTtsAndProfileDelegate(
                 ttsController.startWithParagraphs(
                     newParagraphs = spoken.paragraphs,
                     startIndex = 0,
-                    languageTag = spoken.languageTag
+                    languageTag = spoken.languageTag,
+                    newUtteranceMeta = spoken.utteranceMeta
                 )
             } else {
                 ttsController.replaceChapterParagraphsAndContinue(
                     newParagraphs = spoken.paragraphs,
-                    languageTag = spoken.languageTag
+                    languageTag = spoken.languageTag,
+                    newUtteranceMeta = spoken.utteranceMeta
                 )
             }
             if (followInUi && readerUiState.currentChapterIdx != nextIdx) {
@@ -236,17 +270,22 @@ internal class ReaderTtsAndProfileDelegate(
         return Triple(chapterHref, paraOverrides, termRules)
     }
 
-    fun buildTtsUiState(): ReaderTtsUiState = ReaderTtsUiState(
-        isActive = ttsController.isActive,
-        isPaused = ttsController.isPaused,
-        currentParagraphIndex = ttsController.currentParagraphIndex,
-        totalParagraphs = ttsController.totalParagraphs,
-        previewText = ttsController.currentPreviewText,
-        voiceLabel = ttsController.voiceLabel,
-        rate = if (ttsController.isActive) ttsController.rate else OfflineTtsQueue.clampRate(settingsDraft.prefs.ttsRate),
-        pitch = if (ttsController.isActive) ttsController.pitch else OfflineTtsQueue.clampPitch(settingsDraft.prefs.ttsPitch),
-        sleepTimerMinutes = ttsController.sleepTimer.minutes
-    )
+    fun buildTtsUiState(): ReaderTtsUiState {
+        val onActiveChapter = isTtsOnCurrentChapter()
+        return ReaderTtsUiState(
+            isActive = ttsController.isActive,
+            isPaused = ttsController.isPaused,
+            currentParagraphIndex = ttsController.currentParagraphIndex,
+            totalParagraphs = ttsController.totalParagraphs,
+            previewText = ttsController.currentPreviewText,
+            voiceLabel = ttsController.voiceLabel,
+            rate = if (ttsController.isActive) ttsController.rate else OfflineTtsQueue.clampRate(settingsDraft.prefs.ttsRate),
+            pitch = if (ttsController.isActive) ttsController.pitch else OfflineTtsQueue.clampPitch(settingsDraft.prefs.ttsPitch),
+            sleepTimerMinutes = ttsController.sleepTimer.minutes,
+            activeLineTopRatio = if (onActiveChapter) readerUiState.ttsLineTopRatio else null,
+            activeLineBottomRatio = if (onActiveChapter) readerUiState.ttsLineBottomRatio else null
+        )
+    }
 
     fun buildTtsActions(): ReaderTtsActions = ReaderTtsActions(
         onStartOrToggle = { startOrToggleTts() },

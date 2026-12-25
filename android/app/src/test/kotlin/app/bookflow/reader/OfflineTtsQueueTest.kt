@@ -178,4 +178,31 @@ class OfflineTtsQueueTest {
         val defaultStart = OfflineTtsQueue.extractChapterForSpeech(xhtml = xhtml)
         assertEquals(0, defaultStart.startIndex)
     }
+
+    @Test
+    fun extractChapterForSpeechEmitsAlignedUtteranceMetaIncludingLongSplits() {
+        val longSentence = "This is a long sentence for speech chunk splitting. "
+        val longParagraph = longSentence.repeat(90).trim()
+        assertTrue(longParagraph.length > OfflineTtsQueue.MAX_UTTERANCE_CHARS)
+
+        val xhtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <body>
+              <p id="short-one">Short intro.</p>
+              <p id="long-two">$longParagraph</p>
+              <p>Final closing note.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val result = OfflineTtsQueue.extractChapterForSpeech(xhtml = xhtml)
+        assertTrue(result.paragraphs.size >= 4)
+        assertEquals(result.paragraphs.size, result.utteranceMeta.size)
+        assertEquals("short-one", result.utteranceMeta.first().elementId)
+        assertEquals("p[0]", result.utteranceMeta.first().structuralPath)
+        assertEquals("long-two", result.utteranceMeta[1].elementId)
+        assertEquals("long-two", result.utteranceMeta[result.utteranceMeta.size - 2].elementId)
+        assertNull(result.utteranceMeta.last().elementId)
+        assertEquals("p[2]", result.utteranceMeta.last().structuralPath)
+    }
 }

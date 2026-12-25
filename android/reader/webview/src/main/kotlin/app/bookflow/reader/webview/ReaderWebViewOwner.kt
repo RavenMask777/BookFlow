@@ -83,6 +83,7 @@ interface ReaderWebViewCallbacks {
     ) {}
     fun onImageLongPressed(src: String, alt: String, caption: String) {}
     fun onEditProvenanceTapped(kind: String, id: String, original: String, current: String) {}
+    fun onTtsAnchorRect(topRatio: Float, bottomRatio: Float) {}
     fun onEpubCssInspected(
         sessionId: String,
         hasProse: Boolean,
@@ -308,6 +309,30 @@ class ReaderWebViewOwner(
                 .put("forward", forward)
                 .put("durationMs", durationMs.coerceIn(150, 1200))
         )
+    }
+
+    fun updateTtsHighlight(
+        elementId: String?,
+        elementPath: String,
+        text: String,
+        wordStart: Int,
+        wordEnd: Int,
+        followScroll: Boolean = true
+    ) {
+        val payload = JSONObject().apply {
+            put("active", true)
+            if (!elementId.isNullOrBlank()) put("elementId", elementId)
+            put("elementPath", elementPath)
+            put("text", text.take(4000))
+            put("wordStart", wordStart)
+            put("wordEnd", wordEnd)
+            put("followScroll", followScroll)
+        }
+        sendCommand("ttsHighlight", payload)
+    }
+
+    fun clearTtsHighlight() {
+        sendCommand("ttsHighlight", JSONObject().put("active", false))
     }
 
     fun goToAnchor(anchor: DurableAnchor, fragment: String? = null, alignStart: Boolean = false) {
@@ -603,6 +628,13 @@ class ReaderWebViewOwner(
             "fontsSettled" -> {
                 // Layout remeasure is emitted immediately before fontsSettled in readerRuntime.ts.
                 Unit
+            }
+            "ttsAnchorRect" -> {
+                val top = payload.optDouble("top", -1.0).toFloat()
+                val bottom = payload.optDouble("bottom", top.toDouble()).toFloat()
+                if (top.isFinite() && bottom.isFinite() && top in 0f..1f && bottom in 0f..1f) {
+                    callbacks.onTtsAnchorRect(top, bottom.coerceAtLeast(top))
+                }
             }
             "error" -> callbacks.onBridgeError(payload.optString("code", "UNKNOWN"))
         }

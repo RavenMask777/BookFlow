@@ -34,8 +34,17 @@ import java.util.UUID
 internal class OfflineTtsController(
     private val context: Context,
     private val onStatusMessage: (String) -> Unit,
-    private val onChapterFinished: () -> Unit
+    private val onChapterFinished: () -> Unit,
+    private val onSpeechHighlight: (SpeechHighlightUpdate?) -> Unit = {}
 ) : TextToSpeech.OnInitListener {
+
+    data class SpeechHighlightUpdate(
+        val elementId: String?,
+        val structuralPath: String,
+        val text: String,
+        val wordStart: Int,
+        val wordEnd: Int
+    )
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -45,6 +54,7 @@ internal class OfflineTtsController(
     private var initFailed = false
     private var pendingStartAfterInit = false
     private var paragraphs: List<String> = emptyList()
+    private var utteranceMeta: List<OfflineTtsQueue.SpokenUtteranceMeta> = emptyList()
     private var noisyReceiverRegistered = false
     private var activeFocusRequest: AudioFocusRequest? = null
     private var pausedByAudioFocus = false
@@ -110,18 +120,20 @@ internal class OfflineTtsController(
     fun startWithParagraphs(
         newParagraphs: List<String>,
         startIndex: Int = 0,
-        languageTag: String? = preferredLanguageTag
+        languageTag: String? = preferredLanguageTag,
+        newUtteranceMeta: List<OfflineTtsQueue.SpokenUtteranceMeta> = emptyList()
     ) {
         preferredLanguageTag = languageTag?.trim()?.takeIf { it.isNotEmpty() }
-        val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
-        if (clean.isEmpty()) {
+        val paired = buildAlignedPairs(newParagraphs, newUtteranceMeta)
+        if (paired.isEmpty()) {
             onStatusMessage("No readable text found in this chapter")
             return
         }
-        paragraphs = clean
-        totalParagraphs = clean.size
-        currentParagraphIndex = OfflineTtsQueue.clampIndex(startIndex, clean.size)
-        currentPreviewText = clean[currentParagraphIndex].take(120)
+        paragraphs = paired.map { it.first }
+        utteranceMeta = paired.map { it.second }
+        totalParagraphs = paragraphs.size
+        currentParagraphIndex = OfflineTtsQueue.clampIndex(startIndex, paragraphs.size)
+        currentPreviewText = paragraphs[currentParagraphIndex].take(120)
         isActive = true
         isPaused = false
         pausedByAudioFocus = false
@@ -143,21 +155,37 @@ internal class OfflineTtsController(
 
     fun replaceChapterParagraphsAndContinue(
         newParagraphs: List<String>,
-        languageTag: String? = preferredLanguageTag
+        languageTag: String? = preferredLanguageTag,
+        newUtteranceMeta: List<OfflineTtsQueue.SpokenUtteranceMeta> = emptyList()
     ) {
         if (!isActive || isPaused) return
         preferredLanguageTag = languageTag?.trim()?.takeIf { it.isNotEmpty() }
-        val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
-        if (clean.isEmpty()) {
+        val paired = buildAlignedPairs(newParagraphs, newUtteranceMeta)
+        if (paired.isEmpty()) {
             handleChapterEnd()
             return
         }
-        paragraphs = clean
-        totalParagraphs = clean.size
+        paragraphs = paired.map { it.first }
+        utteranceMeta = paired.map { it.second }
+        totalParagraphs = paragraphs.size
         currentParagraphIndex = 0
-        currentPreviewText = clean[0].take(120)
+        currentPreviewText = paragraphs[0].take(120)
         applyPreferredVoiceIfReady()
         speakCurrentParagraph()
+    }
+
+    private fun buildAlignedPairs(
+        rawParagraphs: List<String>,
+        rawMeta: List<OfflineTtsQueue.SpokenUtteranceMeta>
+    ): List<Pair<String, OfflineTtsQueue.SpokenUtteranceMeta>> {
+        val out = mutableListOf<Pair<String, OfflineTtsQueue.SpokenUtteranceMeta>>()
+        for (i in rawParagraphs.indices) {
+            val cleaned = rawParagraphs[i].trim()
+            if (cleaned.isEmpty()) continue
+            val meta = rawMeta.getOrNull(i) ?: OfflineTtsQueue.SpokenUtteranceMeta(null, "root")
+            out.add(cleaned to meta)
+        }
+        return out
     }
 
     fun togglePauseResume() {
@@ -251,9 +279,11 @@ internal class OfflineTtsController(
         sleepDeadlineEpochMs = 0L
         currentUtteranceId = null
         currentPreviewText = ""
+        utteranceMeta = emptyList()
         tts?.stop()
         unregisterNoisyReceiver()
         abandonAudioFocus()
+        onSpeechHighlight(null)
     }
 
     fun release() {
@@ -294,6 +324,14 @@ internal class OfflineTtsController(
             )
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
+
+                override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                    mainHandler.post {
+                        if (utteranceId == null || utteranceId != currentUtteranceId) return@post
+                        if (!isActive || isPaused) return@post
+                        emitHighlight(wordStart = start, wordEnd = end)
+                    }
+                }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
@@ -393,7 +431,23 @@ internal class OfflineTtsController(
         engine.setPitch(pitch)
         val utteranceId = "bf-tts-${currentParagraphIndex}-${UUID.randomUUID()}"
         currentUtteranceId = utteranceId
+        emitHighlight(wordStart = -1, wordEnd = -1)
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    private fun emitHighlight(wordStart: Int, wordEnd: Int) {
+        val text = paragraphs.getOrNull(currentParagraphIndex) ?: return
+        val meta = utteranceMeta.getOrNull(currentParagraphIndex)
+            ?: OfflineTtsQueue.SpokenUtteranceMeta(null, "root")
+        onSpeechHighlight(
+            SpeechHighlightUpdate(
+                elementId = meta.elementId,
+                structuralPath = meta.structuralPath,
+                text = text,
+                wordStart = wordStart,
+                wordEnd = wordEnd
+            )
+        )
     }
 
     private fun requestAudioFocus(): Boolean {

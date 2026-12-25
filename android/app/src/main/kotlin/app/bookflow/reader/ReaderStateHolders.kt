@@ -275,6 +275,8 @@ internal class ReaderUiState(
     var edgeHudText by mutableStateOf<String?>(null)
     var autoScrollEnabled by mutableStateOf(false)
     var autoScrollPaused by mutableStateOf(false)
+    var ttsLineTopRatio by mutableStateOf<Float?>(null)
+    var ttsLineBottomRatio by mutableStateOf<Float?>(null)
     var perBookProfileActive by mutableStateOf(false)
     var batteryPercent by mutableIntStateOf(100)
 

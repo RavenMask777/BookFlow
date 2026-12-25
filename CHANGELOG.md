@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.12.0]
+
+### Top-Corner Tap Zones & Live Read Aloud Highlighting / Reading Ruler Sync
+- **Top-Left & Top-Right Corner Gestures**: Replaced the non-interactive top status/cutout `Spacer` in `ReaderScreen` with a `Box` overlay that routes left-third and right-third taps (when chrome/drawers are closed) through a shared `ReaderSessionController.executeTapZoneCell(cellIndex)` helper for 9-grid cells `0` (Top-Left) and `2` (Top-Right). Clarified `SettingsGesturesTab` labels for `statusBar.tapLeftAction`/`tapRightAction` as bottom status bar corners so they aren't confused with the screen's top corners.
+- **Live TTS Paragraph & Word Highlighting**: Extended `OfflineTtsQueue.SpokenChapterResult` with per-chunk `utteranceMeta` (`elementId`, `structuralPath`), added `UtteranceProgressListener.onRangeStart` word-range emission in `OfflineTtsController` (native on `minSdk = 26`), and wired schema-backed `ttsHighlight` (Kotlin -> JS) and `ttsAnchorRect` (JS -> Kotlin) bridge messages in `schemas/bridge-contract.schema.json`, `ReaderWebViewOwner.kt`, and `readerRuntime.ts`. Highlights the active spoken paragraph (`.bf-tts-para`) and live spoken word (`[data-bf-tts-word="1"]`), keeps the highlight visible while paused, and clears it on stop/release/book switch/chapter change away from the spoken chapter.
+- **Auto-Scroll & Reading Ruler Sync**: Auto-scrolls smoothly in `VERTICAL_SCROLL` mode (clearing top margin and bottom Read Aloud pill) and auto-pages in paged modes while Read Aloud follows along. Smoothly animates `ReadingRulerOverlay` onto the reported spoken line (`ttsAnchorRect`) when Reading Ruler is enabled, and pauses the timer-based Auto-Scroll loop while Read Aloud is actively speaking so they never fight each other.
+- **Runtime & Tests**: Rebuilt `reader_runtime.js` (`78,921` bytes, under the `81,920`-byte cap) and added `extractChapterForSpeechEmitsAlignedUtteranceMetaIncludingLongSplits` in `OfflineTtsQueueTest`.
+- **Version**: `2.12.0` (`versionCode 21200`).
+
 ## [2.11.0]
 
 ### Phase E Completion & Typography Polish (`TTS-6`, `TYP-2`, `TYP-3`)

@@ -69,10 +69,16 @@ object OfflineTtsQueue {
     fun computeDeadlineEpochMs(option: TtsSleepTimerOption, nowEpochMs: Long): Long =
         if (option.minutes > 0) nowEpochMs + option.minutes * 60_000L else 0L
 
+    data class SpokenUtteranceMeta(
+        val elementId: String?,
+        val structuralPath: String
+    )
+
     data class SpokenChapterResult(
         val paragraphs: List<String>,
         val languageTag: String?,
-        val startIndex: Int = 0
+        val startIndex: Int = 0,
+        val utteranceMeta: List<SpokenUtteranceMeta> = emptyList()
     )
 
     private data class EmittedBlockAnchor(
@@ -118,24 +124,32 @@ object OfflineTtsQueue {
             termRules = termRules
         )
         val out = mutableListOf<String>()
+        val metaOut = mutableListOf<SpokenUtteranceMeta>()
         val anchors = mutableListOf<EmittedBlockAnchor>()
         for (block in editedDoc.extractSpokenParagraphs()) {
             val cleaned = block.text.trim()
             if (cleaned.isEmpty()) continue
             val firstChunkIndex = out.size
             val sourceBlock = editedDoc.source.findBlockById(block.blockId)
+            val meta = SpokenUtteranceMeta(
+                elementId = sourceBlock?.elementId,
+                structuralPath = block.structuralPath
+            )
             anchors.add(
                 EmittedBlockAnchor(
-                    elementId = sourceBlock?.elementId,
-                    structuralPath = block.structuralPath,
+                    elementId = meta.elementId,
+                    structuralPath = meta.structuralPath,
                     normalizedText = normalizeAnchorText(cleaned),
                     firstChunkIndex = firstChunkIndex
                 )
             )
             if (cleaned.length <= MAX_UTTERANCE_CHARS) {
                 out.add(cleaned)
+                metaOut.add(meta)
             } else {
-                out.addAll(splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS))
+                val chunks = splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS)
+                out.addAll(chunks)
+                repeat(chunks.size) { metaOut.add(meta) }
             }
         }
         val lang = editedDoc.source.language?.trim()?.takeIf { it.isNotEmpty() }
@@ -148,7 +162,7 @@ object OfflineTtsQueue {
             anchorQuoteExact = anchorQuoteExact,
             anchorChapterProgress = anchorChapterProgress
         )
-        return SpokenChapterResult(out, lang, startIndex)
+        return SpokenChapterResult(out, lang, startIndex, metaOut)
     }
 
     private fun resolveStartParagraphIndex(

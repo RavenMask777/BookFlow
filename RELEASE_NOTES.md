@@ -1,10 +1,15 @@
-# BookFlow v2.11.0 — Anchor-Aware Read Aloud, Unicode Bionic & Widow/Orphan Control (Public Release)
+# BookFlow v2.12.0 — Top-Corner Gestures & Live Read Aloud Highlighting (Public Release)
 
-**BookFlow v2.11.0** (`versionCode 21100`, package `app.bookflow.reader`) finishes Phase E Read Aloud (`TTS-6`) by starting playback from the paragraph you're currently reading, upgrades Bionic Reading & Highlight First Word to full Unicode scripts (`TYP-2`), and adds widow/orphan + heading keep-with-next rules (`TYP-3`), succeeding `v2.10.1` (**`BookFlow-v2.11.0-universal.apk`**).
+**BookFlow v2.12.0** (`versionCode 21200`, package `app.bookflow.reader`) fixes top-left and top-right corner taps, adds live paragraph and word-by-word highlighting during Read Aloud with automatic scrolling/page turning, and syncs the Reading Ruler directly with spoken lines, succeeding `v2.11.0` (**`BookFlow-v2.12.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.11.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21100`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.12.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21200`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.12.0
+- **Working Top-Left & Top-Right Corner Taps**: Tapping the top status/cutout strip now triggers your configured Top-Left and Top-Right 9-grid actions when menus are hidden. Gesture settings now clearly label the separate bottom mini status bar corner toggles.
+- **Live Read Aloud Paragraph & Word Highlighting**: Highlights the paragraph being spoken and the current word in real time (via Android's on-device `onRangeStart`), keeping your spot highlighted when paused and clearing cleanly when stopped.
+- **Auto-Scroll, Auto-Page & Reading Ruler Sync**: Read Aloud automatically scrolls or turns pages to keep the active spoken line in view, pauses timer-based Auto-Scroll while speaking so the two don't fight, and glides the Reading Ruler smoothly along with the active spoken line.
 
 ## What's New in v2.11.0
 - **Starts Where You Are (`TTS-6`)**: Read Aloud now begins at the visible page's anchored paragraph (matching element ID, structural path, quote snippet, or page progress) instead of always restarting at paragraph 1.

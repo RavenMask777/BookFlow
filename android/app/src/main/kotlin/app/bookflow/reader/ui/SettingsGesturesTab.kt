@@ -132,7 +132,7 @@ internal fun GesturesSettingsTab(
                 modifier = Modifier.padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Tap Left Corner Action", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text("Status Bar Left Corner (Bottom)", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     StatusBarTapAction.entries.forEach { act ->
                         val selected = sb.tapLeftAction == act
@@ -147,7 +147,7 @@ internal fun GesturesSettingsTab(
                         }
                     }
                 }
-                Text("Tap Right Corner Action", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text("Status Bar Right Corner (Bottom)", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     StatusBarTapAction.entries.forEach { act ->
                         val selected = sb.tapRightAction == act
@@ -162,6 +162,11 @@ internal fun GesturesSettingsTab(
                         }
                     }
                 }
+                Text(
+                    "Applies to the bottom mini status bar when visible. Top-left and top-right screen corners use the 9-Grid Tap Events below.",
+                    color = palette.textMuted,
+                    fontSize = 10.sp
+                )
             }
         }
     }
