@@ -94,6 +94,12 @@ internal class ReaderTtsAndProfileDelegate(
             savedRate = settingsDraft.prefs.ttsRate,
             savedPitch = settingsDraft.prefs.ttsPitch
         )
+        val anchor = readerUiState.lastAnchor
+        val fallbackProgress = if (readerUiState.totalPages > 1) {
+            readerUiState.currentPage.toDouble() / (readerUiState.totalPages - 1)
+        } else {
+            0.0
+        }
         val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, startIdx)
         scope.launch {
             val spoken = withContext(dispatchers.io) {
@@ -102,14 +108,18 @@ internal class ReaderTtsAndProfileDelegate(
                     chapterHref = chapterHref,
                     defaultLanguage = defaultLang,
                     paragraphOverrides = paraOverrides,
-                    termRules = termRules
+                    termRules = termRules,
+                    anchorElementId = anchor?.elementId,
+                    anchorElementPath = anchor?.elementPath,
+                    anchorQuoteExact = anchor?.quoteExact,
+                    anchorChapterProgress = anchor?.chapterProgress ?: fallbackProgress
                 )
             }
             if (spoken.paragraphs.isNotEmpty()) {
                 ttsChapterIdx = startIdx
                 ttsController.startWithParagraphs(
                     newParagraphs = spoken.paragraphs,
-                    startIndex = 0,
+                    startIndex = spoken.startIndex,
                     languageTag = spoken.languageTag
                 )
             } else {

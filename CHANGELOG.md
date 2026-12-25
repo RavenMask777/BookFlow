@@ -2,6 +2,15 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.11.0]
+
+### Phase E Completion & Typography Polish (`TTS-6`, `TYP-2`, `TYP-3`)
+- **Start Read Aloud at Visible Anchor (`TTS-6`)**: Extended `OfflineTtsQueue.extractChapterForSpeech` with `startIndex` resolution across exact `elementId`, body-relative `elementPath` (skipping `"root"`), normalized `quoteExact` substring (`>= 6` chars), and proportional `chapterProgress` fallback. Updated `ReaderTtsAndProfileDelegate.startOrToggleTts` to snapshot `readerUiState.lastAnchor` on the caller thread so listening begins at the visible page instead of always restarting at paragraph `0`.
+- **Unicode Bionic Reading & First-Word Highlight (`TYP-2`)**: Extracted pure `splitBionicToken` and `isFirstWordToken` helpers into `textReplace.ts` using Unicode property escapes (`\p{L}\p{M}*`, `/u`) so Latin-Extended, Cyrillic, Greek, Arabic, and Indic scripts bold cleanly without splitting combining marks.
+- **Widow/Orphan Control & Heading Keep-With-Next (`TYP-3`)**: Added `break-after: avoid` on `#bf-reader-content h1..h6` and `orphans: 2; widows: 2` on `#bf-reader-content p, li, blockquote` for cleaner multi-column pagination. Rebuilt `reader_runtime.js` (`76,350` bytes).
+- **Unit Tests**: Added `extractChapterForSpeechStartsAtVisibleAnchor` in `OfflineTtsQueueTest` and Unicode/combining-mark tests for `splitBionicToken` and `isFirstWordToken` in `textReplace.test.ts`.
+- **Version**: `2.11.0` (`versionCode 21100`).
+
 ## [2.10.1]
 
 ### CI Fix — `:app:compileDebugKotlin`

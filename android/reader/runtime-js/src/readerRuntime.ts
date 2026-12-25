@@ -37,6 +37,7 @@ import {
   extractSameChapterFragment,
   findMatchingParagraphEdit,
   isDropCapSpanCandidate,
+  isFirstWordToken,
   findNonInlineAncestor,
   isLikelyFootnoteBacklink,
   isLikelyFootnoteReference,
@@ -53,6 +54,7 @@ import {
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
+  splitBionicToken,
   splitTextWithCompiledGlossary,
 } from './textReplace';
 
@@ -1040,8 +1042,7 @@ declare global {
             frag.appendChild(document.createTextNode(tok));
             continue;
           }
-          const alphaMatch = tok.match(/^([("'“‘\[]*)([A-Za-z\u00C0-\u024F]{2,})(.*)$/);
-          if (!didFirstWord && highlightFirstWord && /[A-Za-z0-9\u00C0-\u024F]/.test(tok)) {
+          if (!didFirstWord && highlightFirstWord && isFirstWordToken(tok)) {
             didFirstWord = true;
             touched = true;
             const fw = document.createElement('span');
@@ -1052,19 +1053,16 @@ declare global {
             frag.appendChild(fw);
             continue;
           }
-          if (bionicReading && alphaMatch) {
+          const bionicParts = bionicReading ? splitBionicToken(tok) : null;
+          if (bionicParts) {
             touched = true;
-            const lead = alphaMatch[1];
-            const word = alphaMatch[2];
-            const tail = alphaMatch[3];
-            const splitAt = word.length <= 3 ? 1 : Math.ceil(word.length * 0.48);
-            if (lead) frag.appendChild(document.createTextNode(lead));
+            if (bionicParts.lead) frag.appendChild(document.createTextNode(bionicParts.lead));
             const b = document.createElement('span');
             b.setAttribute('data-bf-bionic', '1');
             b.style.fontWeight = '700';
-            b.textContent = word.slice(0, splitAt);
+            b.textContent = bionicParts.bold;
             frag.appendChild(b);
-            frag.appendChild(document.createTextNode(word.slice(splitAt) + tail));
+            frag.appendChild(document.createTextNode(bionicParts.rest));
             continue;
           }
           frag.appendChild(document.createTextNode(tok));
@@ -1547,6 +1545,11 @@ declare global {
         ${!usePublisherStyles ? fontFamilyRule : ''}
         ${italicInlineRule}
         text-wrap: balance;
+        break-after: avoid;
+      }
+      #bf-reader-content p, #bf-reader-content li, #bf-reader-content blockquote {
+        orphans: 2;
+        widows: 2;
       }
       ${!usePublisherStyles ? `
       #bf-reader-content h1 { line-height: 1.24; font-weight: 700; margin: 0.55em 0 0.35em; }

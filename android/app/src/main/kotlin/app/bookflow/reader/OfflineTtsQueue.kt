@@ -71,21 +71,45 @@ object OfflineTtsQueue {
 
     data class SpokenChapterResult(
         val paragraphs: List<String>,
-        val languageTag: String?
+        val languageTag: String?,
+        val startIndex: Int = 0
     )
 
+    private data class EmittedBlockAnchor(
+        val elementId: String?,
+        val structuralPath: String,
+        val normalizedText: String,
+        val firstChunkIndex: Int
+    )
+
+    private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+
+    private fun normalizeAnchorText(text: String): String =
+        text.replace(MULTI_WS_REGEX, " ").trim().lowercase(Locale.ROOT)
+
     /**
-     * Extracts speech-ready paragraphs AND detected chapter language through BookFlow's canonical
-     * `:core:book` pipeline so Read Aloud matches edited prose and selects a matching offline voice.
+     * Extracts speech-ready paragraphs, detected chapter language, and starting utterance index
+     * through BookFlow's canonical `:core:book` pipeline so Read Aloud matches edited prose,
+     * selects a matching offline voice, and starts at the reader's visible paragraph.
      */
     fun extractChapterForSpeech(
         xhtml: String,
         chapterHref: String = "",
         defaultLanguage: String? = null,
         paragraphOverrides: List<BlockOverride> = emptyList(),
-        termRules: List<TermRule> = emptyList()
+        termRules: List<TermRule> = emptyList(),
+        anchorElementId: String? = null,
+        anchorElementPath: String? = null,
+        anchorQuoteExact: String? = null,
+        anchorChapterProgress: Double = 0.0
     ): SpokenChapterResult {
-        if (xhtml.isBlank()) return SpokenChapterResult(emptyList(), defaultLanguage?.trim()?.takeIf { it.isNotEmpty() })
+        if (xhtml.isBlank()) {
+            return SpokenChapterResult(
+                paragraphs = emptyList(),
+                languageTag = defaultLanguage?.trim()?.takeIf { it.isNotEmpty() },
+                startIndex = 0
+            )
+        }
         val editedDoc = BookPipeline.run(
             originalMarkup = xhtml,
             chapterHref = chapterHref,
@@ -94,9 +118,20 @@ object OfflineTtsQueue {
             termRules = termRules
         )
         val out = mutableListOf<String>()
+        val anchors = mutableListOf<EmittedBlockAnchor>()
         for (block in editedDoc.extractSpokenParagraphs()) {
             val cleaned = block.text.trim()
             if (cleaned.isEmpty()) continue
+            val firstChunkIndex = out.size
+            val sourceBlock = editedDoc.source.findBlockById(block.blockId)
+            anchors.add(
+                EmittedBlockAnchor(
+                    elementId = sourceBlock?.elementId,
+                    structuralPath = block.structuralPath,
+                    normalizedText = normalizeAnchorText(cleaned),
+                    firstChunkIndex = firstChunkIndex
+                )
+            )
             if (cleaned.length <= MAX_UTTERANCE_CHARS) {
                 out.add(cleaned)
             } else {
@@ -105,7 +140,46 @@ object OfflineTtsQueue {
         }
         val lang = editedDoc.source.language?.trim()?.takeIf { it.isNotEmpty() }
             ?: defaultLanguage?.trim()?.takeIf { it.isNotEmpty() }
-        return SpokenChapterResult(out, lang)
+        val startIndex = resolveStartParagraphIndex(
+            anchors = anchors,
+            totalParagraphs = out.size,
+            anchorElementId = anchorElementId,
+            anchorElementPath = anchorElementPath,
+            anchorQuoteExact = anchorQuoteExact,
+            anchorChapterProgress = anchorChapterProgress
+        )
+        return SpokenChapterResult(out, lang, startIndex)
+    }
+
+    private fun resolveStartParagraphIndex(
+        anchors: List<EmittedBlockAnchor>,
+        totalParagraphs: Int,
+        anchorElementId: String?,
+        anchorElementPath: String?,
+        anchorQuoteExact: String?,
+        anchorChapterProgress: Double
+    ): Int {
+        if (totalParagraphs <= 1 || anchors.isEmpty()) return 0
+        val id = anchorElementId?.trim().orEmpty()
+        if (id.isNotEmpty()) {
+            anchors.firstOrNull { !it.elementId.isNullOrBlank() && it.elementId == id }
+                ?.let { return it.firstChunkIndex.coerceIn(0, totalParagraphs - 1) }
+        }
+        val path = anchorElementPath?.trim().orEmpty()
+        if (path.isNotEmpty() && path != "root") {
+            anchors.firstOrNull { it.structuralPath == path }
+                ?.let { return it.firstChunkIndex.coerceIn(0, totalParagraphs - 1) }
+        }
+        val quote = anchorQuoteExact?.let(::normalizeAnchorText).orEmpty()
+        if (quote.length >= 6) {
+            anchors.firstOrNull { it.normalizedText.contains(quote) }
+                ?.let { return it.firstChunkIndex.coerceIn(0, totalParagraphs - 1) }
+        }
+        if (anchorChapterProgress.isFinite() && anchorChapterProgress > 0.02) {
+            val ratio = anchorChapterProgress.coerceIn(0.0, 1.0)
+            return ((totalParagraphs - 1) * ratio).roundToInt().coerceIn(0, totalParagraphs - 1)
+        }
+        return 0
     }
 
     /**

@@ -1007,3 +1007,39 @@ export function shouldUnwrapLeakedFormattingRun(
   }
   return runBlockCount >= 3 && maxWrapperTextLen >= 80;
 }
+
+const BIONIC_TOKEN_REGEX = /^([("'“‘«„\[—–]*)((?:\p{L}\p{M}*){2,})(.*)$/u;
+const BIONIC_CLUSTER_REGEX = /\p{L}\p{M}*/gu;
+const FIRST_WORD_REGEX = /[\p{L}\p{N}]/u;
+
+export interface BionicTokenParts {
+  lead: string;
+  bold: string;
+  rest: string;
+}
+
+export function isFirstWordToken(tok: string): boolean {
+  return Boolean(tok) && FIRST_WORD_REGEX.test(tok);
+}
+
+/**
+ * Splits a token into leading punctuation, Unicode-safe bold prefix, and trailing remainder
+ * without breaking combining marks across Latin-Extended, Cyrillic, Greek, Arabic, or Indic text.
+ */
+export function splitBionicToken(tok: string): BionicTokenParts | null {
+  if (!tok) return null;
+  const match = tok.match(BIONIC_TOKEN_REGEX);
+  if (!match) return null;
+  const lead = match[1];
+  const word = match[2];
+  const tail = match[3];
+  const clusters = word.match(BIONIC_CLUSTER_REGEX);
+  if (!clusters || clusters.length < 2) return null;
+  const splitAt = clusters.length <= 3 ? 1 : Math.ceil(clusters.length * 0.48);
+  return {
+    lead,
+    bold: clusters.slice(0, splitAt).join(''),
+    rest: clusters.slice(splitAt).join('') + tail,
+  };
+}
+

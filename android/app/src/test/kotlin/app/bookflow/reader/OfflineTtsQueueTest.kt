@@ -127,4 +127,55 @@ class OfflineTtsQueueTest {
         assertEquals(listOf("Hello world."), resFallback.paragraphs)
         assertEquals("en-GB", resFallback.languageTag)
     }
+
+    @Test
+    fun extractChapterForSpeechStartsAtVisibleAnchor() {
+        val xhtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <body>
+              <p id="p-open">Opening line of the chapter.</p>
+              <p>Second paragraph with distinct phrasing.</p>
+              <p id="p-mid">Third paragraph anchored by quote text.</p>
+              <p>Fourth paragraph near the bottom of the chapter.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        // 1. Exact elementId wins.
+        val byId = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = xhtml,
+            anchorElementId = "p-mid",
+            anchorElementPath = "p[0]",
+            anchorChapterProgress = 0.0
+        )
+        assertEquals(2, byId.startIndex)
+
+        // 2. Exact structural path (excluding "root") matches next.
+        val byPath = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = xhtml,
+            anchorElementPath = "p[1]",
+            anchorChapterProgress = 0.9
+        )
+        assertEquals(1, byPath.startIndex)
+
+        // 3. Normalized quote substring fallback when path is "root".
+        val byQuote = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = xhtml,
+            anchorElementPath = "root",
+            anchorQuoteExact = "Anchored   by quote TEXT."
+        )
+        assertEquals(2, byQuote.startIndex)
+
+        // 4. Proportional chapter progress fallback when no id/path/quote matches.
+        val byProgress = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = xhtml,
+            anchorElementPath = "root",
+            anchorChapterProgress = 1.0
+        )
+        assertEquals(3, byProgress.startIndex)
+
+        // 5. Default starts at paragraph 0.
+        val defaultStart = OfflineTtsQueue.extractChapterForSpeech(xhtml = xhtml)
+        assertEquals(0, defaultStart.startIndex)
+    }
 }

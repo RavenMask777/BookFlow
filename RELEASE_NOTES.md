@@ -1,10 +1,15 @@
-# BookFlow v2.10.1 — Read Aloud Reliability & CI Fix (Public Release)
+# BookFlow v2.11.0 — Anchor-Aware Read Aloud, Unicode Bionic & Widow/Orphan Control (Public Release)
 
-**BookFlow v2.10.1** (`versionCode 21001`, package `app.bookflow.reader`) fixes the `:app:compileDebugKotlin` error in `OfflineTtsQueue` (`editedDoc.source.language`) introduced in `v2.10.0` (**`BookFlow-v2.10.1-universal.apk`**).
+**BookFlow v2.11.0** (`versionCode 21100`, package `app.bookflow.reader`) finishes Phase E Read Aloud (`TTS-6`) by starting playback from the paragraph you're currently reading, upgrades Bionic Reading & Highlight First Word to full Unicode scripts (`TYP-2`), and adds widow/orphan + heading keep-with-next rules (`TYP-3`), succeeding `v2.10.1` (**`BookFlow-v2.11.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.10.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21001`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.11.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21100`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.11.0
+- **Starts Where You Are (`TTS-6`)**: Read Aloud now begins at the visible page's anchored paragraph (matching element ID, structural path, quote snippet, or page progress) instead of always restarting at paragraph 1.
+- **Unicode Bionic Reading (`TYP-2`)**: Bionic Reading and Highlight First Word now support non-Latin scripts (Cyrillic, Greek, Arabic, Devanagari, Vietnamese, and accented Latin-Extended) without breaking combining accents.
+- **Cleaner Page Breaks (`TYP-3`)**: Keeps headings attached to the text that follows (`break-after: avoid`) and prevents lonely single-line widows and orphans (`orphans: 2; widows: 2`) in paged mode.
 
 ## What's New in v2.10.1
 - **CI Compilation Fix**: Updated `OfflineTtsQueue.extractChapterForSpeech` to read `editedDoc.source.language` from `EditedBookDocument`.

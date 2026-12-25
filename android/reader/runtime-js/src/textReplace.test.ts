@@ -23,6 +23,7 @@ import {
   extractSameChapterFragment,
   findMatchingParagraphEdit,
   isDropCapSpanCandidate,
+  isFirstWordToken,
   findNonInlineAncestor,
   isInlineFootnoteWrapperTag,
   isLikelyFootnoteBacklink,
@@ -38,6 +39,7 @@ import {
   shouldUnifyAsProseBlock,
   shouldUnwrapLeakedFormattingRun,
   snapStaticFontWeight,
+  splitBionicToken,
   splitTextWithCompiledGlossary,
   splitTextWithGlossary,
   type RuntimeGlossaryRule,
@@ -778,6 +780,28 @@ test('buildFontRoleOverrideCss emits body rules before specific roles, excludes 
   assert.ok(!css.includes('#bf-reader-content body.titlepage'));
   assert.ok(!css.includes('#bf-reader-content html.calibre'));
 });
+
+test('TYP-2: splitBionicToken and isFirstWordToken support Unicode scripts and combining marks', () => {
+  // Latin with leading quote & punctuation
+  assert.deepEqual(splitBionicToken('“Reading,”'), { lead: '“', bold: 'Read', rest: 'ing,”' });
+  // Cyrillic
+  assert.deepEqual(splitBionicToken('«Привет»'), { lead: '«', bold: 'При', rest: 'вет»' });
+  // Greek
+  assert.deepEqual(splitBionicToken('αλήθεια'), { lead: '', bold: 'αλήθ', rest: 'εια' });
+  // NFD combining acute accent must stay attached to its base letter
+  const nfd = 'e\u0301cole'; // 5 grapheme clusters (é, c, o, l, e)
+  assert.deepEqual(splitBionicToken(nfd), { lead: '', bold: 'e\u0301co', rest: 'le' });
+  // Single letter or punctuation-only skipped
+  assert.equal(splitBionicToken('I'), null);
+  assert.equal(splitBionicToken('—'), null);
+  // First-word detection across scripts
+  assert.equal(isFirstWordToken('Привет'), true);
+  assert.equal(isFirstWordToken('αλήθεια'), true);
+  assert.equal(isFirstWordToken('日本語'), true);
+  assert.equal(isFirstWordToken('42'), true);
+  assert.equal(isFirstWordToken('“…”'), false);
+});
+
 
 
 
