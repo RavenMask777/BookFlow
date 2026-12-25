@@ -2,6 +2,22 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.5.0]
+
+### Phase 9.1 — One Book, One Pipeline (`:core:book`)
+- Added the pure-Kotlin `:core:book` module backed by `org.jsoup:jsoup:1.24.1` (MIT) with offline in-memory HTML5-tolerant and strict XML parsing and exact UTF-16 source-position tracking (`SourceSpan`).
+- Added canonical `BookDocument`, `BlockNode`, `SpokenBlock`, and deterministic SHA-256 `blockId` generation aligned to BookFlow's body-relative `tag[childIndex]/...` paths.
+- Built `BookPipeline.run` modeling `Original -> Source override -> Paragraph edits -> Term rules -> Edited document` without mutating original chapter source and protecting `<pre>` blocks from term rules.
+- Added speech-ready text extraction joining inline formatting cleanly without splitting words, stripping `<rt>`/`<rp>` ruby annotations, dropping semantic `noteref` markers, and skipping nested footnote/endnote containers.
+- Added `BookDocumentParserTest` covering source-span slicing, broken HTML recovery, ruby/noteref speech filtering, block ID stability, pipeline ordering, and strict XML mode.
+
+### Bug Fixes & Reader Polish
+- **Keep User Typography Across Chapter Changes**: Removed automatic `withDetectedEpubCss(detected)` overwrite in `ReaderSessionController.onEpubCssInspected` so font size, weight, condense, and spacing survive chapter changes and restarts without turning off `followEpubCss`. `detectedEpubCss` is still updated so **Reset to EPUB** restores book values.
+- **Indent Quoted Silence**: Updated `classifyParagraphIndent` in `textReplace.ts` so quote-wrapped punctuation-only lines like `“…”` and `“?!”` indent as dialogue while separators (`* * *`, `◇`, `———`) and centered lines stay unindented. Rebuilt `reader_runtime.js` (`75,896` bytes).
+- **Left-Side Contents Panel & Reading System Bars**: Aligned `TocAndBookmarksDrawer` to `CenterStart` with right-side rounded corners, cutout-safe `Start` insets, slide-in animation and swipe-left dismiss, `420 dp` tablet width cap, 2-line title + `Chapter X of Y` header (dropping the redundant count line), header sort button next to Close, equal-width 4-tab bar with counts, and `>= 48 dp` chapter rows. Added `keepReadingBars` to `SystemBarPolicy.computeVisibility` so opening Contents alone keeps the reading system bar state (other overlays/dialogs/library unchanged).
+- **BUG-13 Confirmed**: Verified `resolveAsyncRemeasureParams` / `preserveVerticalAnchor` and `onRendererCrashed` anchor restoration are already in place with no changes to paged mode.
+- **Version**: `2.5.0` (`versionCode 20500`).
+
 ## [2.4.2]
 
 ### CI Fix — EPUBCheck 5.3 Validation on Bundled Corpus EPUBs

@@ -35,6 +35,7 @@ All 11 reading font families packaged inside `android/reader/style/src/main/asse
 | **AndroidX Core, Lifecycle, Activity Compose** | Android Open Source Project (`androidx.core:core-ktx`, `androidx.lifecycle`, `androidx.activity:activity-compose`) | Apache-2.0 |
 | **Jetpack Compose BOM, UI & Material 3** | Android Open Source Project (`androidx.compose.*`) | Apache-2.0 |
 | **AndroidX WebKit** | Android Open Source Project (`androidx.webkit:webkit`) | Apache-2.0 |
+| **jsoup HTML/XML Parser** | Jonathan Hedley (`org.jsoup:jsoup:1.24.1` in `:core:book`) | MIT |
 | **JSON Reference Parser** | `org.json:json` (test dependency) | JSON License |
 | **JUnit 4** | `junit:junit` (test dependency) | Eclipse Public License 1.0 (EPL-1.0) |
 

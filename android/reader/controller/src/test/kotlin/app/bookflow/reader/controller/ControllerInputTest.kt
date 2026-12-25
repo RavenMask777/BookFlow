@@ -278,6 +278,33 @@ class ControllerInputTest {
             hideNotificationPanel = false
         )
         assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = true), keepNotification)
+
+        // Contents drawer open in reader with hideNotificationPanel = true: keep both bars hidden
+        val tocImmersive = SystemBarPolicy.computeVisibility(
+            inReader = true,
+            overlayOpen = true,
+            hideNotificationPanel = true,
+            keepReadingBars = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = true, hideNavigationBar = true), tocImmersive)
+
+        // Contents drawer open in reader with hideNotificationPanel = false: keep status bar, hide nav bar
+        val tocKeepStatus = SystemBarPolicy.computeVisibility(
+            inReader = true,
+            overlayOpen = true,
+            hideNotificationPanel = false,
+            keepReadingBars = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = true), tocKeepStatus)
+
+        // Outside reader: bars stay visible even if keepReadingBars = true
+        val libraryGuard = SystemBarPolicy.computeVisibility(
+            inReader = false,
+            overlayOpen = true,
+            hideNotificationPanel = true,
+            keepReadingBars = true
+        )
+        assertEquals(SystemBarsVisibility(hideStatusBar = false, hideNavigationBar = false), libraryGuard)
     }
 
     @Test

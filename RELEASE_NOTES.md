@@ -1,10 +1,18 @@
-# BookFlow v2.4.2 — Phase 8 Safety, Speed & CI Hardening (Public Release)
+# BookFlow v2.5.0 — Phase 9.1: Unified Document Pipeline Foundation (Public Release)
 
-**BookFlow v2.4.2** (`versionCode 20402`, package `app.bookflow.reader`) is a patch on `v2.4.1` bringing all three bundled corpus EPUB fixtures into full EPUB 3.0 / EPUBCheck 5.3 compliance, succeeding `v2.3.0` (**`BookFlow-v2.4.2-universal.apk`**).
+**BookFlow v2.5.0** (`versionCode 20500`, package `app.bookflow.reader`) starts **Phase 9** by introducing the pure-Kotlin `:core:book` module with source-tracked HTML5/XML parsing (powered by jsoup), succeeding `v2.4.2` (**`BookFlow-v2.5.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.4.2-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20402`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.5.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20500`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.5.0
+- **New `:core:book` Module (Phase 9.1)**: Pure-Kotlin document parser backed by `org.jsoup:jsoup:1.24.1` with exact source-offset tracking (`SourceSpan`), tolerant recovery for messy/unclosed HTML, and strict XML mode.
+- **Canonical Document Model & Pipeline**: Adds `BookDocument`, `BlockNode`, deterministic `blockId`s, and `BookPipeline` (`Original -> Source override -> Paragraph edits -> Term rules -> Edited document`) without changing existing reading or export flows yet.
+- **Clean Speech-Ready Text**: Extracts unbroken words across inline tags (`<em>`, `<strong>`), omits ruby annotations (`<rt>`/`<rp>`), omits semantic footnote markers, and skips nested footnote containers.
+- **Typography Survives Chapter Changes**: Stops auto-overwriting user font size, weight, and condense with detected book CSS on chapter switch while keeping **Reset to EPUB** working.
+- **Quoted Silence Indented**: Lines like `“…”` and `“?!”` now indent like dialogue while separators (`* * *`, `◇`, `———`) and centered lines stay unindented.
+- **Left-Side Contents Panel**: Opens from the left with right-side rounded corners, cutout-safe insets, slide-in and swipe-left dismiss, `420 dp` max width, cleaner header and tabs, `>= 48 dp` chapter rows, and no forced Android system bars over the panel.
 
 ## What's New in v2.4.2
 - **EPUBCheck 5.3 Fixture Compliance**: Added the required `dcterms:modified` metadata element to all three bundled corpus EPUBs and declared `properties="svg"` on `ch1.xhtml` in `01-literary-latin-ext.epub`.

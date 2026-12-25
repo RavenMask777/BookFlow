@@ -286,10 +286,9 @@ internal class ReaderUiState(
     var webViewInfo by mutableStateOf("WebView")
     var isBenchmarkRunning by mutableStateOf(false)
 
-    fun hasOpenOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+    fun hasNonTocOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
         chromeVisible ||
             settingsDraft.hasOpenOverlay() ||
-            tocDrawerOpen ||
             showGlossaryDrawer ||
             imageGalleryIndex != null ||
             quoteShareText != null ||
@@ -304,6 +303,12 @@ internal class ReaderUiState(
             bookToolsInitialTab != null ||
             libraryState.hasOpenModal() ||
             fatalErrorText != null
+
+    fun hasOpenOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+        tocDrawerOpen || hasNonTocOverlay(libraryState, settingsDraft)
+
+    fun keepsReadingSystemBars(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+        tocDrawerOpen && !hasNonTocOverlay(libraryState, settingsDraft)
 
     companion object {
         fun saver(initialMetricsSnap: () -> FrameLatencySnapshot) = listSaver<ReaderUiState, Any>(

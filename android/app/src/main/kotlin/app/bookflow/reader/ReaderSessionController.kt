@@ -154,12 +154,6 @@ internal class AppReaderWebViewCallbacks(
             zoomScale = zoomScale
         )
         settingsDraft.detectedEpubCss = detected
-        if (settingsDraft.prefs.followEpubCss && detected.hasProse) {
-            val synced = settingsDraft.prefs.withDetectedEpubCss(detected)
-            if (synced != settingsDraft.prefs) {
-                controller.persistPrefs(synced)
-            }
-        }
     }
 
     override fun onLayoutMeasured(

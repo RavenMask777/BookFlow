@@ -1,9 +1,13 @@
 package app.bookflow.reader.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +62,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +83,7 @@ import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.data.parseHexColorInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
@@ -145,24 +155,95 @@ fun TocAndBookmarksDrawer(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val slideFraction = remember { Animatable(-1f) }
+    var panelWidthPx by remember { mutableIntStateOf(0) }
+    var dismissing by remember { mutableStateOf(false) }
+
+    fun dismissWithSlide() {
+        if (dismissing) return
+        dismissing = true
+        scope.launch {
+            slideFraction.animateTo(
+                targetValue = -1f,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            )
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        slideFraction.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val scrimAlpha = 0.55f * (1f + slideFraction.value).coerceIn(0f, 1f)
+    val chapterProgressLabel = if (spine.isNotEmpty()) {
+        "Chapter ${(currentChapterIndex + 1).coerceIn(1, spine.size)} of ${spine.size}"
+    } else {
+        "No chapters"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = scrimAlpha))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = ::dismissWithSlide
             )
     ) {
         Surface(
             color = palette.surface,
-            shape = RoundedCornerShape(topStart = palette.cardRadius, bottomStart = palette.cardRadius),
+            shape = RoundedCornerShape(topEnd = palette.cardRadius, bottomEnd = palette.cardRadius),
             border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(0.88f)
-                .align(Alignment.CenterEnd)
+                .fillMaxWidth(0.86f)
+                .widthIn(max = 420.dp)
+                .align(Alignment.CenterStart)
+                .onSizeChanged { panelWidthPx = it.width }
+                .graphicsLayer {
+                    translationX = panelWidthPx * slideFraction.value
+                }
+                .pointerInput(panelWidthPx) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (dismissing) return@detectHorizontalDragGestures
+                            val width = panelWidthPx.toFloat().coerceAtLeast(1f)
+                            val next = (slideFraction.value + (dragAmount / width)).coerceIn(-1f, 0f)
+                            if (next != slideFraction.value) {
+                                change.consume()
+                                scope.launch { slideFraction.snapTo(next) }
+                            }
+                        },
+                        onDragEnd = {
+                            if (dismissing) return@detectHorizontalDragGestures
+                            if (slideFraction.value <= -0.25f) {
+                                dismissWithSlide()
+                            } else {
+                                scope.launch {
+                                    slideFraction.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            if (dismissing) return@detectHorizontalDragGestures
+                            scope.launch {
+                                slideFraction.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                                )
+                            }
+                        }
+                    )
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -172,9 +253,9 @@ fun TocAndBookmarksDrawer(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(
-                        WindowInsets.statusBars
-                            .union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                        WindowInsets.displayCutout
+                            .union(WindowInsets.statusBars)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Start)
                     )
                     .windowInsetsPadding(
                         WindowInsets.navigationBars
@@ -189,27 +270,56 @@ fun TocAndBookmarksDrawer(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(bookTitle, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${spine.size} ch · ${bookmarks.size} marks · ${annotations.size} notes · ${imagePaths.size} imgs",
+                            bookTitle,
+                            color = palette.text,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 18.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            chapterProgressLabel,
                             color = palette.textMuted,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        onClick = onDismiss,
-                        color = palette.surfaceCard,
-                        shape = RoundedCornerShape(8.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                            BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                        if (activeTab == 0) {
+                            Surface(
+                                onClick = { reverseOrder = !reverseOrder },
+                                color = if (reverseOrder) palette.primarySoft else palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, if (reverseOrder) palette.primaryBorder else palette.border)
+                            ) {
+                                Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                    BfSwapVertIcon(
+                                        tint = if (reverseOrder) palette.primary else palette.textMuted,
+                                        size = 15.dp
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            onClick = ::dismissWithSlide,
+                            color = palette.surfaceCard,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                BfCloseIcon(tint = palette.textMuted, size = 15.dp)
+                            }
                         }
                     }
                 }
 
-                // 4-Tab Bar: Contents | Bookmarks | Notes | Images
+                // 4-Tab Bar: Contents | Marks | Notes | Images (equal width)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -221,7 +331,7 @@ fun TocAndBookmarksDrawer(
                         0 to "Contents",
                         1 to "Marks (${bookmarks.size})",
                         2 to "Notes (${annotations.size})",
-                        3 to "Images"
+                        3 to "Images (${imagePaths.size})"
                     ).forEach { (tabIdx, label) ->
                         val selected = activeTab == tabIdx
                         Surface(
@@ -234,25 +344,13 @@ fun TocAndBookmarksDrawer(
                             Text(
                                 label,
                                 color = if (selected) palette.primary else palette.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp)
                             )
-                        }
-                    }
-                    if (activeTab == 0) {
-                        Surface(
-                            onClick = { reverseOrder = !reverseOrder },
-                            color = if (reverseOrder) palette.primarySoft else palette.surfaceCard,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (reverseOrder) palette.primaryBorder else palette.border)
-                        ) {
-                            Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                                BfSwapVertIcon(tint = if (reverseOrder) palette.primary else palette.textMuted, size = 14.dp)
-                            }
                         }
                     }
                 }
@@ -264,8 +362,8 @@ fun TocAndBookmarksDrawer(
                         LazyColumn(
                             state = tocListState,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             if (displayToc.isNotEmpty()) {
                                 itemsIndexed(
@@ -280,20 +378,26 @@ fun TocAndBookmarksDrawer(
                                         },
                                         color = if (isCurrent) palette.primarySoft else Color.Transparent,
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     ) {
-                                        Text(
-                                            text = entry.title,
-                                            color = if (isCurrent) palette.primary else palette.text,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                            modifier = Modifier.padding(
-                                                start = (10 + entry.level * 12).dp,
-                                                end = 10.dp,
-                                                top = 8.dp,
-                                                bottom = 8.dp
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    start = (10 + entry.level * 12).dp,
+                                                    end = 10.dp,
+                                                    top = 6.dp,
+                                                    bottom = 6.dp
+                                                ),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Text(
+                                                text = entry.title,
+                                                color = if (isCurrent) palette.primary else palette.text,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                                             )
-                                        )
+                                        }
                                     }
                                 }
                             } else {
@@ -306,15 +410,21 @@ fun TocAndBookmarksDrawer(
                                         },
                                         color = if (isCurrent) palette.primarySoft else Color.Transparent,
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     ) {
-                                        Text(
-                                            text = item.title,
-                                            color = if (isCurrent) palette.primary else palette.text,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                color = if (isCurrent) palette.primary else palette.text,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
                                     }
                                 }
                             }

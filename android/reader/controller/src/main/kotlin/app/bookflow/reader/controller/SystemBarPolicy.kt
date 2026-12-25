@@ -15,17 +15,18 @@ data class SystemBarsVisibility(
 object SystemBarPolicy {
     /**
      * - Outside the reader (bookshelf/library), BOTH status & navigation bars are always visible.
-     * - Inside the reader when any overlay/chrome/sheet/drawer/dialog is open, BOTH bars are shown
-     *   immediately so user can see notifications, clock, and Android back/home navigation.
-     * - During distraction-free reading (inReader && !overlayOpen), navigation bar is hidden with
-     *   transient swipe reveal, and status bar is hidden iff `hideNotificationPanel == true`.
+     * - Inside the reader when any overlay/chrome/sheet/drawer/dialog is open (unless
+     *   [keepReadingBars] is true for the Contents panel alone), BOTH bars are shown immediately.
+     * - During distraction-free reading (inReader && (!overlayOpen || keepReadingBars)), navigation
+     *   bar is hidden with transient swipe reveal, and status bar is hidden iff `hideNotificationPanel == true`.
      */
     fun computeVisibility(
         inReader: Boolean,
         overlayOpen: Boolean,
-        hideNotificationPanel: Boolean
+        hideNotificationPanel: Boolean,
+        keepReadingBars: Boolean = false
     ): SystemBarsVisibility {
-        if (!inReader || overlayOpen) {
+        if (!inReader || (overlayOpen && !keepReadingBars)) {
             return SystemBarsVisibility(
                 hideStatusBar = false,
                 hideNavigationBar = false

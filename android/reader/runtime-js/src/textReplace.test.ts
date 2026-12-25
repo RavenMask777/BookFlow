@@ -179,8 +179,13 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
 test('classifyParagraphIndent indents prose only and skips ornaments, separators, headings, and footnotes', () => {
   assert.equal(classifyParagraphIndent('Ramin briefly glanced up at the parrot.', '', 'left', false), 'indent');
   assert.equal(classifyParagraphIndent('“Yes,” she whispered.', 'body-text', 'justify', false), 'indent');
+  assert.equal(classifyParagraphIndent('“…”', '', 'left', false), 'indent');
+  assert.equal(classifyParagraphIndent('“?!”', '', 'justify', false), 'indent');
+  assert.equal(classifyParagraphIndent('“…”', '', 'center', false), 'no-indent');
   assert.equal(classifyParagraphIndent('◆ ❖ ◆', '', 'center', false), 'no-indent');
   assert.equal(classifyParagraphIndent('◆ ❖ ◆', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('◇', '', 'left', false), 'no-indent');
+  assert.equal(classifyParagraphIndent('———', '', 'left', false), 'no-indent');
   assert.equal(classifyParagraphIndent('* * *', '', 'left', false), 'no-indent');
   assert.equal(classifyParagraphIndent('---', '', 'left', false), 'no-indent');
   assert.equal(classifyParagraphIndent('x x x', '', 'left', false), 'no-indent');

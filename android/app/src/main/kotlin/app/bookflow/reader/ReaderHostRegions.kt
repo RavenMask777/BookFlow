@@ -1731,20 +1731,26 @@ internal fun ReaderEffectsHost(
         uiRefs.cachedCustomFontsCss = css
     }
 
+    val keepReadingBars by remember(readerUiState, libraryState, settingsDraft) {
+        derivedStateOf { readerUiState.keepsReadingSystemBars(libraryState, settingsDraft) }
+    }
     LaunchedEffect(
         inReader,
         overlayOpen,
+        keepReadingBars,
         settingsDraft.prefs.hideNotificationPanel,
         isLightPalette,
         settingsDraft.prefs.themePresetId,
         settingsDraft.prefs.customBgHex,
         settingsDraft.prefs.uiTheme.colors.background
     ) {
-        val lightIcons = if (!inReader || overlayOpen) isLightPalette else !settingsDraft.prefs.isDarkReaderTheme()
+        val showOverlayBars = overlayOpen && !keepReadingBars
+        val lightIcons = if (!inReader || showOverlayBars) isLightPalette else !settingsDraft.prefs.isDarkReaderTheme()
         val barVis = SystemBarPolicy.computeVisibility(
             inReader = inReader,
             overlayOpen = overlayOpen,
-            hideNotificationPanel = settingsDraft.prefs.hideNotificationPanel
+            hideNotificationPanel = settingsDraft.prefs.hideNotificationPanel,
+            keepReadingBars = keepReadingBars
         )
         applySystemBars(barVis, lightIcons)
     }

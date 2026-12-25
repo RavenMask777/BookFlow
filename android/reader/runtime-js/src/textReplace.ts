@@ -262,7 +262,8 @@ export function classifyParagraphIndent(
   inExcludedContainer: boolean
 ): 'indent' | 'no-indent' | 'skip' {
   const t = (text || '').trim();
-  if (!t || !/[\p{L}\p{N}]/u.test(t) || SEPARATOR_GLYPH_RUN_REGEX.test(t)) return 'no-indent';
+  const quoted = /^[“"‘'「『«„].*[”"’'」』»“]$/u.test(t);
+  if (!t || (!quoted && (!/[\p{L}\p{N}]/u.test(t) || SEPARATOR_GLYPH_RUN_REGEX.test(t)))) return 'no-indent';
   const a = (textAlign || '').toLowerCase();
   if (a === 'center' || a === 'right' || a === 'end') return 'no-indent';
   if (inExcludedContainer || INDENT_EXCLUDED_HINT_REGEX.test(ownHints || '')) return 'skip';

@@ -19,6 +19,7 @@ include(
     ":app",
     ":core:common",
     ":core:model",
+    ":core:book",
     ":core:epub",
     ":reader:style",
     ":reader:webview",
