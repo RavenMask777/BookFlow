@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.10.0]
+
+### Phase E — Read Aloud Reliability & Preferences (`TTS-7`, `TTS-8`, `TTS-9`, `TTS-10`)
+- **Skip Empty Chapters (`TTS-7`)**: Updated `OfflineTtsController` to call `handleChapterEnd()` instead of stopping on blank chapters, and updated `ReaderTtsAndProfileDelegate` with `advanceToNextReadableChapter` to scan forward through spine chapters until spoken text is found (skipping cover/title/illustration pages).
+- **Decoupled TTS Chapter Tracking (`TTS-8`)**: Tracked `ttsChapterIdx` separately from the visible `readerUiState.currentChapterIdx` so browsing another chapter while listening never hijacks auto-advance or yanks the reader back to the spoken chapter (`followInUi` follows only when both match).
+- **Book/Chapter-Aware Offline Voice Selection (`TTS-9`)**: Added `OfflineTtsQueue.extractChapterForSpeech` and pure `selectPreferredVoiceIndex` to prefer exact book/chapter locale (`xml:lang` / OPF `language`, normalizing tags like `pt_BR`), then base language, then device locale exact/base, then index `0`.
+- **Persisted Speech Rate & Pitch (`TTS-10`)**: Added `ttsRate` (`0.5f–2.0f`) and `ttsPitch` (`0.7f–1.5f`) to `AppReaderPrefs` (`toJson`/`fromJson`), applied saved settings on TTS start, surfaced them when idle, and persisted slider changes via `onPersistPrefs` without triggering WebView `applyStyle`.
+- **Unit Tests**: Added `selectsVoiceMatchingBookLanguageBeforeDeviceFallback` and `extractChapterForSpeechUsesChapterLangAndFallsBackToBookLang` in `OfflineTtsQueueTest`.
+- **Version**: `2.10.0` (`versionCode 21000`).
+
 ## [2.9.0]
 
 ### Phase 9.5 — One Book, One Pipeline (Share Chapter TXT & Architecture Sync)

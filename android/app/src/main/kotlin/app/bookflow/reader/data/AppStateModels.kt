@@ -897,6 +897,8 @@ data class AppReaderPrefs(
     val bionicReading: Boolean = false,
     val highlightFirstWord: Boolean = false,
     val autoScrollSpeed: Int = 3,
+    val ttsRate: Float = 1.0f,
+    val ttsPitch: Float = 1.0f,
     val defaultHighlightStyle: HighlightStyle = HighlightStyle.FILL,
     val defaultHighlightColorHex: String = "#FACC15",
     val preferredLookupApp: PreferredLookupApp = PreferredLookupApp.BUILTIN,
@@ -1280,6 +1282,8 @@ data class AppReaderPrefs(
         put("bionicReading", bionicReading)
         put("highlightFirstWord", highlightFirstWord)
         put("autoScrollSpeed", autoScrollSpeed)
+        put("ttsRate", ttsRate.coerceIn(0.5f, 2.0f).toDouble())
+        put("ttsPitch", ttsPitch.coerceIn(0.7f, 1.5f).toDouble())
         put("defaultHighlightStyle", defaultHighlightStyle.wireId)
         put("defaultHighlightColorHex", defaultHighlightColorHex)
         put("preferredLookupApp", preferredLookupApp.wireId)
@@ -1481,6 +1485,8 @@ data class AppReaderPrefs(
                 bionicReading = obj.optBoolean("bionicReading", false),
                 highlightFirstWord = obj.optBoolean("highlightFirstWord", false),
                 autoScrollSpeed = obj.optInt("autoScrollSpeed", 3).coerceIn(1, 10),
+                ttsRate = obj.optDouble("ttsRate", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                ttsPitch = obj.optDouble("ttsPitch", 1.0).toFloat().coerceIn(0.7f, 1.5f),
                 defaultHighlightStyle = HighlightStyle.fromWire(obj.optString("defaultHighlightStyle", "fill")),
                 defaultHighlightColorHex = normalizeHex(obj.optString("defaultHighlightColorHex", ""), "#FACC15"),
                 preferredLookupApp = PreferredLookupApp.fromWire(obj.optString("preferredLookupApp", "builtin")),

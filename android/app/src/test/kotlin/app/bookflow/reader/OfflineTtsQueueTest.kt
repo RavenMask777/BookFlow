@@ -2,6 +2,7 @@ package app.bookflow.reader
 
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.TermRule
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,5 +79,52 @@ class OfflineTtsQueueTest {
         assertEquals(2, paras.size)
         assertEquals("An unbelievable day for Caelan reading 日本語.", paras[0])
         assertEquals("Ask Caelan now.", paras[1])
+    }
+
+    @Test
+    fun selectsVoiceMatchingBookLanguageBeforeDeviceFallback() {
+        val voices = listOf(
+            Locale.forLanguageTag("en-US"),
+            Locale.forLanguageTag("fr-CA"),
+            Locale.forLanguageTag("pt-BR"),
+            Locale.forLanguageTag("ja-JP")
+        )
+
+        assertEquals(2, OfflineTtsQueue.selectPreferredVoiceIndex(voices, "pt_BR", Locale.US))
+        assertEquals(1, OfflineTtsQueue.selectPreferredVoiceIndex(voices, "fr-FR", Locale.US))
+        assertEquals(0, OfflineTtsQueue.selectPreferredVoiceIndex(voices, "de-DE", Locale.US))
+        assertEquals(3, OfflineTtsQueue.selectPreferredVoiceIndex(voices, "und", Locale.JAPAN))
+        assertEquals(1, OfflineTtsQueue.selectPreferredVoiceIndex(voices, null, Locale.FRANCE))
+        assertEquals(0, OfflineTtsQueue.selectPreferredVoiceIndex(voices, "   ", Locale.GERMANY))
+        assertEquals(-1, OfflineTtsQueue.selectPreferredVoiceIndex(emptyList(), "en-US", Locale.US))
+    }
+
+    @Test
+    fun extractChapterForSpeechUsesChapterLangAndFallsBackToBookLang() {
+        val withChapterLang = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="fr-FR">
+            <body><p>Bonjour le monde.</p></body>
+            </html>
+        """.trimIndent()
+        val resChapter = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = withChapterLang,
+            chapterHref = "OEBPS/ch1.xhtml",
+            defaultLanguage = "en"
+        )
+        assertEquals(listOf("Bonjour le monde."), resChapter.paragraphs)
+        assertEquals("fr-FR", resChapter.languageTag)
+
+        val withoutChapterLang = """
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <body><p>Hello world.</p></body>
+            </html>
+        """.trimIndent()
+        val resFallback = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = withoutChapterLang,
+            chapterHref = "OEBPS/ch2.xhtml",
+            defaultLanguage = "en-GB"
+        )
+        assertEquals(listOf("Hello world."), resFallback.paragraphs)
+        assertEquals("en-GB", resFallback.languageTag)
     }
 }

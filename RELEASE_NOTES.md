@@ -1,10 +1,16 @@
-# BookFlow v2.9.0 — One Book, One Pipeline: Share Chapter TXT & Docs Sync (Public Release)
+# BookFlow v2.10.0 — Read Aloud Reliability & Preferences (Public Release)
 
-**BookFlow v2.9.0** (`versionCode 20900`, package `app.bookflow.reader`) completes the plain-text consumer migration onto `:core:book` by moving **Share Chapter as TXT** onto `BookPipeline` and syncing `ARCHITECTURE.md` and `TECH_STACK.md`, succeeding `v2.8.0` (**`BookFlow-v2.9.0-universal.apk`**).
+**BookFlow v2.10.0** (`versionCode 21000`, package `app.bookflow.reader`) fixes four Read Aloud bugs (`TTS-7`–`TTS-10`): skipping empty chapters, tracking playback independently of browsing, matching offline voices to the book/chapter language, and saving speech speed and pitch, succeeding `v2.9.0` (**`BookFlow-v2.10.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.9.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20900`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.10.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21000`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.10.0
+- **Skips Empty Chapters (`TTS-7`)**: Read Aloud now advances automatically past cover, title, or illustration-only chapters instead of stopping playback.
+- **Independent Chapter Tracking (`TTS-8`)**: Browsing ahead or back while listening no longer hijacks auto-advance or yanks you off the page you're looking at.
+- **Book-Language Offline Voices (`TTS-9`)**: Picks an installed offline voice matching the chapter's `xml:lang` (or the book's OPF language) before falling back to your device language.
+- **Saved Speed & Pitch (`TTS-10`)**: Remembers your Read Aloud rate (`0.5x–2.0x`) and pitch (`0.7x–1.5x`) across restarts without re-applying WebView reading styles.
 
 ## What's New in v2.9.0
 - **Consistent Shared Chapter Text**: Sharing a chapter as `.txt` now runs through `:core:book` (`BookPipeline.run(...).formatPlainText(chapterTitle)`), matching Read Aloud, Search, Lookup, and Book Tools while avoiding duplicate chapter title headers.

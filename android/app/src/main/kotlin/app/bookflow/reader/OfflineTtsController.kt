@@ -69,6 +69,7 @@ internal class OfflineTtsController(
         private set
     var sleepTimer by mutableStateOf(TtsSleepTimerOption.OFF)
         private set
+    private var preferredLanguageTag: String? = null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
@@ -99,7 +100,19 @@ internal class OfflineTtsController(
         }
     }
 
-    fun startWithParagraphs(newParagraphs: List<String>, startIndex: Int = 0) {
+    fun applySavedSpeechSettings(savedRate: Float, savedPitch: Float) {
+        rate = OfflineTtsQueue.clampRate(savedRate)
+        pitch = OfflineTtsQueue.clampPitch(savedPitch)
+        tts?.setSpeechRate(rate)
+        tts?.setPitch(pitch)
+    }
+
+    fun startWithParagraphs(
+        newParagraphs: List<String>,
+        startIndex: Int = 0,
+        languageTag: String? = preferredLanguageTag
+    ) {
+        preferredLanguageTag = languageTag?.trim()?.takeIf { it.isNotEmpty() }
         val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
         if (clean.isEmpty()) {
             onStatusMessage("No readable text found in this chapter")
@@ -124,20 +137,26 @@ internal class OfflineTtsController(
             onStatusMessage("Offline TTS engine unavailable on this device")
             return
         }
+        applyPreferredVoiceIfReady()
         speakCurrentParagraph()
     }
 
-    fun replaceChapterParagraphsAndContinue(newParagraphs: List<String>) {
+    fun replaceChapterParagraphsAndContinue(
+        newParagraphs: List<String>,
+        languageTag: String? = preferredLanguageTag
+    ) {
         if (!isActive || isPaused) return
+        preferredLanguageTag = languageTag?.trim()?.takeIf { it.isNotEmpty() }
         val clean = newParagraphs.map { it.trim() }.filter { it.isNotEmpty() }
         if (clean.isEmpty()) {
-            stop()
+            handleChapterEnd()
             return
         }
         paragraphs = clean
         totalParagraphs = clean.size
         currentParagraphIndex = 0
         currentPreviewText = clean[0].take(120)
+        applyPreferredVoiceIfReady()
         speakCurrentParagraph()
     }
 
@@ -337,6 +356,14 @@ internal class OfflineTtsController(
         onChapterFinished()
     }
 
+    private fun applyPreferredVoiceIfReady() {
+        val engine = tts ?: return
+        if (!initialized) return
+        val offlineVoice = selectOfflineLocalVoice(engine) ?: return
+        runCatching { engine.voice = offlineVoice }
+        voiceLabel = offlineVoice.locale.displayLanguage.ifBlank { "Offline Voice" }
+    }
+
     private fun selectOfflineLocalVoice(engine: TextToSpeech): Voice? {
         val voices = runCatching { engine.voices }.getOrNull().orEmpty()
         val offlineVoices = voices.filter { v ->
@@ -345,13 +372,12 @@ internal class OfflineTtsController(
             !v.isNetworkConnectionRequired && !requiresNetworkFlag
         }
         if (offlineVoices.isEmpty()) return null
-        val deviceLocale = Locale.getDefault()
-        return offlineVoices.firstOrNull {
-            it.locale.language.equals(deviceLocale.language, ignoreCase = true) &&
-                it.locale.country.equals(deviceLocale.country, ignoreCase = true)
-        } ?: offlineVoices.firstOrNull {
-            it.locale.language.equals(deviceLocale.language, ignoreCase = true)
-        } ?: offlineVoices.first()
+        val chosenIdx = OfflineTtsQueue.selectPreferredVoiceIndex(
+            voiceLocales = offlineVoices.map { it.locale },
+            preferredLanguageTag = preferredLanguageTag,
+            deviceLocale = Locale.getDefault()
+        )
+        return offlineVoices.getOrNull(chosenIdx) ?: offlineVoices.first()
     }
 
     private fun speakCurrentParagraph() {

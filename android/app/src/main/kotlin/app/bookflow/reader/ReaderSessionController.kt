@@ -686,7 +686,8 @@ internal class ReaderSessionController(
         uiRefs = uiRefs,
         getActiveArchive = getActiveArchive,
         onNavigateChapter = { nextIdx -> navigateChapter(nextIdx, startAtLastPage = false) },
-        onApplyPrefs = { next, preserve, debounce -> updateAndApplyPrefs(next, preserve, debounce) }
+        onApplyPrefs = { next, preserve, debounce -> updateAndApplyPrefs(next, preserve, debounce) },
+        onPersistPrefs = { next, debounce -> persistPrefs(next, debounce) }
     )
 
     fun releaseTts() = ttsAndProfile.releaseTts()

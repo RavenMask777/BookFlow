@@ -35,35 +35,50 @@ internal class ReaderTtsAndProfileDelegate(
     private val uiRefs: ReaderUiRefs,
     private val getActiveArchive: () -> EpubArchiveSession?,
     private val onNavigateChapter: (Int) -> Unit,
-    private val onApplyPrefs: (AppReaderPrefs, Boolean, Long) -> Unit
+    private val onApplyPrefs: (AppReaderPrefs, Boolean, Long) -> Unit,
+    private val onPersistPrefs: (AppReaderPrefs, Long) -> Unit
 ) {
     private val bookProfileStore = BookProfileStore(filesDir)
     private var activeBookProfileKey: String? = null
     private var globalPrefsSnapshot: AppReaderPrefs? = null
     private var ttsAwaitingChapterAdvance: Boolean = false
+    private var ttsChapterIdx: Int = -1
     private var profilePersistJob: Job? = null
 
     val ttsController: OfflineTtsController = OfflineTtsController(
         context = context,
         onStatusMessage = { msg -> readerUiState.statusMessage = msg },
         onChapterFinished = {
-            if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
-                ttsAwaitingChapterAdvance = true
-                onNavigateChapter(readerUiState.currentChapterIdx + 1)
-            } else {
+            val finishedChapterIdx = if (ttsChapterIdx >= 0) ttsChapterIdx else readerUiState.currentChapterIdx
+            val archive = getActiveArchive()
+            if (archive == null) {
+                stopTts()
+                return@OfflineTtsController
+            }
+            val nextStartIdx = finishedChapterIdx + 1
+            if (nextStartIdx >= readerUiState.chapterCount) {
                 stopTts()
                 readerUiState.statusMessage = "Reached end of book"
+                return@OfflineTtsController
             }
+            val userStillOnFinishedChapter = readerUiState.currentChapterIdx == finishedChapterIdx
+            advanceToNextReadableChapter(
+                archive = archive,
+                startIdx = nextStartIdx,
+                followInUi = userStillOnFinishedChapter
+            )
         }
     )
 
     fun stopTts() {
         ttsAwaitingChapterAdvance = false
+        ttsChapterIdx = -1
         ttsController.stop()
     }
 
     fun releaseTts() {
         ttsAwaitingChapterAdvance = false
+        ttsChapterIdx = -1
         ttsController.release()
     }
 
@@ -73,18 +88,99 @@ internal class ReaderTtsAndProfileDelegate(
             return
         }
         val archive = getActiveArchive() ?: return
-        val chIdx = readerUiState.currentChapterIdx
-        val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, chIdx)
+        val startIdx = readerUiState.currentChapterIdx
+        val defaultLang = archive.manifest.language
+        ttsController.applySavedSpeechSettings(
+            savedRate = settingsDraft.prefs.ttsRate,
+            savedPitch = settingsDraft.prefs.ttsPitch
+        )
+        val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, startIdx)
         scope.launch {
-            val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(
-                    xhtml = archive.readSpineItemText(chIdx),
+            val spoken = withContext(dispatchers.io) {
+                OfflineTtsQueue.extractChapterForSpeech(
+                    xhtml = archive.readSpineItemText(startIdx),
                     chapterHref = chapterHref,
+                    defaultLanguage = defaultLang,
                     paragraphOverrides = paraOverrides,
                     termRules = termRules
                 )
             }
-            ttsController.startWithParagraphs(paras, startIndex = 0)
+            if (spoken.paragraphs.isNotEmpty()) {
+                ttsChapterIdx = startIdx
+                ttsController.startWithParagraphs(
+                    newParagraphs = spoken.paragraphs,
+                    startIndex = 0,
+                    languageTag = spoken.languageTag
+                )
+            } else {
+                // Skip empty cover/title/illustration chapters and start on the next readable one.
+                advanceToNextReadableChapter(
+                    archive = archive,
+                    startIdx = startIdx + 1,
+                    followInUi = true,
+                    startingNewSession = true
+                )
+            }
+        }
+    }
+
+    private fun advanceToNextReadableChapter(
+        archive: EpubArchiveSession,
+        startIdx: Int,
+        followInUi: Boolean,
+        startingNewSession: Boolean = false
+    ) {
+        val totalChapters = archive.manifest.spine.size
+        val defaultLang = archive.manifest.language
+        val inputsByChapter = (startIdx until totalChapters).map { idx ->
+            idx to snapshotPipelineInputsForChapter(archive, idx)
+        }
+        scope.launch {
+            val found = withContext(dispatchers.io) {
+                var match: Pair<Int, OfflineTtsQueue.SpokenChapterResult>? = null
+                for ((idx, triple) in inputsByChapter) {
+                    val (href, paraOverrides, termRules) = triple
+                    val spoken = OfflineTtsQueue.extractChapterForSpeech(
+                        xhtml = archive.readSpineItemText(idx),
+                        chapterHref = href,
+                        defaultLanguage = defaultLang,
+                        paragraphOverrides = paraOverrides,
+                        termRules = termRules
+                    )
+                    if (spoken.paragraphs.isNotEmpty()) {
+                        match = idx to spoken
+                        break
+                    }
+                }
+                match
+            }
+            if (found == null) {
+                stopTts()
+                readerUiState.statusMessage = if (startingNewSession) {
+                    "No readable text found in remaining chapters"
+                } else {
+                    "Reached end of book"
+                }
+                return@launch
+            }
+            val (nextIdx, spoken) = found
+            ttsChapterIdx = nextIdx
+            if (startingNewSession) {
+                ttsController.startWithParagraphs(
+                    newParagraphs = spoken.paragraphs,
+                    startIndex = 0,
+                    languageTag = spoken.languageTag
+                )
+            } else {
+                ttsController.replaceChapterParagraphsAndContinue(
+                    newParagraphs = spoken.paragraphs,
+                    languageTag = spoken.languageTag
+                )
+            }
+            if (followInUi && readerUiState.currentChapterIdx != nextIdx) {
+                ttsAwaitingChapterAdvance = false
+                onNavigateChapter(nextIdx)
+            }
         }
     }
 
@@ -92,19 +188,8 @@ internal class ReaderTtsAndProfileDelegate(
         if (!ttsAwaitingChapterAdvance || !ttsController.isActive) return
         ttsAwaitingChapterAdvance = false
         val archive = getActiveArchive() ?: return
-        val chIdx = readerUiState.currentChapterIdx
-        val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, chIdx)
-        scope.launch {
-            val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(
-                    xhtml = archive.readSpineItemText(chIdx),
-                    chapterHref = chapterHref,
-                    paragraphOverrides = paraOverrides,
-                    termRules = termRules
-                )
-            }
-            ttsController.replaceChapterParagraphsAndContinue(paras)
-        }
+        val chIdx = if (ttsChapterIdx >= 0) ttsChapterIdx else readerUiState.currentChapterIdx
+        advanceToNextReadableChapter(archive = archive, startIdx = chIdx, followInUi = false)
     }
 
     private fun snapshotPipelineInputsForChapter(
@@ -148,8 +233,8 @@ internal class ReaderTtsAndProfileDelegate(
         totalParagraphs = ttsController.totalParagraphs,
         previewText = ttsController.currentPreviewText,
         voiceLabel = ttsController.voiceLabel,
-        rate = ttsController.rate,
-        pitch = ttsController.pitch,
+        rate = if (ttsController.isActive) ttsController.rate else OfflineTtsQueue.clampRate(settingsDraft.prefs.ttsRate),
+        pitch = if (ttsController.isActive) ttsController.pitch else OfflineTtsQueue.clampPitch(settingsDraft.prefs.ttsPitch),
         sleepTimerMinutes = ttsController.sleepTimer.minutes
     )
 
@@ -159,8 +244,16 @@ internal class ReaderTtsAndProfileDelegate(
         onStop = { stopTts() },
         onPrevParagraph = { ttsController.prevParagraph() },
         onNextParagraph = { ttsController.nextParagraph() },
-        onSetRate = { ttsController.updateRate(it) },
-        onSetPitch = { ttsController.updatePitch(it) },
+        onSetRate = { nextRate ->
+            val clamped = OfflineTtsQueue.clampRate(nextRate)
+            ttsController.updateRate(clamped)
+            onPersistPrefs(settingsDraft.prefs.copy(ttsRate = clamped), 150L)
+        },
+        onSetPitch = { nextPitch ->
+            val clamped = OfflineTtsQueue.clampPitch(nextPitch)
+            ttsController.updatePitch(clamped)
+            onPersistPrefs(settingsDraft.prefs.copy(ttsPitch = clamped), 150L)
+        },
         onSetSleepTimerMinutes = { minutes ->
             val opt = TtsSleepTimerOption.entries.firstOrNull { it.minutes == minutes } ?: TtsSleepTimerOption.OFF
             ttsController.setSleepTimerOption(opt)

@@ -69,22 +69,27 @@ object OfflineTtsQueue {
     fun computeDeadlineEpochMs(option: TtsSleepTimerOption, nowEpochMs: Long): Long =
         if (option.minutes > 0) nowEpochMs + option.minutes * 60_000L else 0L
 
+    data class SpokenChapterResult(
+        val paragraphs: List<String>,
+        val languageTag: String?
+    )
+
     /**
-     * Extracts speech-ready paragraphs through BookFlow's canonical `:core:book` pipeline so Read
-     * Aloud matches edited prose (paragraph edits + term rules), joins inline tags cleanly without
-     * splitting words, strips `<rt>`/`<rp>` ruby text and `noteref` markers, and skips footnote
-     * containers.
+     * Extracts speech-ready paragraphs AND detected chapter language through BookFlow's canonical
+     * `:core:book` pipeline so Read Aloud matches edited prose and selects a matching offline voice.
      */
-    fun extractParagraphsFromXhtml(
+    fun extractChapterForSpeech(
         xhtml: String,
         chapterHref: String = "",
+        defaultLanguage: String? = null,
         paragraphOverrides: List<BlockOverride> = emptyList(),
         termRules: List<TermRule> = emptyList()
-    ): List<String> {
-        if (xhtml.isBlank()) return emptyList()
+    ): SpokenChapterResult {
+        if (xhtml.isBlank()) return SpokenChapterResult(emptyList(), defaultLanguage?.trim()?.takeIf { it.isNotEmpty() })
         val editedDoc = BookPipeline.run(
             originalMarkup = xhtml,
             chapterHref = chapterHref,
+            defaultLanguage = defaultLanguage,
             paragraphOverrides = paragraphOverrides,
             termRules = termRules
         )
@@ -98,7 +103,63 @@ object OfflineTtsQueue {
                 out.addAll(splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS))
             }
         }
-        return out
+        val lang = editedDoc.language?.trim()?.takeIf { it.isNotEmpty() }
+            ?: defaultLanguage?.trim()?.takeIf { it.isNotEmpty() }
+        return SpokenChapterResult(out, lang)
+    }
+
+    /**
+     * Extracts speech-ready paragraphs through BookFlow's canonical `:core:book` pipeline so Read
+     * Aloud matches edited prose (paragraph edits + term rules), joins inline tags cleanly without
+     * splitting words, strips `<rt>`/`<rp>` ruby text and `noteref` markers, and skips footnote
+     * containers.
+     */
+    fun extractParagraphsFromXhtml(
+        xhtml: String,
+        chapterHref: String = "",
+        paragraphOverrides: List<BlockOverride> = emptyList(),
+        termRules: List<TermRule> = emptyList()
+    ): List<String> = extractChapterForSpeech(
+        xhtml = xhtml,
+        chapterHref = chapterHref,
+        paragraphOverrides = paragraphOverrides,
+        termRules = termRules
+    ).paragraphs
+
+    /**
+     * Selects the best offline voice index: prefers book/chapter language (exact locale, then base
+     * language), falling back to the device locale (exact, then base language), then index `0`.
+     */
+    fun selectPreferredVoiceIndex(
+        voiceLocales: List<Locale>,
+        preferredLanguageTag: String?,
+        deviceLocale: Locale = Locale.getDefault()
+    ): Int {
+        if (voiceLocales.isEmpty()) return -1
+        val targetLocale = preferredLanguageTag
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.replace('_', '-')
+            ?.let { runCatching { Locale.forLanguageTag(it) }.getOrNull() }
+            ?.takeIf { it.language.isNotBlank() && !it.language.equals("und", ignoreCase = true) }
+
+        fun findExact(locale: Locale): Int =
+            if (locale.country.isBlank()) -1 else voiceLocales.indexOfFirst {
+                it.language.equals(locale.language, ignoreCase = true) &&
+                    it.country.equals(locale.country, ignoreCase = true)
+            }
+
+        fun findLanguage(locale: Locale): Int = voiceLocales.indexOfFirst {
+            it.language.equals(locale.language, ignoreCase = true)
+        }
+
+        if (targetLocale != null) {
+            findExact(targetLocale).takeIf { it >= 0 }?.let { return it }
+            findLanguage(targetLocale).takeIf { it >= 0 }?.let { return it }
+        }
+        findExact(deviceLocale).takeIf { it >= 0 }?.let { return it }
+        findLanguage(deviceLocale).takeIf { it >= 0 }?.let { return it }
+        return 0
     }
 
     internal fun splitLongParagraph(text: String, maxChars: Int): List<String> {
