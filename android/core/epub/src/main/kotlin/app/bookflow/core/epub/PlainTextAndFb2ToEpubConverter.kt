@@ -3,6 +3,7 @@ package app.bookflow.core.epub
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -68,19 +69,50 @@ object PlainTextAndFb2ToEpubConverter {
     private const val MAX_CHAPTER_PARAGRAPHS_BEFORE_SPLIT = 180
     private const val MAX_CHAPTER_CHARS_BEFORE_SPLIT = 90_000
     private const val MAX_BINARY_IMAGE_BYTES = 10 * 1024 * 1024
+    const val MAX_SOURCE_FILE_BYTES = 50L * 1024L * 1024L
 
     fun isSupportedExtension(fileNameOrExt: String): Boolean {
         val ext = fileNameOrExt.substringAfterLast('.', fileNameOrExt).lowercase(Locale.US)
         return ext == "txt" || ext == "text" || ext == "fb2"
     }
 
+    internal fun readFileBytesBounded(sourceFile: File, maxBytes: Long = MAX_SOURCE_FILE_BYTES): ByteArray {
+        require(maxBytes > 0L) { "maxBytes must be positive" }
+        val declaredLen = sourceFile.length()
+        if (declaredLen > maxBytes) {
+            val maxMb = maxBytes / (1024L * 1024L)
+            throw IllegalArgumentException(
+                "Source file is too large to convert offline (${declaredLen / (1024L * 1024L)} MB; limit is $maxMb MB)."
+            )
+        }
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        sourceFile.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    val maxMb = maxBytes / (1024L * 1024L)
+                    throw IllegalArgumentException(
+                        "Source file exceeded offline conversion size limit ($maxMb MB)."
+                    )
+                }
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toByteArray()
+    }
+
     fun convertFileToEpub(
         sourceFile: File,
         outputFile: File,
         fallbackTitle: String? = null,
-        imageEncoder: ((rawBytes: ByteArray, mediaType: String) -> Pair<ByteArray, String>?)? = null
+        imageEncoder: ((rawBytes: ByteArray, mediaType: String) -> Pair<ByteArray, String>?)? = null,
+        maxSourceBytes: Long = MAX_SOURCE_FILE_BYTES
     ): ConvertedEpubSummary {
-        val bytes = sourceFile.readBytes()
+        val bytes = readFileBytesBounded(sourceFile, maxSourceBytes)
         val ext = sourceFile.extension.lowercase(Locale.US)
         val titleHint = fallbackTitle?.takeIf { it.isNotBlank() }
             ?: sourceFile.nameWithoutExtension.replace('_', ' ').trim().ifBlank { "Imported Book" }

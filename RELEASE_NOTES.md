@@ -1,10 +1,15 @@
-# BookFlow v2.5.0 — Phase 9.1: Unified Document Pipeline Foundation (Public Release)
+# BookFlow v2.5.1 — Phase B: Safeguards & Download Docs Sync (Public Release)
 
-**BookFlow v2.5.0** (`versionCode 20500`, package `app.bookflow.reader`) starts **Phase 9** by introducing the pure-Kotlin `:core:book` module with source-tracked HTML5/XML parsing (powered by jsoup), succeeding `v2.4.2` (**`BookFlow-v2.5.0-universal.apk`**).
+**BookFlow v2.5.1** (`versionCode 20501`, package `app.bookflow.reader`) applies Phase B carried-over fixes (`DOC-1` README sync + CI guard and `BUG-9` bounded TXT/FB2 import reads), succeeding `v2.5.0` (**`BookFlow-v2.5.1-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.5.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20500`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.5.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20501`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.5.1
+- **Download Section & CI Sync (`DOC-1`)**: Syncs README's Download & Upgrade section (previously stuck on `v2.0.27`) and extends CI's version-sync check to cover the latest release label, APK filenames, and `versionCode`.
+- **Bounded TXT/FB2 Reads (`BUG-9`)**: Adds a `50 MB` streaming size cap to `PlainTextAndFb2ToEpubConverter` so oversized `.txt`/`.fb2` files fail cleanly instead of loading whole files into memory.
+- **Confirmed Existing Protections**: Re-verified `N-6` safe export cleanup, opaque selection menu (`POPUP`), and cache-first chapter loading (`SPEED`).
 
 ## What's New in v2.5.0
 - **New `:core:book` Module (Phase 9.1)**: Pure-Kotlin document parser backed by `org.jsoup:jsoup:1.24.1` with exact source-offset tracking (`SourceSpan`), tolerant recovery for messy/unclosed HTML, and strict XML mode.

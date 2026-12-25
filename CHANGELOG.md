@@ -2,6 +2,14 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.5.1]
+
+### Phase B — Carried-Over Safeguards & Version Sync
+- **README Download Section Sync (`DOC-1`)**: Updated the stale `v2.0.27` (`20027`) download links, APK filenames, version code, and repository layout label in `README.md`, and extended `scripts/check-version-sync.mjs` to enforce README download latest version, APK filenames, and `versionCode` in CI.
+- **Bounded TXT/FB2 Import Reads (`BUG-9`)**: Replaced unbounded `sourceFile.readBytes()` in `PlainTextAndFb2ToEpubConverter` with `readFileBytesBounded` enforcing a `50 MB` limit both before reading and during streaming, with a new unit test (`boundedReaderRejectsOversizedFile`).
+- **Audited Existing Safeguards**: Verified `N-6` (`writeWithCleanupGuard` deletes only after writing begins, mode `"wt"`), `POPUP` (`SelectionContextMenuCard` uses opaque `palette.surface`), and `SPEED` (`ReaderWebViewOwner` checks `stageACache` before ZIP reads).
+- **Version**: `2.5.1` (`versionCode 20501`).
+
 ## [2.5.0]
 
 ### Phase 9.1 — One Book, One Pipeline (`:core:book`)

@@ -130,4 +130,24 @@ class PlainTextAndFb2ConverterTest {
         }
         assertTrue(names.contains("OEBPS/images/img-0001.webp"))
     }
+
+    @Test
+    fun boundedReaderRejectsOversizedFile() {
+        val temp = kotlin.io.path.createTempFile("bookflow-cap-", ".txt").toFile()
+        try {
+            temp.writeBytes(ByteArray(2048) { 'A'.code.toByte() })
+            val ok = PlainTextAndFb2ToEpubConverter.readFileBytesBounded(temp, maxBytes = 2048L)
+            assertEquals(2048, ok.size)
+
+            var threw = false
+            try {
+                PlainTextAndFb2ToEpubConverter.readFileBytesBounded(temp, maxBytes = 1024L)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected oversized file to be rejected before loading into RAM", threw)
+        } finally {
+            temp.delete()
+        }
+    }
 }

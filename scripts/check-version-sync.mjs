@@ -33,11 +33,31 @@ const gradleMatch = gradleText.match(/versionName\s*=.*?"(\d+\.\d+\.\d+)"/);
 const gradleVersion = gradleMatch ? gradleMatch[1] : '';
 checks.push({ source: 'android/app/build.gradle.kts', version: gradleVersion });
 
-// 3. README.md badge
+// 3. README.md badge + download section (DOC-1)
 const readmeText = readText('README.md');
 const readmeMatch = readmeText.match(/img\.shields\.io\/badge\/version-v(\d+\.\d+\.\d+)-/);
 const readmeVersion = readmeMatch ? readmeMatch[1] : '';
 checks.push({ source: 'README.md (badge)', version: readmeVersion });
+
+const readmeLatestMatch = readmeText.match(/\[BookFlow v(\d+\.\d+\.\d+) on GitHub Releases\]/);
+checks.push({ source: 'README.md (download latest)', version: readmeLatestMatch ? readmeLatestMatch[1] : '' });
+
+const readmeApkMatches = [...readmeText.matchAll(/BookFlow-v(\d+\.\d+\.\d+)-universal\.apk/g)].map((m) => m[1]);
+const readmeApkVersion = readmeApkMatches.length > 0 && readmeApkMatches.every((v) => v === readmeApkMatches[0])
+  ? readmeApkMatches[0]
+  : '';
+checks.push({ source: 'README.md (download APK names)', version: readmeApkVersion });
+
+const readmeCodeMatch = readmeText.match(/\*\*Version Code\*\*:\s*`(\d+)`/);
+const gradleCodeMatch = gradleText.match(/versionCode\s*=.*?:\s*(\d+)/);
+const readmeCode = readmeCodeMatch ? readmeCodeMatch[1] : '';
+const gradleCode = gradleCodeMatch ? gradleCodeMatch[1] : '';
+const codeCheckMismatch = !readmeCode || !gradleCode || readmeCode !== gradleCode;
+if (codeCheckMismatch) {
+  console.log(`[MISMATCH] README.md (versionCode): ${readmeCode || '<missing>'} vs gradle ${gradleCode || '<missing>'}`);
+} else {
+  console.log(`[OK] README.md (versionCode): ${readmeCode}`);
+}
 
 // 4. CHANGELOG.md newest heading
 const changelogText = readText('CHANGELOG.md');
@@ -100,7 +120,7 @@ if (gitCheck) {
   }
 }
 
-if (!expected || expectedCode < 0 || missing.length > 0 || mismatched.length > 0 || gitFailed) {
+if (!expected || expectedCode < 0 || missing.length > 0 || mismatched.length > 0 || gitFailed || codeCheckMismatch) {
   console.error(
     `\nVersion sync check failed! All file sources must agree on "${expected || '<valid X.Y.Z>'}"${allowAhead ? ' and not trail the latest git tag' : ', including the latest git tag'}.`
   );
