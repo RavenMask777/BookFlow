@@ -1,5 +1,7 @@
 package app.bookflow.reader
 
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.TermRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,5 +50,33 @@ class OfflineTtsQueueTest {
         assertTrue(OfflineTtsQueue.shouldStopForSleepTimer(TtsSleepTimerOption.MIN_15, deadline, deadline, false))
         assertTrue(OfflineTtsQueue.shouldStopForSleepTimer(TtsSleepTimerOption.END_OF_CHAPTER, 0L, now, true))
         assertFalse(OfflineTtsQueue.shouldStopForSleepTimer(TtsSleepTimerOption.END_OF_CHAPTER, 0L, now, false))
+    }
+
+    @Test
+    fun speaksEditedProseAndFiltersRubyNoterefsAndFootnotes() {
+        val xhtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+            <body>
+              <p>An un<em>believ</em><strong>able</strong> day for Kaelen<sup epub:type="noteref"><a href="#n1">1</a></sup> reading <ruby>日本語<rt>にほんご</rt></ruby>.</p>
+              <p>Yes.</p>
+              <aside epub:type="footnote" id="n1"><p>Skip footnote text.</p></aside>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val paras = OfflineTtsQueue.extractParagraphsFromXhtml(
+            xhtml = xhtml,
+            chapterHref = "OEBPS/ch1.xhtml",
+            paragraphOverrides = listOf(
+                BlockOverride(elementPath = "root", originalText = "Yes.", editedText = "Ask Kaelen now.")
+            ),
+            termRules = listOf(
+                TermRule(original = "Kaelen", replacement = "Caelan", wholeWord = true)
+            )
+        )
+
+        assertEquals(2, paras.size)
+        assertEquals("An unbelievable day for Caelan reading 日本語.", paras[0])
+        assertEquals("Ask Caelan now.", paras[1])
     }
 }

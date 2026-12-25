@@ -1,6 +1,8 @@
 package app.bookflow.reader
 
 import android.content.Context
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.model.BookProfile
@@ -72,9 +74,15 @@ internal class ReaderTtsAndProfileDelegate(
         }
         val archive = getActiveArchive() ?: return
         val chIdx = readerUiState.currentChapterIdx
+        val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, chIdx)
         scope.launch {
             val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(archive.readSpineItemText(chIdx))
+                OfflineTtsQueue.extractParagraphsFromXhtml(
+                    xhtml = archive.readSpineItemText(chIdx),
+                    chapterHref = chapterHref,
+                    paragraphOverrides = paraOverrides,
+                    termRules = termRules
+                )
             }
             ttsController.startWithParagraphs(paras, startIndex = 0)
         }
@@ -85,12 +93,52 @@ internal class ReaderTtsAndProfileDelegate(
         ttsAwaitingChapterAdvance = false
         val archive = getActiveArchive() ?: return
         val chIdx = readerUiState.currentChapterIdx
+        val (chapterHref, paraOverrides, termRules) = snapshotPipelineInputsForChapter(archive, chIdx)
         scope.launch {
             val paras = withContext(dispatchers.io) {
-                OfflineTtsQueue.extractParagraphsFromXhtml(archive.readSpineItemText(chIdx))
+                OfflineTtsQueue.extractParagraphsFromXhtml(
+                    xhtml = archive.readSpineItemText(chIdx),
+                    chapterHref = chapterHref,
+                    paragraphOverrides = paraOverrides,
+                    termRules = termRules
+                )
             }
             ttsController.replaceChapterParagraphsAndContinue(paras)
         }
+    }
+
+    private fun snapshotPipelineInputsForChapter(
+        archive: EpubArchiveSession,
+        chapterIdx: Int
+    ): Triple<String, List<BlockOverride>, List<TermRule>> {
+        val bookId = readerUiState.activeBook?.id
+        val chapterHref = archive.manifest.spine.getOrNull(chapterIdx)?.href.orEmpty()
+        val paraOverrides = if (bookId != null) {
+            readerUiState.paragraphEdits
+                .filter { it.enabled && it.bookId == bookId && it.chapterIndex == chapterIdx }
+                .map { rec ->
+                    BlockOverride(
+                        elementPath = rec.elementPath,
+                        originalText = rec.originalText,
+                        editedText = rec.editedText,
+                        enabled = rec.enabled
+                    )
+                }
+        } else {
+            emptyList()
+        }
+        val termRules = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+            .map { rule ->
+                TermRule(
+                    original = rule.originalTerm,
+                    replacement = rule.replacementTerm,
+                    caseSensitive = rule.caseSensitive,
+                    wholeWord = rule.wholeWord,
+                    enabled = rule.enabled
+                )
+            }
+        return Triple(chapterHref, paraOverrides, termRules)
     }
 
     fun buildTtsUiState(): ReaderTtsUiState = ReaderTtsUiState(

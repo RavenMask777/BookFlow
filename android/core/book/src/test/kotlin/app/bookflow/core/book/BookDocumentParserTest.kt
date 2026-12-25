@@ -168,4 +168,24 @@ class BookDocumentParserTest {
         assertEquals("Bonjour & salut.", doc.blocks[0].visibleText)
         assertTrue(doc.blocks[0].openTagSpan.isExplicit)
     }
+
+    @Test
+    fun pipelineUsesTwoPassSingleConsumeMatching() {
+        val xhtml = "<body><p>Yes.</p><p>No.</p><p>Yes.</p></body>"
+        val edited = BookPipeline.run(
+            originalMarkup = xhtml,
+            chapterHref = "OEBPS/ch3.xhtml",
+            paragraphOverrides = listOf(
+                // Exact structural path at p[2] must NOT be stolen by earlier identical p[0].
+                BlockOverride(elementPath = "p[2]", originalText = "Yes.", editedText = "Indeed."),
+                // Generic "root" fallback consumes only the first remaining matching block (p[0]).
+                BlockOverride(elementPath = "root", originalText = "Yes.", editedText = "Certainly.")
+            )
+        )
+
+        assertEquals(2, edited.totalParagraphEdits)
+        assertEquals("Certainly.", edited.blocks[0].effectiveText)
+        assertEquals("No.", edited.blocks[1].effectiveText)
+        assertEquals("Indeed.", edited.blocks[2].effectiveText)
+    }
 }

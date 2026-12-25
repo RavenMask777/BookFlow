@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.6.0]
+
+### Phase 9.2 — One Book, One Pipeline (Read Aloud on `:core:book`)
+- **Read Aloud Speaks the Edited Book**: Wired `:core:book` into `:app` and migrated `OfflineTtsQueue` + `ReaderTtsAndProfileDelegate` off the legacy regex HTML stripper onto `BookPipeline.run`. Active paragraph edits and glossary term rules (global and book-scoped) are now read aloud in the exact order shown on screen without touching original EPUB files.
+- **Speech-Clean Extraction**: Inline tags (`<em>`, `<strong>`) now join cleanly without splitting words, ruby annotations (`<rt>`, `<rp>`) and semantic `noteref` markers are omitted, footnote/endnote containers (`epub:type="footnote"`, `role="doc-footnote"`) are skipped, and full HTML5 entities decode cleanly.
+- **Two-Pass D-1 Paragraph Edit Matching in `BookPipeline`**: Added optional `originalText` to `BlockOverride` and two-pass matching (`blockId` / `elementPath` first, then single-consume normalized `originalText` fallback) so earlier identical short lines like `"Yes."` cannot steal an exact path edit later in the chapter.
+- **Compose Thread Safety**: Snapshots `paragraphEdits` and `glossary` rules on the caller thread before hopping to `dispatchers.io` for chapter parsing.
+- **Unit Tests**: Added `pipelineUsesTwoPassSingleConsumeMatching` (`BookDocumentParserTest`) and `speaksEditedProseAndFiltersRubyNoterefsAndFootnotes` (`OfflineTtsQueueTest`).
+- **Version**: `2.6.0` (`versionCode 20600`).
+
 ## [2.5.1]
 
 ### Phase B — Carried-Over Safeguards & Version Sync

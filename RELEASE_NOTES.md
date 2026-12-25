@@ -1,10 +1,15 @@
-# BookFlow v2.5.1 — Phase B: Safeguards & Download Docs Sync (Public Release)
+# BookFlow v2.6.0 — One Book, One Pipeline: Read Aloud on `:core:book` (Public Release)
 
-**BookFlow v2.5.1** (`versionCode 20501`, package `app.bookflow.reader`) applies Phase B carried-over fixes (`DOC-1` README sync + CI guard and `BUG-9` bounded TXT/FB2 import reads), succeeding `v2.5.0` (**`BookFlow-v2.5.1-universal.apk`**).
+**BookFlow v2.6.0** (`versionCode 20600`, package `app.bookflow.reader`) connects **Offline Read Aloud (TTS)** to the new `:core:book` document pipeline so spoken playback matches edited prose, succeeding `v2.5.1` (**`BookFlow-v2.6.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.5.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20501`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.6.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`20600`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.6.0
+- **Read Aloud Speaks Your Edits**: Offline TTS now runs through `:core:book` / `BookPipeline`, reading paragraph edits and glossary term replacements aloud to match what you see on screen.
+- **Cleaner Speech Output**: Joins inline formatting (`<em>`, `<strong>`) without splitting words, strips ruby annotations (`<rt>`, `<rp>`) and footnote reference markers, skips footnote containers, and decodes full HTML5 entities.
+- **Accurate Edit Matching**: Adds two-pass D-1 single-consume matching in `BookPipeline` so an earlier short line like `"Yes."` cannot steal an edit belonging to a later paragraph.
 
 ## What's New in v2.5.1
 - **Download Section & CI Sync (`DOC-1`)**: Syncs README's Download & Upgrade section (previously stuck on `v2.0.27`) and extends CI's version-sync check to cover the latest release label, APK filenames, and `versionCode`.

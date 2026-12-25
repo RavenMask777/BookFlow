@@ -5,6 +5,7 @@ import java.util.regex.Pattern
 data class BlockOverride(
     val blockId: String? = null,
     val elementPath: String? = null,
+    val originalText: String? = null,
     val editedText: String,
     val enabled: Boolean = true
 )
@@ -80,21 +81,69 @@ object BookPipeline {
             mode = mode
         )
 
-        val activeOverridesById = HashMap<String, BlockOverride>()
-        val activeOverridesByPath = HashMap<String, BlockOverride>()
-        for (override in paragraphOverrides) {
-            if (!override.enabled) continue
-            override.blockId?.takeIf { it.isNotBlank() }?.let { activeOverridesById[it] = override }
-            override.elementPath?.takeIf { it.isNotBlank() }?.let { activeOverridesByPath[it] = override }
+        val activeOverrides = paragraphOverrides.filter { it.enabled }
+        val consumedIndices = BooleanArray(activeOverrides.size)
+        val matchedOverrides = arrayOfNulls<BlockOverride>(sourceDoc.blocks.size)
+        val normalizedBlockTexts = Array(sourceDoc.blocks.size) { idx ->
+            normalizeMatchText(sourceDoc.blocks[idx].visibleText)
+        }
+
+        // Pass 1: exact blockId or structuralPath matches (skipping generic "root").
+        for (bIdx in sourceDoc.blocks.indices) {
+            val block = sourceDoc.blocks[bIdx]
+            val blockNorm = normalizedBlockTexts[bIdx]
+            var matchedIdx = -1
+            for (i in activeOverrides.indices) {
+                if (consumedIndices[i]) continue
+                val ov = activeOverrides[i]
+                if (!ov.blockId.isNullOrBlank() && ov.blockId == block.blockId) {
+                    matchedIdx = i
+                    break
+                }
+            }
+            if (matchedIdx < 0) {
+                for (i in activeOverrides.indices) {
+                    if (consumedIndices[i]) continue
+                    val ov = activeOverrides[i]
+                    val path = ov.elementPath?.trim().orEmpty()
+                    if (path.isNotEmpty() && path != "root" && path == block.structuralPath) {
+                        val ovOrig = ov.originalText?.let(::normalizeMatchText).orEmpty()
+                        if (ovOrig.isEmpty() || ovOrig == blockNorm) {
+                            matchedIdx = i
+                            break
+                        }
+                    }
+                }
+            }
+            if (matchedIdx >= 0) {
+                consumedIndices[matchedIdx] = true
+                matchedOverrides[bIdx] = activeOverrides[matchedIdx]
+            }
+        }
+
+        // Pass 2: single-consume normalized originalText fallback for remaining unmatched blocks.
+        for (bIdx in sourceDoc.blocks.indices) {
+            if (matchedOverrides[bIdx] != null) continue
+            val blockNorm = normalizedBlockTexts[bIdx]
+            if (blockNorm.isEmpty()) continue
+            for (i in activeOverrides.indices) {
+                if (consumedIndices[i]) continue
+                val ov = activeOverrides[i]
+                val ovOrig = ov.originalText?.let(::normalizeMatchText).orEmpty()
+                if (ovOrig.isNotEmpty() && ovOrig == blockNorm) {
+                    consumedIndices[i] = true
+                    matchedOverrides[bIdx] = ov
+                    break
+                }
+            }
         }
 
         val compiledReplacer = compileTermRules(termRules)
         var totalParaEdits = 0
         var totalTermCount = 0
 
-        val editedBlocks = sourceDoc.blocks.map { block ->
-            val matchedOverride = activeOverridesById[block.blockId]
-                ?: activeOverridesByPath[block.structuralPath]
+        val editedBlocks = sourceDoc.blocks.mapIndexed { bIdx, block ->
+            val matchedOverride = matchedOverrides[bIdx]
 
             val afterParagraphVisible = if (matchedOverride != null) {
                 totalParaEdits++
@@ -192,6 +241,11 @@ object BookPipeline {
         }
         return CompiledRules(active, Pattern.compile(parts.joinToString("|"), Pattern.UNICODE_CASE))
     }
+
+    private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+
+    private fun normalizeMatchText(text: String): String =
+        text.replace(MULTI_WS_REGEX, " ").trim()
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 }

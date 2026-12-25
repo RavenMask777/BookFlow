@@ -1,5 +1,8 @@
 package app.bookflow.reader
 
+import app.bookflow.core.book.BlockOverride
+import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.TermRule
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -34,17 +37,6 @@ object OfflineTtsQueue {
     const val MAX_PITCH = 1.5f
     const val MAX_UTTERANCE_CHARS = 3_600
 
-    private val HEAD_REGEX = Regex("<head\\b[^>]*>[\\s\\S]*?</head>", RegexOption.IGNORE_CASE)
-    private val SCRIPT_STYLE_REGEX = Regex("<(script|style|svg|noscript)\\b[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
-    private val COMMENT_REGEX = Regex("<!--[\\s\\S]*?-->")
-    private val BLOCK_BREAK_REGEX = Regex(
-        "</?(?:p|div|section|article|blockquote|h[1-6]|li|tr|br|hr|figcaption|aside|header|footer)\\b[^>]*>",
-        RegexOption.IGNORE_CASE
-    )
-    private val ANY_TAG_REGEX = Regex("<[^>]+>")
-    private val NUMERIC_ENTITY_REGEX = Regex("&#(x?[0-9a-fA-F]+);")
-    private val WHITESPACE_REGEX = Regex("[ \\t\\r\\f\\u00A0]+")
-
     fun clampRate(rate: Float): Float =
         ((rate.coerceIn(MIN_RATE, MAX_RATE) * 20f).roundToInt() / 20f).coerceIn(MIN_RATE, MAX_RATE)
 
@@ -77,19 +69,28 @@ object OfflineTtsQueue {
     fun computeDeadlineEpochMs(option: TtsSleepTimerOption, nowEpochMs: Long): Long =
         if (option.minutes > 0) nowEpochMs + option.minutes * 60_000L else 0L
 
-    fun extractParagraphsFromXhtml(xhtml: String): List<String> {
+    /**
+     * Extracts speech-ready paragraphs through BookFlow's canonical `:core:book` pipeline so Read
+     * Aloud matches edited prose (paragraph edits + term rules), joins inline tags cleanly without
+     * splitting words, strips `<rt>`/`<rp>` ruby text and `noteref` markers, and skips footnote
+     * containers.
+     */
+    fun extractParagraphsFromXhtml(
+        xhtml: String,
+        chapterHref: String = "",
+        paragraphOverrides: List<BlockOverride> = emptyList(),
+        termRules: List<TermRule> = emptyList()
+    ): List<String> {
         if (xhtml.isBlank()) return emptyList()
-        val bodyOnly = xhtml
-            .replace(COMMENT_REGEX, " ")
-            .replace(HEAD_REGEX, " ")
-            .replace(SCRIPT_STYLE_REGEX, " ")
-            .replace(BLOCK_BREAK_REGEX, "\n")
-            .replace(ANY_TAG_REGEX, " ")
-
-        val decoded = decodeHtmlEntities(bodyOnly)
+        val editedDoc = BookPipeline.run(
+            originalMarkup = xhtml,
+            chapterHref = chapterHref,
+            paragraphOverrides = paragraphOverrides,
+            termRules = termRules
+        )
         val out = mutableListOf<String>()
-        for (line in decoded.split('\n')) {
-            val cleaned = line.replace(WHITESPACE_REGEX, " ").trim()
+        for (block in editedDoc.extractSpokenParagraphs()) {
+            val cleaned = block.text.trim()
             if (cleaned.isEmpty()) continue
             if (cleaned.length <= MAX_UTTERANCE_CHARS) {
                 out.add(cleaned)
@@ -126,39 +127,5 @@ object OfflineTtsQueue {
             while (start < text.length && text[start].isWhitespace()) start++
         }
         return result
-    }
-
-    internal fun decodeHtmlEntities(input: String): String {
-        val named = input
-            .replace("&nbsp;", " ")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&#39;", "'")
-            .replace("&apos;", "'")
-            .replace("&mdash;", "—")
-            .replace("&ndash;", "–")
-            .replace("&hellip;", "…")
-            .replace("&ldquo;", "“")
-            .replace("&rdquo;", "”")
-            .replace("&lsquo;", "‘")
-            .replace("&rsquo;", "’")
-
-        return NUMERIC_ENTITY_REGEX.replace(named) { match ->
-            val token = match.groupValues[1]
-            val codePoint = runCatching {
-                if (token.startsWith("x", ignoreCase = true)) {
-                    token.substring(1).toInt(16)
-                } else {
-                    token.toInt(10)
-                }
-            }.getOrNull()
-            if (codePoint != null && codePoint in 1..0x10FFFF) {
-                String(Character.toChars(codePoint))
-            } else {
-                match.value
-            }
-        }
     }
 }
