@@ -959,6 +959,21 @@ data class AppReaderPrefs(
         return copy(dismissedConsistencyPairs = nextMap.toMap())
     }
 
+    fun mergeDismissedConsistencyPairsFrom(other: Map<String, Set<String>>): AppReaderPrefs {
+        if (other.isEmpty()) return this
+        val merged = dismissedConsistencyPairs.mapValues { it.value.toMutableSet() }.toMutableMap()
+        other.forEach { (rawKey, pairs) ->
+            val cleanKey = rawKey.trim().lowercase()
+            if (cleanKey.isEmpty() || pairs.isEmpty()) return@forEach
+            val dest = merged.getOrPut(cleanKey) { mutableSetOf() }
+            pairs.forEach { pair ->
+                val cleanPair = pair.trim().lowercase()
+                if (cleanPair.isNotEmpty()) dest.add(cleanPair)
+            }
+        }
+        return copy(dismissedConsistencyPairs = merged.mapValues { it.value.toSet() })
+    }
+
     fun fontRoleMappingsForBook(bookKey: String): List<FontRoleMappingRecord> {
         val cleanKey = bookKey.trim().lowercase()
         if (cleanKey.isEmpty()) return emptyList()

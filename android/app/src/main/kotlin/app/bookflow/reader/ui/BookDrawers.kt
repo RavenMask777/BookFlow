@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.book.GlossaryConflictStrategy
+import app.bookflow.core.book.GlossaryFilterMode
+import app.bookflow.core.book.GlossaryPackFormat
+import app.bookflow.core.book.GlossaryTransferEngine
 import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.SpineItem
 import app.bookflow.core.model.TocEntry
@@ -886,6 +890,10 @@ fun GlossaryDrawer(
     onEditRule: (ruleId: String, original: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, global: Boolean) -> Unit,
     onToggleRule: (String) -> Unit,
     onDeleteRule: (String) -> Unit,
+    onSetAllRulesEnabled: (enabled: Boolean) -> Unit = {},
+    onClearDisabledRules: () -> Unit = {},
+    onExportGlossary: ((rules: List<GlossaryRuleRecord>, format: GlossaryPackFormat) -> Unit)? = null,
+    onImportGlossary: ((strategy: GlossaryConflictStrategy) -> Unit)? = null,
     onToggleParagraphEdit: (String) -> Unit = {},
     onEditParagraphRecord: (ParagraphEditRecord) -> Unit = {},
     onDeleteParagraphEdit: (String) -> Unit = {},
@@ -900,9 +908,25 @@ fun GlossaryDrawer(
     var caseSensitive by remember { mutableStateOf(false) }
     var wholeWord by remember { mutableStateOf(true) }
     var isGlobal by remember { mutableStateOf(bookId == null) }
+    var filterQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf(GlossaryFilterMode.ALL) }
 
     val scoped = remember(rules, bookId) {
         rules.filter { it.bookId == null || it.bookId == bookId }
+    }
+    val activeRuleCount = remember(scoped) { scoped.count { it.enabled } }
+    val disabledRuleCount = scoped.size - activeRuleCount
+    val filteredRules = remember(scoped, filterQuery, filterMode) {
+        scoped.filter { rule ->
+            GlossaryTransferEngine.matchesFilter(
+                originalTerm = rule.originalTerm,
+                replacementTerm = rule.replacementTerm,
+                isGlobal = rule.bookId == null,
+                enabled = rule.enabled,
+                query = filterQuery,
+                mode = filterMode
+            )
+        }
     }
     val bookParaEdits = remember(paragraphEdits, bookId) {
         if (bookId == null) emptyList() else paragraphEdits.filter { it.bookId == bookId }
@@ -1152,20 +1176,65 @@ fun GlossaryDrawer(
                             }
                         }
 
+                        GlossaryToolbarSection(
+                            hasBookScope = bookId != null,
+                            query = filterQuery,
+                            filterMode = filterMode,
+                            totalCount = scoped.size,
+                            activeCount = activeRuleCount,
+                            disabledCount = disabledRuleCount,
+                            exportCount = filteredRules.size,
+                            onQueryChange = { filterQuery = it },
+                            onFilterModeChange = { filterMode = it },
+                            onEnableAll = { onSetAllRulesEnabled(true) },
+                            onDisableAll = { onSetAllRulesEnabled(false) },
+                            onClearDisabled = onClearDisabledRules,
+                            onExportGlossary = if (onExportGlossary != null) {
+                                { format -> onExportGlossary(filteredRules, format) }
+                            } else null,
+                            onImportGlossary = onImportGlossary,
+                            palette = palette
+                        )
+
                         if (scoped.isEmpty()) {
                             Text(
-                                "No glossary rules yet. Add character/place name replacements above.",
+                                "No glossary rules yet. Add character/place name replacements above or import a JSON/CSV/TSV pack.",
                                 color = palette.textMuted,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp)
                             )
+                        } else if (filteredRules.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    if (filterQuery.isNotBlank()) "No rules match \"$filterQuery\"."
+                                    else "No rules match this filter.",
+                                    color = palette.textMuted,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        filterQuery = ""
+                                        filterMode = GlossaryFilterMode.ALL
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         } else {
                             LazyColumn(
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(scoped, key = { it.id }) { rule ->
+                                items(filteredRules, key = { it.id }) { rule ->
                                     val isBeingEdited = editingRuleId == rule.id
                                     Surface(
                                         color = if (isBeingEdited) palette.primarySoft else palette.surfaceCard,

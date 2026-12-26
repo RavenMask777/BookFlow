@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import app.bookflow.core.book.GlossaryConflictStrategy
+import app.bookflow.core.book.GlossaryPackFormat
 import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.epub.EpubExportChangeReport
@@ -247,6 +249,8 @@ internal class ReaderUiState(
     var bookFontInventory by mutableStateOf<EpubBookFontInventory?>(null)
     var pendingExportImage by mutableStateOf<Pair<String, ByteArray>?>(null)
     var pendingModifiedEpubBook by mutableStateOf<LocalBookRecord?>(null)
+    var pendingGlossaryExport by mutableStateOf<Triple<List<GlossaryRuleRecord>, GlossaryPackFormat, String?>?>(null)
+    var pendingGlossaryImport by mutableStateOf<Pair<String?, GlossaryConflictStrategy>?>(null)
     var quoteShareText by mutableStateOf<String?>(null)
     var shareTextCandidate by mutableStateOf<String?>(null)
     var shareSheetInitialMode by mutableStateOf(initialShareSheetMode)

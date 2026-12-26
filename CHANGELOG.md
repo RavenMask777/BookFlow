@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.16.0]
+
+### Glossary Power Tools & Backup Merge Safety
+- **Pure Kotlin Glossary Pack Engine (`GlossaryTransferEngine`)**: Added zero-network, RFC-8259 JSON and RFC-4180 CSV/TSV export & import (also reads the `glossary` array directly from BookFlow full backup JSON files and headerless two-column lists), bounded file/entry guards (`2 MB`, `5,000` rules, `200` chars/term), UTF-8 BOM stripping, Unicode-safe filenames, and content-aware merge (`Skip duplicates` / `Update existing`).
+- **Glossary Search, Filters & Batch Actions (`GlossaryToolbarSection`)**: Added instant term search, `All` / `This Book` / `Global` / `Active` / `Off` filter chips, active/total counter, book-scoped `Enable All` / `Disable All`, 2-tap confirmed `Clear Off`, and expandable SAF `Export` / `Import` strips inside `GlossaryDrawer`.
+- **Backup Restore Safety**: `LibraryRepository.importFullBackupJson` now deduplicates imported glossary rules by normalized content key in addition to `id`, skips malformed/blank entries cleanly, and `AppReaderPrefs.mergeDismissedConsistencyPairsFrom` unions local and backed-up dismissed consistency pairs instead of wiping local dismissals on restore.
+- **Unit Tests**: Added `GlossaryTransferEngineTest` covering JSON/CSV/TSV round-trips, BookFlow backup compatibility, malformed input rejection, conflict strategies, filtering, and filename sanitization.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.16.0` (`versionCode 21600`).
+
 ## [2.15.1]
 
 ### CI Compilation & Unit Test Fixes

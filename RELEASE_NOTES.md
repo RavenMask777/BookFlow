@@ -1,10 +1,16 @@
-# BookFlow v2.15.1 — CI Fix for Markdown Quotes & Share Preview (Public Release)
+# BookFlow v2.16.0 — Glossary Search, Batch Tools & Portable Import/Export (Public Release)
 
-**BookFlow v2.15.1** (`versionCode 21501`, package `app.bookflow.reader`) fixes two `v2.15.0` CI build/test issues in Markdown blockquote rendering and `ChapterSharePreview` visibility, succeeding `v2.15.0` (**`BookFlow-v2.15.1-universal.apk`**).
+**BookFlow v2.16.0** (`versionCode 21600`, package `app.bookflow.reader`) adds search, filter chips, batch enable/disable/clear controls, and portable `.json`/`.csv`/`.tsv` glossary pack import/export—plus safer backup merging—succeeding `v2.15.1` (**`BookFlow-v2.16.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.15.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21501`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.16.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21600`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.16.0
+- **Glossary Search & Filters**: Quickly search original or replacement terms and filter by **All**, **This Book**, **Global**, **Active**, or **Off** right inside the Term & Paragraph Edits drawer.
+- **Batch Controls**: Toggle all rules for the current book on or off in one tap, or clean up disabled rules with a safe two-tap **Clear Off** confirmation.
+- **Portable Glossary Import/Export (`.json`, `.csv`, `.tsv`)**: Export filtered or full glossary lists to share across books and devices, or import from JSON packs, BookFlow backup `.json` files, CSV, or TSV (including simple two-column lists) with **Skip duplicates** or **Update existing** conflict handling.
+- **Safer Backup Restores**: Restoring a backup now avoids duplicate glossary rules and preserves your local **Not the same** consistency dismissals.
 
 ## What's New in v2.15.1
 - **Nested Markdown Blockquotes**: Preserves `> ` prefixes in `.md` chapter exports even when EPUBs wrap quoted text inside `<blockquote><p>...</p></blockquote>`.

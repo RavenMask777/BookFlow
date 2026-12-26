@@ -724,7 +724,8 @@ internal class ReaderSessionController(
         settingsDraft = settingsDraft,
         readerUiState = readerUiState,
         getActiveArchive = getActiveArchive,
-        onPersistPrefs = { next -> persistPrefs(next) }
+        onPersistPrefs = { next -> persistPrefs(next) },
+        onReapplyDecorations = { reapplyCurrentChapterDecorations() }
     )
 
     private val selectionActions = ReaderSelectionActionsDelegate(
@@ -1670,6 +1671,10 @@ internal class ReaderSessionController(
     }
 
     fun handleImportBackupUri(uri: Uri?) = exportAndShare.handleImportBackupUri(uri)
+
+    fun handleExportGlossaryUri(uri: Uri?) = exportAndShare.handleExportGlossaryUri(uri)
+
+    fun handleImportGlossaryUri(uri: Uri?) = exportAndShare.handleImportGlossaryUri(uri)
 
     fun handleSaveGalleryImageUri(uri: Uri?) = exportAndShare.handleSaveGalleryImageUri(uri)
 

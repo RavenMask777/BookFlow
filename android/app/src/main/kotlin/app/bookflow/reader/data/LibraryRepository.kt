@@ -1,5 +1,6 @@
 package app.bookflow.reader.data
 
+import app.bookflow.core.book.GlossaryTransferEngine
 import app.bookflow.core.epub.EpubArchiveSession
 import org.json.JSONArray
 import org.json.JSONObject
@@ -469,10 +470,22 @@ class LibraryRepository(private val rootDir: File) {
         val mergedGlossary = currentGlossary.toMutableList()
         if (importedGlossArr != null) {
             val existingIds = mergedGlossary.map { it.id }.toMutableSet()
+            val existingKeys = mergedGlossary.map {
+                GlossaryTransferEngine.normalizeRuleKey(it.originalTerm, it.caseSensitive, it.wholeWord, it.bookId)
+            }.toMutableSet()
             for (i in 0 until importedGlossArr.length()) {
                 val obj = importedGlossArr.optJSONObject(i) ?: continue
-                val rule = GlossaryRuleRecord.fromJson(obj)
-                if (existingIds.add(rule.id)) mergedGlossary.add(rule)
+                val rule = runCatching { GlossaryRuleRecord.fromJson(obj) }.getOrNull() ?: continue
+                if (rule.originalTerm.isBlank() || rule.replacementTerm.isBlank()) continue
+                val normKey = GlossaryTransferEngine.normalizeRuleKey(
+                    rule.originalTerm,
+                    rule.caseSensitive,
+                    rule.wholeWord,
+                    rule.bookId
+                )
+                if (existingIds.add(rule.id) && existingKeys.add(normKey)) {
+                    mergedGlossary.add(rule)
+                }
             }
         }
 

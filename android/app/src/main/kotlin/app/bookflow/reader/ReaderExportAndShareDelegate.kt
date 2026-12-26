@@ -12,6 +12,10 @@ import app.bookflow.core.book.AiSharePromptPreset
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
 import app.bookflow.core.book.EditedBookDocument
+import app.bookflow.core.book.GlossaryConflictStrategy
+import app.bookflow.core.book.GlossaryPackFormat
+import app.bookflow.core.book.GlossaryTransferEngine
+import app.bookflow.core.book.GlossaryTransferEntry
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
@@ -23,6 +27,7 @@ import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
+import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +60,8 @@ internal class ReaderExportAndShareDelegate(
     private val settingsDraft: SettingsDraft,
     private val readerUiState: ReaderUiState,
     private val getActiveArchive: () -> EpubArchiveSession?,
-    private val onPersistPrefs: (AppReaderPrefs) -> Unit
+    private val onPersistPrefs: (AppReaderPrefs) -> Unit,
+    private val onReapplyDecorations: () -> Unit = {}
 ) {
 
     fun handleExportBackupUri(uri: Uri?) {
@@ -139,7 +145,10 @@ internal class ReaderExportAndShareDelegate(
                 readerUiState.glossary = imported.glossary
                 readerUiState.paragraphEdits = imported.paragraphEdits
                 if (imported.prefs != null) {
-                    onPersistPrefs(imported.prefs)
+                    val mergedPrefs = imported.prefs.mergeDismissedConsistencyPairsFrom(
+                        settingsDraft.prefs.dismissedConsistencyPairs
+                    )
+                    onPersistPrefs(mergedPrefs)
                 }
                 withContext(dispatchers.ioWrite) {
                     repository.saveBooks(imported.books)
@@ -633,4 +642,146 @@ internal class ReaderExportAndShareDelegate(
             }
         }
     }
+
+    fun handleExportGlossaryUri(uri: Uri?) {
+        val pending = readerUiState.pendingGlossaryExport
+        readerUiState.pendingGlossaryExport = null
+        if (uri == null || pending == null) return
+        val (rulesToExport, format, bookTitle) = pending
+        scope.launch {
+            runCatching {
+                val entries = rulesToExport.map { r ->
+                    GlossaryTransferEntry(
+                        originalTerm = r.originalTerm,
+                        replacementTerm = r.replacementTerm,
+                        caseSensitive = r.caseSensitive,
+                        wholeWord = r.wholeWord,
+                        enabled = r.enabled,
+                        isGlobal = r.bookId == null
+                    )
+                }
+                val content = withContext(dispatchers.default) {
+                    GlossaryTransferEngine.export(
+                        entries = entries,
+                        format = format,
+                        bookTitle = bookTitle,
+                        exportedAtMs = System.currentTimeMillis()
+                    )
+                }
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                withContext(dispatchers.io) {
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = bytes.size.toLong(),
+                        actionLabel = "export glossary",
+                        safetyBufferBytes = 128L * 1024L
+                    )
+                    writeSafOutputStream(context, uri, "Unable to write glossary file") { out ->
+                        out.write(bytes)
+                    }
+                }
+                val ruleLabel = if (entries.size == 1) "rule" else "rules"
+                Toast.makeText(context, "Exported ${entries.size} glossary $ruleLabel", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                val msg = "Glossary export failed: ${err.message ?: "unknown error"}"
+                readerUiState.statusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun handleImportGlossaryUri(uri: Uri?) {
+        val pending = readerUiState.pendingGlossaryImport
+        readerUiState.pendingGlossaryImport = null
+        if (uri == null) return
+        val targetBookId = pending?.first ?: readerUiState.activeBook?.id
+        val strategy = pending?.second ?: GlossaryConflictStrategy.SKIP_EXISTING
+        scope.launch {
+            runCatching {
+                val (fileName, rawText) = withContext(dispatchers.io) {
+                    val maxBytes = GlossaryTransferEngine.MAX_IMPORT_BYTES.toLong()
+                    val declaredLen = queryUriDeclaredSizeBytes(context, uri)
+                    if (declaredLen > maxBytes) {
+                        error("Glossary file exceeds ${maxBytes / (1024L * 1024L)} MB limit")
+                    }
+                    val displayName = queryUriDisplayName(context, uri)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                        readInputStreamBounded(input, maxBytes, "Glossary file")
+                    } ?: error("Unable to read glossary file")
+                    displayName to bytes.toString(Charsets.UTF_8)
+                }
+                val parsed = withContext(dispatchers.default) {
+                    GlossaryTransferEngine.parse(rawText, fileName)
+                }
+                val now = System.currentTimeMillis()
+                val mergeResult = GlossaryTransferEngine.mergeRules(
+                    existing = readerUiState.glossary,
+                    incoming = parsed.entries,
+                    targetBookId = targetBookId,
+                    strategy = strategy,
+                    keyOf = { rule ->
+                        GlossaryTransferEngine.normalizeRuleKey(
+                            rule.originalTerm,
+                            rule.caseSensitive,
+                            rule.wholeWord,
+                            rule.bookId
+                        )
+                    },
+                    createNew = { entry, resolvedBookId, idx ->
+                        GlossaryRuleRecord(
+                            id = "gl-${now}-$idx",
+                            bookId = resolvedBookId,
+                            originalTerm = entry.originalTerm.trim(),
+                            replacementTerm = entry.replacementTerm.trim(),
+                            caseSensitive = entry.caseSensitive,
+                            wholeWord = entry.wholeWord,
+                            enabled = entry.enabled,
+                            createdAtMs = now
+                        )
+                    },
+                    updateExisting = { current, entry, resolvedBookId ->
+                        current.copy(
+                            bookId = resolvedBookId,
+                            originalTerm = entry.originalTerm.trim(),
+                            replacementTerm = entry.replacementTerm.trim(),
+                            caseSensitive = entry.caseSensitive,
+                            wholeWord = entry.wholeWord,
+                            enabled = entry.enabled
+                        )
+                    }
+                )
+                readerUiState.glossary = mergeResult.merged
+                withContext(dispatchers.ioWrite) {
+                    repository.saveGlossary(mergeResult.merged)
+                }
+                if (mergeResult.added > 0 || mergeResult.updated > 0) {
+                    onReapplyDecorations()
+                }
+                val summary = GlossaryTransferEngine.formatImportSummary(
+                    added = mergeResult.added,
+                    updated = mergeResult.updated,
+                    skipped = mergeResult.skipped,
+                    invalid = parsed.skippedInvalid,
+                    truncated = parsed.truncated
+                )
+                Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                val msg = "Glossary import failed: ${err.message ?: "invalid file"}"
+                readerUiState.statusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun queryUriDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
 }

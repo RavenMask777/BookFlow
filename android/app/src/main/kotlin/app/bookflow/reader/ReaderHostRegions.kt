@@ -45,6 +45,7 @@ import androidx.compose.ui.window.Dialog
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
 import app.bookflow.core.book.BookSearchEngine
+import app.bookflow.core.book.GlossaryTransferEngine
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.DiagnosticReportWriter
@@ -112,7 +113,9 @@ internal class ReaderLaunchers(
     val importBackup: ManagedActivityResultLauncher<Array<String>, Uri?>,
     val saveGalleryImage: ManagedActivityResultLauncher<String, Uri?>,
     val exportAllImagesZip: ManagedActivityResultLauncher<String, Uri?>,
-    val exportModifiedEpub: ManagedActivityResultLauncher<String, Uri?>
+    val exportModifiedEpub: ManagedActivityResultLauncher<String, Uri?>,
+    val exportGlossary: ManagedActivityResultLauncher<String, Uri?>,
+    val importGlossary: ManagedActivityResultLauncher<Array<String>, Uri?>
 ) {
     fun launchExportBackup() {
         val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -190,6 +193,14 @@ internal fun ImportFlow(
         contract = ActivityResultContracts.CreateDocument("application/epub+zip")
     ) { uri: Uri? -> controller.handleExportModifiedEpubUri(uri) }
 
+    val exportGlossaryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: Uri? -> controller.handleExportGlossaryUri(uri) }
+
+    val importGlossaryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? -> controller.handleImportGlossaryUri(uri) }
+
     LaunchedEffect(pendingExternalEpubUri, isHydratingInitialState) {
         if (isHydratingInitialState) return@LaunchedEffect
         val incomingUri = pendingExternalEpubUri ?: return@LaunchedEffect
@@ -207,7 +218,9 @@ internal fun ImportFlow(
         importBackupLauncher,
         saveGalleryImageLauncher,
         exportAllImagesZipLauncher,
-        exportModifiedEpubLauncher
+        exportModifiedEpubLauncher,
+        exportGlossaryLauncher,
+        importGlossaryLauncher
     ) {
         ReaderLaunchers(
             fontPickerMimeTypes = fontPickerMimeTypes,
@@ -219,7 +232,9 @@ internal fun ImportFlow(
             importBackup = importBackupLauncher,
             saveGalleryImage = saveGalleryImageLauncher,
             exportAllImagesZip = exportAllImagesZipLauncher,
-            exportModifiedEpub = exportModifiedEpubLauncher
+            exportModifiedEpub = exportModifiedEpubLauncher,
+            exportGlossary = exportGlossaryLauncher,
+            importGlossary = importGlossaryLauncher
         )
     }
 }
@@ -758,6 +773,33 @@ internal fun DrawersHost(
                 readerUiState.glossary = next
                 scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
                 controller.reapplyCurrentChapterDecorations()
+            },
+            onSetAllRulesEnabled = { enabled ->
+                val next = readerUiState.glossary.map { rule ->
+                    if (rule.bookId == null || rule.bookId == bookOpen.id) {
+                        rule.copy(enabled = enabled)
+                    } else rule
+                }
+                readerUiState.glossary = next
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
+                controller.reapplyCurrentChapterDecorations()
+            },
+            onClearDisabledRules = {
+                val next = readerUiState.glossary.filterNot { rule ->
+                    !rule.enabled && (rule.bookId == null || rule.bookId == bookOpen.id)
+                }
+                readerUiState.glossary = next
+                scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
+                controller.reapplyCurrentChapterDecorations()
+            },
+            onExportGlossary = { rulesToExport, format ->
+                readerUiState.pendingGlossaryExport = Triple(rulesToExport, format, bookOpen.title)
+                val suggestedName = GlossaryTransferEngine.buildExportFileName(bookOpen.title, format)
+                launchers.exportGlossary.launch(suggestedName)
+            },
+            onImportGlossary = { strategy ->
+                readerUiState.pendingGlossaryImport = bookOpen.id to strategy
+                launchers.importGlossary.launch(arrayOf("*/*"))
             },
             onToggleParagraphEdit = { editId ->
                 val next = readerUiState.paragraphEdits.map {
