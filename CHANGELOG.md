@@ -2,6 +2,13 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.15.1]
+
+### CI Compilation & Unit Test Fixes
+- **Visibility Fix (`:app:compileDebugKotlin`)**: Made `ChapterSharePreview` public in `ReaderExportAndShareDelegate.kt` so `ShareTextSheetDialog` can accept `suspend (ChapterShareFormat) -> ChapterSharePreview?` without exposing an `internal` type argument.
+- **Markdown Blockquote Detection (`:core:book:testDebugUnitTest`)**: Updated `EditedBookDocument.formatMarkdown` to also detect nested EPUB blockquotes (`<blockquote><p>...</p></blockquote>`) via `structuralPath` ancestor segments, matching `BookDocumentParser`'s leaf-block extraction.
+- **Version**: `2.15.1` (`versionCode 21501`).
+
 ## [2.15.0]
 
 ### Smarter AI & Chapter Sharing (Prompt Presets, Markdown & Pre-Share Preview)

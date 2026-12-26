@@ -1,10 +1,14 @@
-# BookFlow v2.15.0 — Smarter AI & Chapter Sharing (Public Release)
+# BookFlow v2.15.1 — CI Fix for Markdown Quotes & Share Preview (Public Release)
 
-**BookFlow v2.15.0** (`versionCode 21500`, package `app.bookflow.reader`) upgrades selection and chapter sharing with prompt presets, Markdown (`.md`) export, one-tap copy with prompt, live chapter word/token/edit previews, and smoother background app discovery, succeeding `v2.14.0` (**`BookFlow-v2.15.0-universal.apk`**).
+**BookFlow v2.15.1** (`versionCode 21501`, package `app.bookflow.reader`) fixes two `v2.15.0` CI build/test issues in Markdown blockquote rendering and `ChapterSharePreview` visibility, succeeding `v2.15.0` (**`BookFlow-v2.15.1-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.15.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21500`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.15.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21501`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.15.1
+- **Nested Markdown Blockquotes**: Preserves `> ` prefixes in `.md` chapter exports even when EPUBs wrap quoted text inside `<blockquote><p>...</p></blockquote>`.
+- **CI Compilation Fix**: Made `ChapterSharePreview` public so `ShareTextSheetDialog` compiles cleanly.
 
 ## What's New in v2.15.0
 - **Ready-Made AI Prompt Presets**: Pick **Summarize**, **Retranslate**, **Fix Grammar**, **Explain**, **Glossary**, or write your own **Custom** prompt (remembered across sessions) when sending a selection or chapter to external AI apps.

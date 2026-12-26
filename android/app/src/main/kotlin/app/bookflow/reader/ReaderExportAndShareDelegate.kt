@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-internal data class ChapterSharePreview(
+data class ChapterSharePreview(
     val chapterTitle: String,
     val wordCount: Int,
     val approxTokens: Int,

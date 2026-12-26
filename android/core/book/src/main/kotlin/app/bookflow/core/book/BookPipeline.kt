@@ -64,14 +64,18 @@ data class EditedBookDocument(
         val rendered = blocks.mapNotNull { eb ->
             val text = eb.effectiveText
             if (text.isEmpty()) return@mapNotNull null
-            when (eb.block.kind) {
-                BlockKind.HEADING -> {
+            val inBlockquote = eb.block.kind == BlockKind.BLOCKQUOTE ||
+                eb.block.structuralPath.split('/').any { seg ->
+                    seg.substringBefore('[').equals("blockquote", ignoreCase = true)
+                }
+            when {
+                eb.block.kind == BlockKind.HEADING -> {
                     val lvl = (eb.block.headingLevel ?: 2).coerceIn(1, 6)
                     "${"#".repeat(lvl)} $text"
                 }
-                BlockKind.BLOCKQUOTE -> text.lines().joinToString("\n") { "> $it" }
-                BlockKind.LIST_ITEM -> "- $text"
-                BlockKind.PREFORMATTED -> "```\n$text\n```"
+                inBlockquote -> text.lines().joinToString("\n") { "> $it" }
+                eb.block.kind == BlockKind.LIST_ITEM -> "- $text"
+                eb.block.kind == BlockKind.PREFORMATTED -> "```\n$text\n```"
                 else -> text
             }
         }
