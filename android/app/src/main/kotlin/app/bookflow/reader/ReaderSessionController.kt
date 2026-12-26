@@ -1683,8 +1683,21 @@ internal class ReaderSessionController(
     fun shareBytesViaFileProvider(fileName: String, mimeType: String, bytes: ByteArray, chooserTitle: String) =
         exportAndShare.shareBytesViaFileProvider(fileName, mimeType, bytes, chooserTitle)
 
-    fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) =
-        exportAndShare.shareCurrentChapterFile(format, directTarget)
+    fun shareCurrentChapterFile(
+        format: ChapterShareFormat,
+        directTarget: ExternalAppTarget? = null,
+        promptText: String? = null,
+        copyPromptToClipboard: Boolean = false
+    ) = exportAndShare.shareCurrentChapterFile(format, directTarget, promptText, copyPromptToClipboard)
+
+    suspend fun loadChapterSharePreview(format: ChapterShareFormat): ChapterSharePreview? =
+        exportAndShare.loadChapterSharePreview(format)
+
+    fun copyCurrentChapterWithPrompt(
+        format: ChapterShareFormat,
+        preset: app.bookflow.core.book.AiSharePromptPreset,
+        customPrompt: String
+    ) = exportAndShare.copyCurrentChapterWithPrompt(format, preset, customPrompt)
 
     fun runInBookSearch(query: String) {
         val archive = getActiveArchive() ?: return

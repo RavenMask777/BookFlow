@@ -1133,10 +1133,33 @@ internal fun SheetsHost(
         ShareTextSheetDialog(
             selectedText = textToShare,
             palette = uiPalette,
+            bookTitle = bookOpen.title,
             chapterTitle = chapterTitle,
             initialMode = readerUiState.shareSheetInitialMode,
+            initialPromptPresetId = settingsDraft.prefs.aiSharePromptPresetId,
+            initialCustomPrompt = settingsDraft.prefs.aiShareCustomPrompt,
+            initialCopyPromptOnFile = settingsDraft.prefs.aiShareCopyPromptOnFile,
+            onPromptPrefsChanged = { presetId, customPrompt, copyPromptOnFile ->
+                controller.persistPrefs(
+                    settingsDraft.prefs.copy(
+                        aiSharePromptPresetId = presetId,
+                        aiShareCustomPrompt = customPrompt,
+                        aiShareCopyPromptOnFile = copyPromptOnFile
+                    ),
+                    debounceMs = 250L
+                )
+            },
+            onLoadChapterPreview = { fmt -> controller.loadChapterSharePreview(fmt) },
+            onCopyChapterWithPrompt = { fmt, preset, customPrompt ->
+                controller.copyCurrentChapterWithPrompt(fmt, preset, customPrompt)
+            },
             onLaunchTarget = { target ->
                 val ok = ExternalShareHelper.launchTarget(context, target, textToShare)
+                readerUiState.shareTextCandidate = null
+                if (!ok) readerUiState.statusMessage = "Unable to open ${target.appLabel}"
+            },
+            onLaunchTargetWithText = { target, payload ->
+                val ok = ExternalShareHelper.launchTarget(context, target, payload)
                 readerUiState.shareTextCandidate = null
                 if (!ok) readerUiState.statusMessage = "Unable to open ${target.appLabel}"
             },
@@ -1152,8 +1175,20 @@ internal fun SheetsHost(
                 runCatching { context.startActivity(Intent.createChooser(intent, "Share text")) }
                 readerUiState.shareTextCandidate = null
             },
-            onLaunchFileTarget = { fmt, target -> controller.shareCurrentChapterFile(fmt, target) },
-            onSystemShareChapterFile = { fmt -> controller.shareCurrentChapterFile(fmt, null) },
+            onSystemShareWithText = { payload ->
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, payload)
+                }
+                runCatching { context.startActivity(Intent.createChooser(intent, "Share text")) }
+                readerUiState.shareTextCandidate = null
+            },
+            onLaunchFileTargetWithPrompt = { fmt, target, prompt, copyPrompt ->
+                controller.shareCurrentChapterFile(fmt, target, prompt, copyPrompt)
+            },
+            onSystemShareChapterFileWithPrompt = { fmt, prompt, copyPrompt ->
+                controller.shareCurrentChapterFile(fmt, null, prompt, copyPrompt)
+            },
             onDismiss = { readerUiState.shareTextCandidate = null }
         )
     }

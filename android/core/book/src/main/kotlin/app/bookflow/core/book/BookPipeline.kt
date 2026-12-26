@@ -56,6 +56,36 @@ data class EditedBookDocument(
         }
     }
 
+    /**
+     * Renders the edited chapter as clean Markdown preserving heading levels, blockquotes,
+     * list items, and preformatted blocks with active paragraph edits and glossary rules applied.
+     */
+    fun formatMarkdown(chapterTitle: String? = null): String {
+        val rendered = blocks.mapNotNull { eb ->
+            val text = eb.effectiveText
+            if (text.isEmpty()) return@mapNotNull null
+            when (eb.block.kind) {
+                BlockKind.HEADING -> {
+                    val lvl = (eb.block.headingLevel ?: 2).coerceIn(1, 6)
+                    "${"#".repeat(lvl)} $text"
+                }
+                BlockKind.BLOCKQUOTE -> text.lines().joinToString("\n") { "> $it" }
+                BlockKind.LIST_ITEM -> "- $text"
+                BlockKind.PREFORMATTED -> "```\n$text\n```"
+                else -> text
+            }
+        }
+        val body = rendered.joinToString("\n\n")
+        val title = chapterTitle?.trim().orEmpty()
+        if (title.isEmpty()) return body
+        if (body.isEmpty()) return "# $title"
+        val firstNonEmpty = blocks.firstOrNull { it.effectiveText.isNotEmpty() }
+        val startsWithSameTitle = firstNonEmpty != null &&
+            firstNonEmpty.block.kind == BlockKind.HEADING &&
+            firstNonEmpty.effectiveText.equals(title, ignoreCase = true)
+        return if (startsWithSameTitle) body else "# $title\n\n$body"
+    }
+
     fun extractSpokenParagraphs(): List<SpokenBlock> =
         blocks.asSequence()
             .filter { it.effectiveSpokenText.isNotEmpty() && !it.block.isFootnoteContainer }

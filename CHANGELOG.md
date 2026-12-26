@@ -2,6 +2,19 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.15.0]
+
+### Smarter AI & Chapter Sharing (Prompt Presets, Markdown & Pre-Share Preview)
+- **Built-in Prompt Presets & Custom Prompt**: Added `AiSharePromptBuilder` with `None`, `Summarize`, `Retranslate`, `Fix Grammar`, `Explain`, `Glossary`, and `Custom` presets for both text selections and full chapter shares.
+- **Prompt Attachment & Clipboard Fallback**: Chapter file shares now attach `Intent.EXTRA_TEXT` alongside `EXTRA_STREAM` and optionally copy the prompt to the clipboard so AI apps that ignore attachment text still let you paste in one tap.
+- **Markdown Chapter Share (`.md`) & Inline Copy**: Added `ChapterShareFormat.MARKDOWN` (`EditedBookDocument.formatMarkdown`) preserving headings, blockquotes, lists, and code blocks with active edits and glossary rules applied, plus a one-tap **Copy + Prompt** / **Copy Chapter** button.
+- **Pre-Share Chapter Stats**: Shows estimated file size, word count, approximate tokens, and active paragraph/glossary edit counts before sharing.
+- **Async App Discovery, Icon Capping & Cache Hygiene**: Moved `PackageManager` target discovery onto `Dispatchers.IO`, normalized AI package priority ranks (`0..6`), capped/guarded icon bitmaps at `96×96`, added `<data android:mimeType="text/markdown" />` to `<queries>`, sanitized Unicode filenames safely, and pruned `shared_chapters/` cache entries older than 24 h (max 10 files).
+- **Remembered Preferences**: Persists last prompt preset, custom prompt, and clipboard fallback preference in `AppReaderPrefs`.
+- **Unit Tests**: Added `AiSharePromptBuilderTest` covering prompt assembly, chapter stats, Unicode filenames, and Markdown rendering.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.15.0` (`versionCode 21500`).
+
 ## [2.14.0]
 
 ### Smarter Consistency Checker (Phase 1A: CON-1–CON-7)

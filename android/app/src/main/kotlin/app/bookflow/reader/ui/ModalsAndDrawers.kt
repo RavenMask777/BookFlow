@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import android.view.textservice.SpellCheckerSession
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,7 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.book.AiSharePromptBuilder
+import app.bookflow.core.book.AiSharePromptPreset
 import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.reader.ChapterSharePreview
 import app.bookflow.reader.data.computeAnchoredBubblePlacement
 import app.bookflow.reader.webview.SelectionBounds
 import app.bookflow.reader.data.AnnotationRecord
@@ -79,6 +83,8 @@ import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
 import app.bookflow.reader.data.ExternalTargetCategory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.bookflow.reader.data.HighlightStyle
 import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.hexToHsv
@@ -1068,6 +1074,7 @@ fun ErrorDetailDialog(
 enum class ShareSheetMode {
     SELECTION,
     CHAPTER_TXT,
+    CHAPTER_MD,
     CHAPTER_HTML
 }
 
@@ -1075,22 +1082,52 @@ enum class ShareSheetMode {
 fun ShareTextSheetDialog(
     selectedText: String,
     palette: ResolvedUiPalette,
+    bookTitle: String? = null,
     chapterTitle: String? = null,
     initialMode: ShareSheetMode = ShareSheetMode.SELECTION,
+    initialPromptPresetId: String = "none",
+    initialCustomPrompt: String = "",
+    initialCopyPromptOnFile: Boolean = true,
+    onPromptPrefsChanged: (presetId: String, customPrompt: String, copyPromptOnFile: Boolean) -> Unit = { _, _, _ -> },
+    onLoadChapterPreview: (suspend (ChapterShareFormat) -> ChapterSharePreview?)? = null,
+    onCopyChapterWithPrompt: ((ChapterShareFormat, AiSharePromptPreset, String) -> Unit)? = null,
     onLaunchTarget: (ExternalAppTarget) -> Unit,
+    onLaunchTargetWithText: ((ExternalAppTarget, String) -> Unit)? = null,
     onOpenQuoteCard: () -> Unit,
     onSystemShare: () -> Unit,
+    onSystemShareWithText: ((String) -> Unit)? = null,
     onLaunchFileTarget: ((ChapterShareFormat, ExternalAppTarget) -> Unit)? = null,
+    onLaunchFileTargetWithPrompt: ((ChapterShareFormat, ExternalAppTarget, String?, Boolean) -> Unit)? = null,
     onSystemShareChapterFile: ((ChapterShareFormat) -> Unit)? = null,
+    onSystemShareChapterFileWithPrompt: ((ChapterShareFormat, String?, Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
     var mode by remember(initialMode) { mutableStateOf(initialMode) }
-    val supportsChapterShare = onLaunchFileTarget != null || onSystemShareChapterFile != null
-
-    val targets = remember(selectedText) {
-        ExternalShareHelper.discoverTargets(ctx)
+    var promptPreset by remember(initialPromptPresetId) {
+        mutableStateOf(AiSharePromptPreset.fromId(initialPromptPresetId))
     }
+    var customPrompt by remember(initialCustomPrompt) { mutableStateOf(initialCustomPrompt) }
+    var copyPromptOnFile by remember(initialCopyPromptOnFile) { mutableStateOf(initialCopyPromptOnFile) }
+
+    val supportsChapterShare = onLaunchFileTarget != null ||
+        onLaunchFileTargetWithPrompt != null ||
+        onSystemShareChapterFile != null ||
+        onSystemShareChapterFileWithPrompt != null
+
+    val activeFormat = when (mode) {
+        ShareSheetMode.CHAPTER_MD -> ChapterShareFormat.MARKDOWN
+        ShareSheetMode.CHAPTER_HTML -> ChapterShareFormat.HTML
+        else -> ChapterShareFormat.TXT
+    }
+
+    var targets by remember { mutableStateOf<List<ExternalAppTarget>>(emptyList()) }
+    var targetsLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        targets = withContext(Dispatchers.IO) { ExternalShareHelper.discoverTargets(ctx) }
+        targetsLoaded = true
+    }
+
     val aiTargets = remember(targets) {
         targets.filter { it.category == ExternalTargetCategory.AI_ASSISTANT }
     }
@@ -1101,19 +1138,52 @@ fun ShareTextSheetDialog(
         targets.filter { it.category == ExternalTargetCategory.OTHER_SHARE_APP }
     }
 
-    val activeFormat = when (mode) {
-        ShareSheetMode.CHAPTER_HTML -> ChapterShareFormat.HTML
-        else -> ChapterShareFormat.TXT
-    }
-    val fileTargets = remember(mode) {
-        if (mode == ShareSheetMode.SELECTION) emptyList()
-        else ExternalShareHelper.discoverFileShareTargets(ctx, activeFormat.mimeType)
+    var fileTargets by remember(activeFormat) { mutableStateOf<List<ExternalAppTarget>>(emptyList()) }
+    var fileTargetsLoaded by remember(activeFormat) { mutableStateOf(false) }
+    LaunchedEffect(mode, activeFormat) {
+        if (mode == ShareSheetMode.SELECTION) {
+            fileTargetsLoaded = true
+        } else {
+            fileTargetsLoaded = false
+            fileTargets = withContext(Dispatchers.IO) {
+                ExternalShareHelper.discoverFileShareTargets(ctx, activeFormat.mimeType)
+            }
+            fileTargetsLoaded = true
+        }
     }
     val fileAiTargets = remember(fileTargets) {
         fileTargets.filter { it.category == ExternalTargetCategory.AI_ASSISTANT }
     }
     val fileOtherTargets = remember(fileTargets) {
         fileTargets.filter { it.category != ExternalTargetCategory.AI_ASSISTANT }
+    }
+
+    var chapterPreview by remember(activeFormat) { mutableStateOf<ChapterSharePreview?>(null) }
+    var isLoadingPreview by remember(activeFormat) { mutableStateOf(false) }
+    LaunchedEffect(mode, activeFormat, onLoadChapterPreview) {
+        if (mode != ShareSheetMode.SELECTION && onLoadChapterPreview != null) {
+            isLoadingPreview = true
+            chapterPreview = onLoadChapterPreview(activeFormat)
+            isLoadingPreview = false
+        }
+    }
+
+    val selectionPayload = remember(selectedText, promptPreset, customPrompt, bookTitle, chapterTitle) {
+        AiSharePromptBuilder.buildSelectionPayload(
+            selectedText = selectedText,
+            preset = promptPreset,
+            customPrompt = customPrompt,
+            bookTitle = bookTitle,
+            chapterTitle = chapterTitle
+        )
+    }
+    val chapterPromptText = remember(promptPreset, customPrompt, bookTitle, chapterTitle) {
+        AiSharePromptBuilder.buildChapterPromptText(
+            preset = promptPreset,
+            customPrompt = customPrompt,
+            bookTitle = bookTitle,
+            chapterTitle = chapterTitle
+        ).ifBlank { null }
     }
 
     Dialog(
@@ -1163,9 +1233,10 @@ fun ShareTextSheetDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            ShareSheetMode.SELECTION to "Selection",
-                            ShareSheetMode.CHAPTER_TXT to "Chapter .txt",
-                            ShareSheetMode.CHAPTER_HTML to "Chapter .html"
+                            ShareSheetMode.SELECTION to "Text",
+                            ShareSheetMode.CHAPTER_TXT to ".txt",
+                            ShareSheetMode.CHAPTER_MD to ".md",
+                            ShareSheetMode.CHAPTER_HTML to ".html"
                         ).forEach { (tabMode, label) ->
                             val selected = mode == tabMode
                             Surface(
@@ -1181,6 +1252,7 @@ fun ShareTextSheetDialog(
                                     fontSize = 11.5.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     textAlign = TextAlign.Center,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(vertical = 7.dp)
                                 )
                             }
@@ -1214,12 +1286,38 @@ fun ShareTextSheetDialog(
                             )
                         }
 
+                        AiSharePromptSelector(
+                            selectedPreset = promptPreset,
+                            customPrompt = customPrompt,
+                            isChapterMode = false,
+                            copyPromptOnFile = copyPromptOnFile,
+                            palette = palette,
+                            onSelectPreset = { next ->
+                                promptPreset = next
+                                onPromptPrefsChanged(next.id, customPrompt, copyPromptOnFile)
+                            },
+                            onCustomPromptChange = { next ->
+                                customPrompt = next
+                                onPromptPrefsChanged(promptPreset.id, next, copyPromptOnFile)
+                            },
+                            onCopyPromptOnFileChange = { next ->
+                                copyPromptOnFile = next
+                                onPromptPrefsChanged(promptPreset.id, customPrompt, next)
+                            }
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = onSystemShare,
+                                onClick = {
+                                    if (onSystemShareWithText != null) {
+                                        onSystemShareWithText(selectionPayload)
+                                    } else {
+                                        onSystemShare()
+                                    }
+                                },
                                 shape = RoundedCornerShape(palette.buttonRadius),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.primary,
@@ -1245,6 +1343,10 @@ fun ShareTextSheetDialog(
                             }
                         }
 
+                        if (!targetsLoaded) {
+                            Text("Finding installed apps…", color = palette.textMuted, fontSize = 11.5.sp)
+                        }
+
                         if (aiTargets.isNotEmpty()) {
                             SectionLabelText("Ask AI", palette)
                             OpaqueSectionCard(palette = palette) {
@@ -1252,9 +1354,19 @@ fun ShareTextSheetDialog(
                                     aiTargets.forEachIndexed { idx, target ->
                                         ShareAppTargetRow(
                                             target = target,
-                                            subtitle = "Send selection to ${target.appLabel}",
+                                            subtitle = if (promptPreset != AiSharePromptPreset.NONE) {
+                                                "Send with ${promptPreset.label} prompt to ${target.appLabel}"
+                                            } else {
+                                                "Send selection to ${target.appLabel}"
+                                            },
                                             palette = palette,
-                                            onClick = { onLaunchTarget(target) }
+                                            onClick = {
+                                                if (onLaunchTargetWithText != null) {
+                                                    onLaunchTargetWithText(target, selectionPayload)
+                                                } else {
+                                                    onLaunchTarget(target)
+                                                }
+                                            }
                                         )
                                         if (idx < aiTargets.lastIndex) {
                                             HorizontalDivider(color = palette.border)
@@ -1292,7 +1404,13 @@ fun ShareTextSheetDialog(
                                             target = target,
                                             subtitle = target.packageName,
                                             palette = palette,
-                                            onClick = { onLaunchTarget(target) }
+                                            onClick = {
+                                                if (onLaunchTargetWithText != null) {
+                                                    onLaunchTargetWithText(target, selectionPayload)
+                                                } else {
+                                                    onLaunchTarget(target)
+                                                }
+                                            }
                                         )
                                         if (idx < otherTargets.lastIndex) {
                                             HorizontalDivider(color = palette.border)
@@ -1302,61 +1420,107 @@ fun ShareTextSheetDialog(
                             }
                         }
                     } else {
-                        Surface(
-                            color = palette.surfaceCard,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, palette.border),
-                            modifier = Modifier.fillMaxWidth()
+                        ChapterSharePreviewCard(
+                            chapterTitle = chapterTitle,
+                            format = activeFormat,
+                            preview = chapterPreview,
+                            isLoading = isLoadingPreview,
+                            palette = palette
+                        )
+
+                        AiSharePromptSelector(
+                            selectedPreset = promptPreset,
+                            customPrompt = customPrompt,
+                            isChapterMode = true,
+                            copyPromptOnFile = copyPromptOnFile,
+                            palette = palette,
+                            onSelectPreset = { next ->
+                                promptPreset = next
+                                onPromptPrefsChanged(next.id, customPrompt, copyPromptOnFile)
+                            },
+                            onCustomPromptChange = { next ->
+                                customPrompt = next
+                                onPromptPrefsChanged(promptPreset.id, next, copyPromptOnFile)
+                            },
+                            onCopyPromptOnFileChange = { next ->
+                                copyPromptOnFile = next
+                                onPromptPrefsChanged(promptPreset.id, customPrompt, next)
+                            }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = chapterTitle?.takeIf { it.isNotBlank() } ?: "Current Chapter",
-                                    color = palette.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Exports the full chapter as a ${activeFormat.label} file (including your saved edits & glossary) so an external AI app can retranslate or fix grammar.",
-                                    color = palette.textMuted,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp
-                                )
+                            if (onSystemShareChapterFile != null || onSystemShareChapterFileWithPrompt != null) {
+                                Button(
+                                    onClick = {
+                                        if (onSystemShareChapterFileWithPrompt != null) {
+                                            onSystemShareChapterFileWithPrompt(activeFormat, chapterPromptText, copyPromptOnFile)
+                                        } else {
+                                            onSystemShareChapterFile?.invoke(activeFormat)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(palette.buttonRadius),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primary,
+                                        contentColor = palette.onPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    BfUploadIcon(tint = palette.onPrimary, size = 14.dp)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        "Share .${activeFormat.extension}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (onCopyChapterWithPrompt != null) {
+                                OutlinedButton(
+                                    onClick = { onCopyChapterWithPrompt(activeFormat, promptPreset, customPrompt) },
+                                    shape = RoundedCornerShape(palette.buttonRadius),
+                                    border = BorderStroke(1.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        if (promptPreset != AiSharePromptPreset.NONE) "Copy + Prompt" else "Copy Chapter",
+                                        color = palette.text,
+                                        fontSize = 12.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        if (onSystemShareChapterFile != null) {
-                            Button(
-                                onClick = { onSystemShareChapterFile(activeFormat) },
-                                shape = RoundedCornerShape(palette.buttonRadius),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.primary,
-                                    contentColor = palette.onPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                BfUploadIcon(tint = palette.onPrimary, size = 15.dp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    "Share .${activeFormat.extension} via System Sheet",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                        if (!fileTargetsLoaded) {
+                            Text("Finding apps that accept .${activeFormat.extension} files…", color = palette.textMuted, fontSize = 11.5.sp)
                         }
 
-                        if (fileAiTargets.isNotEmpty() && onLaunchFileTarget != null) {
+                        if (fileAiTargets.isNotEmpty() && (onLaunchFileTarget != null || onLaunchFileTargetWithPrompt != null)) {
                             SectionLabelText("Send Chapter to AI App", palette)
                             OpaqueSectionCard(palette = palette) {
                                 Column {
                                     fileAiTargets.forEachIndexed { idx, target ->
                                         ShareAppTargetRow(
                                             target = target,
-                                            subtitle = "Attach .${activeFormat.extension} chapter file in ${target.appLabel}",
+                                            subtitle = if (chapterPromptText != null) {
+                                                "Attach .${activeFormat.extension} + ${promptPreset.label} prompt"
+                                            } else {
+                                                "Attach .${activeFormat.extension} chapter file in ${target.appLabel}"
+                                            },
                                             palette = palette,
-                                            onClick = { onLaunchFileTarget(activeFormat, target) }
+                                            onClick = {
+                                                if (onLaunchFileTargetWithPrompt != null) {
+                                                    onLaunchFileTargetWithPrompt(activeFormat, target, chapterPromptText, copyPromptOnFile)
+                                                } else {
+                                                    onLaunchFileTarget?.invoke(activeFormat, target)
+                                                }
+                                            }
                                         )
                                         if (idx < fileAiTargets.lastIndex) {
                                             HorizontalDivider(color = palette.border)
@@ -1366,7 +1530,7 @@ fun ShareTextSheetDialog(
                             }
                         }
 
-                        if (fileOtherTargets.isNotEmpty() && onLaunchFileTarget != null) {
+                        if (fileOtherTargets.isNotEmpty() && (onLaunchFileTarget != null || onLaunchFileTargetWithPrompt != null)) {
                             SectionLabelText("Other File Share Apps", palette)
                             OpaqueSectionCard(palette = palette) {
                                 Column {
@@ -1375,7 +1539,13 @@ fun ShareTextSheetDialog(
                                             target = target,
                                             subtitle = target.packageName,
                                             palette = palette,
-                                            onClick = { onLaunchFileTarget(activeFormat, target) }
+                                            onClick = {
+                                                if (onLaunchFileTargetWithPrompt != null) {
+                                                    onLaunchFileTargetWithPrompt(activeFormat, target, chapterPromptText, copyPromptOnFile)
+                                                } else {
+                                                    onLaunchFileTarget?.invoke(activeFormat, target)
+                                                }
+                                            }
                                         )
                                         if (idx < fileOtherTargets.lastIndex) {
                                             HorizontalDivider(color = palette.border)

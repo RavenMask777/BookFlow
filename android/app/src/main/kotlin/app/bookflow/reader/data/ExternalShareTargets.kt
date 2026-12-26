@@ -36,10 +36,10 @@ object ExternalShareHelper {
         "com.openai.chatgpt" to 0,
         "com.google.android.apps.bard" to 1,
         "com.anthropic.claude" to 2,
-        "com.deepseek.chat" to 4,
-        "ai.perplexity.app.android" to 5,
-        "com.microsoft.copilot" to 6,
-        "ai.x.grok" to 7
+        "com.deepseek.chat" to 3,
+        "ai.perplexity.app.android" to 4,
+        "com.microsoft.copilot" to 5,
+        "ai.x.grok" to 6
     )
 
     private val aiKeywords = listOf(
@@ -293,12 +293,17 @@ object ExternalShareHelper {
         target: ExternalAppTarget,
         fileUri: Uri,
         mimeType: String,
-        subject: String
+        subject: String,
+        promptText: String? = null
     ): Boolean {
+        val cleanPrompt = promptText?.trim().orEmpty()
         fun buildSendIntent(withComponent: Boolean): Intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, fileUri)
             putExtra(Intent.EXTRA_SUBJECT, subject)
+            if (cleanPrompt.isNotEmpty()) {
+                putExtra(Intent.EXTRA_TEXT, cleanPrompt)
+            }
             clipData = android.content.ClipData.newRawUri(subject, fileUri)
             setPackage(target.packageName)
             if (withComponent && !target.activityName.isNullOrBlank()) {
@@ -399,13 +404,22 @@ object ExternalShareHelper {
     }
 
     private fun drawableToImageBitmap(drawable: Drawable): ImageBitmap? {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            return drawable.bitmap.asImageBitmap()
+        val maxSizePx = 96
+        if (drawable is BitmapDrawable) {
+            val raw = drawable.bitmap ?: return null
+            if (raw.isRecycled) return null
+            return if (raw.width > maxSizePx || raw.height > maxSizePx) {
+                val scale = maxSizePx.toFloat() / maxOf(raw.width, raw.height).toFloat()
+                val w = (raw.width * scale).toInt().coerceAtLeast(1)
+                val h = (raw.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(raw, w, h, true).asImageBitmap()
+            } else {
+                raw.asImageBitmap()
+            }
         }
-        val sizePx = 96
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(maxSizePx, maxSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.setBounds(0, 0, maxSizePx, maxSizePx)
         drawable.draw(canvas)
         return bmp.asImageBitmap()
     }

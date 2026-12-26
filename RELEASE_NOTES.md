@@ -1,10 +1,15 @@
-# BookFlow v2.14.0 — Smarter Consistency Checker (Public Release)
+# BookFlow v2.15.0 — Smarter AI & Chapter Sharing (Public Release)
 
-**BookFlow v2.14.0** (`versionCode 21400`, package `app.bookflow.reader`) upgrades the offline Consistency Checker to filter out ordinary English words, word derivations, and distinct Mandarin pinyin names, while adding Likely/Possible filtering, a pre-fix preview with Swap, per-book "Not the same" dismissal, and Undo, succeeding `v2.13.0` (**`BookFlow-v2.14.0-universal.apk`**).
+**BookFlow v2.15.0** (`versionCode 21500`, package `app.bookflow.reader`) upgrades selection and chapter sharing with prompt presets, Markdown (`.md`) export, one-tap copy with prompt, live chapter word/token/edit previews, and smoother background app discovery, succeeding `v2.14.0` (**`BookFlow-v2.15.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.14.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21400`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.15.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21500`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.15.0
+- **Ready-Made AI Prompt Presets**: Pick **Summarize**, **Retranslate**, **Fix Grammar**, **Explain**, **Glossary**, or write your own **Custom** prompt (remembered across sessions) when sending a selection or chapter to external AI apps.
+- **Markdown (`.md`) & One-Tap Copy**: Share chapters as clean Markdown alongside `.txt` and `.html`, or tap **Copy + Prompt** to paste straight into any chat window. When attaching a file with a prompt, BookFlow also copies the prompt to your clipboard as a fallback.
+- **Chapter Readiness Preview & Faster Sheet**: Displays exact word count, approximate tokens, file size, and active edit count before sending, loads installed share apps in the background so the sheet opens smoothly, and automatically cleans up old cached chapter files.
 
 ## What's New in v2.14.0
 - **Much Cleaner Consistency Checks**: Focuses on genuine character/name typos by filtering out ordinary lowercase English words, related word forms (`Cultivating`/`Cultivation`, `Derivative`/`Derivation`), and valid Mandarin pinyin pairs (`Ling`/`Long`, `Zhang`/`Zheng`, `Qingyun`/`Qingyue`).

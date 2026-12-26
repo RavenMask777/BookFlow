@@ -1,13 +1,17 @@
 package app.bookflow.reader
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import app.bookflow.core.book.AiSharePromptBuilder
+import app.bookflow.core.book.AiSharePromptPreset
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.EditedBookDocument
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
@@ -26,6 +30,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+
+internal data class ChapterSharePreview(
+    val chapterTitle: String,
+    val wordCount: Int,
+    val approxTokens: Int,
+    val paragraphEdits: Int,
+    val termReplacements: Int,
+    val estimatedBytes: Long
+)
 
 /**
  * Self-contained delegate owning SAF backup import/export, gallery image saving,
@@ -366,11 +379,180 @@ internal class ReaderExportAndShareDelegate(
         }
     }
 
-    fun shareCurrentChapterFile(format: ChapterShareFormat, directTarget: ExternalAppTarget? = null) {
+    private fun buildChapterDocument(
+        archive: EpubArchiveSession,
+        bookId: String,
+        chapterIndex: Int,
+        href: String
+    ): Pair<String, EditedBookDocument> {
+        val rawBytes = archive.useRetained { it.readEntryBytes(href) }
+            ?: error("Unable to read chapter bytes")
+        val rawXhtml = String(rawBytes, Charsets.UTF_8)
+        val termRules = readerUiState.glossary
+            .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+            .map { rule ->
+                TermRule(
+                    original = rule.originalTerm,
+                    replacement = rule.replacementTerm,
+                    caseSensitive = rule.caseSensitive,
+                    wholeWord = rule.wholeWord,
+                    enabled = rule.enabled
+                )
+            }
+        val paraOverrides = readerUiState.paragraphEdits
+            .filter { it.enabled && it.bookId == bookId && it.chapterIndex == chapterIndex }
+            .map { edit ->
+                BlockOverride(
+                    elementPath = edit.elementPath,
+                    originalText = edit.originalText,
+                    editedText = edit.editedText,
+                    enabled = edit.enabled
+                )
+            }
+        val doc = BookPipeline.run(
+            originalMarkup = rawXhtml,
+            chapterHref = href,
+            paragraphOverrides = paraOverrides,
+            termRules = termRules
+        )
+        return rawXhtml to doc
+    }
+
+    private fun pruneSharedChapterCache(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        val cutoffMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        val sorted = files.sortedByDescending { it.lastModified() }
+        sorted.forEachIndexed { idx, file ->
+            if (idx >= 10 || file.lastModified() < cutoffMs) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    private fun copyTextToClipboard(label: String, text: String) {
+        runCatching {
+            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cb?.setPrimaryClip(ClipData.newPlainText(label, text))
+        }
+    }
+
+    suspend fun loadChapterSharePreview(format: ChapterShareFormat): ChapterSharePreview? {
+        val archive = getActiveArchive() ?: return null
+        val bookOpen = readerUiState.activeBook ?: return null
+        val chIdx = readerUiState.currentChapterIdx
+        val spineItem = archive.manifest.spine.getOrNull(chIdx) ?: return null
+        val chTitle = spineItem.title.ifBlank { "Chapter ${chIdx + 1}" }
+        return withContext(dispatchers.io) {
+            runCatching {
+                val (rawXhtml, doc) = buildChapterDocument(archive, bookOpen.id, chIdx, spineItem.href)
+                val plain = doc.formatPlainText(chapterTitle = chTitle)
+                val sizeBytes = when (format) {
+                    ChapterShareFormat.TXT -> plain.toByteArray(Charsets.UTF_8).size.toLong()
+                    ChapterShareFormat.MARKDOWN -> doc.formatMarkdown(chapterTitle = chTitle).toByteArray(Charsets.UTF_8).size.toLong()
+                    ChapterShareFormat.HTML -> {
+                        val activeSpecs = readerUiState.glossary
+                            .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
+                            .map {
+                                TermReplacementSpec(
+                                    originalTerm = it.originalTerm,
+                                    replacementTerm = it.replacementTerm,
+                                    caseSensitive = it.caseSensitive,
+                                    wholeWord = it.wholeWord,
+                                    enabled = it.enabled
+                                )
+                            }
+                        val chParaSpecs = readerUiState.paragraphEdits
+                            .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == chIdx }
+                            .map { it.toExportSpec(spineItem.href) }
+                        EpubTermExportEngine.prepareChapterHtmlForShare(
+                            rawXhtml = rawXhtml,
+                            rules = activeSpecs,
+                            paragraphEdits = chParaSpecs
+                        ).toByteArray(Charsets.UTF_8).size.toLong()
+                    }
+                }
+                ChapterSharePreview(
+                    chapterTitle = chTitle,
+                    wordCount = AiSharePromptBuilder.countWords(plain),
+                    approxTokens = AiSharePromptBuilder.estimateTokens(plain),
+                    paragraphEdits = doc.totalParagraphEdits,
+                    termReplacements = doc.totalTermReplacements,
+                    estimatedBytes = sizeBytes
+                )
+            }.getOrNull()
+        }
+    }
+
+    fun copyCurrentChapterWithPrompt(
+        format: ChapterShareFormat,
+        preset: AiSharePromptPreset,
+        customPrompt: String
+    ) {
         val archive = getActiveArchive() ?: return
         val bookOpen = readerUiState.activeBook ?: return
-        val spineItem = archive.manifest.spine.getOrNull(readerUiState.currentChapterIdx) ?: return
-        val chTitle = spineItem.title.ifBlank { "Chapter ${readerUiState.currentChapterIdx + 1}" }
+        val chIdx = readerUiState.currentChapterIdx
+        val spineItem = archive.manifest.spine.getOrNull(chIdx) ?: return
+        val chTitle = spineItem.title.ifBlank { "Chapter ${chIdx + 1}" }
+        scope.launch {
+            runCatching {
+                val payload = withContext(dispatchers.io) {
+                    val (rawXhtml, doc) = buildChapterDocument(archive, bookOpen.id, chIdx, spineItem.href)
+                    val body = when (format) {
+                        ChapterShareFormat.TXT -> doc.formatPlainText(chapterTitle = chTitle)
+                        ChapterShareFormat.MARKDOWN -> doc.formatMarkdown(chapterTitle = chTitle)
+                        ChapterShareFormat.HTML -> {
+                            val activeSpecs = readerUiState.glossary
+                                .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
+                                .map {
+                                    TermReplacementSpec(
+                                        originalTerm = it.originalTerm,
+                                        replacementTerm = it.replacementTerm,
+                                        caseSensitive = it.caseSensitive,
+                                        wholeWord = it.wholeWord,
+                                        enabled = it.enabled
+                                    )
+                                }
+                            val chParaSpecs = readerUiState.paragraphEdits
+                                .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == chIdx }
+                                .map { it.toExportSpec(spineItem.href) }
+                            EpubTermExportEngine.prepareChapterHtmlForShare(
+                                rawXhtml = rawXhtml,
+                                rules = activeSpecs,
+                                paragraphEdits = chParaSpecs
+                            )
+                        }
+                    }
+                    AiSharePromptBuilder.buildInlineChapterCopyPayload(
+                        chapterBody = body,
+                        preset = preset,
+                        customPrompt = customPrompt,
+                        bookTitle = bookOpen.title,
+                        chapterTitle = chTitle
+                    )
+                }
+                copyTextToClipboard("${bookOpen.title} — $chTitle", payload)
+                val label = if (preset == AiSharePromptPreset.NONE) "Chapter copied" else "Chapter + prompt copied"
+                readerUiState.statusMessage = label
+                Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+                readerUiState.shareTextCandidate = null
+            }.onFailure { err ->
+                readerUiState.statusMessage = "Copy failed: ${err.message}"
+            }
+        }
+    }
+
+    fun shareCurrentChapterFile(
+        format: ChapterShareFormat,
+        directTarget: ExternalAppTarget? = null,
+        promptText: String? = null,
+        copyPromptToClipboard: Boolean = false
+    ) {
+        val archive = getActiveArchive() ?: return
+        val bookOpen = readerUiState.activeBook ?: return
+        val chIdx = readerUiState.currentChapterIdx
+        val spineItem = archive.manifest.spine.getOrNull(chIdx) ?: return
+        val chTitle = spineItem.title.ifBlank { "Chapter ${chIdx + 1}" }
+        val cleanPrompt = promptText?.trim().orEmpty()
         val activeSpecs = readerUiState.glossary
             .filter { it.enabled && (it.bookId == null || it.bookId == bookOpen.id) }
             .map {
@@ -383,85 +565,67 @@ internal class ReaderExportAndShareDelegate(
                 )
             }
         val chParaSpecs = readerUiState.paragraphEdits
-            .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == readerUiState.currentChapterIdx }
+            .filter { it.enabled && it.bookId == bookOpen.id && it.chapterIndex == chIdx }
             .map { it.toExportSpec(spineItem.href) }
 
         scope.launch {
             runCatching {
                 val fileUri = withContext(dispatchers.io) {
-                    val rawBytes = archive.useRetained { it.readEntryBytes(spineItem.href) }
-                        ?: error("Unable to read chapter bytes")
-                    val rawXhtml = String(rawBytes, Charsets.UTF_8)
+                    val (rawXhtml, doc) = buildChapterDocument(archive, bookOpen.id, chIdx, spineItem.href)
                     val contentText = when (format) {
-                        ChapterShareFormat.TXT -> {
-                            val termRules = activeSpecs.map { spec ->
-                                TermRule(
-                                    original = spec.originalTerm,
-                                    replacement = spec.replacementTerm,
-                                    caseSensitive = spec.caseSensitive,
-                                    wholeWord = spec.wholeWord,
-                                    enabled = spec.enabled
-                                )
-                            }
-                            val paraOverrides = chParaSpecs.map { spec ->
-                                BlockOverride(
-                                    elementPath = spec.elementPath,
-                                    originalText = spec.originalText,
-                                    editedText = spec.editedText,
-                                    enabled = spec.enabled
-                                )
-                            }
-                            BookPipeline.run(
-                                originalMarkup = rawXhtml,
-                                chapterHref = spineItem.href,
-                                paragraphOverrides = paraOverrides,
-                                termRules = termRules
-                            ).formatPlainText(chapterTitle = chTitle)
-                        }
+                        ChapterShareFormat.TXT -> doc.formatPlainText(chapterTitle = chTitle)
+                        ChapterShareFormat.MARKDOWN -> doc.formatMarkdown(chapterTitle = chTitle)
                         ChapterShareFormat.HTML -> EpubTermExportEngine.prepareChapterHtmlForShare(
                             rawXhtml = rawXhtml,
                             rules = activeSpecs,
                             paragraphEdits = chParaSpecs
                         )
                     }
-                    val slug = bookOpen.title
-                        .replace(SLUG_REGEX, "_")
-                        .trim('_')
-                        .take(40)
-                        .ifBlank { "chapter" }
                     val dir = File(cacheDir, "shared_chapters").apply { mkdirs() }
-                    val outFile = File(dir, "${slug}_ch${readerUiState.currentChapterIdx + 1}.${format.extension}")
+                    pruneSharedChapterCache(dir)
+                    val fileName = AiSharePromptBuilder.sanitizeShareFilename(
+                        bookTitle = bookOpen.title,
+                        chapterIndex = chIdx,
+                        extension = format.extension
+                    )
+                    val outFile = File(dir, fileName)
                     outFile.writeText(contentText, Charsets.UTF_8)
                     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
                 }
+                if (cleanPrompt.isNotEmpty() && copyPromptToClipboard) {
+                    copyTextToClipboard("AI Prompt", cleanPrompt)
+                    Toast.makeText(
+                        context,
+                        "Prompt copied — paste if app skips attachment text",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 val subject = "${bookOpen.title} — $chTitle"
+                fun launchChooser() {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = format.mimeType
+                        putExtra(Intent.EXTRA_STREAM, fileUri)
+                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                        if (cleanPrompt.isNotEmpty()) {
+                            putExtra(Intent.EXTRA_TEXT, cleanPrompt)
+                        }
+                        clipData = ClipData.newRawUri(subject, fileUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share ${format.label}"))
+                }
                 if (directTarget != null) {
                     val launched = ExternalShareHelper.launchFileTarget(
                         context = context,
                         target = directTarget,
                         fileUri = fileUri,
                         mimeType = format.mimeType,
-                        subject = subject
+                        subject = subject,
+                        promptText = cleanPrompt.ifEmpty { null }
                     )
-                    if (!launched) {
-                        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = format.mimeType
-                            putExtra(Intent.EXTRA_STREAM, fileUri)
-                            putExtra(Intent.EXTRA_SUBJECT, subject)
-                            clipData = ClipData.newRawUri(subject, fileUri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(fallbackIntent, "Share ${format.label}"))
-                    }
+                    if (!launched) launchChooser()
                 } else {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = format.mimeType
-                        putExtra(Intent.EXTRA_STREAM, fileUri)
-                        putExtra(Intent.EXTRA_SUBJECT, subject)
-                        clipData = ClipData.newRawUri(subject, fileUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share ${format.label}"))
+                    launchChooser()
                 }
                 readerUiState.shareTextCandidate = null
             }.onFailure { err ->

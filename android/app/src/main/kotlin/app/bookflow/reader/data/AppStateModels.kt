@@ -720,6 +720,7 @@ data class GlossaryRuleRecord(
 
 enum class ChapterShareFormat(val label: String, val extension: String, val mimeType: String) {
     TXT("Plain Text (.txt)", "txt", "text/plain"),
+    MARKDOWN("Markdown (.md)", "md", "text/markdown"),
     HTML("Chapter HTML (.html)", "html", "text/html")
 }
 
@@ -928,6 +929,9 @@ data class AppReaderPrefs(
     val uiTheme: UiThemeConfig = UiThemeConfig(),
     val bookFontRoleMappings: Map<String, List<FontRoleMappingRecord>> = emptyMap(),
     val dismissedConsistencyPairs: Map<String, Set<String>> = emptyMap(),
+    val aiSharePromptPresetId: String = "none",
+    val aiShareCustomPrompt: String = "",
+    val aiShareCopyPromptOnFile: Boolean = true,
     val developerBenchmarkMode: Boolean = false
 ) {
     fun dismissedConsistencyPairsForBook(bookKey: String): Set<String> {
@@ -1367,6 +1371,11 @@ data class AppReaderPrefs(
                 put("dismissedConsistencyPairs", dismissedObj)
             }
         }
+        put("aiSharePromptPresetId", aiSharePromptPresetId)
+        if (aiShareCustomPrompt.isNotBlank()) {
+            put("aiShareCustomPrompt", aiShareCustomPrompt)
+        }
+        put("aiShareCopyPromptOnFile", aiShareCopyPromptOnFile)
         put("developerBenchmarkMode", developerBenchmarkMode)
     }
 
@@ -1571,6 +1580,9 @@ data class AppReaderPrefs(
                 uiTheme = UiThemeConfig.fromJson(obj.optJSONObject("uiTheme")),
                 bookFontRoleMappings = parsedRoleMappings.toMap(),
                 dismissedConsistencyPairs = parsedDismissedPairs.toMap(),
+                aiSharePromptPresetId = obj.optString("aiSharePromptPresetId", "none").ifBlank { "none" },
+                aiShareCustomPrompt = obj.optString("aiShareCustomPrompt", "").take(600),
+                aiShareCopyPromptOnFile = obj.optBoolean("aiShareCopyPromptOnFile", true),
                 developerBenchmarkMode = obj.optBoolean("developerBenchmarkMode", false)
             )
         }
