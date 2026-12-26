@@ -178,10 +178,27 @@ fun ReaderScreen(
     onJumpToFootnoteSource: () -> Unit = {},
     onDismissFootnote: () -> Unit = {},
     onTopLeftCornerTap: () -> Unit = {},
-    onTopRightCornerTap: () -> Unit = {}
+    onTopRightCornerTap: () -> Unit = {},
+    searchCaseSensitive: Boolean = false,
+    searchWholeWord: Boolean = false,
+    searchCurrentChapterOnly: Boolean = false,
+    searchTruncated: Boolean = false,
+    recentSearches: List<String> = emptyList(),
+    activeSearchMatchIndex: Int = -1,
+    searchOpenRequestSeq: Int = 0,
+    searchQueryPrefill: String? = null,
+    onRunSearchWithOptions: ((query: String, caseSensitive: Boolean, wholeWord: Boolean, currentChapterOnly: Boolean) -> Unit)? = null,
+    onClearRecentSearches: () -> Unit = {},
+    onSetActiveSearchMatchIndex: (Int) -> Unit = {}
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchOpenRequestSeq) {
+        if (searchOpenRequestSeq > 0) {
+            showSearchBar = true
+            searchQueryPrefill?.let { searchQuery = it }
+        }
+    }
     var overflowExpanded by remember { mutableStateOf(false) }
     var rulerY by remember { mutableFloatStateOf(260f) }
     var readerBoxWidthPx by remember { mutableFloatStateOf(1080f) }
@@ -761,120 +778,35 @@ fun ReaderScreen(
 
                     // Expandable In-Book Search Panel
                     if (showSearchBar) {
-                        HorizontalDivider(color = palette.border)
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = palette.surfaceInput,
-                                    shape = RoundedCornerShape(palette.buttonRadius),
-                                    border = BorderStroke(1.dp, palette.border),
-                                    modifier = Modifier.weight(1f).height(40.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        BfSearchIcon(tint = palette.textMuted, size = 15.dp)
-                                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                            if (searchQuery.isEmpty()) {
-                                                Text("Search phrase in book...", color = palette.textMuted, fontSize = 12.sp)
-                                            }
-                                            BasicTextField(
-                                                value = searchQuery,
-                                                onValueChange = { searchQuery = it },
-                                                singleLine = true,
-                                                textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
-                                                cursorBrush = SolidColor(palette.primary),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                        if (searchQuery.isNotEmpty()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clickable {
-                                                        searchQuery = ""
-                                                        onClearSearch()
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                BfCloseIcon(tint = palette.textMuted, size = 13.dp)
-                                            }
-                                        }
-                                    }
+                        ReaderSearchPanel(
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            lastSearchedQuery = lastSearchedQuery,
+                            searchMatches = searchMatches,
+                            isSearching = isSearching,
+                            caseSensitive = searchCaseSensitive,
+                            wholeWord = searchWholeWord,
+                            currentChapterOnly = searchCurrentChapterOnly,
+                            searchTruncated = searchTruncated,
+                            recentSearches = recentSearches,
+                            activeMatchIndex = activeSearchMatchIndex,
+                            palette = palette,
+                            onRunSearch = { q, cs, ww, chOnly ->
+                                val runner = onRunSearchWithOptions
+                                if (runner != null) {
+                                    runner(q, cs, ww, chOnly)
+                                } else {
+                                    onRunSearch(q)
                                 }
-                                Surface(
-                                    onClick = { if (searchQuery.trim().isNotEmpty()) onRunSearch(searchQuery.trim()) },
-                                    color = palette.primary,
-                                    shape = RoundedCornerShape(palette.buttonRadius)
-                                ) {
-                                    Text(
-                                        text = if (isSearching) "..." else "Find",
-                                        color = palette.onPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                    )
-                                }
-                            }
-
-                            if (lastSearchedQuery.isNotBlank() && !isSearching) {
-                                Text(
-                                    text = formatSearchSummaryLabel(lastSearchedQuery, searchMatches),
-                                    color = palette.textMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
-                                )
-                            }
-
-                            if (searchMatches.isNotEmpty()) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    itemsIndexed(
-                                        items = searchMatches,
-                                        key = { idx, hit -> "${hit.chapterIndex}:${hit.fragmentId.orEmpty()}:$idx" }
-                                    ) { _, hit ->
-                                        Surface(
-                                            onClick = {
-                                                onJumpToChapter(hit.chapterIndex, hit.fragmentId)
-                                                showSearchBar = false
-                                            },
-                                            color = palette.surfaceCard,
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.dp, palette.border),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    "${hit.chapterTitle} (${hit.matchCount} hits)",
-                                                    color = palette.primary,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Text(
-                                                    hit.snippet,
-                                                    color = palette.textMuted,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                            },
+                            onClearSearch = onClearSearch,
+                            onClearRecentSearches = onClearRecentSearches,
+                            onJumpToMatch = { idx, chIdx, fragId ->
+                                onSetActiveSearchMatchIndex(idx)
+                                onJumpToChapter(chIdx, fragId)
+                            },
+                            onClosePanel = { showSearchBar = false }
+                        )
                     }
                 }
             }

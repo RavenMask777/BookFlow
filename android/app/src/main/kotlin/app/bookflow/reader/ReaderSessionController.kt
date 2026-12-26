@@ -57,6 +57,7 @@ import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.data.resolveEffectiveTapZoneChoice
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.InBookSearchMatch
+import app.bookflow.reader.data.InBookSearchOccurrence
 import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.data.resolveStartupBookTarget
 import app.bookflow.reader.style.BundledFontCatalog
@@ -1173,8 +1174,10 @@ internal class ReaderSessionController(
                     settingsDraft.settingsSheetOpen = false
                     readerUiState.tocDrawerOpen = false
                     readerUiState.showGlossaryDrawer = false
-                    readerUiState.searchMatches = emptyList()
-                    readerUiState.lastSearchedQuery = ""
+                    clearInBookSearch(cancelJob = true)
+                    readerUiState.searchTruncated = false
+                    readerUiState.recentSearches = emptyList()
+                    readerUiState.searchQueryPrefill = null
                 }
                 readerUiState.imageGalleryIndex = null
                 readerUiState.quoteShareText = null
@@ -1288,8 +1291,9 @@ internal class ReaderSessionController(
         readerUiState.bookImagePaths = emptyList()
         readerUiState.bookImageRefs = emptyList()
         readerUiState.bookFontInventory = null
-        readerUiState.searchMatches = emptyList()
-        readerUiState.lastSearchedQuery = ""
+        clearInBookSearch(cancelJob = true)
+        readerUiState.recentSearches = emptyList()
+        readerUiState.searchQueryPrefill = null
         applyWindowBrightness(-1f)
         readerUiState.activeBook = null
         settingsDraft.detectedEpubCss = null
@@ -1713,16 +1717,47 @@ internal class ReaderSessionController(
         customPrompt: String
     ) = exportAndShare.copyCurrentChapterWithPrompt(format, preset, customPrompt)
 
-    fun runInBookSearch(query: String) {
+    fun clearInBookSearch(cancelJob: Boolean = true) {
+        if (cancelJob) uiRefs.searchJob?.cancel()
+        readerUiState.searchMatches = emptyList()
+        readerUiState.lastSearchedQuery = ""
+        readerUiState.isSearching = false
+        readerUiState.searchTruncated = false
+        readerUiState.activeSearchMatchIndex = -1
+    }
+
+    fun openSearchWithQuery(query: String) {
+        val trimmed = query.trim()
+        readerUiState.chromeVisible = true
+        readerUiState.searchQueryPrefill = trimmed
+        readerUiState.searchOpenRequestSeq += 1
+        if (trimmed.isNotEmpty()) {
+            runInBookSearch(trimmed)
+        }
+    }
+
+    fun runInBookSearch(
+        query: String,
+        caseSensitive: Boolean = readerUiState.searchCaseSensitive,
+        wholeWord: Boolean = readerUiState.searchWholeWord,
+        currentChapterOnly: Boolean = readerUiState.searchCurrentChapterOnly
+    ) {
         val archive = getActiveArchive() ?: return
+        readerUiState.searchCaseSensitive = caseSensitive
+        readerUiState.searchWholeWord = wholeWord
+        readerUiState.searchCurrentChapterOnly = currentChapterOnly
+
         val trimmedQuery = query.trim()
         if (trimmedQuery.isEmpty()) {
-            readerUiState.searchMatches = emptyList()
-            readerUiState.lastSearchedQuery = ""
-            readerUiState.isSearching = false
+            clearInBookSearch(cancelJob = true)
             return
         }
+        readerUiState.recentSearches = BookSearchEngine.pushRecentSearch(
+            history = readerUiState.recentSearches,
+            query = trimmedQuery
+        )
         val bookId = readerUiState.activeBook?.id
+        val currentChIdx = readerUiState.currentChapterIdx
         val termRules = readerUiState.glossary
             .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
             .map { rule ->
@@ -1739,12 +1774,23 @@ internal class ReaderSessionController(
         } else {
             emptyList()
         }
+        val targetSpine = if (currentChapterOnly) {
+            archive.manifest.spine.filter { it.index == currentChIdx }
+        } else {
+            archive.manifest.spine
+        }
+        val maxSnippets = if (currentChapterOnly) 25 else BookSearchEngine.DEFAULT_MAX_SNIPPETS_PER_CHAPTER
+        val maxChapters = BookSearchEngine.DEFAULT_MAX_CHAPTER_RESULTS
+
         uiRefs.searchJob?.cancel()
         uiRefs.searchJob = scope.launch {
             readerUiState.isSearching = true
-            val matches = withContext(dispatchers.io) {
+            readerUiState.searchTruncated = false
+            readerUiState.activeSearchMatchIndex = -1
+            val (matches, truncated) = withContext(dispatchers.io) {
                 val found = mutableListOf<InBookSearchMatch>()
-                for (item in archive.manifest.spine) {
+                var hitCap = false
+                for (item in targetSpine) {
                     ensureActive()
                     val rawBytes = archive.readEntryBytes(item.href) ?: continue
                     val chParaOverrides = bookParaEdits
@@ -1763,23 +1809,44 @@ internal class ReaderSessionController(
                         paragraphOverrides = chParaOverrides,
                         termRules = termRules
                     )
-                    val hit = BookSearchEngine.searchChapter(editedDoc, trimmedQuery) ?: continue
+                    val hit = BookSearchEngine.searchChapter(
+                        document = editedDoc,
+                        query = trimmedQuery,
+                        caseSensitive = caseSensitive,
+                        wholeWord = wholeWord,
+                        maxSnippetsPerChapter = maxSnippets
+                    ) ?: continue
+                    if (found.size >= maxChapters) {
+                        hitCap = true
+                        break
+                    }
                     found.add(
                         InBookSearchMatch(
                             chapterIndex = item.index,
                             chapterTitle = item.title,
                             fragmentId = hit.firstFragmentId,
                             snippet = hit.snippet,
-                            matchCount = hit.matchCount
+                            matchCount = hit.matchCount,
+                            matchStartInSnippet = hit.matchStartInSnippet,
+                            matchEndInSnippet = hit.matchEndInSnippet,
+                            occurrences = hit.occurrences.map { occ ->
+                                InBookSearchOccurrence(
+                                    fragmentId = occ.fragmentId,
+                                    snippet = occ.snippet,
+                                    matchStart = occ.matchStart,
+                                    matchEnd = occ.matchEnd
+                                )
+                            }
                         )
                     )
-                    if (found.size >= 40) break
                 }
-                found
+                found to hitCap
             }
             readerUiState.searchMatches = matches
+            readerUiState.searchTruncated = truncated
             readerUiState.lastSearchedQuery = trimmedQuery
             readerUiState.isSearching = false
+            readerUiState.activeSearchMatchIndex = if (matches.isNotEmpty()) 0 else -1
         }
     }
 

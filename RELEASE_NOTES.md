@@ -1,10 +1,15 @@
-# BookFlow v2.18.0 — Find & Replace Previews, Keep Case, Delete Mode & Batch Undo (Public Release)
+# BookFlow v2.19.0 — In-Book Search Power Tools (Public Release)
 
-**BookFlow v2.18.0** (`versionCode 21800`, package `app.bookflow.reader`) upgrades Book-Wide Find & Replace with live before/after previews, smart **Keep Case** replacement, explicit **Delete** mode, accurate occurrence counts, and one-tap batch **Undo**—succeeding `v2.17.0` (**`BookFlow-v2.18.0-universal.apk`**).
+**BookFlow v2.19.0** (`versionCode 21900`, package `app.bookflow.reader`) upgrades In-Book Search with **Whole Book / This Chapter** scope chips, **Match Case (`Aa`)** and **Whole Word** toggles, highlighted match snippets, expandable per-chapter occurrence lists, `<`/`>` match stepping, session recent searches, and instant dictionary-to-search launch—succeeding `v2.18.0` (**`BookFlow-v2.19.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.18.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21800`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.19.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21900`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.19.0
+- **Whole Word, Match Case & Chapter Scope**: Search either the **Whole Book** (up to 200 chapters with clear truncation notice) or just **This Chapter**, with Unicode-aware **Word** and **`Aa`** toggles and keyboard **Search** submission.
+- **Highlighted Snippets, Stepping & Expanded Hits**: Every snippet highlights matched words directly in context, lets you step across matches with `<` / `>`, keeps the panel open while browsing until you close it, and expands multiple hits per chapter inline (auto-expanded in **This Chapter** mode).
+- **Recent Searches & Dictionary Search Fix**: Reuse recent searches from the current session in one tap, and tapping **Search in Book** from the dictionary dialog now opens the search panel immediately with the term populated.
 
 ## What's New in v2.18.0
 - **Live Before/After Previews & Hit Counts**: See exactly how each paragraph will change before applying, with per-paragraph `N×` badges and total hit counts across all selected paragraphs.

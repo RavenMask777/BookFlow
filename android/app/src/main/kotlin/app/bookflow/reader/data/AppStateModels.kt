@@ -1794,12 +1794,22 @@ data class BookmarkRecord(
     }
 }
 
+data class InBookSearchOccurrence(
+    val fragmentId: String?,
+    val snippet: String,
+    val matchStart: Int = 0,
+    val matchEnd: Int = 0
+)
+
 data class InBookSearchMatch(
     val chapterIndex: Int,
     val chapterTitle: String,
     val fragmentId: String?,
     val snippet: String,
-    val matchCount: Int
+    val matchCount: Int,
+    val matchStartInSnippet: Int = 0,
+    val matchEndInSnippet: Int = 0,
+    val occurrences: List<InBookSearchOccurrence> = emptyList()
 )
 
 enum class ShelfFilter(val label: String, val wireId: String) {

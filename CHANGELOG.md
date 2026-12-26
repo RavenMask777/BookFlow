@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.19.0]
+
+### In-Book Search Power Tools (Whole Word, Scope, Highlights, Stepping & Recent History)
+- **Upgraded Pure Kotlin Search Engine (`BookSearchEngine`)**: Added Unicode-aware whole-word matching, case-sensitivity toggle support, per-chapter occurrence snippet lists with exact match offsets, snippet highlight range finder (`findSnippetHighlightRanges`), scope-aware summary formatting (`formatSearchScopeSummary`), session recent-search deduplication (`pushRecentSearch`), and raised the whole-book chapter cap from `40` to `200` with explicit truncation reporting (`+`).
+- **Modular Search Panel (`ReaderSearchPanel`)**: Replaced the inline search markup inside `ReaderScreen` with a dedicated panel featuring keyboard `ImeAction.Search`, `Whole Book` / `This Chapter` scope chips, `Aa` (match case) and `Word` (whole word) toggles, recent search chips with one-tap clear, `<` / `>` match-stepping with active row highlighting, highlighted match text inside every snippet, expandable per-chapter occurrence previews (auto-expanded in `This Chapter` mode), and an explicit close button so readers can browse multiple hits cleanly.
+- **Dictionary Lookup Launch Fix**: Tapping **Search in Book** inside `DictionaryLookupDialog` now opens the reader search panel immediately with the term populated via `ReaderSessionController.openSearchWithQuery`.
+- **Unit Tests**: Expanded `BookSearchEngineTest` covering whole-word and Unicode word boundaries, case sensitivity, occurrence snippets and highlight offsets, scope summary formatting, and recent-search history deduplication.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.19.0` (`versionCode 21900`).
+
 ## [2.18.0]
 
 ### Book-Wide Find & Replace Power Tools (Live Diff Preview, Keep Case, Delete & Batch Undo)

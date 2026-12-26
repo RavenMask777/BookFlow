@@ -95,4 +95,94 @@ class BookSearchEngineTest {
         assertEquals(1, candidates[1].occurrenceIndex)
         assertEquals("Hello Kaelen.", candidates[1].originalText)
     }
+
+    @Test
+    fun supportsWholeWordCaseSensitivityAndOccurrenceSnippets() {
+        val xhtml = """
+            <html><body>
+              <p id="p1">Sunlit sundown brings the sun and Sun back.</p>
+              <p id="p2">A café in the evening; another CAFÉ nearby.</p>
+              <p id="p3">Second sun mention here.</p>
+              <p id="p4">Third sun mention here.</p>
+            </body></html>
+        """.trimIndent()
+
+        val doc = BookPipeline.run(originalMarkup = xhtml, chapterHref = "OEBPS/ch6.xhtml")
+
+        // Whole-word case-insensitive excludes "Sunlit" and "sundown".
+        val wholeHit = BookSearchEngine.searchChapter(
+            document = doc,
+            query = "sun",
+            caseSensitive = false,
+            wholeWord = true,
+            maxSnippetsPerChapter = 3
+        )
+        assertNotNull(wholeHit)
+        assertEquals(4, wholeHit!!.matchCount)
+        assertEquals(3, wholeHit.occurrences.size)
+        assertEquals("p1", wholeHit.firstFragmentId)
+        assertEquals(
+            "sun",
+            wholeHit.snippet.substring(wholeHit.matchStartInSnippet, wholeHit.matchEndInSnippet)
+        )
+
+        // Whole-word case-sensitive matches only exact "Sun".
+        val exactHit = BookSearchEngine.searchChapter(
+            document = doc,
+            query = "Sun",
+            caseSensitive = true,
+            wholeWord = true
+        )
+        assertNotNull(exactHit)
+        assertEquals(1, exactHit!!.matchCount)
+        assertEquals(
+            "Sun",
+            exactHit.snippet.substring(exactHit.matchStartInSnippet, exactHit.matchEndInSnippet)
+        )
+
+        // Unicode accented word boundary matching works for café / CAFÉ.
+        assertEquals(
+            2,
+            BookSearchEngine.countOccurrencesInChapter(doc, "café", caseSensitive = false, wholeWord = true)
+        )
+        assertEquals(
+            1,
+            BookSearchEngine.countOccurrencesInChapter(doc, "café", caseSensitive = true, wholeWord = true)
+        )
+    }
+
+    @Test
+    fun findsHighlightRangesFormatsSummariesAndDeduplicatesHistory() {
+        val ranges = BookSearchEngine.findSnippetHighlightRanges(
+            snippet = "Sunlit sun and SUN shine.",
+            query = "sun",
+            caseSensitive = false,
+            wholeWord = true
+        )
+        assertEquals(listOf(7 until 10, 15 until 18), ranges)
+        assertTrue(BookSearchEngine.findSnippetHighlightRanges("abc", "   ").isEmpty())
+
+        assertEquals(
+            "",
+            BookSearchEngine.formatSearchScopeSummary("   ", 0, 0)
+        )
+        assertEquals(
+            "No \"qi\" found in this chapter",
+            BookSearchEngine.formatSearchScopeSummary("qi", 0, 0, currentChapterOnly = true)
+        )
+        assertEquals(
+            "1 match for \"qi\" in this chapter",
+            BookSearchEngine.formatSearchScopeSummary("qi", 1, 1, currentChapterOnly = true)
+        )
+        assertEquals(
+            "200+ matches across 200+ chapters",
+            BookSearchEngine.formatSearchScopeSummary("qi", 200, 200, currentChapterOnly = false, truncated = true)
+        )
+
+        val history1 = BookSearchEngine.pushRecentSearch(listOf("Kaelen", "Dao", "Sword"), "  kaelen ", maxItems = 3)
+        assertEquals(listOf("kaelen", "Dao", "Sword"), history1)
+        val history2 = BookSearchEngine.pushRecentSearch(history1, "Lotus", maxItems = 3)
+        assertEquals(listOf("Lotus", "kaelen", "Dao"), history2)
+        assertEquals(listOf("Lotus", "kaelen", "Dao"), BookSearchEngine.pushRecentSearch(history2, "   ", maxItems = 3))
+    }
 }

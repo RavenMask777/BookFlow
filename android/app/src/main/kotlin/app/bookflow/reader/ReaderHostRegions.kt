@@ -477,6 +477,14 @@ internal fun ReaderChrome(
         searchMatches = readerUiState.searchMatches,
         lastSearchedQuery = readerUiState.lastSearchedQuery,
         isSearching = readerUiState.isSearching,
+        searchCaseSensitive = readerUiState.searchCaseSensitive,
+        searchWholeWord = readerUiState.searchWholeWord,
+        searchCurrentChapterOnly = readerUiState.searchCurrentChapterOnly,
+        searchTruncated = readerUiState.searchTruncated,
+        recentSearches = readerUiState.recentSearches,
+        activeSearchMatchIndex = readerUiState.activeSearchMatchIndex,
+        searchOpenRequestSeq = readerUiState.searchOpenRequestSeq,
+        searchQueryPrefill = readerUiState.searchQueryPrefill,
         metricsSnap = readerUiState.metricsSnap,
         isBenchmarkRunning = readerUiState.isBenchmarkRunning,
         statusMessage = readerUiState.statusMessage,
@@ -569,10 +577,17 @@ internal fun ReaderChrome(
             controller.navigateChapter(chIdx, startAtLastPage = false, fragment = frag)
         },
         onRunSearch = { q -> controller.runInBookSearch(q) },
-        onClearSearch = {
-            readerUiState.searchMatches = emptyList()
-            readerUiState.lastSearchedQuery = ""
+        onRunSearchWithOptions = { q, cs, ww, chOnly ->
+            controller.runInBookSearch(
+                query = q,
+                caseSensitive = cs,
+                wholeWord = ww,
+                currentChapterOnly = chOnly
+            )
         },
+        onClearSearch = { controller.clearInBookSearch(cancelJob = true) },
+        onClearRecentSearches = { readerUiState.recentSearches = emptyList() },
+        onSetActiveSearchMatchIndex = { idx -> readerUiState.activeSearchMatchIndex = idx },
         onOpenBookInfo = {
             controller.flushActiveBookSession(persistToDisk = false)
             libraryState.infoModalBook = bookOpen
@@ -1100,8 +1115,7 @@ internal fun SheetsHost(
             palette = uiPalette,
             onSearchInBook = {
                 readerUiState.lookupTerm = null
-                readerUiState.chromeVisible = true
-                controller.runInBookSearch(term)
+                controller.openSearchWithQuery(term)
             },
             onAddGlossary = {
                 readerUiState.lookupTerm = null
