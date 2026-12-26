@@ -1,0 +1,21 @@
+BookFlow (app.bookflow.reader)
+==============================
+
+License Transition Notice (Effective v2.20.0)
+---------------------------------------------
+- BookFlow v2.20.0 and all subsequent releases are licensed under the
+  GNU General Public License v3.0 or later (SPDX: GPL-3.0-or-later).
+  See the root LICENSE file for the complete license text.
+
+- Historical releases BookFlow v2.19.0 and earlier were released under the
+  Apache License, Version 2.0 (SPDX: Apache-2.0) and remain irrevocably
+  available under the terms of that license.
+
+Third-Party Notices
+-------------------
+- Bundled reading fonts (11 families, 50 .woff2 files) remain licensed under
+  the SIL Open Font License 1.1 (OFL-1.1). Full license texts are stored in
+  android/reader/style/src/main/assets/licenses/fonts/.
+- Runtime dependencies (Kotlin stdlib/coroutines, AndroidX/Compose/WebKit,
+  and org.jsoup:jsoup) remain under their respective Apache-2.0 and MIT
+  licenses. See THIRD_PARTY_LICENSES.md for details.

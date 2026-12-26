@@ -14,7 +14,7 @@ BookFlow (`app.bookflow.reader`) is designed as an **offline-first local EPUB re
 ---
 
 ## 3. Software Warranty Disclaimer
-BookFlow is open-source software licensed under the **Apache License, Version 2.0** (`LICENSE`). Unless required by applicable law or agreed to in writing, the application, source code, documentation, and prebuilt APKs are provided **"AS IS"**, **WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND**, express or implied, including merchantability, fitness for a particular purpose, or non-infringement.
+BookFlow is open-source software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (`LICENSE`) effective `v2.20.0` (releases `v2.19.0` and earlier remain irrevocably under **Apache License, Version 2.0**; see `NOTICE`). Unless required by applicable law or agreed to in writing, the application, source code, documentation, and prebuilt APKs are provided **"AS IS"**, **WITHOUT WARRANTY OF ANY KIND**, express or implied, including merchantability, fitness for a particular purpose, or non-infringement.
 
 ---
 

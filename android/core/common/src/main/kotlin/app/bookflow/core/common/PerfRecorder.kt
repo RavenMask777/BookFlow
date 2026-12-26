@@ -18,7 +18,8 @@ data class FrameLatencySnapshot(
     val lastChapterSanitizeMs: Double? = null,
     val lastChapterInjectMs: Double? = null,
     val lastChapterCacheHit: Boolean? = null,
-    val lastLayoutCacheHit: Boolean? = null
+    val lastLayoutCacheHit: Boolean? = null,
+    val lastCaptureMs: Double? = null
 )
 
 /**
@@ -26,7 +27,7 @@ data class FrameLatencySnapshot(
  * (60 Hz / 90 Hz Redmi Note 10T 5G validation). Records frame timings and page-turn
  * touch-to-visible latency without touching book text.
  */
-class PerfRecorder(private val capacity: Int = 600) {
+class PerfRecorder(private val capacity: Int = 4096) {
     private val lock = Any()
     private val frameTimesMs = DoubleArray(capacity)
     private var frameCount = 0
@@ -45,6 +46,7 @@ class PerfRecorder(private val capacity: Int = 600) {
     private var lastChapterInjectMs: Double? = null
     private var lastChapterCacheHit: Boolean? = null
     private var lastLayoutCacheHit: Boolean? = null
+    private var lastCaptureMs: Double? = null
     private var blockedRemoteCount: Int = 0
     @Volatile
     var revision: Long = 0L
@@ -104,6 +106,14 @@ class PerfRecorder(private val capacity: Int = 600) {
         }
     }
 
+    fun recordCaptureMs(ms: Double) {
+        if (!ms.isFinite() || ms < 0.0) return
+        synchronized(lock) {
+            lastCaptureMs = ms
+            revision += 1
+        }
+    }
+
     fun recordChapterPrepare(
         totalMs: Double,
         sanitizeMs: Double,
@@ -141,6 +151,7 @@ class PerfRecorder(private val capacity: Int = 600) {
             lastChapterInjectMs = null
             lastChapterCacheHit = null
             lastLayoutCacheHit = null
+            lastCaptureMs = null
             revision += 1
         }
     }
@@ -163,7 +174,8 @@ class PerfRecorder(private val capacity: Int = 600) {
                 lastChapterSanitizeMs = lastChapterSanitizeMs,
                 lastChapterInjectMs = lastChapterInjectMs,
                 lastChapterCacheHit = lastChapterCacheHit,
-                lastLayoutCacheHit = lastLayoutCacheHit
+                lastLayoutCacheHit = lastLayoutCacheHit,
+                lastCaptureMs = lastCaptureMs
             )
         }
         val slice = frameTimesMs.copyOf(frameCount)
@@ -192,7 +204,8 @@ class PerfRecorder(private val capacity: Int = 600) {
             lastChapterSanitizeMs = lastChapterSanitizeMs,
             lastChapterInjectMs = lastChapterInjectMs,
             lastChapterCacheHit = lastChapterCacheHit,
-            lastLayoutCacheHit = lastLayoutCacheHit
+            lastLayoutCacheHit = lastLayoutCacheHit,
+            lastCaptureMs = lastCaptureMs
         )
     }
 

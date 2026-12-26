@@ -2,6 +2,25 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.20.0]
+
+### GPL-3.0-or-later License Transition, Phase 0 Bug Fixes & Performance Alignment
+- **License Transition (`LIC-1`–`LIC-5`)**: Switched BookFlow to **`GPL-3.0-or-later`** effective `v2.20.0` with canonical GNU GPL v3.0 text in `LICENSE`, added root `NOTICE` preserving irrevocable `Apache-2.0` terms for `<= v2.19.0`, updated `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md`, showcase legal notices, and the in-app **About BookFlow** modal. Verified `org.json:json` remains strictly `testImplementation`.
+- **In-Book Search & Import Fixes (`V219-1`–`V219-9`)**:
+  - Flattened navigable occurrences so `<` / `>` step through every hit in both **This Chapter** and **Whole Book** modes (`V219-1`).
+  - Added `structuralPath` / `quoteExact` anchor fallbacks and `jumpToSearchHit` / `navigateChapter(anchorOverride)` so hits without HTML `id` attributes scroll directly to the exact block (`V219-2`).
+  - Guaranteed exact `[matchStart, matchEnd)` highlighting and guarded secondary whole-word highlights against clipped ellipsis edges (`V219-3`).
+  - Wrapped `probe` (`EpubArchiveSession`) in `try/finally { probe.close() }` during import (`V219-4`).
+  - Upgraded word-boundary checks to Unicode code points + combining marks (`Mn`/`Mc`/`Me`) (`V219-5`).
+  - Cleared stale search matches when manually backspacing the query to empty (`V219-6`).
+  - Added `"Showing X of Y matches"` indicator when per-chapter occurrence lists are capped (`V219-7`).
+  - Pre-indexed paragraph edits by `chapterIndex`, persisted option toggles regardless of open archive, added XML/BOM charset decoding, and throttled `searchProgressText` updates during large scans (`V219-8`).
+- **Carry-Over & CSS Parity Fixes (`NEW-1`, `NEW-2`, `NEW-4`, `CSS-1`)**: Evaluated `wholeWord` on full `baseText` before slicing `BookReplaceEngine` preview windows (`NEW-1`); supported whitespace-only queries (`"  "`, `" ."`) across `BookReplaceEngine`, `BookSearchEngine`, `ReaderSearchPanel`, and `BookWideFindReplaceTab` (`NEW-2`); expanded `ConsistencyAnalyzer.WORD_TOKEN_REGEX` to Unicode letters (`NEW-4`); aligned `FontPreviewWebViewFactory` font-smoothing CSS with `textReplace.ts` (`CSS-1`).
+- **Transition & Benchmark Performance (`PERF-H2`, `PERF-H3`, `PERF-H4`)**: Eliminated duplicate initial `fromProgress` and redundant final `toProgress` draws in `PageTransitionCoordinator`, tracked `captureMs` into `PerfRecorder` (default ring buffer expanded from `600` to `4096`), included `condensePercent`, `lastLayoutCacheHit`, `lastChapterPrepareMs`, `lastCaptureMs`, and `javaHeapUsedMb` in benchmark JSON reports, and awaited `onTransitionComplete` instead of blind fixed delays in `runBenchmark()`.
+- **Docs Alignment (`DOC-DRIFT`)**: Synced `docs/ROADMAP.md`, `WEBVIEW_SETTINGS.md` (`LOAD_DEFAULT`), `BRIDGE_CONTRACT.md` (`ttsAnchorRect`, `ttsHighlight`), and `TECH_STACK.md` (`108` `.kt` files, `50` `.woff2` files).
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.20.0` (`versionCode 22000`).
+
 ## [2.19.0]
 
 ### In-Book Search Power Tools (Whole Word, Scope, Highlights, Stepping & Recent History)

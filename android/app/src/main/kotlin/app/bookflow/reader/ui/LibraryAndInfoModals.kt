@@ -441,6 +441,26 @@ fun AboutBookFlowModal(
                                 fontSize = 11.sp
                             )
                         }
+                        HorizontalDivider(color = palette.border)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "App License: GPL-3.0-or-later",
+                                color = palette.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Effective v2.20.0+. Releases v2.19.0 and earlier remain irrevocably under Apache-2.0.",
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
                     }
 
                     SectionLabelText("Diagnostics & Crash Reports", palette)

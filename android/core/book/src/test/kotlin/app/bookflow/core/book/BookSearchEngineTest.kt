@@ -185,4 +185,44 @@ class BookSearchEngineTest {
         assertEquals(listOf("Lotus", "kaelen", "Dao"), history2)
         assertEquals(listOf("Lotus", "kaelen", "Dao"), BookSearchEngine.pushRecentSearch(history2, "   ", maxItems = 3))
     }
+
+    @Test
+    fun v219RegressionsAnchorFallbackEllipsisGuardCombiningMarksAndWhitespace() {
+        val xhtml = """
+            <html><body>
+              <p>A paragraph without any id holding double  spaces and café.</p>
+              <p>Combining cafe&#x0301;x must not match whole-word cafe.</p>
+            </body></html>
+        """.trimIndent()
+        val doc = BookPipeline.run(originalMarkup = xhtml, chapterHref = "OEBPS/reg.xhtml")
+
+        // V219-2: structuralPath and quoteExact populated even without HTML id.
+        val noIdHit = BookSearchEngine.searchChapter(doc, "double")
+        assertNotNull(noIdHit)
+        assertNull(noIdHit!!.firstFragmentId)
+        assertEquals("p[0]", noIdHit.firstStructuralPath)
+        assertEquals("double", noIdHit.firstQuoteExact)
+        assertEquals("p[0]", noIdHit.occurrences.first().structuralPath)
+
+        // V219-3: Clipped ellipsis edge rejects unverified secondary whole-word hit,
+        // while guaranteedRange is always preserved.
+        val clipped = BookSearchEngine.findSnippetHighlightRanges(
+            snippet = "…sun here and sun again…",
+            query = "sun",
+            caseSensitive = false,
+            wholeWord = true,
+            guaranteedRange = 14 until 17
+        )
+        assertEquals(listOf(14 until 17), clipped)
+
+        // V219-5: Combining mark after "cafe" prevents false whole-word match.
+        val cafeHit = BookSearchEngine.searchChapter(doc, "cafe", caseSensitive = false, wholeWord = true)
+        assertNull(cafeHit)
+
+        // NEW-2: preserveWhitespace finds intentional double spaces.
+        val wsHit = BookSearchEngine.searchChapter(doc, "  ", preserveWhitespace = true)
+        assertNotNull(wsHit)
+        assertEquals(1, wsHit!!.matchCount)
+        assertEquals(1, BookSearchEngine.findReplaceCandidates(doc, "  ", preserveWhitespace = true).size)
+    }
 }

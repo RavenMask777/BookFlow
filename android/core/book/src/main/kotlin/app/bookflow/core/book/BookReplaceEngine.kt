@@ -27,11 +27,10 @@ object BookReplaceEngine {
         caseSensitive: Boolean = false,
         wholeWord: Boolean = false
     ): Regex? {
-        val needle = query.trim()
-        if (needle.isEmpty()) return null
-        val escaped = Regex.escape(needle)
-        val prefix = if (wholeWord && isWordChar(needle.first())) "(?<![\\p{L}\\p{N}_])" else ""
-        val suffix = if (wholeWord && isWordChar(needle.last())) "(?![\\p{L}\\p{N}_])" else ""
+        if (query.isEmpty()) return null
+        val escaped = Regex.escape(query)
+        val prefix = if (wholeWord && isWordChar(query.first())) "(?<![\\p{L}\\p{N}_])" else ""
+        val suffix = if (wholeWord && isWordChar(query.last())) "(?![\\p{L}\\p{N}_])" else ""
         val opts = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
         return Regex("$prefix$escaped$suffix", opts)
     }
@@ -107,27 +106,40 @@ object BookReplaceEngine {
             ?: return ReplacePreview("", "", 0, false)
         val totalCount = regex.findAll(baseText).count()
 
+        // NEW-1: Apply replacement on the full baseText first so whole-word boundaries near
+        // slice edges match the exact result committed on Apply.
         val ctx = contextChars.coerceAtLeast(10)
         val start = (firstMatch.range.first - ctx).coerceAtLeast(0)
         val end = (firstMatch.range.last + 1 + ctx).coerceAtMost(baseText.length)
         val prefix = if (start > 0) "…" else ""
         val suffix = if (end < baseText.length) "…" else ""
         val beforeWindow = baseText.substring(start, end)
-        val afterOutcome = applyReplacement(
-            text = beforeWindow,
-            query = query,
-            replacement = replacement,
-            caseSensitive = caseSensitive,
-            wholeWord = wholeWord,
-            preserveCase = preserveCase
-        )
-        val beforeSnippet = "$prefix$beforeWindow$suffix"
-        val afterSnippet = "$prefix${afterOutcome.updatedText}$suffix"
+
+        var lengthDeltaBefore = 0
+        var lengthDeltaInside = 0
+        val fullUpdated = regex.replace(baseText) { match ->
+            val replaced = if (preserveCase && !caseSensitive) {
+                adaptCase(match.value, replacement)
+            } else {
+                replacement
+            }
+            val delta = replaced.length - match.value.length
+            if (match.range.last < start) {
+                lengthDeltaBefore += delta
+            } else if (match.range.first < end) {
+                lengthDeltaInside += delta
+            }
+            replaced
+        }
+        val afterStart = (start + lengthDeltaBefore).coerceIn(0, fullUpdated.length)
+        val afterEnd = (end + lengthDeltaBefore + lengthDeltaInside).coerceIn(afterStart, fullUpdated.length)
+        val afterWindow = fullUpdated.substring(afterStart, afterEnd)
+
         return ReplacePreview(
-            beforeSnippet = beforeSnippet,
-            afterSnippet = afterSnippet,
+            beforeSnippet = "$prefix$beforeWindow$suffix",
+            afterSnippet = "$prefix$afterWindow$suffix",
             occurrenceCount = totalCount,
-            changed = afterOutcome.updatedText != beforeWindow
+            changed = fullUpdated != baseText
         )
     }
 

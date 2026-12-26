@@ -292,6 +292,7 @@ internal class ReaderUiState(
     var searchWholeWord by mutableStateOf(false)
     var searchCurrentChapterOnly by mutableStateOf(false)
     var searchTruncated by mutableStateOf(false)
+    var searchProgressText by mutableStateOf("")
     var recentSearches by mutableStateOf<List<String>>(emptyList())
     var activeSearchMatchIndex by mutableIntStateOf(-1)
     var searchOpenRequestSeq by mutableIntStateOf(0)

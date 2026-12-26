@@ -89,7 +89,6 @@ import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
 import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercentExact
-import app.bookflow.reader.data.formatSearchSummaryLabel
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.delay
@@ -187,9 +186,11 @@ fun ReaderScreen(
     activeSearchMatchIndex: Int = -1,
     searchOpenRequestSeq: Int = 0,
     searchQueryPrefill: String? = null,
+    searchProgressText: String = "",
     onRunSearchWithOptions: ((query: String, caseSensitive: Boolean, wholeWord: Boolean, currentChapterOnly: Boolean) -> Unit)? = null,
     onClearRecentSearches: () -> Unit = {},
-    onSetActiveSearchMatchIndex: (Int) -> Unit = {}
+    onSetActiveSearchMatchIndex: (Int) -> Unit = {},
+    onJumpToSearchHit: ((chapterIndex: Int, fragmentId: String?, structuralPath: String, quoteExact: String) -> Unit)? = null
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -784,6 +785,7 @@ fun ReaderScreen(
                             lastSearchedQuery = lastSearchedQuery,
                             searchMatches = searchMatches,
                             isSearching = isSearching,
+                            searchProgressText = searchProgressText,
                             caseSensitive = searchCaseSensitive,
                             wholeWord = searchWholeWord,
                             currentChapterOnly = searchCurrentChapterOnly,
@@ -801,9 +803,14 @@ fun ReaderScreen(
                             },
                             onClearSearch = onClearSearch,
                             onClearRecentSearches = onClearRecentSearches,
-                            onJumpToMatch = { idx, chIdx, fragId ->
+                            onJumpToMatch = { idx, chIdx, fragId, structPath, quote ->
                                 onSetActiveSearchMatchIndex(idx)
-                                onJumpToChapter(chIdx, fragId)
+                                val jumper = onJumpToSearchHit
+                                if (jumper != null) {
+                                    jumper(chIdx, fragId, structPath, quote)
+                                } else {
+                                    onJumpToChapter(chIdx, fragId)
+                                }
                             },
                             onClosePanel = { showSearchBar = false }
                         )

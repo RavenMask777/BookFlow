@@ -1,10 +1,15 @@
-# BookFlow v2.19.0 — In-Book Search Power Tools (Public Release)
+# BookFlow v2.20.0 — GPL-3.0-or-later, Search & Replace Fixes & Performance Alignment (Public Release)
 
-**BookFlow v2.19.0** (`versionCode 21900`, package `app.bookflow.reader`) upgrades In-Book Search with **Whole Book / This Chapter** scope chips, **Match Case (`Aa`)** and **Whole Word** toggles, highlighted match snippets, expandable per-chapter occurrence lists, `<`/`>` match stepping, session recent searches, and instant dictionary-to-search launch—succeeding `v2.18.0` (**`BookFlow-v2.19.0-universal.apk`**).
+**BookFlow v2.20.0** (`versionCode 22000`, package `app.bookflow.reader`) transitions the project license to **`GPL-3.0-or-later`** (with `<= v2.19.0` remaining irrevocably `Apache-2.0`), fixes all audited `v2.18`–`v2.19` search/replace/import bugs, aligns font-preview CSS and docs, and cuts redundant page-turn animation draws with expanded benchmark telemetry—succeeding `v2.19.0` (**`BookFlow-v2.20.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.19.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21900`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.20.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22000`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.20.0
+- **GPL-3.0-or-later License (`v2.20.0+`)**: Updated `LICENSE`, `NOTICE`, `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md`, and the in-app **About BookFlow** screen. Releases `v2.19.0` and earlier remain irrevocably under `Apache-2.0`.
+- **Search, Replace & Import Fixes**: `<` / `>` stepping now works in both **This Chapter** and **Whole Book**, hits without HTML `id` attributes jump directly to the matching paragraph, snippets preserve guaranteed highlights safely near ellipses, Unicode combining marks are respected in whole-word checks, whitespace cleanup (`"  "` → `" "`, `" ."`) works across Find & Replace and Search, manual backspace clears stale results, large-book scans show progress and decode non-UTF-8 XML charsets, and import errors always close the archive handle.
+- **Font Preview Parity & Performance Fixes**: Font-picker preview CSS now matches the reader engine, `ConsistencyAnalyzer` supports Unicode proper names, `PageTransitionCoordinator` removes two redundant full-frame draws per turn, `PerfRecorder` expands its ring buffer to `4096` samples with `captureMs` telemetry, and `runBenchmark()` awaits real transition completion instead of fixed delays.
 
 ## What's New in v2.19.0
 - **Whole Word, Match Case & Chapter Scope**: Search either the **Whole Book** (up to 200 chapters with clear truncation notice) or just **This Chapter**, with Unicode-aware **Word** and **`Aa`** toggles and keyboard **Search** submission.

@@ -103,5 +103,18 @@ class PerfRecorderStressTest {
         assertEquals(null, cleared.lastChapterCacheHit)
         assertEquals(null, cleared.lastLayoutCacheHit)
     }
+
+    @Test
+    fun captureMsAndExpandedDefaultCapacityWorkCleanly() {
+        val rec = PerfRecorder()
+        for (i in 0 until 1200) {
+            rec.recordFrameDurationMs(8.5)
+        }
+        assertEquals(1200, rec.snapshot().sampleCount)
+        rec.recordCaptureMs(6.75)
+        assertEquals(6.75, rec.snapshot().lastCaptureMs ?: -1.0, 0.001)
+        rec.reset()
+        assertEquals(null, rec.snapshot().lastCaptureMs)
+    }
 }
 

@@ -1798,7 +1798,9 @@ data class InBookSearchOccurrence(
     val fragmentId: String?,
     val snippet: String,
     val matchStart: Int = 0,
-    val matchEnd: Int = 0
+    val matchEnd: Int = 0,
+    val structuralPath: String = "",
+    val quoteExact: String = ""
 )
 
 data class InBookSearchMatch(
@@ -1809,7 +1811,9 @@ data class InBookSearchMatch(
     val matchCount: Int,
     val matchStartInSnippet: Int = 0,
     val matchEndInSnippet: Int = 0,
-    val occurrences: List<InBookSearchOccurrence> = emptyList()
+    val occurrences: List<InBookSearchOccurrence> = emptyList(),
+    val firstStructuralPath: String = "",
+    val firstQuoteExact: String = ""
 )
 
 enum class ShelfFilter(val label: String, val wireId: String) {

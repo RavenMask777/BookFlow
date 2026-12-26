@@ -485,6 +485,7 @@ internal fun ReaderChrome(
         activeSearchMatchIndex = readerUiState.activeSearchMatchIndex,
         searchOpenRequestSeq = readerUiState.searchOpenRequestSeq,
         searchQueryPrefill = readerUiState.searchQueryPrefill,
+        searchProgressText = readerUiState.searchProgressText,
         metricsSnap = readerUiState.metricsSnap,
         isBenchmarkRunning = readerUiState.isBenchmarkRunning,
         statusMessage = readerUiState.statusMessage,
@@ -534,6 +535,9 @@ internal fun ReaderChrome(
                         container.attachWebView(wv)
                     }.onFailure { err ->
                         readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                    }
+                    container.transitionCoordinator.onCaptureDurationMs = { ms ->
+                        perfRecorder.recordCaptureMs(ms)
                     }
                     setActiveContainer(container)
                     uiRefs.container = container
@@ -588,6 +592,9 @@ internal fun ReaderChrome(
         onClearSearch = { controller.clearInBookSearch(cancelJob = true) },
         onClearRecentSearches = { readerUiState.recentSearches = emptyList() },
         onSetActiveSearchMatchIndex = { idx -> readerUiState.activeSearchMatchIndex = idx },
+        onJumpToSearchHit = { chIdx, fragId, structPath, quote ->
+            controller.jumpToSearchHit(chIdx, fragId, structPath, quote)
+        },
         onOpenBookInfo = {
             controller.flushActiveBookSession(persistToDisk = false)
             libraryState.infoModalBook = bookOpen

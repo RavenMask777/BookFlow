@@ -160,9 +160,9 @@ object FontPreviewWebViewFactory {
             "none"
         }
         val smoothing = if (stylePayload.optBoolean("fontSmoothing", true)) {
-            "-webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;"
+            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: common-ligatures contextual; font-optical-sizing: auto;"
         } else {
-            "-webkit-font-smoothing: auto; text-rendering: optimizeSpeed;"
+            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: none; font-optical-sizing: none;"
         }
         val letterSpacingEm = stylePayload.optDouble("letterSpacingEm", 0.0).coerceIn(-0.05, 0.5)
         val rawCondense = stylePayload.optInt("condensePercent", 100).coerceIn(75, 125)

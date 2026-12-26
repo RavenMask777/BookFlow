@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +44,15 @@ import androidx.compose.ui.unit.sp
 import app.bookflow.core.book.BookSearchEngine
 import app.bookflow.reader.data.InBookSearchMatch
 
+private data class SearchNavTarget(
+    val matchIdx: Int,
+    val occIdx: Int,
+    val chapterIndex: Int,
+    val fragmentId: String?,
+    val structuralPath: String,
+    val quoteExact: String
+)
+
 @Composable
 internal fun ReaderSearchPanel(
     searchQuery: String,
@@ -50,6 +60,7 @@ internal fun ReaderSearchPanel(
     lastSearchedQuery: String,
     searchMatches: List<InBookSearchMatch>,
     isSearching: Boolean,
+    searchProgressText: String = "",
     caseSensitive: Boolean,
     wholeWord: Boolean,
     currentChapterOnly: Boolean,
@@ -60,15 +71,56 @@ internal fun ReaderSearchPanel(
     onRunSearch: (query: String, caseSensitive: Boolean, wholeWord: Boolean, currentChapterOnly: Boolean) -> Unit,
     onClearSearch: () -> Unit,
     onClearRecentSearches: () -> Unit,
-    onJumpToMatch: (matchIndex: Int, chapterIndex: Int, fragmentId: String?) -> Unit,
+    onJumpToMatch: (matchIndex: Int, chapterIndex: Int, fragmentId: String?, structuralPath: String, quoteExact: String) -> Unit,
     onClosePanel: () -> Unit
 ) {
     var expandedChapters by remember(lastSearchedQuery, currentChapterOnly) {
         mutableStateOf<Set<Int>>(emptySet())
     }
+    var activeNavIdx by remember(lastSearchedQuery, currentChapterOnly, searchMatches) {
+        mutableIntStateOf(if (searchMatches.isNotEmpty()) 0 else -1)
+    }
 
     val totalHits = remember(searchMatches) {
         searchMatches.sumOf { it.matchCount.coerceAtLeast(1) }
+    }
+
+    // V219-1: Flatten all surfaced occurrences so < / > step cleanly in BOTH This Chapter & Whole Book.
+    val navTargets = remember(searchMatches) {
+        buildList {
+            searchMatches.forEachIndexed { matchIdx, hit ->
+                if (hit.occurrences.isNotEmpty()) {
+                    hit.occurrences.forEachIndexed { occIdx, occ ->
+                        add(
+                            SearchNavTarget(
+                                matchIdx = matchIdx,
+                                occIdx = occIdx,
+                                chapterIndex = hit.chapterIndex,
+                                fragmentId = occ.fragmentId,
+                                structuralPath = occ.structuralPath,
+                                quoteExact = occ.quoteExact
+                            )
+                        )
+                    }
+                } else {
+                    add(
+                        SearchNavTarget(
+                            matchIdx = matchIdx,
+                            occIdx = 0,
+                            chapterIndex = hit.chapterIndex,
+                            fragmentId = hit.fragmentId,
+                            structuralPath = hit.firstStructuralPath,
+                            quoteExact = hit.firstQuoteExact
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun effectiveQueryForRun(raw: String): String {
+        val preserveWs = raw.isNotEmpty() && raw.isBlank()
+        return if (preserveWs) raw else raw.trim()
     }
 
     fun submitSearch(
@@ -77,10 +129,22 @@ internal fun ReaderSearchPanel(
         ww: Boolean = wholeWord,
         chOnly: Boolean = currentChapterOnly
     ) {
-        val trimmed = q.trim()
-        if (trimmed.isNotEmpty()) {
-            onRunSearch(trimmed, cs, ww, chOnly)
+        val eff = effectiveQueryForRun(q)
+        if (eff.isNotEmpty()) {
+            onRunSearch(eff, cs, ww, chOnly)
         }
+    }
+
+    fun jumpToNavIndex(targetIdx: Int) {
+        val target = navTargets.getOrNull(targetIdx) ?: return
+        activeNavIdx = targetIdx
+        onJumpToMatch(
+            target.matchIdx,
+            target.chapterIndex,
+            target.fragmentId,
+            target.structuralPath,
+            target.quoteExact
+        )
     }
 
     HorizontalDivider(color = palette.border)
@@ -127,7 +191,14 @@ internal fun ReaderSearchPanel(
                         }
                         BasicTextField(
                             value = searchQuery,
-                            onValueChange = onSearchQueryChange,
+                            onValueChange = { next ->
+                                val wasNonEmpty = searchQuery.isNotEmpty()
+                                onSearchQueryChange(next)
+                                // V219-6: Clear stale matches when user backspaces query to empty.
+                                if (wasNonEmpty && next.isEmpty()) {
+                                    onClearSearch()
+                                }
+                            },
                             singleLine = true,
                             textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
                             cursorBrush = SolidColor(palette.primary),
@@ -193,12 +264,8 @@ internal fun ReaderSearchPanel(
                 palette = palette,
                 onClick = {
                     if (currentChapterOnly) {
-                        val effective = searchQuery.trim().ifEmpty { lastSearchedQuery }
-                        if (effective.isNotEmpty()) {
-                            onRunSearch(effective, caseSensitive, wholeWord, false)
-                        } else {
-                            onRunSearch("", caseSensitive, wholeWord, false)
-                        }
+                        val effective = effectiveQueryForRun(searchQuery.ifEmpty { lastSearchedQuery })
+                        onRunSearch(effective, caseSensitive, wholeWord, false)
                     }
                 }
             )
@@ -208,12 +275,8 @@ internal fun ReaderSearchPanel(
                 palette = palette,
                 onClick = {
                     if (!currentChapterOnly) {
-                        val effective = searchQuery.trim().ifEmpty { lastSearchedQuery }
-                        if (effective.isNotEmpty()) {
-                            onRunSearch(effective, caseSensitive, wholeWord, true)
-                        } else {
-                            onRunSearch("", caseSensitive, wholeWord, true)
-                        }
+                        val effective = effectiveQueryForRun(searchQuery.ifEmpty { lastSearchedQuery })
+                        onRunSearch(effective, caseSensitive, wholeWord, true)
                     }
                 }
             )
@@ -222,9 +285,8 @@ internal fun ReaderSearchPanel(
                 selected = caseSensitive,
                 palette = palette,
                 onClick = {
-                    val next = !caseSensitive
-                    val effective = searchQuery.trim().ifEmpty { lastSearchedQuery }
-                    onRunSearch(effective, next, wholeWord, currentChapterOnly)
+                    val effective = effectiveQueryForRun(searchQuery.ifEmpty { lastSearchedQuery })
+                    onRunSearch(effective, !caseSensitive, wholeWord, currentChapterOnly)
                 }
             )
             SearchOptionChip(
@@ -232,15 +294,24 @@ internal fun ReaderSearchPanel(
                 selected = wholeWord,
                 palette = palette,
                 onClick = {
-                    val next = !wholeWord
-                    val effective = searchQuery.trim().ifEmpty { lastSearchedQuery }
-                    onRunSearch(effective, caseSensitive, next, currentChapterOnly)
+                    val effective = effectiveQueryForRun(searchQuery.ifEmpty { lastSearchedQuery })
+                    onRunSearch(effective, caseSensitive, !wholeWord, currentChapterOnly)
                 }
             )
         }
 
-        // Recent searches (when query box is empty and user hasn't scrolled results)
-        if (searchQuery.isBlank() && recentSearches.isNotEmpty() && !isSearching) {
+        // V219-8: Live scan progress during long whole-book searches
+        if (isSearching && searchProgressText.isNotBlank()) {
+            Text(
+                text = searchProgressText,
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+
+        // Recent searches (only when box is empty and no stale matches remain)
+        if (searchQuery.isEmpty() && searchMatches.isEmpty() && recentSearches.isNotEmpty() && !isSearching) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -287,7 +358,7 @@ internal fun ReaderSearchPanel(
         }
 
         // Summary + Prev/Next match stepping
-        if (lastSearchedQuery.isNotBlank() && !isSearching) {
+        if (lastSearchedQuery.isNotEmpty() && !isSearching) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -310,14 +381,14 @@ internal fun ReaderSearchPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (searchMatches.size > 1) {
+                if (navTargets.size > 1) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val displayIdx = if (activeMatchIndex in searchMatches.indices) activeMatchIndex + 1 else 0
+                        val displayIdx = if (activeNavIdx in navTargets.indices) activeNavIdx + 1 else 0
                         Text(
-                            text = "$displayIdx/${searchMatches.size}",
+                            text = "$displayIdx/${navTargets.size}",
                             color = palette.textMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
@@ -326,26 +397,24 @@ internal fun ReaderSearchPanel(
                             label = "‹",
                             palette = palette,
                             onClick = {
-                                val nextIdx = if (activeMatchIndex in searchMatches.indices) {
-                                    (activeMatchIndex - 1 + searchMatches.size) % searchMatches.size
+                                val nextIdx = if (activeNavIdx in navTargets.indices) {
+                                    (activeNavIdx - 1 + navTargets.size) % navTargets.size
                                 } else {
-                                    searchMatches.lastIndex
+                                    navTargets.lastIndex
                                 }
-                                val target = searchMatches[nextIdx]
-                                onJumpToMatch(nextIdx, target.chapterIndex, target.fragmentId)
+                                jumpToNavIndex(nextIdx)
                             }
                         )
                         SearchStepButton(
                             label = "›",
                             palette = palette,
                             onClick = {
-                                val nextIdx = if (activeMatchIndex in searchMatches.indices) {
-                                    (activeMatchIndex + 1) % searchMatches.size
+                                val nextIdx = if (activeNavIdx in navTargets.indices) {
+                                    (activeNavIdx + 1) % navTargets.size
                                 } else {
                                     0
                                 }
-                                val target = searchMatches[nextIdx]
-                                onJumpToMatch(nextIdx, target.chapterIndex, target.fragmentId)
+                                jumpToNavIndex(nextIdx)
                             }
                         )
                     }
@@ -355,6 +424,8 @@ internal fun ReaderSearchPanel(
 
         // Results list
         if (searchMatches.isNotEmpty()) {
+            val activeNavTarget = navTargets.getOrNull(activeNavIdx)
+            val preserveWs = lastSearchedQuery.isNotEmpty() && lastSearchedQuery.isBlank()
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,14 +436,17 @@ internal fun ReaderSearchPanel(
                     items = searchMatches,
                     key = { idx, hit -> "${hit.chapterIndex}:${hit.fragmentId.orEmpty()}:$idx" }
                 ) { idx, hit ->
-                    val isActive = idx == activeMatchIndex
+                    val isActive = idx == (activeNavTarget?.matchIdx ?: activeMatchIndex)
                     val extraOccurrences = if (hit.occurrences.size > 1) hit.occurrences else emptyList()
                     val isExpanded = currentChapterOnly || hit.chapterIndex in expandedChapters
                     val highlightedPrimary = remember(
                         hit.snippet,
+                        hit.matchStartInSnippet,
+                        hit.matchEndInSnippet,
                         lastSearchedQuery,
                         caseSensitive,
                         wholeWord,
+                        preserveWs,
                         palette.primary,
                         palette.primarySoft
                     ) {
@@ -381,6 +455,9 @@ internal fun ReaderSearchPanel(
                             query = lastSearchedQuery,
                             caseSensitive = caseSensitive,
                             wholeWord = wholeWord,
+                            guaranteedStart = hit.matchStartInSnippet,
+                            guaranteedEnd = hit.matchEndInSnippet,
+                            preserveWhitespace = preserveWs,
                             palette = palette
                         )
                     }
@@ -394,7 +471,15 @@ internal fun ReaderSearchPanel(
                         Column(
                             modifier = Modifier
                                 .clickable {
-                                    onJumpToMatch(idx, hit.chapterIndex, hit.fragmentId)
+                                    val firstNav = navTargets.indexOfFirst { it.matchIdx == idx }
+                                    if (firstNav >= 0) activeNavIdx = firstNav
+                                    onJumpToMatch(
+                                        idx,
+                                        hit.chapterIndex,
+                                        hit.fragmentId,
+                                        hit.firstStructuralPath,
+                                        hit.firstQuoteExact
+                                    )
                                 }
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -450,37 +535,50 @@ internal fun ReaderSearchPanel(
 
                             if (isExpanded && extraOccurrences.size > 1) {
                                 extraOccurrences.forEachIndexed { occIdx, occ ->
-                                    val highlightedOcc = remember(
-                                        occ.snippet,
-                                        lastSearchedQuery,
-                                        caseSensitive,
-                                        wholeWord,
-                                        palette.primary,
-                                        palette.primarySoft
-                                    ) {
-                                        buildHighlightedSearchSnippet(
-                                            snippet = occ.snippet,
-                                            query = lastSearchedQuery,
-                                            caseSensitive = caseSensitive,
-                                            wholeWord = wholeWord,
-                                            palette = palette
-                                        )
-                                    }
+                                    val isOccActive = activeNavTarget?.matchIdx == idx && activeNavTarget.occIdx == occIdx
+                                    val highlightedOcc = buildHighlightedSearchSnippet(
+                                        snippet = occ.snippet,
+                                        query = lastSearchedQuery,
+                                        caseSensitive = caseSensitive,
+                                        wholeWord = wholeWord,
+                                        guaranteedStart = occ.matchStart,
+                                        guaranteedEnd = occ.matchEnd,
+                                        preserveWhitespace = preserveWs,
+                                        palette = palette
+                                    )
                                     if (occIdx > 0) {
                                         HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
                                     }
                                     Text(
                                         text = highlightedOcc,
-                                        color = palette.textMuted,
+                                        color = if (isOccActive) palette.text else palette.textMuted,
                                         fontSize = 11.sp,
+                                        fontWeight = if (isOccActive) FontWeight.Medium else FontWeight.Normal,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                onJumpToMatch(idx, hit.chapterIndex, occ.fragmentId)
+                                                val targetNav = navTargets.indexOfFirst { it.matchIdx == idx && it.occIdx == occIdx }
+                                                if (targetNav >= 0) activeNavIdx = targetNav
+                                                onJumpToMatch(
+                                                    idx,
+                                                    hit.chapterIndex,
+                                                    occ.fragmentId,
+                                                    occ.structuralPath,
+                                                    occ.quoteExact
+                                                )
                                             }
                                             .padding(vertical = 3.dp)
+                                    )
+                                }
+                                // V219-7: Clearly indicate when occurrence list is capped below total chapter hits.
+                                if (hit.occurrences.size < hit.matchCount) {
+                                    Text(
+                                        text = "Showing ${hit.occurrences.size} of ${hit.matchCount} matches",
+                                        color = palette.textMuted,
+                                        fontSize = 9.5.sp,
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
                             } else {
@@ -491,6 +589,13 @@ internal fun ReaderSearchPanel(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (hit.occurrences.size < hit.matchCount && hit.occurrences.size <= 1) {
+                                    Text(
+                                        text = "Showing ${hit.occurrences.size} of ${hit.matchCount} matches",
+                                        color = palette.textMuted,
+                                        fontSize = 9.5.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -554,13 +659,23 @@ private fun buildHighlightedSearchSnippet(
     query: String,
     caseSensitive: Boolean,
     wholeWord: Boolean,
+    guaranteedStart: Int,
+    guaranteedEnd: Int,
+    preserveWhitespace: Boolean,
     palette: ResolvedUiPalette
 ): AnnotatedString {
+    val guaranteed = if (guaranteedStart in 0 until snippet.length && guaranteedEnd in (guaranteedStart + 1)..snippet.length) {
+        guaranteedStart until guaranteedEnd
+    } else {
+        null
+    }
     val ranges = BookSearchEngine.findSnippetHighlightRanges(
         snippet = snippet,
         query = query,
         caseSensitive = caseSensitive,
-        wholeWord = wholeWord
+        wholeWord = wholeWord,
+        guaranteedRange = guaranteed,
+        preserveWhitespace = preserveWhitespace
     )
     if (ranges.isEmpty()) return AnnotatedString(snippet)
     return buildAnnotatedString {

@@ -10,7 +10,7 @@
 | `allowUniversalAccessFromFileURLs` | `false` | Defense-in-depth against cross-origin reads from `file://`. |
 | `domStorageEnabled` | `false` | Untrusted EPUBs have zero access to `localStorage`/`sessionStorage`. *(Enabled only inside the isolated `LegacyExporterSpikeRunner` under `https://localhost`.)* |
 | `databaseEnabled` | `false` | Disabled inside the reader WebView; persistence belongs to Kotlin/Room. |
-| `cacheMode` | `WebSettings.LOAD_NO_CACHE` | Resources stream locally from app-managed archive files without duplicating chapters in Chromium disk HTTP cache. |
+| `cacheMode` | `WebSettings.LOAD_DEFAULT` | Resources stream locally from app-managed virtual-origin archive responses with default WebView cache behavior. |
 | `mixedContentMode` | `WebSettings.MIXED_CONTENT_NEVER_ALLOW` | Rejects downgrade/non-HTTPS resource loads (`shouldInterceptRequest` already blocks non-virtual hosts). |
 | `setSupportZoom` / `builtInZoomControls` | `false` | BookFlow controls typography sizing directly via CSS variables and right-edge swipe without pinch-zoom layout distortion. |
 | `mediaPlaybackRequiresUserGesture` | `true` | Prevents unexpected auto-playing media inside EPUB3 chapters. |

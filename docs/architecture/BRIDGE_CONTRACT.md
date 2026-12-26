@@ -29,6 +29,7 @@ Stale messages whose `sessionId` does not match the active session are silently 
 | `imageLongPressed` | Long-press on an illustration or photo | `src`, `alt`, `caption` |
 | `editProvenance` | Long-press on glossary term or edited paragraph | `kind`, `id`, `original`, `current` |
 | `fontsSettled` | Web font faces settled after layout remeasure | `epoch` |
+| `ttsAnchorRect` | Normalized vertical viewport bounds (0..1) of spoken TTS line/word for Reading Ruler tracking | `top`, `bottom` |
 | `error` | Runtime bridge parse/execution error | `code` |
 
 ## Kotlin → JS Commands (`sendCommand`)
@@ -42,3 +43,4 @@ Stale messages whose `sessionId` does not match the active session are silently 
 | `goToAnchor` | Navigates to a `DurableAnchor` or fragment | `elementPath`, `elementId`, `fragment`, `chapterProgress`, `align` |
 | `clearSelection` | Clears active DOM selection ranges | *(none)* |
 | `chapterEnter` | Plays directional chapter entrance animation | `forward`, `durationMs` |
+| `ttsHighlight` | Highlights currently spoken paragraph/word range, follows scroll/page, and reports anchor bounds | `active`, `elementId`, `elementPath`, `text`, `wordStart`, `wordEnd`, `followScroll` |

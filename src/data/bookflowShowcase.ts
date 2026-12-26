@@ -409,9 +409,9 @@ export const SCREENSHOT_ENTRIES: ScreenshotEntry[] = [
 
 export const LEGAL_NOTICES: LegalNoticeItem[] = [
   {
-    title: 'Apache License 2.0 (App & Source)',
+    title: 'GPL-3.0-or-later (App & Source)',
     summary:
-      'Covers BookFlow’s native Kotlin/Compose Android app, EPUB engine, and Pages source code for transparent open-source use and auditing.',
+      'Covers BookFlow v2.20.0+ (Kotlin/Compose Android app, EPUB engine, and Pages source code). Releases v2.19.0 and earlier remain irrevocably under Apache-2.0.',
     href: GITHUB_URLS.license,
     linkLabel: 'LICENSE',
   },

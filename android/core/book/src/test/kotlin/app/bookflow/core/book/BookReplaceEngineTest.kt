@@ -92,4 +92,30 @@ class BookReplaceEngineTest {
         assertEquals("Replaced 5 matches across 3 paragraphs", BookReplaceEngine.formatApplySummary(3, 5, deleted = false))
         assertEquals("Deleted 2 matches across 2 paragraphs", BookReplaceEngine.formatApplySummary(2, 2, deleted = true))
     }
+
+    @Test
+    fun whitespaceCleanupAndWindowBoundaryPreviewRegressions() {
+        // NEW-2: Double-space cleanup and space-before-period cleanup work without trimming query.
+        val ws = BookReplaceEngine.applyReplacement("Hello  world .", "  ", " ")
+        assertEquals(1, ws.replacementCount)
+        assertEquals("Hello world .", ws.updatedText)
+        val dot = BookReplaceEngine.applyReplacement(ws.updatedText, " .", ".")
+        assertEquals(1, dot.replacementCount)
+        assertEquals("Hello world.", dot.updatedText)
+
+        // NEW-1: Preview respects whole-word boundaries on the FULL baseText before slicing.
+        // At contextChars=10, "cats" in "wildcats" would be clipped to "cat" if sliced first!
+        val full = "wildcat and cat appear together near the edge"
+        val preview = BookReplaceEngine.buildBeforeAfterPreview(
+            baseText = full,
+            query = "cat",
+            replacement = "dog",
+            caseSensitive = false,
+            wholeWord = true,
+            preserveCase = false,
+            contextChars = 10
+        )
+        assertTrue(preview.afterSnippet.contains("dog"))
+        assertFalse(preview.afterSnippet.contains("wilddog"))
+    }
 }

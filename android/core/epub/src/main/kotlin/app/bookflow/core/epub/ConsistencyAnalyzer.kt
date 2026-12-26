@@ -22,7 +22,7 @@ enum class ConsistencyConfidence(val label: String) {
 internal object ConsistencyAnalyzer {
 
     private const val MAX_PROPER_NAME_CANDIDATES = 400
-    private val WORD_TOKEN_REGEX = Regex("(?<![\\p{L}\\p{N}])([A-Za-z][a-z]{2,23})(?![\\p{L}\\p{N}])")
+    private val WORD_TOKEN_REGEX = Regex("(?<![\\p{L}\\p{N}])([\\p{Lu}][\\p{Ll}]{2,23})(?![\\p{L}\\p{N}])")
     private val PARAGRAPH_SPLIT_REGEX = Regex("\\n{2,}")
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
 

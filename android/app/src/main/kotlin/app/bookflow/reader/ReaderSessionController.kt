@@ -955,7 +955,8 @@ internal class ReaderSessionController(
         explicitTargetPage: Int? = null,
         playEnterAnim: Boolean = true,
         forwardEnter: Boolean = !startAtLastPage,
-        preserveTransitionHold: Boolean = false
+        preserveTransitionHold: Boolean = false,
+        anchorOverride: DurableAnchor? = null
     ) {
         val archive = getActiveArchive() ?: return
         if (!preserveTransitionHold) {
@@ -969,26 +970,58 @@ internal class ReaderSessionController(
         readerUiState.activeBook = readerUiState.activeBook?.copy(
             lastChapterIndex = clamped,
             lastPageIndex = explicitTargetPage ?: 0,
-            lastAnchorPath = "",
-            lastAnchorId = "",
+            lastAnchorPath = anchorOverride?.elementPath.orEmpty(),
+            lastAnchorId = anchorOverride?.elementId.orEmpty(),
             lastChapterProgress = if (startAtLastPage) 1.0 else 0.0
         )
         settingsDraft.detectedEpubCss = null
         readerUiState.lastAnchor = null
-        uiRefs.pendingAnchorRestoreOnLayout = false
-        uiRefs.pendingAnchorRestoreTarget = null
+        uiRefs.pendingAnchorRestoreOnLayout = anchorOverride != null
+        uiRefs.pendingAnchorRestoreTarget = anchorOverride
         uiRefs.suppressNextVerticalLocation = false
         readerUiState.selectedText = ""
         readerUiState.selectionBounds = null
         readerUiState.shareTextCandidate = null
         readerUiState.activeAnnotationPreview = null
         readerUiState.pullState = PullStateUpdate()
-        readerUiState.pendingFragment = fragment?.ifBlank { null }
+        readerUiState.pendingFragment = if (anchorOverride != null) null else fragment?.ifBlank { null }
         readerUiState.pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
         readerUiState.pendingEnterAnimForward = if (playEnterAnim) forwardEnter else null
         BookFlowApplication.recordBreadcrumb("chapter_open", "ch=$clamped")
         uiRefs.owner?.loadChapter(clamped)
         syncActiveBookProgress(persistToDisk = true)
+    }
+
+    fun jumpToSearchHit(
+        chapterIndex: Int,
+        fragmentId: String?,
+        structuralPath: String = "",
+        quoteExact: String = ""
+    ) {
+        val cleanFrag = fragmentId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanPath = structuralPath.trim()
+        val hasBlockAnchor = cleanFrag == null && (cleanPath.isNotEmpty() || quoteExact.isNotBlank())
+        val anchor = if (hasBlockAnchor) {
+            DurableAnchor(
+                chapterIndex = chapterIndex,
+                elementPath = cleanPath.ifEmpty { "root" },
+                elementId = null,
+                quoteExact = quoteExact.take(120)
+            )
+        } else {
+            null
+        }
+        if (chapterIndex == readerUiState.currentChapterIdx && anchor != null) {
+            uiRefs.owner?.goToAnchor(anchor, alignStart = true)
+        } else {
+            navigateChapter(
+                idx = chapterIndex,
+                startAtLastPage = false,
+                fragment = cleanFrag,
+                playEnterAnim = anchor == null,
+                anchorOverride = anchor
+            )
+        }
     }
 
     fun navigateChapterWithTransition(
@@ -1019,13 +1052,13 @@ internal class ReaderSessionController(
         uiRefs.container?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
-    fun turnPage(forward: Boolean) {
-        val owner = uiRefs.owner ?: return
-        val container = uiRefs.container ?: return
+    fun turnPage(forward: Boolean, onTransitionComplete: (() -> Unit)? = null) {
+        val owner = uiRefs.owner ?: run { onTransitionComplete?.invoke(); return }
+        val container = uiRefs.container ?: run { onTransitionComplete?.invoke(); return }
         val mode = settingsDraft.prefs.paginationMode
 
         if (mode == PaginationMode.VERTICAL_SCROLL) {
-            val wv = owner.webView ?: return
+            val wv = owner.webView ?: run { onTransitionComplete?.invoke(); return }
             val dir = if (forward) 1 else -1
             if (wv.canScrollVertically(dir)) {
                 val dy = (wv.height * 0.85f).toInt() * dir
@@ -1039,6 +1072,7 @@ internal class ReaderSessionController(
                 performPageTurnHaptic()
                 navigateChapter(readerUiState.currentChapterIdx - 1, startAtLastPage = true, playEnterAnim = true, forwardEnter = false)
             }
+            onTransitionComplete?.invoke()
             return
         }
 
@@ -1047,7 +1081,11 @@ internal class ReaderSessionController(
                 val target = readerUiState.currentPage + 1
                 readerUiState.currentPage = target
                 performPageTurnHaptic()
-                container.animatePageTurn(settingsDraft.prefs.transitionMode, forward = true) {
+                container.animatePageTurn(
+                    mode = settingsDraft.prefs.transitionMode,
+                    forward = true,
+                    onTransitionComplete = onTransitionComplete
+                ) {
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
                             owner.scrollToPageNative(target, container.width)
@@ -1060,13 +1098,20 @@ internal class ReaderSessionController(
             } else if (readerUiState.currentChapterIdx + 1 < readerUiState.chapterCount) {
                 performPageTurnHaptic()
                 navigateChapterWithTransition(readerUiState.currentChapterIdx + 1, startAtLastPage = false, forwardEnter = true)
+                onTransitionComplete?.invoke()
+            } else {
+                onTransitionComplete?.invoke()
             }
         } else {
             if (readerUiState.currentPage > 0) {
                 val target = readerUiState.currentPage - 1
                 readerUiState.currentPage = target
                 performPageTurnHaptic()
-                container.animatePageTurn(settingsDraft.prefs.transitionMode, forward = false) {
+                container.animatePageTurn(
+                    mode = settingsDraft.prefs.transitionMode,
+                    forward = false,
+                    onTransitionComplete = onTransitionComplete
+                ) {
                     when (mode) {
                         PaginationMode.PROTO_A_NATIVE_SCROLL ->
                             owner.scrollToPageNative(target, container.width)
@@ -1079,6 +1124,9 @@ internal class ReaderSessionController(
             } else if (readerUiState.currentChapterIdx > 0) {
                 performPageTurnHaptic()
                 navigateChapterWithTransition(readerUiState.currentChapterIdx - 1, startAtLastPage = true, forwardEnter = false)
+                onTransitionComplete?.invoke()
+            } else {
+                onTransitionComplete?.invoke()
             }
         }
     }
@@ -1449,43 +1497,46 @@ internal class ReaderSessionController(
                             bookId = "probe",
                             sourceUri = uri.toString()
                         )
-                        val bookId = "book-${probe.manifest.fileSha256.take(16)}"
-                        val finalFile = File(repository.booksDir, "$bookId.epub")
-                        if (!finalFile.exists() || finalFile.length() == 0L) {
-                            if (finalFile.exists()) finalFile.delete()
-                            if (!tmp.renameTo(finalFile)) {
-                                tmp.copyTo(finalFile, overwrite = true)
+                        try {
+                            val bookId = "book-${probe.manifest.fileSha256.take(16)}"
+                            val finalFile = File(repository.booksDir, "$bookId.epub")
+                            if (!finalFile.exists() || finalFile.length() == 0L) {
+                                if (finalFile.exists()) finalFile.delete()
+                                if (!tmp.renameTo(finalFile)) {
+                                    tmp.copyTo(finalFile, overwrite = true)
+                                    tmp.delete()
+                                }
+                            } else {
                                 tmp.delete()
                             }
-                        } else {
-                            tmp.delete()
+                            val coverPath = repository.extractCoverIfPresent(probe, bookId)
+                            val prev = libraryState.books.firstOrNull { it.id == bookId }
+                            val baseRecord = (prev ?: LocalBookRecord(
+                                id = bookId,
+                                title = probe.manifest.title,
+                                author = probe.manifest.author,
+                                description = probe.manifest.description,
+                                language = probe.manifest.language,
+                                filePath = finalFile.absolutePath,
+                                coverPath = coverPath,
+                                sourceUri = uri.toString(),
+                                chapterCount = probe.manifest.spine.size.coerceAtLeast(1),
+                                fileSizeBytes = finalFile.length(),
+                                addedAtMs = System.currentTimeMillis(),
+                                fileSha256 = probe.manifest.fileSha256
+                            )).copy(
+                                title = probe.manifest.title,
+                                author = probe.manifest.author,
+                                description = probe.manifest.description,
+                                filePath = finalFile.absolutePath,
+                                coverPath = coverPath ?: prev?.coverPath,
+                                fileSha256 = probe.manifest.fileSha256
+                            )
+                            val (recordWithPending, appliedPending) = repository.applyPendingProgressToBook(baseRecord)
+                            recordWithPending to appliedPending
+                        } finally {
+                            probe.close()
                         }
-                        val coverPath = repository.extractCoverIfPresent(probe, bookId)
-                        val prev = libraryState.books.firstOrNull { it.id == bookId }
-                        val baseRecord = (prev ?: LocalBookRecord(
-                            id = bookId,
-                            title = probe.manifest.title,
-                            author = probe.manifest.author,
-                            description = probe.manifest.description,
-                            language = probe.manifest.language,
-                            filePath = finalFile.absolutePath,
-                            coverPath = coverPath,
-                            sourceUri = uri.toString(),
-                            chapterCount = probe.manifest.spine.size.coerceAtLeast(1),
-                            fileSizeBytes = finalFile.length(),
-                            addedAtMs = System.currentTimeMillis(),
-                            fileSha256 = probe.manifest.fileSha256
-                        )).copy(
-                            title = probe.manifest.title,
-                            author = probe.manifest.author,
-                            description = probe.manifest.description,
-                            filePath = finalFile.absolutePath,
-                            coverPath = coverPath ?: prev?.coverPath,
-                            fileSha256 = probe.manifest.fileSha256
-                        )
-                        probe.close()
-                        val (recordWithPending, appliedPending) = repository.applyPendingProgressToBook(baseRecord)
-                        recordWithPending to appliedPending
                     } catch (t: Throwable) {
                         rawTmp?.delete()
                         tmp.delete()
@@ -1723,6 +1774,7 @@ internal class ReaderSessionController(
         readerUiState.lastSearchedQuery = ""
         readerUiState.isSearching = false
         readerUiState.searchTruncated = false
+        readerUiState.searchProgressText = ""
         readerUiState.activeSearchMatchIndex = -1
     }
 
@@ -1736,26 +1788,48 @@ internal class ReaderSessionController(
         }
     }
 
+    private fun decodeChapterMarkupBytes(rawBytes: ByteArray): String {
+        if (rawBytes.size >= 2) {
+            val b0 = rawBytes[0].toInt() and 0xFF
+            val b1 = rawBytes[1].toInt() and 0xFF
+            if (b0 == 0xFE && b1 == 0xFF) return String(rawBytes, Charsets.UTF_16BE)
+            if (b0 == 0xFF && b1 == 0xFE) return String(rawBytes, Charsets.UTF_16LE)
+        }
+        val probeLen = minOf(rawBytes.size, 256)
+        val header = String(rawBytes, 0, probeLen, Charsets.ISO_8859_1)
+        val encMatch = Regex("""encoding\s*=\s*["']([A-Za-z0-9._-]+)["']""", RegexOption.IGNORE_CASE).find(header)
+        val declared = encMatch?.groupValues?.getOrNull(1)
+        if (!declared.isNullOrBlank() && !declared.equals("UTF-8", ignoreCase = true)) {
+            val cs = runCatching { java.nio.charset.Charset.forName(declared) }.getOrNull()
+            if (cs != null) return String(rawBytes, cs)
+        }
+        return String(rawBytes, Charsets.UTF_8)
+    }
+
     fun runInBookSearch(
         query: String,
         caseSensitive: Boolean = readerUiState.searchCaseSensitive,
         wholeWord: Boolean = readerUiState.searchWholeWord,
         currentChapterOnly: Boolean = readerUiState.searchCurrentChapterOnly
     ) {
-        val archive = getActiveArchive() ?: return
+        // V219-8: Always persist option toggles even if no archive is currently open.
         readerUiState.searchCaseSensitive = caseSensitive
         readerUiState.searchWholeWord = wholeWord
         readerUiState.searchCurrentChapterOnly = currentChapterOnly
 
-        val trimmedQuery = query.trim()
-        if (trimmedQuery.isEmpty()) {
+        val archive = getActiveArchive() ?: return
+        val preserveWhitespace = query.isNotEmpty() && query.isBlank()
+        val effectiveQuery = if (preserveWhitespace) query else query.trim()
+        if (effectiveQuery.isEmpty()) {
             clearInBookSearch(cancelJob = true)
             return
         }
-        readerUiState.recentSearches = BookSearchEngine.pushRecentSearch(
-            history = readerUiState.recentSearches,
-            query = trimmedQuery
-        )
+        if (!preserveWhitespace) {
+            readerUiState.recentSearches = BookSearchEngine.pushRecentSearch(
+                history = readerUiState.recentSearches,
+                query = effectiveQuery
+            )
+        }
         val bookId = readerUiState.activeBook?.id
         val currentChIdx = readerUiState.currentChapterIdx
         val termRules = readerUiState.glossary
@@ -1769,10 +1843,22 @@ internal class ReaderSessionController(
                     enabled = rule.enabled
                 )
             }
-        val bookParaEdits = if (bookId != null) {
-            readerUiState.paragraphEdits.filter { it.enabled && it.bookId == bookId }
+        val paraOverridesByChapter = if (bookId != null) {
+            readerUiState.paragraphEdits
+                .filter { it.enabled && it.bookId == bookId }
+                .groupBy(
+                    keySelector = { it.chapterIndex },
+                    valueTransform = { rec ->
+                        BlockOverride(
+                            elementPath = rec.elementPath,
+                            originalText = rec.originalText,
+                            editedText = rec.editedText,
+                            enabled = rec.enabled
+                        )
+                    }
+                )
         } else {
-            emptyList()
+            emptyMap()
         }
         val targetSpine = if (currentChapterOnly) {
             archive.manifest.spine.filter { it.index == currentChIdx }
@@ -1786,35 +1872,33 @@ internal class ReaderSessionController(
         uiRefs.searchJob = scope.launch {
             readerUiState.isSearching = true
             readerUiState.searchTruncated = false
+            readerUiState.searchProgressText = if (targetSpine.size > 16) "Searching 0 / ${targetSpine.size}..." else ""
             readerUiState.activeSearchMatchIndex = -1
+            val totalToScan = targetSpine.size
             val (matches, truncated) = withContext(dispatchers.io) {
                 val found = mutableListOf<InBookSearchMatch>()
                 var hitCap = false
-                for (item in targetSpine) {
+                for ((scanIdx, item) in targetSpine.withIndex()) {
                     ensureActive()
-                    val rawBytes = archive.readEntryBytes(item.href) ?: continue
-                    val chParaOverrides = bookParaEdits
-                        .filter { it.chapterIndex == item.index }
-                        .map { rec ->
-                            BlockOverride(
-                                elementPath = rec.elementPath,
-                                originalText = rec.originalText,
-                                editedText = rec.editedText,
-                                enabled = rec.enabled
-                            )
+                    if (totalToScan > 16 && (scanIdx == 0 || (scanIdx + 1) % 16 == 0 || scanIdx == totalToScan - 1)) {
+                        withContext(dispatchers.main) {
+                            readerUiState.searchProgressText = "Searching ${scanIdx + 1} / $totalToScan..."
                         }
+                    }
+                    val rawBytes = archive.readEntryBytes(item.href) ?: continue
                     val editedDoc = BookPipeline.run(
-                        originalMarkup = String(rawBytes, Charsets.UTF_8),
+                        originalMarkup = decodeChapterMarkupBytes(rawBytes),
                         chapterHref = item.href,
-                        paragraphOverrides = chParaOverrides,
+                        paragraphOverrides = paraOverridesByChapter[item.index].orEmpty(),
                         termRules = termRules
                     )
                     val hit = BookSearchEngine.searchChapter(
                         document = editedDoc,
-                        query = trimmedQuery,
+                        query = effectiveQuery,
                         caseSensitive = caseSensitive,
                         wholeWord = wholeWord,
-                        maxSnippetsPerChapter = maxSnippets
+                        maxSnippetsPerChapter = maxSnippets,
+                        preserveWhitespace = preserveWhitespace
                     ) ?: continue
                     if (found.size >= maxChapters) {
                         hitCap = true
@@ -1834,9 +1918,13 @@ internal class ReaderSessionController(
                                     fragmentId = occ.fragmentId,
                                     snippet = occ.snippet,
                                     matchStart = occ.matchStart,
-                                    matchEnd = occ.matchEnd
+                                    matchEnd = occ.matchEnd,
+                                    structuralPath = occ.structuralPath,
+                                    quoteExact = occ.quoteExact
                                 )
-                            }
+                            },
+                            firstStructuralPath = hit.firstStructuralPath,
+                            firstQuoteExact = hit.firstQuoteExact
                         )
                     )
                 }
@@ -1844,7 +1932,8 @@ internal class ReaderSessionController(
             }
             readerUiState.searchMatches = matches
             readerUiState.searchTruncated = truncated
-            readerUiState.lastSearchedQuery = trimmedQuery
+            readerUiState.lastSearchedQuery = effectiveQuery
+            readerUiState.searchProgressText = ""
             readerUiState.isSearching = false
             readerUiState.activeSearchMatchIndex = if (matches.isNotEmpty()) 0 else -1
         }
@@ -1880,10 +1969,10 @@ internal class ReaderSessionController(
             try {
                 perfRecorder.reset()
                 val isPaged = settingsDraft.prefs.paginationMode != PaginationMode.VERTICAL_SCROLL
-                val stepDelayMs = if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
+                val maxWaitMs = if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
                     220L
                 } else {
-                    (settingsDraft.prefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 60L)
+                    (settingsDraft.prefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 600L)
                 }
                 val steps = minOf(25, (readerUiState.totalPages - 1).coerceAtLeast(10))
                 for (step in 0 until steps) {
@@ -1894,8 +1983,15 @@ internal class ReaderSessionController(
                         readerUiState.currentPage + 1 < readerUiState.totalPages &&
                             (step % 2 == 0 || readerUiState.currentPage == 0)
                     }
-                    turnPage(forward = forward)
-                    delay(stepDelayMs)
+                    if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
+                        turnPage(forward = forward)
+                        delay(220L)
+                    } else {
+                        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                        turnPage(forward = forward) { done.complete(Unit) }
+                        kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) { done.await() }
+                        delay(24L)
+                    }
                 }
                 uiRefs.lastSeenPerfRevision = perfRecorder.revision
                 readerUiState.metricsSnap = perfRecorder.snapshot()

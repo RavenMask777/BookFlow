@@ -369,6 +369,12 @@ class TransitionOverlayView(context: Context) : View(context) {
  * duration scaling cannot collapse transitions to instant jumps.
  */
 class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) {
+
+    @Volatile
+    var lastCaptureMs: Double? = null
+        private set
+
+    var onCaptureDurationMs: ((Double) -> Unit)? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snapshotPool = arrayOfNulls<Bitmap>(2)
     private var nextSnapshotSlot = 0
@@ -720,7 +726,6 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 if (activeFrameCallback !== this) return
                 if (startNanos < 0L) {
                     startNanos = frameTimeNanos
-                    overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor, backingColor)
                     choreographer.postFrameCallback(this)
                     return
                 }
@@ -728,7 +733,6 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 if (elapsedMs >= durationMs) {
                     activeFrameCallback = null
                     activeAnimationBitmap = null
-                    overlayView.updateFrame(bmp, mode, forward, toProgress, touchYRatio, paperBgColor, backingColor)
                     onEnd()
                 } else {
                     val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
@@ -749,6 +753,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         paperBgColor: Int = Color.TRANSPARENT
     ): Bitmap? =
         runCatching {
+            val t0 = System.nanoTime()
             val config = if (Color.alpha(paperBgColor) == 255) {
                 Bitmap.Config.RGB_565
             } else {
@@ -762,6 +767,9 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             } finally {
                 captureCanvas.setBitmap(null)
             }
+            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            lastCaptureMs = elapsedMs
+            onCaptureDurationMs?.invoke(elapsedMs)
             bmp
         }.getOrNull()
 

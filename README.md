@@ -8,8 +8,8 @@
 
 BookFlow is a **zero-network, offline EPUB / TXT / FB2 reader for Android** built for readers who want full control over both **the prose** and **the page**. Fix recurring names or typos with **Edit Term**, rewrite clunky translations line-by-line with **Whole-Paragraph Editing**, run book-wide **Consistency & Health Checks**, listen with **Offline Read Aloud (TTS)**, tune **Per-Book Typography Profiles**, send chapters to installed AI apps with **Chapter Sharing**, and **export a clean edited EPUB copy** while your original file stays untouched.
 
-[![Version](https://img.shields.io/badge/version-v2.19.0-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
-[![License](https://img.shields.io/badge/license-Apache--2.0-14b8a6?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v2.20.0-8b5cf6?style=flat-square)](#download--upgrade-from-v160)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-14b8a6?style=flat-square)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-6366f1?style=flat-square)](#download--upgrade-from-v160)
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
 
@@ -202,18 +202,18 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 
 ## Download & Upgrade from v1.6.0
 
-*Free and open source (Apache 2.0) · Android 8.0+*
+*Free and open source (GPL-3.0-or-later; <= v2.19.0 Apache-2.0) · Android 8.0+*
 
-- **Latest Release**: **[BookFlow v2.19.0 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.19.0-universal.apk`)
-- **Package ID**: `app.bookflow.reader` · **Version Code**: `21900` · **Target SDK**: `36` (Android 16, predictive back enabled)
+- **Latest Release**: **[BookFlow v2.20.0 on GitHub Releases](https://github.com/RavenMask777/BookFlow/releases)** (`BookFlow-v2.20.0-universal.apk`)
+- **Package ID**: `app.bookflow.reader` · **Version Code**: `22000` · **Target SDK**: `36` (Android 16, predictive back enabled)
 
 ### Fresh Install
-1. Download **`BookFlow-v2.19.0-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
+1. Download **`BookFlow-v2.20.0-universal.apk`** from **[Releases](https://github.com/RavenMask777/BookFlow/releases)**.
 2. Allow **Install unknown apps** when Android prompts, then open BookFlow and import any `.epub`, `.txt`, or `.fb2` file.
 
 ### Updating from BookFlow v1.6.0 or v2.x
-- **Install `BookFlow-v2.19.0-universal.apk` directly over your existing installation — do NOT uninstall first.**
-- Because `v2.19.0` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and preserves your library, progress, bookmarks, annotations, profiles, and glossary rules automatically. *(Optional: export a `.json` backup first.)*
+- **Install `BookFlow-v2.20.0-universal.apk` directly over your existing installation — do NOT uninstall first.**
+- Because `v2.20.0` uses the same package ID (`app.bookflow.reader`) and permanent release signing key, it upgrades in-place and preserves your library, progress, bookmarks, annotations, profiles, and glossary rules automatically. *(Optional: export a `.json` backup first.)*
 
 ---
 
@@ -221,7 +221,8 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 
 | Document | Scope |
 | :--- | :--- |
-| **[`LICENSE`](LICENSE)** | **Apache License 2.0** — BookFlow Android app, EPUB parser/exporter, and GitHub Pages site |
+| **[`LICENSE`](LICENSE)** | **GNU GPL v3.0 or later (`GPL-3.0-or-later`)** — BookFlow `v2.20.0+` Android app, EPUB parser/exporter, and GitHub Pages site (`<= v2.19.0` remains irrevocably `Apache-2.0`) |
+| **[`NOTICE`](NOTICE)** | License transition record (`Apache-2.0` → `GPL-3.0-or-later` effective `v2.20.0`) and attribution notices |
 | **[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)** | **SIL OFL-1.1** attributions for all 11 bundled reading fonts plus Android/Jetpack/Web dependencies |
 | **[`DISCLAIMER.md`](DISCLAIMER.md)** | Offline zero-network guarantee, non-destructive EPUB exports, AS-IS warranty, and Android sideload notice |
 
@@ -241,10 +242,11 @@ bun run dev                          # Preview the GitHub Pages site at http://l
 ```
 
 ```text
-├── android/                  # Native Kotlin + Jetpack Compose app (v2.19.0)
+├── android/                  # Native Kotlin + Jetpack Compose app (v2.20.0)
 ├── src/                      # GitHub Pages showcase & release portal
 ├── docs/                     # Device test guide & architecture docs
-├── LICENSE                   # Apache-2.0 License
+├── LICENSE                   # GPL-3.0-or-later License (v2.20.0+)
+├── NOTICE                    # Apache-2.0 (<= v2.19.0) & 3P transition notice
 ├── THIRD_PARTY_LICENSES.md   # Bundled OFL-1.1 fonts & dependency notices
 ├── DISCLAIMER.md             # Privacy, EPUB export & sideload disclaimer
 └── CHANGELOG.md              # Full version history

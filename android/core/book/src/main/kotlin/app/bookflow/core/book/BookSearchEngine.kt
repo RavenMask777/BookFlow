@@ -7,7 +7,9 @@ data class SearchMatchSnippet(
     val fragmentId: String?,
     val snippet: String,
     val matchStart: Int,
-    val matchEnd: Int
+    val matchEnd: Int,
+    val structuralPath: String = "",
+    val quoteExact: String = ""
 )
 
 /**
@@ -19,7 +21,9 @@ data class ChapterSearchHit(
     val snippet: String,
     val matchStartInSnippet: Int = 0,
     val matchEndInSnippet: Int = 0,
-    val occurrences: List<SearchMatchSnippet> = emptyList()
+    val occurrences: List<SearchMatchSnippet> = emptyList(),
+    val firstStructuralPath: String = "",
+    val firstQuoteExact: String = ""
 )
 
 /**
@@ -44,15 +48,18 @@ object BookSearchEngine {
         snippetBefore: Int = 36,
         snippetAfter: Int = 72,
         wholeWord: Boolean = false,
-        maxSnippetsPerChapter: Int = DEFAULT_MAX_SNIPPETS_PER_CHAPTER
+        maxSnippetsPerChapter: Int = DEFAULT_MAX_SNIPPETS_PER_CHAPTER,
+        preserveWhitespace: Boolean = false
     ): ChapterSearchHit? {
-        val needle = query.trim()
+        val needle = if (preserveWhitespace) query else query.trim()
         if (needle.isEmpty()) return null
 
         val ignoreCase = !caseSensitive
         val snippetCap = maxSnippetsPerChapter.coerceAtLeast(1)
         var totalCount = 0
         var firstFragmentId: String? = null
+        var firstStructuralPath = ""
+        var firstQuoteExact = ""
         var firstSnippet: String? = null
         var firstMatchStart = 0
         var firstMatchEnd = 0
@@ -62,12 +69,13 @@ object BookSearchEngine {
             val text = edited.effectiveText
             if (text.isEmpty()) continue
             val fragId = edited.block.elementId?.takeIf { it.isNotBlank() }
+            val structPath = edited.block.structuralPath
 
             var scan = text.indexOf(needle, startIndex = 0, ignoreCase = ignoreCase)
             while (scan >= 0) {
                 val end = scan + needle.length
-                val prevOk = !wholeWord || scan == 0 || !isWordChar(text[scan - 1])
-                val nextOk = !wholeWord || end >= text.length || !isWordChar(text[end])
+                val prevOk = !wholeWord || isWordBoundaryBefore(text, scan)
+                val nextOk = !wholeWord || isWordBoundaryAfter(text, end)
                 if (prevOk && nextOk) {
                     totalCount++
                     if (firstSnippet == null || occurrences.size < snippetCap) {
@@ -78,9 +86,12 @@ object BookSearchEngine {
                         val builtSnippet = prefix + text.substring(snStart, snEnd) + suffix
                         val hlStart = prefix.length + (scan - snStart)
                         val hlEnd = (hlStart + needle.length).coerceAtMost(builtSnippet.length)
+                        val exact = text.substring(scan, end)
 
                         if (firstSnippet == null) {
                             firstFragmentId = fragId
+                            firstStructuralPath = structPath
+                            firstQuoteExact = exact
                             firstSnippet = builtSnippet
                             firstMatchStart = hlStart
                             firstMatchEnd = hlEnd
@@ -91,7 +102,9 @@ object BookSearchEngine {
                                     fragmentId = fragId,
                                     snippet = builtSnippet,
                                     matchStart = hlStart,
-                                    matchEnd = hlEnd
+                                    matchEnd = hlEnd,
+                                    structuralPath = structPath,
+                                    quoteExact = exact
                                 )
                             )
                         }
@@ -110,7 +123,9 @@ object BookSearchEngine {
             snippet = firstSnippet,
             matchStartInSnippet = firstMatchStart,
             matchEndInSnippet = firstMatchEnd,
-            occurrences = occurrences
+            occurrences = occurrences,
+            firstStructuralPath = firstStructuralPath,
+            firstQuoteExact = firstQuoteExact
         )
     }
 
@@ -118,42 +133,64 @@ object BookSearchEngine {
         document: EditedBookDocument,
         term: String,
         caseSensitive: Boolean = false,
-        wholeWord: Boolean = false
+        wholeWord: Boolean = false,
+        preserveWhitespace: Boolean = false
     ): Int = searchChapter(
         document = document,
         query = term,
         caseSensitive = caseSensitive,
         wholeWord = wholeWord,
-        maxSnippetsPerChapter = 1
+        maxSnippetsPerChapter = 1,
+        preserveWhitespace = preserveWhitespace
     )?.matchCount ?: 0
 
     /**
      * Finds every match range of [query] inside [snippet] respecting [caseSensitive] and
-     * [wholeWord] rules so UI snippets can highlight all visible occurrences cleanly.
+     * [wholeWord] rules. Always includes [guaranteedRange] (when valid) and guards secondary
+     * whole-word hits against clipped leading/trailing ellipsis boundaries (`V219-3`).
      */
     fun findSnippetHighlightRanges(
         snippet: String,
         query: String,
         caseSensitive: Boolean = false,
-        wholeWord: Boolean = false
+        wholeWord: Boolean = false,
+        guaranteedRange: IntRange? = null,
+        preserveWhitespace: Boolean = false
     ): List<IntRange> {
-        val needle = query.trim()
-        if (snippet.isEmpty() || needle.isEmpty()) return emptyList()
-        val ignoreCase = !caseSensitive
+        val needle = if (preserveWhitespace) query else query.trim()
+        if (snippet.isEmpty()) return emptyList()
         val ranges = ArrayList<IntRange>()
-        var scan = snippet.indexOf(needle, startIndex = 0, ignoreCase = ignoreCase)
-        while (scan >= 0) {
-            val end = scan + needle.length
-            val prevOk = !wholeWord || scan == 0 || !isWordChar(snippet[scan - 1])
-            val nextOk = !wholeWord || end >= snippet.length || !isWordChar(snippet[end])
-            if (prevOk && nextOk) {
-                ranges.add(scan until end)
-                scan = snippet.indexOf(needle, startIndex = end, ignoreCase = ignoreCase)
-            } else {
-                scan = snippet.indexOf(needle, startIndex = scan + 1, ignoreCase = ignoreCase)
+        val validGuaranteed = guaranteedRange?.let { r ->
+            val s = r.first
+            val e = r.last + 1
+            if (s in 0 until snippet.length && e in (s + 1)..snippet.length) s until e else null
+        }
+        if (validGuaranteed != null) {
+            ranges.add(validGuaranteed)
+        }
+        if (needle.isNotEmpty()) {
+            val ignoreCase = !caseSensitive
+            val clippedStart = snippet.startsWith("…")
+            val clippedEnd = snippet.endsWith("…")
+            var scan = snippet.indexOf(needle, startIndex = 0, ignoreCase = ignoreCase)
+            while (scan >= 0) {
+                val end = scan + needle.length
+                val touchesClippedStart = wholeWord && clippedStart && scan == 1
+                val touchesClippedEnd = wholeWord && clippedEnd && end == snippet.length - 1
+                val prevOk = !wholeWord || (!touchesClippedStart && isWordBoundaryBefore(snippet, scan))
+                val nextOk = !wholeWord || (!touchesClippedEnd && isWordBoundaryAfter(snippet, end))
+                if (prevOk && nextOk) {
+                    val candidate = scan until end
+                    if (validGuaranteed == null || candidate.last < validGuaranteed.first || candidate.first > validGuaranteed.last) {
+                        ranges.add(candidate)
+                    }
+                    scan = snippet.indexOf(needle, startIndex = end, ignoreCase = ignoreCase)
+                } else {
+                    scan = snippet.indexOf(needle, startIndex = scan + 1, ignoreCase = ignoreCase)
+                }
             }
         }
-        return ranges
+        return ranges.sortedBy { it.first }
     }
 
     /**
@@ -166,15 +203,16 @@ object BookSearchEngine {
         currentChapterOnly: Boolean = false,
         truncated: Boolean = false
     ): String {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isEmpty()) return ""
+        val cleanQuery = if (query.isBlank()) "" else query.trim()
+        if (cleanQuery.isEmpty() && query.isEmpty()) return ""
+        val displayQuery = cleanQuery.ifEmpty { query }
         val scopeLabel = if (currentChapterOnly) "this chapter" else "this book"
         if (totalHits <= 0 || chapterCount <= 0) {
-            return "No \"$cleanQuery\" found in $scopeLabel"
+            return "No \"$displayQuery\" found in $scopeLabel"
         }
         val hitWord = if (totalHits == 1) "match" else "matches"
         return if (currentChapterOnly) {
-            "$totalHits $hitWord for \"$cleanQuery\" in this chapter"
+            "$totalHits $hitWord for \"$displayQuery\" in this chapter"
         } else {
             val chWord = if (chapterCount == 1) "chapter" else "chapters"
             val plus = if (truncated) "+" else ""
@@ -217,9 +255,10 @@ object BookSearchEngine {
         query: String,
         caseSensitive: Boolean = false,
         wholeWord: Boolean = false,
-        maxMatches: Int = 200
+        maxMatches: Int = 200,
+        preserveWhitespace: Boolean = false
     ): List<BlockReplaceCandidate> {
-        val needle = query.trim()
+        val needle = if (preserveWhitespace) query else query.trim()
         if (needle.isEmpty() || maxMatches <= 0) return emptyList()
 
         val ignoreCase = !caseSensitive
@@ -237,8 +276,8 @@ object BookSearchEngine {
             var hit = sourceText.indexOf(needle, startIndex = 0, ignoreCase = ignoreCase)
             while (hit >= 0) {
                 val end = hit + needle.length
-                val prevOk = !wholeWord || hit == 0 || !isWordChar(sourceText[hit - 1])
-                val nextOk = !wholeWord || end >= sourceText.length || !isWordChar(sourceText[end])
+                val prevOk = !wholeWord || isWordBoundaryBefore(sourceText, hit)
+                val nextOk = !wholeWord || isWordBoundaryAfter(sourceText, end)
                 if (prevOk && nextOk) {
                     val snStart = (hit - 38).coerceAtLeast(0)
                     val snEnd = (end + 38).coerceAtMost(sourceText.length)
@@ -263,7 +302,23 @@ object BookSearchEngine {
         return results
     }
 
-    private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
+    internal fun isWordCodePoint(cp: Int): Boolean {
+        if (cp == '_'.code || Character.isLetterOrDigit(cp)) return true
+        return when (Character.getType(cp).toByte()) {
+            Character.NON_SPACING_MARK,
+            Character.COMBINING_SPACING_MARK,
+            Character.ENCLOSING_MARK -> true
+            else -> false
+        }
+    }
+
+    private fun isWordBoundaryBefore(text: String, index: Int): Boolean =
+        index <= 0 || !isWordCodePoint(Character.codePointBefore(text, index))
+
+    private fun isWordBoundaryAfter(text: String, endIndex: Int): Boolean =
+        endIndex >= text.length || !isWordCodePoint(Character.codePointAt(text, endIndex))
+
+    private fun isWordChar(ch: Char): Boolean = isWordCodePoint(ch.code)
 }
 
 /**

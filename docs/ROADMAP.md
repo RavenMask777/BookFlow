@@ -1,123 +1,186 @@
-# BookFlow — Master Roadmap (v2.0.25+)
+# BookFlow Master Roadmap (from v2.20.0+)
 
-Six phases ordered to close the largest reader-facing gaps first, keep every change measurable, and reach **10/10 across all seven axes** without sacrificing BookFlow's zero-network privacy guarantee.
+**Baseline version:** `2.19.0 (21900)` · **Target release:** `2.20.0 (22000)` · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains irrevocably `Apache-2.0`) · **Last updated:** 26 December 2026  
+**Purpose:** Version-proof single source of truth for BookFlow development. Designed to stay valid as app versions advance—every phase records its **Status**, **Completed In Version**, and **Next Action** so any maintainer or AI agent can pick up exactly where work left off.
 
-## Seven-Axis Baseline & Path to 10/10
-
-| Axis | v2.0.24 Verified | Primary Gaps Closing the Path to 10/10 |
-| :--- | :---: | :--- |
-| **Security** | 9.0 | Fuzz/property tests (sanitiser + ZIP), CI assertion on merged permissions/CSP/`targetSdk`, reproducible-build & signed-checksum guide |
-| **Documentation** | 9.0 | Sync drifted version pages, architecture diagram, Kotlin↔JS bridge contract (`old-bookflow/` retired to `v1-legacy`) |
-| **Robustness** | 9.0 | SAF partial-write safety at all 4 call sites (**V-2**), end-to-end recovery tests, replayable action log |
-| **Architecture** | 8.7 | Split the four large files (`ReaderSettingsSheet`, `AppStateModels`, `ReaderSessionController`, `AppThemeAndInfoModals`), `rememberSaveable` audit, evaluate retiring second paged engine |
-| **Performance** | 8.2 | Clock-driven transition loop, scrim instead of dual-layer fade (~9 ms/frame), baseline profile, 100-turn 120 Hz runs (incl. Condense 100% vs 90% A/B — **F-4**) |
-| **Tests** | 7.3 | `happy-dom` DOM runtime suite, Kotlin↔JS bridge contract tests, `04-multi-font-roles.epub` fixture, golden exports, EPUBCheck 5.3 CI gate |
-| **Interface** | 7.3 | Six-tab regroup + split (**Phase 1**), sticky status preview, unified control patterns, library sorting/series/batch/storage/drawer, small label/a11y fixes |
+> **Rules for AI Agents & Maintainers:**
+> 1. **Verify before editing.** Always open the cited file/line numbers in the current commit before patching.
+> 2. **Zero-network rule:** No network permissions, cloud sync, or built-in AI APIs. Every change must pass `node scripts/check-android-security.mjs`.
+> 3. **Zero JS bloat before D.8:** `reader_runtime.js` is at **`80,021 / 81,920` bytes** (`1,899` bytes free — **97.7% full**). Keep new features Kotlin/Android-side until Phase D.8 splits optional JS modules.
+> 4. **GPL-3.0-or-later dependency hygiene:** Keep `org.json:json` strictly in `testImplementation` (never `implementation`). Preserve all `OFL-1.1` font notices and `Apache-2.0` attribution for `<= v2.19.0`.
+> 5. **Update the Master Phase Tracker** after each release: check `[x]`, fill in `Completed In`, and advance **Next Action**.
 
 ---
 
-## Pre-Phase Gate (Release Hygiene)
+## Master Phase Tracker (Version-Proof Ledger)
 
-- **F-5 (Version discipline):** Tag `v2.0.24` pointed at the commit before the five Condense regression fixes. Version is **`2.0.25` (`versionCode 20025`)** — tag `v2.0.25` after pushing these pre-Phase-2 fixes. Release workflow now triggers only on `v[0-9]*.[0-9]*.[0-9]*` tags so non-release tags like `v1-legacy` do not fail version checks.
-- **R-4 (`old-bookflow/`):** Resolved — `v1-legacy` tag pushed, `old-bookflow/` removed from main tree, and showcase/README links repointed to `v1-legacy`.
+| Phase | Name | Focus | Status | Completed In | Next Action |
+| :---: | :--- | :--- | :---: | :---: | :--- |
+| **0** | **v2.20.0 Stabilization, License Switch & Perf Alignment** | Switch to **`GPL-3.0-or-later`**, fix `V219-1`–`V219-9`, `NEW-1`–`NEW-4`, doc drift, `FontPreview` CSS parity, `BENCH-AUTO-1`–`4`, and `PERF-H1`–`H5` | 🟡 Next Up | — | Execute GPL-3.0-or-later switch commit + `v2.20.0` bug & perf fixes |
+| **1** | **Core Trust, AI Share & Power Tools** | Consistency (`CON-1`–`7`), AI Share (`v2.15`), Glossary Packs (`v2.16`), Notes/TOC (`v2.17`), Find & Replace (`v2.18`), In-Book Search (`v2.19`) | 🟢 Code Complete | `2.14`–`2.19` | Run on-device Phase A verification checklist on `v2.20.0` |
+| **2** | **Performance Gate (Target: 9.0/10)** | Animated paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `M0`–`M5` | 🟡 Baseline Captured (`2.13.0`) | — | Run `BENCH-AUTO` on `v2.20.0` and verify `PERF-H1`/`H2` fixes |
+| **3** | **UI Polish & Accessibility** | Busy indicators (`UI-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet standardization (`UI-4`–`UI-6`) | ⚪ Not Started | — | Start `UI-1`–`UI-3` quick wins after `v2.20.0` |
+| **4** | **Proof, Corpus & CI Hardening** | `04-multi-font-roles.epub`, instrumented `androidTest` CI, SHA-pinned Actions, EPUBCheck SHA-256, Gradle wrapper | ⚪ Not Started | — | Pin Action SHAs, hash EPUBCheck, commit `gradlew` |
+| **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), unified `BookPipeline` (`D.2`), stable block IDs (`D.3`), split files `>1,000 L` (`D.6`) | 🟡 Partial (`BookPipeline` exists) | — | Run `D.8` first to free `reader_runtime.js` headroom |
+| **6** | **Read Aloud, Typography & RTL (`E`)** | TTS fixes (`TTS-1`–`10` done in code), `REN-1` RTL wiring (`NEW-5`), `font-synthesis`, modern CSS typography | 🟡 Partial (`TTS` done in code) | — | Wire `pageProgressionDirection` (`REN-1`) after `D.8` |
+| **7** | **Editing Power (`F`)** | Persistent Edit History, Regex cleanup presets, Pronunciation list, Time left, Private bug report, **Edit Source (HTML/CSS)** *(optional, post-Phase D)* | ⚪ Not Started | — | Quick win: Persistent Edit History (`NEW-3`) |
+| **8** | **Long Novels & Library (`G`)** | Updated book carry-over, character notes, cross-library search, metadata editor, auto backup, `strings.xml` i18n | ⚪ Not Started | — | Start after Phases 5–7 stabilize |
+| **9** | **Store Distribution (F-Droid & Play Store)** | Reproducible build check, F-Droid metadata YAML (`GPL-3.0-or-later`), Play Store Data Safety & internal test track | ⚪ Not Started | — | Gate behind Performance >= **9.0/10** & zero open bugs |
 
----
-
-## Phase 1 — Interface (Lowest-scoring axis, zero reader-engine risk)
-
-**Goal:** Every Options tab owns one clear job, no tab file exceeds 800 lines, no composable exceeds 300 lines, and the library can be sorted, grouped, batch-managed, and inspected from the drawer.
-
-- [x] **Six-tab regroup & split:** `Visual`, `Themes`, `Status`, `Focus`, `Gestures` (renamed from `Control`), and new `Misc` (backups, import/export, diagnostics, benchmark, About, licenses).
-  - Moved *First-Line Indent*, *Trim Extra Blank Lines*, and *Two-Column on Wide Tablets* → **Visual**
-  - Moved *Bluelight Warm Filter* and *Screen Extra Dimmer* → **Themes**
-  - Moved *Hide Phone Notification Panel* and *Corner Tap Actions* → **Gestures**
-  - Moved *Developer Engine & Benchmark Tools* out of Focus → **Misc**
-- [x] **Sticky Status Bar Preview:** Pinned above the scroll area on the `Status` tab so it remains visible at every scroll position.
-- [x] **Unified control patterns:** Removed duplicate `Bold Text` switch (canonical `Font Weight` `StepperSliderRow` + quick presets `400`/`500`/`700`), consistent units (`px` for font/margins, `em` for spacing/indent, `sp`/`dp` for status bar, `%` for filters/scale/condense).
-- [x] **Library & drawer upgrade:** Sort (`Recent`, `Title`, `Author`, `Progress`, `Series`), optional `Group by Series`, multi-select batch `Export` (scoped `.json` backup) & batch `Remove`, total storage figure, and upgraded drawer (`Shelves`, `Sort`, `Stats`, `Storage`, `Theme`, `Fonts`, `Settings`, `Help`, `Import`, `About`).
-- [x] **Small repairs:** Replaced hardcoded `Version 2.0.24` in About modal with `BuildConfig.VERSION_NAME`, verified all theme preset labels resolve through `MATERIAL_UI_PRESETS`, and added accessibility `contentDescription` labels on icon-only shelf buttons.
+**Legend:** `🟢 Done` · `🟡 In Progress / Partial` · `⚪ Not Started` · `⏸ Parked`
 
 ---
 
-## Phase 2 — High-Impact Perception Gaps (Moon+ Parity & Polish)
+## Licensing (`GPL-3.0-or-later`), F-Droid & Google Play Readiness
 
-Small, isolated commits that do not touch pagination slicing or the WebView security surface:
+### 1. License Transition Policy (Effective `v2.20.0`)
+- **SPDX Identifier:** `GPL-3.0-or-later`
+- **Historical Split:** Releases `v2.19.0` and earlier remain irrevocably under **Apache License 2.0**. All new code and releases from `v2.20.0` onward are licensed under **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`).
+- **Why this protects future work:** All upcoming engines (Phase D refactors, Edit History, regex cleanup presets, updated-book carry-over, and optional Edit Source) are copyleft from day one—any distributed modified version must share its complete modified source under `GPL-3.0-or-later`.
+- **Dependency Compliance Check:**
+  - **Runtime (shipped in APK) — compatible:** Kotlin stdlib/coroutines (`Apache-2.0`), AndroidX/Compose/WebKit (`Apache-2.0`), `org.jsoup:jsoup` (`MIT`).
+  - **Bundled Fonts — compatible:** 11 font families in `android/reader/style/src/main/assets/fonts/` remain under `OFL-1.1` as separate font assets. Keep all license files in `assets/licenses/fonts/` intact.
+  - **Test-only (`DO NOT` promote to `implementation`):** `org.json:json` (JSON License, GPL-incompatible) and `junit` (`EPL-1.0`).
+- **Maintenance Note:** Solo author ownership means zero obligation to answer source-request emails (GitHub hosts the source) and zero legal obligation to police third-party violators.
 
-- [x] **1. Volume-key page turn** (`Gestures`) — intercepts `KEYCODE_VOLUME_UP/DOWN` (forwarded from `PrototypeActivity.dispatchKeyEvent`) with enable toggle, optional invert, and one-time HUD hint.
-- [x] **2. Pinch-to-zoom font size** (`Gestures`) — two-finger `ScaleGestureDetector` in `ReaderContainer` mapped to `fontSizePx` (10–36 px) with live Choreographer-throttled HUD readout and anchor preservation.
-- [x] **3. Haptics on page turn** (`Gestures`) — subtle `HapticFeedbackConstants.CLOCK_TICK` toggle fired on paged turns, chapter turns, and drag commits.
-- [x] **4. Long-press actions** (`Gestures`) — image `contextmenu` long-press dialog (`Save Image`, `Copy Caption`, `Open in Gallery`) plus `Translate` chip next to `Lookup` in the selection menu via offline-respecting Android intents (zero `INTERNET` permission).
-- [x] **5. Hanging punctuation** (`Visual`) — `hanging-punctuation: first allow-end last` with optical fallback (`text-indent: -0.44em; padding-left: 0.44em;`) on opening-quote paragraphs when native support is missing and `indentFirstLineEm == 0`.
-- [x] **6. Word spacing** (`Visual`) — companion `StepperSliderRow` to Letter Spacing (`word-spacing` in `em`, `-0.05..0.40 em`, step `0.02 em`).
-- [x] **7. Drop-cap control** (`Visual`) — `Original / Clamp / Off` selector (`dropCapMode`) capping oversized initial letters on narrow columns.
-- [x] **8. Decouple ligatures from Smooth** (`Visual`) — independent `fontLigatures` toggle controlling `font-variant-ligatures` separately from anti-aliasing / `font-optical-sizing` in `textReplace.ts`.
-- [x] **9. Quick-fix bundle hygiene** — **F-1** resolved (removed dead `dark` branch in `imageTransform.ts`); **F-7** resolved (footnote self-match + `isSemanticNoteref`); **F-8** resolved (paged resize leaf-block anchor preservation); **V-1** already removed; **F-2** kept safe `100%` rule as-is; **F-3** enforced **72 KiB (`73,728` bytes)** budget on `reader_runtime.js` in CI (actual: `71,006` bytes).
-- [x] **10. Version sync & CI guard** — synced `README.md` badge, `CHANGELOG.md` top `## [2.0.25]` entry, and `RELEASE_NOTES.md` title/notes to published `v2.0.25`; added `scripts/check-version-sync.mjs` (`npm run check:versions`) and wired it into `android-ci.yml` to assert `build.gradle.kts`, `package.json`, README badge, CHANGELOG newest heading, `RELEASE_NOTES` title, and latest semver git tag agree.
-
----
-
-## Phase 3 — The Editing Moat (Capabilities No Mobile Reader Offers)
-
-Every item ends in an **action**, not a passive report:
-
-- [x] **1. Consistency checker** — `EpubEditingMoatEngine.findProperNameClusters` (bounded Levenshtein clusters) inside `BookToolsModal` (`Consistency` tab) surfacing near-duplicate proper names (*Kaelen / Kaelin / Kaelan*) across chapters with one-tap book-scoped glossary replacement.
-- [x] **2. Export change report** — read-only pre-export receipt (`EpubEditingMoatEngine.buildExportChangeReport` + `ExportChangeReportDialog`) showing modified chapters, term replacements, and paragraph rewrites before launching the SAF destination picker from both `GlossaryDrawer` and `BookInfoModal`.
-- [x] **3. Provenance on tap** — long-press any glossary-replaced word or edited paragraph (`editProvenance` runtime hook + `EditProvenanceDialog`) to inspect original vs shown text, scope, and trigger Edit / Disable / Revert / All Edits.
-- [x] **4. Book-wide find & replace** — checkboxed match list across all chapters (`BookToolsModal` `Find & Replace` tab) with case-sensitive and whole-word options committing non-destructive `ParagraphEditRecord`s.
-- [x] **5. Book health report** — `EpubEditingMoatEngine.analyzeBookHealth` (`BookToolsModal` `Health` tab) flagging oversized images, unmanifested archive files, missing nav entries, broken TOC links, and declared-but-missing `@font-face` fonts, each jumping straight to its chapter or gallery image.
-- [x] **6. Spell check feeding paragraph edits** — offline `TextServicesManager` spell suggestions paired with deterministic repeated-word checks inside `ParagraphEditorDialog`, applying fixes directly into the non-destructive edit draft.
+### 2. F-Droid & Google Play Gate (Do Not Submit Until)
+- [ ] **Performance rated `9.0 / 10`:** Animated paged turns (`CURL`, `COVER`, `FADE`, `SHIFT`, `SLIDE`) clear `16.67 ms` P50 at 60 Hz and `11.1 ms` at 90 Hz on `BENCH-AUTO`.
+- [ ] **Zero open medium/high bugs:** `V219-1`–`V219-4`, `NEW-1`, `NEW-2`, `NEW-5`, and `BUG-12` resolved and verified on device.
+- [ ] **F-Droid readiness:** Metadata YAML uses `License: GPL-3.0-or-later`; commit `gradlew` / `gradle-wrapper.jar`; pin GitHub Actions & EPUBCheck checksum; verify reproducible APK build; confirm zero proprietary GMS/Firebase blobs (already clean).
+- [ ] **Google Play readiness:** Release keystore + Play App Signing configured; `targetSdk 36` verified; Data Safety form filled (*no data collected, zero network permissions*); privacy policy + source code URL hosted on GitHub; use a dedicated support email alias for the public Play listing; `UI-2` (48 dp targets) and `UI-6` (TalkBack) passing Accessibility Scanner.
 
 ---
 
-## Phase 4 — Proof, Performance & Robustness (Pushing Security/Robustness/Tests to 9.5–10)
+## Scorecard (v2.19.0 Snapshot -> v2.20.0 Target)
 
-- [x] **1. V-2 SAF partial-write safety** — resolved (`writeSafOutputStream` cleans up failed SAF writes across all 4 call sites in `ReaderSessionController.kt`, and `saveImageBytesToMediaStoreOrPrivate` deletes stranded pending MediaStore rows on failure).
-- [x] **2. Replayable action log** — upgraded `DiagnosticBreadcrumbs` (60-entry capacity, monotonic `seq` numbers, relative `deltaMs`, `formatReplayableActionLogJson`, `replayMarkdown`) with breadcrumbs recorded for exports, quick glossary rules, and book-wide replacements.
-- [x] **3. End-to-end recovery tests** — added `RecoveryPipelineTest.kt` covering corrupt ZIP rejection, truncated prefs fallback without `.bak`, interrupted export cleanup, and anchor/progress persistence across repository reload.
-- [x] **4. Property & fuzz tests** — added `EpubFuzzAndPropertyTest.kt` (200 seeded adversarial XHTML cases, path-traversal/control-char fuzzing, malformed ZIP & traversal entry tests).
-- [x] **5. Kotlin↔JS bridge contract tests** — added `scripts/check-bridge-contract.mjs` (`npm run check:bridge`) wired into CI; caught and resolved the missing explicit `fontsSettled` handler in `ReaderWebViewOwner.kt`.
-- [x] **6. Runtime DOM contract test suite** — added zero-dependency `runtimeContract.test.ts` verifying glossary provenance attributes, white-only transparency shadow preservation, Condense 100% vs 90% visual margin/media bounds, and font-role ordering + anchor restoration.
-- [x] **7. Golden-file export & EPUBCheck 5.3 CI gate** — added `goldenExportRoundTripsValidEpub3Structure` in `EpubTermExportTest.kt` and wired EPUBCheck `v5.3.0` validation into `.github/workflows/android-ci.yml`.
-- [x] **8. Performance baseline profile** — `PageTransitionCoordinator` is Choreographer clock-driven with single-pass overlay draws; added ART Baseline Profile (`android/app/src/main/baseline-prof.txt`). *(F-4 100-turn 120 Hz on-device A/B remains to be recorded on physical hardware.)*
-- [x] **9. CI security gate** — added `scripts/check-android-security.mjs` (`npm run check:security`) wired into CI asserting zero forbidden permissions across all manifests, strict CSP directives (`default-src 'none'`, nonce-gated `script-src`, no `unsafe-eval`), SDK floors (`>= 35`), and zero network APIs in `reader_runtime.js`.
-
----
-
-## Phase 5 — Architecture Simplification
-
-- [x] **1. Split large files:**
-   - `AppStateModels.kt` → extracted pure calendar, color/HSV, font-binary, search, and bubble helpers into `AppStateHelpers.kt` (574 lines)
-   - `AppThemeAndInfoModals.kt` → split into `AppThemeAndInfoModals.kt` (734 lines), `ReadingCalendarModal.kt` (615 lines), and `LibraryAndInfoModals.kt` (549 lines)
-   - *In progress:* Extracted TTS & per-book profile orchestration into `ReaderTtsAndProfileDelegate.kt` (~205 lines); remaining `ReaderSessionController.kt` split is left for a local Gradle/JDK session to avoid unverified cross-file refactor risk.
-- [x] **2. Per-book profiles (`BookProfile`)** — added `BookProfile` (`core:model`) and atomic `.bak`-backed `BookProfileStore` (`reader:data`) keyed by normalized `fileSha256`, plus JUnit tests (`BookProfileStoreTest.kt`).
-- [x] **3. Schema-first bridge** — added `schemas/bridge-contract.schema.json` and upgraded `scripts/check-bridge-contract.mjs` to enforce 3-way agreement across the JSON Schema, `ReaderWebViewOwner.kt`, and `readerRuntime.ts`.
-- [x] **4. Build-time runtime bundle** — added opt-in Gradle task `buildReaderRuntimeJs` (`-Pbookflow.buildRuntime=true`) in `android/reader/webview/build.gradle.kts` while keeping offline builds safe with the CI-verified JS asset.
-- [x] **5. Engine decision** — documented in `docs/architecture/ARCHITECTURE.md`: keep the single Choreographer clock-driven transition loop + native scroll / single paged engine to preserve the 72 KiB runtime budget and unified anchor semantics.
-- [x] **6. Documentation sync** — added `docs/architecture/ARCHITECTURE.md` (with Mermaid topology diagram) and `docs/architecture/BRIDGE_CONTRACT.md` synced to `schemas/bridge-contract.schema.json`.
+| Criterion | v2.19.0 | v2.20.0 Target | Notes |
+| :--- | :---: | :---: | :--- |
+| Security | 9.1 | **9.3** | Zero-network enforced; pin Actions + hash EPUBCheck |
+| Documentation | 7.5 | **9.0** | Fix `docs/ROADMAP.md`, `TECH_STACK.md`, `WEBVIEW_SETTINGS.md`, `BRIDGE_CONTRACT.md`, license docs |
+| Robustness | 8.4 | **8.8** | Fix `V219-4` archive leak + TXT/FB2 heap streaming |
+| Architecture | 7.0 | **7.2** | `ReaderSearchPanel` extracted; 12 files still `>1,000 L` |
+| Performance | 6.0 | **9.0** *(after Phase 2)* | Animated paged turns currently miss 60 Hz budget (`2.13` baseline) |
+| Interface | 8.2 | **8.6** | Search/Notes/Glossary/Replace power tools complete; fix `V219-1`/`V219-6`/`V219-7` |
+| Reliability | 7.4 | **8.5** | Fix `V219-2`/`V219-3`/`NEW-1`/`NEW-2` + Phase A device verification |
+| Tests | 8.0 | **8.4** | 31 unit test files; add `04-multi-font-roles.epub` + regression tests |
+| **Average** | **7.7** | **8.6+** | |
 
 ---
 
-## Phase 6 — Major Weak-Spot Features & Platform Upgrades
+## Phase 0: v2.20.0 Stabilization, License Switch & Perf Alignment
 
-Each requires a dedicated design decision or migration plan before writing code:
+**Goal:** Complete the `GPL-3.0-or-later` transition, resolve every code-level bug/oversight discovered in the `v2.18.0` and `v2.19.0` audits, align documentation with code, and ship the automated benchmark suite + animated turn performance fixes.
 
-- [x] **1. Offline Text-to-Speech (TTS)** — **largest reader-facing gap vs Moon+.**
-  - Added pure `OfflineTtsQueue` (`OfflineTtsQueueTest.kt`) and strictly in-process `OfflineTtsController` using Android's `TextToSpeech` filtered exclusively to offline local voices (`!isNetworkConnectionRequired` and no `KEY_FEATURE_NETWORK_SYNTHESIS` flag).
-  - Supports play/pause/stop, prev/next paragraph, multi-chapter auto-advance, speech rate (`0.5x–2.0x`) & pitch (`0.7x–1.5x`) steppers, sleep timer (`15/30/45/60 min` / `End of chapter`), `AudioFocusRequest`, and runtime `ACTION_AUDIO_BECOMING_NOISY` pause on headphone/Bluetooth disconnect.
-  - UI wired into **Focus** tab, floating `ReadAloudFloatingPill`, reader overflow menu, and reader bottom bar (`Listen`).
-  - *Trade-off / caveat:* Intentionally omits a foreground `<service>` / lockscreen notification (`FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `WAKE_LOCK`) so BookFlow preserves its zero-permission CI security gate (`scripts/check-android-security.mjs`). On-device voice/audio testing pending hardware.
-- [x] **2. On-device selection translation** — keeps zero-network external intent handoff (`ACTION_TRANSLATE` → `ACTION_PROCESS_TEXT` → `ACTION_SEND`) with explicit offline disclosure when no local translator app is installed (no network permission, no in-app model downloads).
-- [x] **3. Per-book typography profiles UI** — wired Phase 5's atomic `BookProfileStore` into `ReaderSessionController` and added the **Per-Book Profile** card in **Visual** (enable custom overrides per book SHA-256, restore global defaults).
-- [x] **4. Spine chunking (Z-4) planner & migration design** — added pure block-boundary `SpineChunkPlanner` (`SpineChunkPlannerTest.kt`) and `docs/architecture/SPINE_CHUNKING.md`. *Live virtualized spine indexing remains deferred until 1 MB+ omnibus device benchmarks validate anchor continuity.*
-- [x] **5. Import conversion (TXT & FB2 → EPUB 3.3)** — added offline `PlainTextAndFb2ToEpubConverter` (`PlainTextAndFb2ConverterTest.kt`) writing valid EPUB 3.3 ZIPs (uncompressed `mimetype` first, EPUB 3.0 OPF, `nav.xhtml`, XML-escaped chapter XHTML), FB2 `<binary>` image extraction with Android `OfflineImageWebpEncoder` WebP re-encoding/downscaling (>1600 px / >128 KB), and `.txt`/`.text`/`.fb2` Bookshelf import wiring.
-- [x] **6. `targetSdk = 36` & predictive back** — bumped `targetSdk = 36` in `android/app/build.gradle.kts` and enabled `android:enableOnBackInvokedCallback="true"` in `AndroidManifest.xml`. *(On-device predictive-back & edge-to-edge verification pending hardware.)*
-- [x] **7. Post-Phase-6 fix: paragraph-only first-line indentation** — replaced blanket `#bf-reader-content p` indent rule with `classifyParagraphIndent` (`data-bf-i="1"/"0"`), indenting prose paragraphs only while keeping ornaments/glyphs, scene separators, centered/right-aligned lines, headings, captions, blockquotes, and footnotes unindented.
+### 0A. `GPL-3.0-or-later` License Switch Checklist (`LIC-1`–`LIC-5`)
+| Done | ID | File(s) | Action |
+| :---: | :--- | :--- | :--- |
+| [ ] | **LIC-1** | `LICENSE` | Replace root `LICENSE` with canonical GNU General Public License v3.0 text. |
+| [ ] | **LIC-2** | `NOTICE` *(new)* or `README.md` | State that `v2.19.0` and earlier were released under `Apache-2.0`, `v2.20.0+` is `GPL-3.0-or-later`, and retain third-party/Apache attribution notices. |
+| [ ] | **LIC-3** | `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md` | Update license badge, license summary, opening license line, and warranty disclaimer section to `GPL-3.0-or-later`. |
+| [ ] | **LIC-4** | `AppThemeAndInfoModals.kt` / About screen | Update any in-app **About BookFlow** license string that mentions `Apache-2.0` to `GPL-3.0-or-later` (noting historical `<= v2.19.0` Apache-2.0). |
+| [ ] | **LIC-5** | `android/app/build.gradle.kts` | Verify `org.json:json` remains in `testImplementation` only (never `implementation`). No per-file headers needed across the 108 `.kt` files. |
+
+### 0B. v2.19.0 In-Book Search & Resource Bugs (`V219-1`–`V219-9`)
+| Done | ID | Severity | Location | Fix |
+| :---: | :--- | :---: | :--- | :--- |
+| [ ] | **V219-1** | Med–High | `ReaderSearchPanel.kt:313-352`, `ReaderSessionController.kt:1824` | Flatten navigable targets into `(chapterIndex, fragmentId/blockId)` occurrence entries so `<` / `>` match stepping works in **`This Chapter`** mode and steps every hit in **`Whole Book`** mode. |
+| [ ] | **V219-2** | Medium | `BookSearchEngine.kt:64`, `ReaderSessionController.kt:951-992` | Carry `structuralPath` / `blockId` (plus short text anchor) on `SearchMatchSnippet` so tapping hits without HTML `id` attributes scrolls to the exact block instead of reloading page `0`. |
+| [ ] | **V219-3** | Medium | `BookSearchEngine.kt:134-157`, `ReaderSearchPanel.kt:379,461` | Always style exact `[matchStart, matchEnd)` as the guaranteed match; guard secondary highlights in `findSnippetHighlightRanges` against clipped leading/trailing `'…'` edges. |
+| [ ] | **V219-4** | Medium | `ReaderSessionController.kt:1447-1493` | **Resource leak:** wrap `probe` (`EpubArchiveSession`) in `probe.use { ... }` (or `try/finally { probe.close() }`) so import exceptions cannot leak open archive handles. |
+| [ ] | **V219-5** | Low–Med | `BookSearchEngine.kt:266` | Update `isWordChar` to inspect Unicode code points (`codePointBefore`/`codePointAt`) and treat combining marks (`Mn`/`Mc`/`Me`) as word characters. |
+| [ ] | **V219-6** | Low–Med | `ReaderSearchPanel.kt:196,211,226,236,243` | Clear stale search matches when the user manually backspaces the query to empty, so `Recent:` chips never mix with stale results. |
+| [ ] | **V219-7** | Low–Med | `ReaderSessionController.kt:1782`, `ReaderSearchPanel.kt:440` | Show `"Showing ${hit.occurrences.size} of ${hit.matchCount}"` when `occurrences.size < hit.matchCount`. |
+| [ ] | **V219-8** | Low | `ReaderSessionController.kt:1745,1793-1812` | Pre-index `bookParaEdits` with `groupBy { it.chapterIndex }`, respect non-UTF-8 chapter charsets, throttle `"Searching X / Y..."` progress updates, and save option toggles even if `getActiveArchive()` is null. |
+| [ ] | **V219-9** | Low | `AppStateHelpers.kt:490`, `ReaderSessionController.kt:1179,1295` | Remove superseded `formatSearchSummaryLabel` (after checking tests); confirm whether `recentSearches` should persist per-book or remain session-only. |
+
+### 0C. Carried-Over v2.18.0 Bugs & Doc Drift
+| Done | ID | Location | Fix |
+| :---: | :--- | :--- | :--- |
+| [ ] | **NEW-1** | `BookReplaceEngine.kt:115-123` | Match `wholeWord` against full `baseText` *before* slicing ±34 chars in `buildBeforeAfterPreview`. |
+| [ ] | **NEW-2** | `BookReplaceEngine.kt:30`, `BookSearchEngine.kt:49,140,169,194,222`, `ReaderSearchPanel.kt:80` | Replace `.trim()` with `isEmpty()` check (or add a *Preserve spaces* toggle) so whitespace cleanup (`"  "` → `" "`, `" ."` → `"."`) works. |
+| [ ] | **NEW-4** | `ConsistencyAnalyzer.kt:24-25` | Expand `WORD_TOKEN_REGEX` to Unicode letters (`[\p{Lu}][\p{Ll}]{2,23}`) and raise/bucket `MAX_PROPER_NAME_CANDIDATES = 400` for huge webnovels. |
+| [ ] | **CSS-1** | `FontPreviewWebViewFactory.kt:162-165` | Align font-picker preview CSS with `textReplace.ts:199-208` (`text-rendering: auto`, `font-kerning: normal`, `font-variant-ligatures`, `font-optical-sizing`) — remove `optimizeLegibility`/`optimizeSpeed` mismatch. |
+| [ ] | **DOC-DRIFT** | `docs/ROADMAP.md`, `WEBVIEW_SETTINGS.md:13`, `BRIDGE_CONTRACT.md`, `TECH_STACK.md:15,67` | Replace `docs/ROADMAP.md` with this file; fix `LOAD_NO_CACHE` -> `LOAD_DEFAULT`; add `ttsAnchorRect` + `ttsHighlight` to `BRIDGE_CONTRACT.md`; update `TECH_STACK.md` counts to **`108` `.kt` files** and **`50` `.woff2` files**. |
+
+### 0D. Performance Automation & Animated Turn Fixes (v2.20.0 Alignment)
+| Done | ID | Work | Done When |
+| :---: | :--- | :--- | :--- |
+| [ ] | **BENCH-AUTO-1** | One-tap **"Run All-in-One Benchmark"** button in Diagnostics menu queueing `VERTICAL_SCROLL`, `INSTANT`, `CURL`, `COVER`, `FADE`, `SHIFT`, `SLIDE` sequentially (awaiting `onTransitionComplete`, resetting `PerfRecorder` between modes). | One tap runs all 7 modes with non-overlapping metrics. |
+| [ ] | **BENCH-AUTO-2** | Touch-blocking progress overlay (`"Benchmark in progress — do not touch screen"`, step `X / 7`, **Cancel** button) + `FLAG_KEEP_SCREEN_ON`. | Accidental touches cannot corrupt runs. |
+| [ ] | **BENCH-AUTO-3** | Export combined JSON report to `Downloads/BookFlow_Benchmark_<version>_<yyyyMMdd_HHmm>.json` via `MediaStore.Downloads` with `captureMs`, `condensePercent`, PSS/heap memory, and `lastChapterPrepareMs`. | Report saves automatically with full telemetry. |
+| [ ] | **BENCH-AUTO-4** | Restore user pagination mode, transition mode, animation speed, and reading position inside `finally`. | Cancel or completion restores exact prior state. |
+| [ ] | **PERF-H1** | Replace software/full-screen `TransitionOverlayView.onDraw()` `RGB_565` bitmap + translucent overdraw on `FADE`/`COVER`/`SHIFT`/`SLIDE` with hardware `ViewPropertyAnimator` / `RenderNode`. | `FADE`/`COVER`/`SHIFT`/`SLIDE` P50 **< 16.67 ms** (60 Hz). |
+| [ ] | **PERF-H2** | Eliminate `+39–63 ms` turn overhead in `PageTransitionCoordinator.kt` (`captureBitmap()`, duplicate `fromProgress` draw on first `Choreographer` tick, redundant `toProgress` draw before `clear()`). | Turn − Speed overhead drops below **15 ms**. |
+| [ ] | **PERF-H3** | Replace fixed `delay(animationSpeedMs + 60L)` in `ReaderSessionController.kt` benchmark loop with `onTransitionComplete`. | Zero overlapping-turn P99 spikes. |
+| [ ] | **PERF-H4** | Expand `PerfRecorder` ring buffer beyond 600 samples for `1200 ms` stress runs and log `captureMs` / `lastMeasureMs` / `lastLayoutCacheHit`. | Zero overwritten early frames on stress runs. |
+| [ ] | **PERF-H5** | Audit non-transition wins: `measureAndReportLayout()` thrashing, `stageACache` next-chapter prefetch (`M1`), `OfflineTtsController` idle unbind (`M2`), shared `FontPreviewWebView` (`M3`), `androidx.profileinstaller`. | Verified & tracked in `M0`–`M5`. |
 
 ---
 
-## Four Rules That Apply to Every Phase
+## Phase 1: On-Device Verification (`v2.14`–`v2.20` Features)
 
-1. **One version per user-visible release, and a tag to match it.**
-2. **A phase is a release, not a branch.** Finish, version, verify on device, then start the next.
-3. **Every named trap gets an acceptance test** written before or alongside the feature.
-4. **Do not touch pagination slicing, anchors, or the WebView security surface** outside Phase 4 (where proving/hardening them is the goal).
+- [ ] **Font size & condense (`BUG-14`):** Set 18px and condense 80%, change 3 chapters, restart app. Both persist.
+- [ ] **Vertical position (`BUG-13`):** 10 app switches keep the exact same line.
+- [ ] **Consistency Checker (`v2.14`):** `Cultivating/Cultivation`, `Wild/Wind`, `Qingyue/Qingyun`, `Xiaofan/Xiaotian` do not appear as `Likely`; real typo (`Kaelen/Kaelin`) caught; Undo works.
+- [ ] **AI Share (`v2.15`):** `.md` share prompt preset + clipboard fallback + `shared_chapters/` pruning.
+- [ ] **Glossary Packs (`v2.16`):** `.json`/`.csv` export & import round-trip + dismissed pairs survive backup restore.
+- [ ] **Notes & TOC (`v2.17`):** `.md`/`.txt`/`.html` export + collapsible TOC search on 1,000+ chapters.
+- [ ] **Find & Replace (`v2.18`):** Live preview, Keep Case, Delete mode, inline Undo, whitespace cleanup (`NEW-2`).
+- [ ] **In-Book Search (`v2.19`):** `<` / `>` stepping in `This Chapter` (`V219-1`), jumping to paragraphs without HTML `id` (`V219-2`), clean backspace reset (`V219-6`).
+- [ ] **License & Upgrade safety:** About screen shows `GPL-3.0-or-later`; install `v2.20.0` directly over `v2.19.0`; all data survives.
+
+---
+
+## Phase 3: UI Polish & Accessibility (`UI-1`–`UI-6`)
+
+| Done | ID | Work | Done When |
+| :---: | :--- | :--- | :--- |
+| [ ] | **UI-1** | Shared progress/busy modal for EPUB import, EPUB export, and backup import/export | Live phase label + disabled double-tap |
+| [ ] | **UI-2** | 48×48 dp touch-target floor (`minimumInteractiveComponentSize()`) | Zero small-target Accessibility Scanner warnings |
+| [ ] | **UI-3** | Raise micro-text `< 12.sp` floors and audit `maxLines = 1` at 200% font scale | No clipped controls at 200% font scale |
+| [ ] | **UI-4** | Standardize sheets/dialogs, real drag-to-dismiss on `ReaderSettingsSheet`, predictive back | Consistent chrome & dismissal |
+| [ ] | **UI-5** | Progressive disclosure in settings tabs (group advanced typography toggles) | Uncluttered on compact screens |
+| [ ] | **UI-6** | TalkBack `mergeDescendants`/`heading()`/`stateDescription`, interactive border contrast, migrate hardcoded strings to `strings.xml` | Clean TalkBack walkthrough |
+
+---
+
+## Phase 4: Proof, Corpus & CI Hardening
+
+- [ ] **C2:** Post-export round-trip verification (reopen exported EPUB and check spine, links, images, fonts, edits).
+- [ ] **C3:** Add missing **`04-multi-font-roles.epub`** corpus file + hostile archive fixtures.
+- [ ] **C4:** First instrumented `androidTest` journey in CI (`import -> read -> edit -> export -> reopen`).
+- [ ] **C5:** Lifecycle chaos tests (process kill during import/edit/export, WebView crash, full storage).
+- [ ] **SEC-CI:** Pin GitHub Actions to commit SHAs, SHA-256 verify EPUBCheck `v5.3.0`, commit `gradlew` / `gradle-wrapper.jar`.
+
+---
+
+## Phase 5: Architecture Foundation (`D.1`–`D.8`) & Memory (`M1`–`M4`)
+
+- [ ] **D.8 / M4 *(do first before any JS/CSS change)*:** Split optional JS modules (TTS highlight, Bionic Reading, footnotes, images) under same CSP; core `reader_runtime.js` `<= 64 KiB` (currently `80,021 / 81,920` B).
+- [ ] **D.1:** Parity tests comparing screen, speech, search, and export output on hard chapters.
+- [ ] **D.2:** Render edited/glossary-applied blocks from `BookPipeline`; remove `applyParagraphEdits` / `applyGlossaryRules` from JS.
+- [ ] **D.3:** Stable block IDs shared across highlights, bookmarks, edits, speech, and position.
+- [ ] **D.4:** Single position owner + single settings owner (`:core:data`).
+- [ ] **D.5:** Separate **book value**, **user value**, and **effective value**.
+- [ ] **D.6:** Split largest files (`>1,000` lines: `ReaderSessionController.kt` 2,107 L, `ReaderHostRegions.kt` 2,101 L, `AppStateModels.kt` 1,873 L, `ModalsAndDrawers.kt` 1,891 L, `ReaderScreen.kt` 1,595 L, `BookDrawers.kt` 1,570 L, `EditingToolsDialogs.kt` 1,450 L).
+- [ ] **D.7:** Generate Kotlin & TS bridge types directly from `schemas/bridge-contract.schema.json`.
+- [ ] **M1:** Prefetch next chapter text near end of current chapter (skip on low memory).
+- [ ] **M2:** Unbind `OfflineTtsController` after 2 min idle stopped (never while paused).
+- [ ] **M3:** Reuse one shared `FontPreviewWebView` per font-picker sheet lifecycle.
+
+---
+
+## Phase 6: Read Aloud, Typography & RTL (`E`)
+
+- **Done in code:** `TTS-1`–`TTS-10` (BookPipeline feeding, ruby/noteref stripping, amber sweep, rate/pitch persistence), `TYP-1`–`TYP-3` (override branch).
+- [ ] **REN-1 (`NEW-5`):** Wire OPF `page-progression-direction="rtl"` (`EpubStreamingParser.kt:479,710-715`) into `ReaderContainer`, tap-zone inversion, swipe direction, and CSS `dir`.
+- [ ] **TYP-4:** Apply `orphans: 2; widows: 2; break-after: avoid;` inside `preservePubTypography` (`readerRuntime.ts:1470-1496`).
+- [ ] **TYP-5:** Explicit `font-synthesis` policy (noting `OpenDyslexic` lacks italics/`latin-ext`, `Roboto` lacks 500 italic) + trim whitespace/NBSP-only paragraphs in `trimBlankLines`.
+- [ ] **TYP-6 *(post-D.8)*:** Evaluate `text-underline-offset`, `hyphenate-limit-chars`, `text-autospace`, `text-spacing-trim`, and benchmark `text-wrap: pretty`.
+
+---
+
+## Phase 7 & 8: Editing Power (`F`) & Long Novels (`G`)
+
+- **Phase F Remaining:** Persistent **Edit History** (`NEW-3`), Regex cleanup presets (with ReDoS timeout), Extended book health report, Private bug report (no book text), Time left, Pronunciation list, **Edit Source (HTML/CSS)** *(optional, post-Phase D — per-block override with Revert & XML diff guard)*.
+- **Phase G:** Updated book carry-over, Spoiler-safe character/term notes, Cross-library search, Metadata & cover editor, TOC repair, Automatic local backup, Full `strings.xml` localisation.

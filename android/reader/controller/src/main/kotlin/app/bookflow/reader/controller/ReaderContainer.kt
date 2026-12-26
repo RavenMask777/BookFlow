@@ -245,12 +245,14 @@ class ReaderContainer(
     fun animatePageTurn(
         mode: PageTransitionMode,
         forward: Boolean,
+        onTransitionComplete: (() -> Unit)? = null,
         commitNewPage: () -> Unit
     ) {
         val wv = attachedWebView
         if (wv == null) {
             commitNewPage()
             perfRecorder.markPageTurnVisible()
+            onTransitionComplete?.invoke()
             return
         }
         transitionCoordinator.captureAndAnimateTransition(
@@ -262,6 +264,7 @@ class ReaderContainer(
             commitNewPage = commitNewPage,
             onTransitionComplete = {
                 perfRecorder.markPageTurnVisible()
+                onTransitionComplete?.invoke()
             }
         )
     }

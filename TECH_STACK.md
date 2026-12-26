@@ -12,7 +12,7 @@ There are zero `.rs` files, no `Cargo.toml`, no JNI/NDK bindings, and no C/C++ n
 
 | Language | Active File Count | Where It's Used |
 | :--- | :---: | :--- |
-| **Kotlin** (`.kt`) | 93 files | Entire native Android app, UI (Jetpack Compose), `:core:book` pipeline, EPUB parser/exporter/editing moat, offline TTS, per-book profiles, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
+| **Kotlin** (`.kt`) | 108 files | Entire native Android app, UI (Jetpack Compose), `:core:book` pipeline, EPUB parser/exporter/editing moat, offline TTS, per-book profiles, gestures, page-curl transitions, WebView host, v1.6 migration, and JVM unit tests (`android/`) |
 | **TypeScript / TSX** (`.ts`, `.tsx`) | 8 in `android/`; 14 in `src/` | Reader WebView runtime & tests (`android/reader/runtime-js/`) and the GitHub Pages showcase site (`src/`) |
 | **JavaScript / ESM** (`.js`, `.mjs`) | 1 bundle + 5 scripts | Compiled `reader_runtime.js` injected into WebView chapters, runtime bundler (`build.mjs`), and repo CI guard/tooling scripts (`scripts/`) |
 | **Kotlin DSL** (`.kts`) | 11 files in `android/` | Gradle build configuration (`settings.gradle.kts`, `build.gradle.kts`, module build scripts) |
@@ -64,7 +64,7 @@ BookFlow v2.x is a multi-module native Kotlin + Jetpack Compose project:
   - `src/test/` — `EpubSecurityAndParserTest.kt`, `EpubTermExportTest.kt`, and fuzz/editing tests.
 
 - **`:reader:style` (`android/reader/style/`) — Kotlin (+ WOFF2 assets)**
-  - `BundledFontCatalog.kt` — metadata and CSS generation for the 11 bundled OFL-1.1 fonts (54 `.woff2` files).
+  - `BundledFontCatalog.kt` — metadata and CSS generation for the 11 bundled OFL-1.1 fonts (50 `.woff2` files).
 
 - **`:reader:webview` (`android/reader/webview/`) — Kotlin + bundled JS**
   - `ReaderWebViewOwner.kt`, `VirtualOriginConfig.kt` — hardened virtual-origin `WebView` host, CSP sandbox, and JS bridge.

@@ -1012,12 +1012,15 @@ private fun BookWideFindReplaceTab(
                     for (chapter in src) {
                         if (found.size >= maxTotal) break
                         val chEdits = editsByChapter[chapter.index].orEmpty()
+                        val preserveWs = query.isNotEmpty() &&
+                            (query.isBlank() || query.first().isWhitespace() || query.last().isWhitespace())
                         val candidates = BookSearchEngine.findReplaceCandidates(
                             document = chapter.document,
                             query = query,
                             caseSensitive = caseSensitive,
                             wholeWord = wholeWord,
-                            maxMatches = maxTotal - found.size
+                            maxMatches = maxTotal - found.size,
+                            preserveWhitespace = preserveWs
                         )
                         for (c in candidates) {
                             val normOrig = c.originalText.replace(FIND_WS_REGEX, " ").trim()

@@ -1,6 +1,6 @@
 # Third-Party Licenses & Font Attributions
 
-BookFlow (`app.bookflow.reader`) is licensed under the **Apache License, Version 2.0** (`LICENSE`).  
+BookFlow (`app.bookflow.reader`) is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (`LICENSE`) effective `v2.20.0` (see `NOTICE`; releases `v2.19.0` and earlier remain irrevocably under `Apache-2.0`).  
 In addition, BookFlow bundles open-source typography and software libraries whose respective licenses and notices are listed below.
 
 ---
