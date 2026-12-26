@@ -46,6 +46,7 @@ import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
 import app.bookflow.core.book.BookSearchEngine
 import app.bookflow.core.book.GlossaryTransferEngine
+import app.bookflow.core.book.ReadingNotesExporter
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.DiagnosticReportWriter
@@ -115,7 +116,8 @@ internal class ReaderLaunchers(
     val exportAllImagesZip: ManagedActivityResultLauncher<String, Uri?>,
     val exportModifiedEpub: ManagedActivityResultLauncher<String, Uri?>,
     val exportGlossary: ManagedActivityResultLauncher<String, Uri?>,
-    val importGlossary: ManagedActivityResultLauncher<Array<String>, Uri?>
+    val importGlossary: ManagedActivityResultLauncher<Array<String>, Uri?>,
+    val exportNotes: ManagedActivityResultLauncher<String, Uri?>
 ) {
     fun launchExportBackup() {
         val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -201,6 +203,10 @@ internal fun ImportFlow(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? -> controller.handleImportGlossaryUri(uri) }
 
+    val exportNotesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri: Uri? -> controller.handleExportNotesUri(uri) }
+
     LaunchedEffect(pendingExternalEpubUri, isHydratingInitialState) {
         if (isHydratingInitialState) return@LaunchedEffect
         val incomingUri = pendingExternalEpubUri ?: return@LaunchedEffect
@@ -220,7 +226,8 @@ internal fun ImportFlow(
         exportAllImagesZipLauncher,
         exportModifiedEpubLauncher,
         exportGlossaryLauncher,
-        importGlossaryLauncher
+        importGlossaryLauncher,
+        exportNotesLauncher
     ) {
         ReaderLaunchers(
             fontPickerMimeTypes = fontPickerMimeTypes,
@@ -234,7 +241,8 @@ internal fun ImportFlow(
             exportAllImagesZip = exportAllImagesZipLauncher,
             exportModifiedEpub = exportModifiedEpubLauncher,
             exportGlossary = exportGlossaryLauncher,
-            importGlossary = importGlossaryLauncher
+            importGlossary = importGlossaryLauncher,
+            exportNotes = exportNotesLauncher
         )
     }
 }
@@ -717,6 +725,20 @@ internal fun DrawersHost(
             },
             onOpenImageGallery = { imgIdx -> readerUiState.imageGalleryIndex = imgIdx },
             onGoToChapter = { chIdx -> controller.navigateChapter(chIdx, startAtLastPage = false) },
+            onCopyNotes = { exportAnns, exportBms ->
+                controller.copyBookNotes(bookOpen.title, bookOpen.author, exportAnns, exportBms)
+            },
+            onExportNotes = { exportAnns, exportBms, format ->
+                readerUiState.pendingNotesExport = PendingNotesExport(
+                    bookTitle = bookOpen.title,
+                    bookAuthor = bookOpen.author,
+                    annotations = exportAnns,
+                    bookmarks = exportBms,
+                    format = format
+                )
+                val suggestedName = ReadingNotesExporter.buildExportFileName(bookOpen.title, format)
+                launchers.exportNotes.launch(suggestedName)
+            },
             onDismiss = { readerUiState.tocDrawerOpen = false }
         )
     }

@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.17.0]
+
+### Notes & TOC Power Tools (Highlights Search, Filters, Export & Chapter Filter)
+- **Pure Kotlin Reading Notes Exporter (`ReadingNotesExporter`)**: Added zero-network export of highlights, notes, and bookmarks sorted in chapter order as **Markdown (`.md`)**, **Plain Text (`.txt`)**, or **HTML (`.html`)** with multi-line Markdown blockquotes, strict HTML escaping, hex color sanitization, Unicode-safe filenames, and filtering helpers.
+- **Notes Search, Filters, Copy & Export (`NotesAndTocToolbar`)**: Upgraded the Notes tab in `TocAndBookmarksDrawer` with quote/note/chapter search, `All` / `With Notes` / `Fill` / `Underline` / `Wavy` / `Strike` filter chips, color dot filters (when 2+ colors are used), optional bookmark inclusion, one-tap **Copy MD**, and expandable SAF **Export Notes** (`.md` / `.txt` / `.html`).
+- **Collapsible Chapter Filter (TOC)**: Added a toggleable search icon beside the reverse-order toggle in the Contents tab for fast filtering of long webnovels and multi-volume EPUBs.
+- **Unit Tests**: Added `ReadingNotesExporterTest` covering Markdown/Text/HTML formatting, HTML escaping, unsafe color fallback, annotation filters, TOC search, and filename sanitization.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.17.0` (`versionCode 21700`).
+
 ## [2.16.0]
 
 ### Glossary Power Tools & Backup Merge Safety

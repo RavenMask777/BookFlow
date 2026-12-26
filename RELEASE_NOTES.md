@@ -1,10 +1,15 @@
-# BookFlow v2.16.0 — Glossary Search, Batch Tools & Portable Import/Export (Public Release)
+# BookFlow v2.17.0 — Highlights Search, Notes Export & TOC Filter (Public Release)
 
-**BookFlow v2.16.0** (`versionCode 21600`, package `app.bookflow.reader`) adds search, filter chips, batch enable/disable/clear controls, and portable `.json`/`.csv`/`.tsv` glossary pack import/export—plus safer backup merging—succeeding `v2.15.1` (**`BookFlow-v2.16.0-universal.apk`**).
+**BookFlow v2.17.0** (`versionCode 21700`, package `app.bookflow.reader`) adds highlight/note search and style filters, one-tap Markdown copy and `.md`/`.txt`/`.html` notes export, and collapsible chapter filtering in the table of contents—succeeding `v2.16.0` (**`BookFlow-v2.17.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.16.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21600`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.17.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21700`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.17.0
+- **Highlights & Notes Search + Filters**: Search across quotes, personal notes, and chapter titles right inside the Notes tab, and filter by **All**, **With Notes**, **Fill**, **Underline**, **Wavy**, **Strike**, or highlight color dots.
+- **Copy & Export Notes (`.md`, `.txt`, `.html`)**: Copy filtered highlights, notes, and bookmarks as clean chapter-grouped Markdown, or save them to a file via Android's Storage Access Framework in Markdown, Plain Text, or styled HTML.
+- **Quick Chapter Search (Contents Tab)**: Tap the new search icon in the Table of Contents drawer to jump straight to any chapter in long webnovels and multi-volume EPUBs.
 
 ## What's New in v2.16.0
 - **Glossary Search & Filters**: Quickly search original or replacement terms and filter by **All**, **This Book**, **Global**, **Active**, or **Off** right inside the Term & Paragraph Edits drawer.

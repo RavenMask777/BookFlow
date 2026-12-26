@@ -74,10 +74,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.book.AnnotationFilterMode
 import app.bookflow.core.book.GlossaryConflictStrategy
 import app.bookflow.core.book.GlossaryFilterMode
 import app.bookflow.core.book.GlossaryPackFormat
 import app.bookflow.core.book.GlossaryTransferEngine
+import app.bookflow.core.book.NotesExportFormat
+import app.bookflow.core.book.ReadingNotesExporter
 import app.bookflow.core.epub.EpubImageRef
 import app.bookflow.core.model.SpineItem
 import app.bookflow.core.model.TocEntry
@@ -114,10 +117,17 @@ fun TocAndBookmarksDrawer(
     onDeleteAnnotation: (String) -> Unit,
     onOpenImageGallery: (Int) -> Unit,
     onGoToChapter: ((Int) -> Unit)? = null,
+    onCopyNotes: ((annotations: List<AnnotationRecord>, bookmarks: List<BookmarkRecord>) -> Unit)? = null,
+    onExportNotes: ((annotations: List<AnnotationRecord>, bookmarks: List<BookmarkRecord>, format: NotesExportFormat) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var reverseOrder by remember { mutableStateOf(false) }
+    var showTocFilter by remember { mutableStateOf(false) }
+    var tocQuery by remember { mutableStateOf("") }
+    var notesQuery by remember { mutableStateOf("") }
+    var notesFilterMode by remember { mutableStateOf(AnnotationFilterMode.ALL) }
+    var notesColorFilter by remember { mutableStateOf<String?>(null) }
 
     val displaySpine = remember(spine, reverseOrder) {
         if (reverseOrder) spine.reversed() else spine
@@ -125,34 +135,59 @@ fun TocAndBookmarksDrawer(
     val displayToc = remember(toc, reverseOrder) {
         if (reverseOrder) toc.reversed() else toc
     }
+    val filteredToc = remember(displayToc, tocQuery) {
+        if (tocQuery.isBlank()) displayToc
+        else displayToc.filter { ReadingNotesExporter.matchesTocQuery(it.title, tocQuery) }
+    }
+    val filteredSpine = remember(displaySpine, tocQuery) {
+        if (tocQuery.isBlank()) displaySpine
+        else displaySpine.filter { ReadingNotesExporter.matchesTocQuery(it.title, tocQuery) }
+    }
+    val availableNoteColors = remember(annotations) {
+        annotations.map { it.colorHex.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+    }
+    val filteredAnnotations = remember(annotations, notesQuery, notesFilterMode, notesColorFilter) {
+        annotations.filter { ann ->
+            ReadingNotesExporter.matchesAnnotationFilter(
+                quoteExact = ann.quoteExact,
+                note = ann.note,
+                chapterTitle = ann.chapterTitle,
+                styleWireId = ann.style.wireId,
+                colorHex = ann.colorHex,
+                query = notesQuery,
+                mode = notesFilterMode,
+                selectedColorHex = notesColorFilter
+            )
+        }
+    }
     val activeChapterHref = remember(spine, currentChapterIndex) {
         spine.getOrNull(currentChapterIndex)?.href?.substringBefore('#')?.trim().orEmpty()
     }
-    val activeTocIndex = remember(displayToc, activeChapterHref) {
+    val activeTocIndex = remember(filteredToc, activeChapterHref) {
         if (activeChapterHref.isBlank()) {
             -1
         } else {
-            val exact = displayToc.indexOfFirst {
+            val exact = filteredToc.indexOfFirst {
                 it.href.substringBefore('#').equals(activeChapterHref, ignoreCase = true)
             }
             if (exact >= 0) {
                 exact
             } else {
                 val activeFile = activeChapterHref.substringAfterLast('/')
-                displayToc.indexOfFirst {
+                filteredToc.indexOfFirst {
                     it.href.substringBefore('#').substringAfterLast('/').equals(activeFile, ignoreCase = true)
                 }
             }
         }
     }
-    val activeSpineDisplayIndex = remember(displaySpine, currentChapterIndex) {
-        displaySpine.indexOfFirst { it.index == currentChapterIndex }
+    val activeSpineDisplayIndex = remember(filteredSpine, currentChapterIndex) {
+        filteredSpine.indexOfFirst { it.index == currentChapterIndex }
     }
     val tocListState = rememberLazyListState()
 
-    LaunchedEffect(activeTab, activeTocIndex, activeSpineDisplayIndex, reverseOrder) {
-        if (activeTab == 0) {
-            val targetIdx = if (displayToc.isNotEmpty()) activeTocIndex else activeSpineDisplayIndex
+    LaunchedEffect(activeTab, activeTocIndex, activeSpineDisplayIndex, reverseOrder, tocQuery) {
+        if (activeTab == 0 && tocQuery.isBlank()) {
+            val targetIdx = if (filteredToc.isNotEmpty()) activeTocIndex else activeSpineDisplayIndex
             if (targetIdx >= 0) {
                 tocListState.scrollToItem((targetIdx - 2).coerceAtLeast(0))
             }
@@ -298,6 +333,25 @@ fun TocAndBookmarksDrawer(
                     ) {
                         if (activeTab == 0) {
                             Surface(
+                                onClick = {
+                                    showTocFilter = !showTocFilter
+                                    if (!showTocFilter) tocQuery = ""
+                                },
+                                color = if (showTocFilter || tocQuery.isNotBlank()) palette.primarySoft else palette.surfaceCard,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (showTocFilter || tocQuery.isNotBlank()) palette.primaryBorder else palette.border
+                                )
+                            ) {
+                                Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                                    BfSearchIcon(
+                                        tint = if (showTocFilter || tocQuery.isNotBlank()) palette.primary else palette.textMuted,
+                                        size = 15.dp
+                                    )
+                                }
+                            }
+                            Surface(
                                 onClick = { reverseOrder = !reverseOrder },
                                 color = if (reverseOrder) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
@@ -363,71 +417,113 @@ fun TocAndBookmarksDrawer(
 
                 when (activeTab) {
                     0 -> {
-                        LazyColumn(
-                            state = tocListState,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            if (displayToc.isNotEmpty()) {
-                                itemsIndexed(
-                                    items = displayToc,
-                                    key = { idx, entry -> "${entry.href}#$idx" }
-                                ) { idx, entry ->
-                                    val isCurrent = idx == activeTocIndex
-                                    Surface(
-                                        onClick = {
-                                            onSelectTocHref(entry.href)
-                                            onDismiss()
-                                        },
-                                        color = if (isCurrent) palette.primarySoft else Color.Transparent,
+                        if (showTocFilter || tocQuery.isNotBlank()) {
+                            val totalChapters = if (displayToc.isNotEmpty()) displayToc.size else displaySpine.size
+                            val matchChapters = if (displayToc.isNotEmpty()) filteredToc.size else filteredSpine.size
+                            TocFilterBar(
+                                query = tocQuery,
+                                matchCount = matchChapters,
+                                totalCount = totalChapters,
+                                onQueryChange = { tocQuery = it },
+                                palette = palette
+                            )
+                            HorizontalDivider(color = palette.border)
+                        }
+                        val emptyFilter = tocQuery.isNotBlank() &&
+                            ((displayToc.isNotEmpty() && filteredToc.isEmpty()) ||
+                                (displayToc.isEmpty() && filteredSpine.isEmpty()))
+                        if (emptyFilter) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        "No chapters match \"$tocQuery\".",
+                                        color = palette.textMuted,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    OutlinedButton(
+                                        onClick = { tocQuery = "" },
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        border = BorderStroke(1.dp, palette.border),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(
-                                                    start = (10 + entry.level * 12).dp,
-                                                    end = 10.dp,
-                                                    top = 6.dp,
-                                                    bottom = 6.dp
-                                                ),
-                                            contentAlignment = Alignment.CenterStart
-                                        ) {
-                                            Text(
-                                                text = entry.title,
-                                                color = if (isCurrent) palette.primary else palette.text,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                        }
+                                        Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
-                            } else {
-                                items(displaySpine, key = { it.index }) { item ->
-                                    val isCurrent = item.index == currentChapterIndex
-                                    Surface(
-                                        onClick = {
-                                            onSelectSpineIndex(item.index)
-                                            onDismiss()
-                                        },
-                                        color = if (isCurrent) palette.primarySoft else Color.Transparent,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            contentAlignment = Alignment.CenterStart
+                            }
+                        } else {
+                            LazyColumn(
+                                state = tocListState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (displayToc.isNotEmpty()) {
+                                    itemsIndexed(
+                                        items = filteredToc,
+                                        key = { idx, entry -> "${entry.href}#$idx" }
+                                    ) { idx, entry ->
+                                        val isCurrent = idx == activeTocIndex
+                                        Surface(
+                                            onClick = {
+                                                onSelectTocHref(entry.href)
+                                                onDismiss()
+                                            },
+                                            color = if (isCurrent) palette.primarySoft else Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                         ) {
-                                            Text(
-                                                text = item.title,
-                                                color = if (isCurrent) palette.primary else palette.text,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        start = (10 + entry.level * 12).dp,
+                                                        end = 10.dp,
+                                                        top = 6.dp,
+                                                        bottom = 6.dp
+                                                    ),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                Text(
+                                                    text = entry.title,
+                                                    color = if (isCurrent) palette.primary else palette.text,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    items(filteredSpine, key = { it.index }) { item ->
+                                        val isCurrent = item.index == currentChapterIndex
+                                        Surface(
+                                            onClick = {
+                                                onSelectSpineIndex(item.index)
+                                                onDismiss()
+                                            },
+                                            color = if (isCurrent) palette.primarySoft else Color.Transparent,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) {
+                                                Text(
+                                                    text = item.title,
+                                                    color = if (isCurrent) palette.primary else palette.text,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -505,6 +601,32 @@ fun TocAndBookmarksDrawer(
                     }
 
                     2 -> {
+                        if (annotations.isNotEmpty() || (bookmarks.isNotEmpty() && (onCopyNotes != null || onExportNotes != null))) {
+                            AnnotationsToolbarSection(
+                                query = notesQuery,
+                                filterMode = notesFilterMode,
+                                availableColors = availableNoteColors,
+                                selectedColorHex = notesColorFilter,
+                                filteredCount = filteredAnnotations.size,
+                                totalCount = annotations.size,
+                                bookmarkCount = bookmarks.size,
+                                onQueryChange = { notesQuery = it },
+                                onFilterModeChange = { notesFilterMode = it },
+                                onSelectColorHex = { notesColorFilter = it },
+                                onCopyNotes = if (onCopyNotes != null) {
+                                    { includeBm ->
+                                        onCopyNotes(filteredAnnotations, if (includeBm) bookmarks else emptyList())
+                                    }
+                                } else null,
+                                onExportNotes = if (onExportNotes != null) {
+                                    { format, includeBm ->
+                                        onExportNotes(filteredAnnotations, if (includeBm) bookmarks else emptyList(), format)
+                                    }
+                                } else null,
+                                palette = palette
+                            )
+                            HorizontalDivider(color = palette.border)
+                        }
                         if (annotations.isEmpty()) {
                             Box(
                                 modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
@@ -518,13 +640,43 @@ fun TocAndBookmarksDrawer(
                                     lineHeight = 18.sp
                                 )
                             }
+                        } else if (filteredAnnotations.isEmpty()) {
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        if (notesQuery.isNotBlank()) "No highlights match \"$notesQuery\"."
+                                        else "No highlights match this filter.",
+                                        color = palette.textMuted,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            notesQuery = ""
+                                            notesFilterMode = AnnotationFilterMode.ALL
+                                            notesColorFilter = null
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
                         } else {
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = PaddingValues(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                items(annotations, key = { it.id }) { ann ->
+                                items(filteredAnnotations, key = { it.id }) { ann ->
                                     Surface(
                                         onClick = {
                                             onSelectAnnotation(ann)

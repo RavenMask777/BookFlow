@@ -1676,6 +1676,15 @@ internal class ReaderSessionController(
 
     fun handleImportGlossaryUri(uri: Uri?) = exportAndShare.handleImportGlossaryUri(uri)
 
+    fun handleExportNotesUri(uri: Uri?) = exportAndShare.handleExportNotesUri(uri)
+
+    fun copyBookNotes(
+        bookTitle: String,
+        bookAuthor: String,
+        annotations: List<app.bookflow.reader.data.AnnotationRecord>,
+        bookmarks: List<app.bookflow.reader.data.BookmarkRecord>
+    ) = exportAndShare.copyBookNotes(bookTitle, bookAuthor, annotations, bookmarks)
+
     fun handleSaveGalleryImageUri(uri: Uri?) = exportAndShare.handleSaveGalleryImageUri(uri)
 
     fun handleExportAllImagesZipUri(uri: Uri?) = exportAndShare.handleExportAllImagesZipUri(uri)

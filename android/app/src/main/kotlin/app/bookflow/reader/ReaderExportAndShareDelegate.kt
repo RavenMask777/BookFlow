@@ -12,10 +12,14 @@ import app.bookflow.core.book.AiSharePromptPreset
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
 import app.bookflow.core.book.EditedBookDocument
+import app.bookflow.core.book.ExportableAnnotation
+import app.bookflow.core.book.ExportableBookmark
 import app.bookflow.core.book.GlossaryConflictStrategy
 import app.bookflow.core.book.GlossaryPackFormat
 import app.bookflow.core.book.GlossaryTransferEngine
 import app.bookflow.core.book.GlossaryTransferEntry
+import app.bookflow.core.book.NotesExportFormat
+import app.bookflow.core.book.ReadingNotesExporter
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
@@ -23,7 +27,9 @@ import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.TermReplacementSpec
+import app.bookflow.reader.data.AnnotationRecord
 import app.bookflow.reader.data.AppReaderPrefs
+import app.bookflow.reader.data.BookmarkRecord
 import app.bookflow.reader.data.ChapterShareFormat
 import app.bookflow.reader.data.ExternalAppTarget
 import app.bookflow.reader.data.ExternalShareHelper
@@ -43,6 +49,14 @@ data class ChapterSharePreview(
     val paragraphEdits: Int,
     val termReplacements: Int,
     val estimatedBytes: Long
+)
+
+data class PendingNotesExport(
+    val bookTitle: String,
+    val bookAuthor: String,
+    val annotations: List<AnnotationRecord>,
+    val bookmarks: List<BookmarkRecord>,
+    val format: NotesExportFormat
 )
 
 /**
@@ -772,6 +786,89 @@ internal class ReaderExportAndShareDelegate(
             }
         }
     }
+
+    fun copyBookNotes(
+        bookTitle: String,
+        bookAuthor: String,
+        annotations: List<AnnotationRecord>,
+        bookmarks: List<BookmarkRecord>
+    ) {
+        val markdown = ReadingNotesExporter.export(
+            bookTitle = bookTitle,
+            bookAuthor = bookAuthor,
+            annotations = annotations.map { it.toExportable() },
+            bookmarks = bookmarks.map { it.toExportable() },
+            format = NotesExportFormat.MARKDOWN,
+            exportedAtMs = System.currentTimeMillis()
+        )
+        copyTextToClipboard("$bookTitle Notes", markdown)
+        val total = annotations.size + bookmarks.size
+        Toast.makeText(
+            context,
+            "Copied $total ${if (total == 1) "item" else "items"} as Markdown",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    fun handleExportNotesUri(uri: Uri?) {
+        val pending = readerUiState.pendingNotesExport
+        readerUiState.pendingNotesExport = null
+        if (uri == null || pending == null) return
+        scope.launch {
+            runCatching {
+                val content = withContext(dispatchers.default) {
+                    ReadingNotesExporter.export(
+                        bookTitle = pending.bookTitle,
+                        bookAuthor = pending.bookAuthor,
+                        annotations = pending.annotations.map { it.toExportable() },
+                        bookmarks = pending.bookmarks.map { it.toExportable() },
+                        format = pending.format,
+                        exportedAtMs = System.currentTimeMillis()
+                    )
+                }
+                val bytes = content.toByteArray(Charsets.UTF_8)
+                withContext(dispatchers.io) {
+                    requireSufficientFreeSpace(
+                        targetDir = repository.booksDir,
+                        requiredBytes = bytes.size.toLong(),
+                        actionLabel = "export notes",
+                        safetyBufferBytes = 128L * 1024L
+                    )
+                    writeSafOutputStream(context, uri, "Unable to write notes file") { out ->
+                        out.write(bytes)
+                    }
+                }
+                Toast.makeText(
+                    context,
+                    "Exported notes (${pending.format.extension.uppercase()})",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }.onFailure { err ->
+                val msg = "Notes export failed: ${err.message ?: "unknown error"}"
+                readerUiState.statusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun AnnotationRecord.toExportable() = ExportableAnnotation(
+        chapterIndex = chapterIndex,
+        chapterTitle = chapterTitle,
+        pageIndex = pageIndex,
+        quoteExact = quoteExact,
+        note = note,
+        styleLabel = style.label,
+        colorHex = colorHex,
+        createdAtMs = createdAtMs
+    )
+
+    private fun BookmarkRecord.toExportable() = ExportableBookmark(
+        chapterIndex = chapterIndex,
+        chapterTitle = chapterTitle,
+        pageIndex = pageIndex,
+        snippet = snippet,
+        createdAtMs = createdAtMs
+    )
 
     private fun queryUriDisplayName(context: Context, uri: Uri): String? = runCatching {
         context.contentResolver.query(

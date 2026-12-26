@@ -251,6 +251,7 @@ internal class ReaderUiState(
     var pendingModifiedEpubBook by mutableStateOf<LocalBookRecord?>(null)
     var pendingGlossaryExport by mutableStateOf<Triple<List<GlossaryRuleRecord>, GlossaryPackFormat, String?>?>(null)
     var pendingGlossaryImport by mutableStateOf<Pair<String?, GlossaryConflictStrategy>?>(null)
+    var pendingNotesExport by mutableStateOf<PendingNotesExport?>(null)
     var quoteShareText by mutableStateOf<String?>(null)
     var shareTextCandidate by mutableStateOf<String?>(null)
     var shareSheetInitialMode by mutableStateOf(initialShareSheetMode)
