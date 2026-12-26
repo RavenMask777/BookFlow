@@ -372,7 +372,8 @@ internal fun ReaderSearchPanel(
                         totalHits = totalHits,
                         chapterCount = searchMatches.size,
                         currentChapterOnly = currentChapterOnly,
-                        truncated = searchTruncated
+                        truncated = searchTruncated,
+                        preserveWhitespace = lastSearchedQuery.isNotEmpty() && lastSearchedQuery.isBlank()
                     ),
                     color = palette.textMuted,
                     fontSize = 11.sp,

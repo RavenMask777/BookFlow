@@ -190,8 +190,8 @@ class BookSearchEngineTest {
     fun v219RegressionsAnchorFallbackEllipsisGuardCombiningMarksAndWhitespace() {
         val xhtml = """
             <html><body>
-              <p>A paragraph without any id holding double  spaces and café.</p>
-              <p>Combining cafe&#x0301;x must not match whole-word cafe.</p>
+              <p>A paragraph without any id holding double spaces and café.</p>
+              <p>Combining cafe&#x0301;x must not match.</p>
             </body></html>
         """.trimIndent()
         val doc = BookPipeline.run(originalMarkup = xhtml, chapterHref = "OEBPS/reg.xhtml")
@@ -219,10 +219,30 @@ class BookSearchEngineTest {
         val cafeHit = BookSearchEngine.searchChapter(doc, "cafe", caseSensitive = false, wholeWord = true)
         assertNull(cafeHit)
 
-        // NEW-2: preserveWhitespace finds intentional double spaces.
-        val wsHit = BookSearchEngine.searchChapter(doc, "  ", preserveWhitespace = true)
+        // NEW-2: preserveWhitespace finds intentional double spaces on edited text & raw blocks.
+        val spacedDoc = BookPipeline.run(
+            originalMarkup = xhtml,
+            chapterHref = "OEBPS/reg.xhtml",
+            paragraphOverrides = listOf(
+                BlockOverride(
+                    elementPath = "p[0]",
+                    originalText = "A paragraph without any id holding double spaces and café.",
+                    editedText = "Text with double  spaces preserved."
+                )
+            )
+        )
+        assertNull(BookSearchEngine.searchChapter(spacedDoc, "  ", preserveWhitespace = false))
+        val wsHit = BookSearchEngine.searchChapter(spacedDoc, "  ", preserveWhitespace = true)
         assertNotNull(wsHit)
         assertEquals(1, wsHit!!.matchCount)
-        assertEquals(1, BookSearchEngine.findReplaceCandidates(doc, "  ", preserveWhitespace = true).size)
+        assertEquals(
+            "1 match for \"  \" in this chapter",
+            BookSearchEngine.formatSearchScopeSummary("  ", 1, 1, currentChapterOnly = true, preserveWhitespace = true)
+        )
+        val rawSpaceBlock = doc.blocks.first().let { eb ->
+            eb.copy(block = eb.block.copy(visibleText = "Source with double  spaces."))
+        }
+        val rawSpaceDoc = doc.copy(blocks = listOf(rawSpaceBlock))
+        assertEquals(1, BookSearchEngine.findReplaceCandidates(rawSpaceDoc, "  ", preserveWhitespace = true).size)
     }
 }

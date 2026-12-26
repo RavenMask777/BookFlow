@@ -201,11 +201,11 @@ object BookSearchEngine {
         totalHits: Int,
         chapterCount: Int,
         currentChapterOnly: Boolean = false,
-        truncated: Boolean = false
+        truncated: Boolean = false,
+        preserveWhitespace: Boolean = false
     ): String {
-        val cleanQuery = if (query.isBlank()) "" else query.trim()
-        if (cleanQuery.isEmpty() && query.isEmpty()) return ""
-        val displayQuery = cleanQuery.ifEmpty { query }
+        val displayQuery = if (preserveWhitespace) query else query.trim()
+        if (displayQuery.isEmpty()) return ""
         val scopeLabel = if (currentChapterOnly) "this chapter" else "this book"
         if (totalHits <= 0 || chapterCount <= 0) {
             return "No \"$displayQuery\" found in $scopeLabel"
