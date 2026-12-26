@@ -1320,6 +1320,25 @@ internal fun SheetsHost(
             paragraphEdits = readerUiState.paragraphEdits,
             initialTab = toolsTab,
             palette = uiPalette,
+            dismissedConsistencyPairs = settingsDraft.prefs.dismissedConsistencyPairsForBook(bookOpen.id),
+            onDismissConsistencyPair = { pairKey ->
+                controller.persistPrefs(settingsDraft.prefs.withDismissedConsistencyPair(bookOpen.id, pairKey))
+            },
+            onResetDismissedConsistencyPairs = {
+                controller.persistPrefs(settingsDraft.prefs.clearDismissedConsistencyPairsForBook(bookOpen.id))
+            },
+            onApplyConsistencyFix = { orig, repl, wholeW, caseSens ->
+                controller.addConsistencyGlossaryRule(
+                    bookId = bookOpen.id,
+                    original = orig,
+                    replacement = repl,
+                    wholeWord = wholeW,
+                    caseSensitive = caseSens
+                )
+            },
+            onUndoConsistencyFix = { ruleId, previousRule ->
+                controller.undoConsistencyGlossaryRule(ruleId = ruleId, previousRule = previousRule)
+            },
             onAddGlossaryRule = { orig, repl, wholeW, caseSens ->
                 controller.addBookGlossaryRuleQuick(
                     bookId = bookOpen.id,

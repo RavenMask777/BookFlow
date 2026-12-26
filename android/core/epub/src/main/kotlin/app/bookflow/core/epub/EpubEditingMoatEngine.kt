@@ -49,7 +49,11 @@ data class ProperNameVariant(
     val term: String,
     val count: Int,
     val sampleChapterIndex: Int,
-    val sampleChapterTitle: String
+    val sampleChapterTitle: String,
+    val sampleSentence: String = "",
+    val confidence: ConsistencyConfidence = ConsistencyConfidence.LIKELY,
+    val reason: String = "",
+    val coOccurrenceParagraphs: Int = 0
 )
 
 /**
@@ -59,7 +63,11 @@ data class ProperNameCluster(
     val canonicalTerm: String,
     val canonicalCount: Int,
     val variants: List<ProperNameVariant>,
-    val totalOccurrences: Int
+    val totalOccurrences: Int,
+    val canonicalSampleChapterIndex: Int = 0,
+    val canonicalSampleChapterTitle: String = "Chapter 1",
+    val canonicalSampleSentence: String = "",
+    val confidence: ConsistencyConfidence = ConsistencyConfidence.LIKELY
 )
 
 /**
@@ -131,36 +139,11 @@ data class LocalSpellIssue(
  */
 object EpubEditingMoatEngine {
 
-    private const val MAX_PROPER_NAME_CANDIDATES = 400
-    private val PROPER_NAME_TOKEN_REGEX = Regex("(?<![\\p{L}\\p{N}])([A-Z][a-z]{3,23})(?![\\p{L}\\p{N}])")
     private val REPEATED_WORD_REGEX = Regex("\\b([A-Za-z]{2,})\\s+\\1\\b", RegexOption.IGNORE_CASE)
     private val CSS_FONT_FACE_REGEX = Regex("@font-face\\s*\\{([^}]*)\\}", RegexOption.IGNORE_CASE)
     private val CSS_URL_REGEX = Regex("url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)", RegexOption.IGNORE_CASE)
     private val OPF_ITEM_HREF_REGEX = Regex("<item\\b[^>]*\\bhref\\s*=\\s*['\"]([^'\"]+)['\"][^>]*/?>", RegexOption.IGNORE_CASE)
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
-
-    private val COMMON_CAPITALIZED_STOPWORDS = setOf(
-        "The", "This", "That", "These", "Those", "There", "Their", "They", "Then", "Than",
-        "When", "Where", "What", "Which", "While", "With", "Without", "Within", "Would",
-        "Could", "Should", "Shall", "Will", "Were", "Have", "Has", "Had", "From", "Into",
-        "Onto", "Upon", "Over", "Under", "About", "After", "Before", "Behind", "Between",
-        "Beyond", "During", "Except", "Inside", "Outside", "Through", "Toward", "Towards",
-        "Chapter", "Part", "Book", "Section", "Prologue", "Epilogue", "Volume", "Page",
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
-        "January", "February", "March", "April", "June", "July", "August", "September",
-        "October", "November", "December", "English", "French", "German", "Spanish",
-        "Latin", "Greek", "Just", "Still", "Only", "Even", "Also", "Very", "Much", "More",
-        "Most", "Some", "Such", "Many", "Every", "Each", "Both", "Either", "Neither",
-        "Because", "Although", "Though", "Since", "Until", "Unless", "Again", "Never",
-        "Always", "Maybe", "Perhaps", "Nothing", "Something", "Everything", "Anyone",
-        "Everyone", "Someone", "Nobody", "Here", "Now", "Once", "Back", "Down", "Away",
-        "Look", "Wait", "Stop", "Come", "Take", "Make", "Give", "Know", "Think", "Tell",
-        "Well", "Good", "Fine", "Sure", "True", "False", "Right", "Left", "First", "Last",
-        "Next", "Other", "Another", "Same", "Like", "Unlike", "Your", "Ours", "Mine", "Hers",
-        "Yeah", "Okay", "Please", "Sorry", "Thank", "Thanks", "Hello", "Goodbye", "Indeed",
-        "Suddenly", "Slowly", "Quickly", "Quietly", "Finally", "Already", "Almost", "Rather",
-        "Instead", "Anyway", "However", "Therefore", "Meanwhile", "Otherwise"
-    )
 
     private fun normalizePath(path: String): String =
         runCatching { ArchivePathGuard.normalize(path) }
@@ -284,91 +267,26 @@ object EpubEditingMoatEngine {
     }
 
     /**
-     * Scans visible chapter prose for near-duplicate proper names (e.g. Kaelen / Kaelin / Kaelan).
-     * Active glossary original terms are excluded so already-fixed variants stop nagging.
+     * Normalized unordered key for persisting "Not the same" consistency pairs per book (CON-7).
+     */
+    fun normalizeConsistencyPairKey(a: String, b: String): String =
+        ConsistencyAnalyzer.normalizePairKey(a, b)
+
+    /**
+     * Scans visible chapter prose for near-duplicate proper names (e.g. Kaelen / Kaelin / Kaelan)
+     * using CON-1..CON-4 heuristics. Active glossary originals and per-book dismissed pairs are excluded.
      */
     fun findProperNameClusters(
         chapters: List<Triple<Int, String, String>>, // (chapterIndex, chapterTitle, plainText)
         existingReplacedTerms: Set<String> = emptySet(),
-        minCanonicalCount: Int = 2
-    ): List<ProperNameCluster> {
-        val ignoredLower = existingReplacedTerms.map { it.lowercase(Locale.ROOT) }.toSet()
-        val counts = HashMap<String, Int>()
-        val firstSeen = HashMap<String, Pair<Int, String>>()
-
-        for ((chIdx, chTitle, text) in chapters) {
-            if (text.isEmpty()) continue
-            var match = PROPER_NAME_TOKEN_REGEX.find(text)
-            while (match != null) {
-                val token = match.groupValues[1]
-                if (token !in COMMON_CAPITALIZED_STOPWORDS && token.lowercase(Locale.ROOT) !in ignoredLower) {
-                    counts[token] = (counts[token] ?: 0) + 1
-                    firstSeen.putIfAbsent(token, chIdx to chTitle)
-                }
-                match = match.next()
-            }
-        }
-
-        // Keep top candidates by frequency to bound worst-case pairwise clustering on huge books.
-        val candidates = counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .take(MAX_PROPER_NAME_CANDIDATES)
-            .map { it.key to it.value }
-
-        val assigned = BooleanArray(candidates.size)
-        val clusters = mutableListOf<ProperNameCluster>()
-
-        for (i in candidates.indices) {
-            if (assigned[i]) continue
-            val (canonTerm, canonCount) = candidates[i]
-            if (canonCount < minCanonicalCount) continue
-            val canonLower = canonTerm.lowercase(Locale.ROOT)
-            val variants = mutableListOf<ProperNameVariant>()
-
-            for (j in (i + 1) until candidates.size) {
-                if (assigned[j]) continue
-                val (candTerm, candCount) = candidates[j]
-                if (candTerm[0] != canonTerm[0]) continue
-                val candLower = candTerm.lowercase(Locale.ROOT)
-                if (candLower == canonLower) continue
-                val maxDist = if (min(canonTerm.length, candTerm.length) >= 7) 2 else 1
-                val dist = boundedLevenshtein(canonLower, candLower, maxDist)
-                if (dist in 1..maxDist) {
-                    // Skip trivial pluralization (Knight / Knights)
-                    if (abs(canonTerm.length - candTerm.length) == 1 &&
-                        (candLower == "${canonLower}s" || canonLower == "${candLower}s")
-                    ) {
-                        continue
-                    }
-                    assigned[j] = true
-                    val sample = firstSeen[candTerm] ?: (0 to "Chapter 1")
-                    variants.add(
-                        ProperNameVariant(
-                            term = candTerm,
-                            count = candCount,
-                            sampleChapterIndex = sample.first,
-                            sampleChapterTitle = sample.second
-                        )
-                    )
-                }
-            }
-
-            if (variants.isNotEmpty()) {
-                assigned[i] = true
-                val total = canonCount + variants.sumOf { it.count }
-                clusters.add(
-                    ProperNameCluster(
-                        canonicalTerm = canonTerm,
-                        canonicalCount = canonCount,
-                        variants = variants.sortedByDescending { it.count },
-                        totalOccurrences = total
-                    )
-                )
-            }
-        }
-
-        return clusters.sortedByDescending { it.totalOccurrences }
-    }
+        minCanonicalCount: Int = 2,
+        dismissedPairs: Set<String> = emptySet()
+    ): List<ProperNameCluster> = ConsistencyAnalyzer.findClusters(
+        chapters = chapters,
+        existingReplacedTerms = existingReplacedTerms,
+        minCanonicalCount = minCanonicalCount,
+        dismissedPairs = dismissedPairs
+    )
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 

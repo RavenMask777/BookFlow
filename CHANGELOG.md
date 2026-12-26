@@ -2,6 +2,20 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.14.0]
+
+### Smarter Consistency Checker (Phase 1A: CON-1–CON-7)
+- **True Proper-Name Filtering (`CON-1`)**: Requires mid-sentence capitalization evidence (or repeated zero-lowercase proper noun usage) for canonical names while still catching rare zero-lowercase sentence-initial typo variants.
+- **English Derivations & Stopwords (`CON-2`)**: Skips ordinary English words and morphological/derivational pairs (such as `Cultivating`/`Cultivation`, `Cultivator`/`Cultivation`, `Derivative`/`Derivation`, and plurals).
+- **Pinyin Name Awareness (`CON-3`)**: Segments valid 1–3 syllable Mandarin pinyin names so distinct names like `Ling`/`Long`, `Zhang`/`Zheng`, `Qingyun`/`Qingyue`, and `Xiaofan`/`Xiaotian` are never marked `Likely`.
+- **Co-Occurrence & Frequency Signals (`CON-4`)**: Demotes pairs that appear in the same paragraph or are both frequent (and drops pairs that are both frequent and co-occur).
+- **Confidence Tiers & Default Filter (`CON-5`)**: Ranks findings as **Likely** or **Possible** with inline reason labels; **Possible** pairs are hidden by default behind a `Show Possible (N)` toggle chip.
+- **Pre-Fix Preview & Swap (`CON-6`)**: Tapping **Fix** opens a preview dialog showing sample sentences for both spellings, exact replacement count, **Swap** direction toggle, **Cancel**, and **Apply Fix**.
+- **Per-Book Dismiss & Undo (`CON-7`)**: Remembers **Not the same** pairs per book in `AppReaderPrefs` (with a one-tap `Reset N dismissed` link) and adds an inline **Undo** bar after every applied fix that cleanly restores any overwritten rule.
+- **Unit Tests**: Added `ConsistencyAnalyzerTest` covering `CON-1` through `CON-7`.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.14.0` (`versionCode 21400`).
+
 ## [2.13.0]
 
 ### Read Aloud Follow-Along Visual Upgrade (Amber Sweep, Focus Dimming & Centered Scroll)

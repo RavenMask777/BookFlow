@@ -63,6 +63,7 @@ import app.bookflow.core.book.TermRule
 import app.bookflow.core.epub.BookHealthIssue
 import app.bookflow.core.epub.BookHealthReport
 import app.bookflow.core.epub.BookReplaceMatch
+import app.bookflow.core.epub.ConsistencyConfidence
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubExportChangeReport
@@ -281,6 +282,11 @@ fun BookToolsModal(
     paragraphEdits: List<ParagraphEditRecord>,
     initialTab: Int,
     palette: ResolvedUiPalette,
+    dismissedConsistencyPairs: Set<String> = emptySet(),
+    onDismissConsistencyPair: (pairKey: String) -> Unit = {},
+    onResetDismissedConsistencyPairs: () -> Unit = {},
+    onApplyConsistencyFix: (original: String, replacement: String, wholeWord: Boolean, caseSensitive: Boolean) -> Pair<String, GlossaryRuleRecord?>? = { orig, repl, w, c -> null },
+    onUndoConsistencyFix: (ruleId: String, previousRule: GlossaryRuleRecord?) -> Unit = { _, _ -> },
     onAddGlossaryRule: (original: String, replacement: String, wholeWord: Boolean, caseSensitive: Boolean) -> Unit,
     onApplySelectedReplaces: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
     onJumpToChapter: (Int) -> Unit,
@@ -410,10 +416,18 @@ fun BookToolsModal(
                                 .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
                                 .map { it.originalTerm }
                                 .toSet(),
+                            dismissedPairs = dismissedConsistencyPairs,
                             palette = palette,
-                            onReplaceVariant = { from, to ->
-                                onAddGlossaryRule(from, to, true, true)
+                            onDismissPair = onDismissConsistencyPair,
+                            onResetDismissedPairs = onResetDismissedConsistencyPairs,
+                            onApplyFix = { from, to ->
+                                val result = onApplyConsistencyFix(from, to, true, true)
+                                if (result == null) {
+                                    onAddGlossaryRule(from, to, true, true)
+                                }
+                                result
                             },
+                            onUndoFix = onUndoConsistencyFix,
                             onJumpToChapter = { idx ->
                                 onDismiss()
                                 onJumpToChapter(idx)
@@ -474,81 +488,272 @@ private fun ConsistencyCheckerTab(
     chapters: List<Triple<Int, String, String>>?,
     isLoading: Boolean,
     existingReplacedTerms: Set<String>,
+    dismissedPairs: Set<String>,
     palette: ResolvedUiPalette,
-    onReplaceVariant: (from: String, to: String) -> Unit,
+    onDismissPair: (pairKey: String) -> Unit,
+    onResetDismissedPairs: () -> Unit,
+    onApplyFix: (from: String, to: String) -> Pair<String, GlossaryRuleRecord?>?,
+    onUndoFix: (ruleId: String, previousRule: GlossaryRuleRecord?) -> Unit,
     onJumpToChapter: (Int) -> Unit
 ) {
-    val clusters: List<ProperNameCluster> = remember(chapters, existingReplacedTerms) {
+    var showPossible by remember { mutableStateOf(false) }
+    var pendingFix by remember { mutableStateOf<ConsistencyFixDraft?>(null) }
+    var lastFix by remember { mutableStateOf<LastConsistencyFix?>(null) }
+
+    val allClusters: List<ProperNameCluster> = remember(chapters, existingReplacedTerms, dismissedPairs) {
         if (chapters == null) emptyList()
-        else EpubEditingMoatEngine.findProperNameClusters(chapters, existingReplacedTerms)
+        else EpubEditingMoatEngine.findProperNameClusters(
+            chapters = chapters,
+            existingReplacedTerms = existingReplacedTerms,
+            dismissedPairs = dismissedPairs
+        )
+    }
+    val likelyCount = remember(allClusters) {
+        allClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.LIKELY } }
+    }
+    val possibleCount = remember(allClusters) {
+        allClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.POSSIBLE } }
+    }
+    val visibleClusters = remember(allClusters, showPossible) {
+        if (showPossible) {
+            allClusters
+        } else {
+            allClusters.mapNotNull { cluster ->
+                val likelyVars = cluster.variants.filter { it.confidence == ConsistencyConfidence.LIKELY }
+                if (likelyVars.isEmpty()) null else cluster.copy(variants = likelyVars)
+            }
+        }
+    }
+
+    pendingFix?.let { draft ->
+        ConsistencyFixPreviewDialog(
+            draft = draft,
+            palette = palette,
+            onCancel = { pendingFix = null },
+            onApply = { fromTerm, toTerm ->
+                pendingFix = null
+                val applied = onApplyFix(fromTerm, toTerm)
+                if (applied != null) {
+                    lastFix = LastConsistencyFix(
+                        fromTerm = fromTerm,
+                        toTerm = toTerm,
+                        ruleId = applied.first,
+                        previousRule = applied.second
+                    )
+                }
+            }
+        )
     }
 
     if (isLoading || chapters == null) {
         Text("Scanning chapters for near-duplicate names…", color = palette.textMuted, fontSize = 12.sp)
         return
     }
-    if (clusters.isEmpty()) {
+
+    lastFix?.let { recent ->
+        Surface(
+            color = palette.primarySoft,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, palette.primaryBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Fixed \"${recent.fromTerm}\" → \"${recent.toTerm}\"",
+                    color = palette.text,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Undo",
+                    color = palette.primary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        onUndoFix(recent.ruleId, recent.previousRule)
+                        lastFix = null
+                    }
+                )
+            }
+        }
+    }
+
+    // Filter header: Likely shown by default; Possible behind toggle chip (CON-5)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         Text(
-            "No near-duplicate proper names found across ${chapters.size} chapters.",
+            text = "$likelyCount Likely" + if (possibleCount > 0) " · $possibleCount Possible" else "",
+            color = palette.textMuted,
+            fontSize = 11.sp
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (dismissedPairs.isNotEmpty()) {
+                Text(
+                    text = "Reset ${dismissedPairs.size} dismissed",
+                    color = palette.textMuted,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier.clickable { onResetDismissedPairs() }
+                )
+            }
+            if (possibleCount > 0) {
+                Surface(
+                    onClick = { showPossible = !showPossible },
+                    color = if (showPossible) palette.primarySoft else palette.surfaceCard,
+                    shape = RoundedCornerShape(7.dp),
+                    border = BorderStroke(1.dp, if (showPossible) palette.primaryBorder else palette.border)
+                ) {
+                    Text(
+                        text = if (showPossible) "Hide Possible" else "Show Possible ($possibleCount)",
+                        color = if (showPossible) palette.primary else palette.textMuted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (visibleClusters.isEmpty()) {
+        val emptyMsg = when {
+            allClusters.isEmpty() -> "No likely name typos found across ${chapters.size} chapters."
+            !showPossible && possibleCount > 0 -> "No Likely typos found. $possibleCount Possible pair${if (possibleCount == 1) "" else "s"} hidden."
+            else -> "No matching pairs found."
+        }
+        Text(
+            text = emptyMsg,
             color = palette.textMuted,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
+            modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp)
         )
         return
     }
-    Text(
-        "${clusters.size} potential name inconsistenc${if (clusters.size == 1) "y" else "ies"} found. Tap Fix to create a book glossary rule.",
-        color = palette.textMuted,
-        fontSize = 11.sp
-    )
+
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(clusters, key = { it.canonicalTerm }) { cluster ->
+        items(visibleClusters, key = { it.canonicalTerm }) { cluster ->
             Surface(
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "${cluster.canonicalTerm} (${cluster.canonicalCount}×)",
-                        color = palette.text,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    cluster.variants.forEach { variant ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${cluster.canonicalTerm} (${cluster.canonicalCount}×)",
+                            color = palette.text,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val isLikely = cluster.confidence == ConsistencyConfidence.LIKELY
+                        Surface(
+                            color = if (isLikely) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, if (isLikely) palette.primaryBorder else palette.border)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onJumpToChapter(variant.sampleChapterIndex) }
+                            Text(
+                                text = cluster.confidence.label,
+                                color = if (isLikely) palette.primary else palette.textMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    cluster.variants.forEach { variant ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = "${variant.term} (${variant.count}×) → ${cluster.canonicalTerm}",
-                                    color = palette.text,
-                                    fontSize = 11.5.sp
-                                )
-                                Text(
-                                    text = "First seen: ${variant.sampleChapterTitle}",
-                                    color = palette.textMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                            Button(
-                                onClick = { onReplaceVariant(variant.term, cluster.canonicalTerm) },
-                                shape = RoundedCornerShape(7.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text("Fix", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onJumpToChapter(variant.sampleChapterIndex) }
+                                ) {
+                                    Text(
+                                        text = "${variant.term} (${variant.count}×) → ${cluster.canonicalTerm}",
+                                        color = palette.text,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    val meta = buildString {
+                                        if (variant.reason.isNotBlank()) append(variant.reason).append(" · ")
+                                        append(variant.sampleChapterTitle)
+                                    }
+                                    Text(
+                                        text = meta,
+                                        color = palette.textMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val pairKey = EpubEditingMoatEngine.normalizeConsistencyPairKey(
+                                                cluster.canonicalTerm,
+                                                variant.term
+                                            )
+                                            onDismissPair(pairKey)
+                                        },
+                                        shape = RoundedCornerShape(7.dp),
+                                        border = BorderStroke(1.dp, palette.border),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Not the same", color = palette.textMuted, fontSize = 10.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            pendingFix = ConsistencyFixDraft(
+                                                fromTerm = variant.term,
+                                                fromCount = variant.count,
+                                                fromChapterTitle = variant.sampleChapterTitle,
+                                                fromSampleSentence = variant.sampleSentence,
+                                                toTerm = cluster.canonicalTerm,
+                                                toCount = cluster.canonicalCount,
+                                                toChapterTitle = cluster.canonicalSampleChapterTitle,
+                                                toSampleSentence = cluster.canonicalSampleSentence,
+                                                confidence = variant.confidence,
+                                                reason = variant.reason.ifBlank { variant.confidence.label }
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(7.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.primary,
+                                            contentColor = palette.onPrimary
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Fix", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }

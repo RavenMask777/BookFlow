@@ -185,6 +185,78 @@ internal class ReaderSelectionActionsDelegate(
         readerUiState.statusMessage = "Rule added: $orig → $repl"
     }
 
+    /**
+     * Adds or updates a book glossary rule for the Consistency Checker and returns
+     * `(ruleId, previousRuleIfOverwritten)` so the caller can perform a lossless Undo (CON-7).
+     */
+    fun addConsistencyGlossaryRule(
+        bookId: String,
+        original: String,
+        replacement: String,
+        wholeWord: Boolean,
+        caseSensitive: Boolean
+    ): Pair<String, GlossaryRuleRecord?>? {
+        val orig = original.trim()
+        val repl = replacement.trim()
+        if (orig.isEmpty() || repl.isEmpty() || orig == repl) return null
+        val existing = readerUiState.glossary.firstOrNull {
+            it.bookId == bookId &&
+                it.originalTerm.equals(orig, ignoreCase = !caseSensitive) &&
+                it.caseSensitive == caseSensitive
+        }
+        val now = System.currentTimeMillis()
+        val ruleId = existing?.id ?: "gl-$now-${orig.hashCode().toUInt()}"
+        val next = if (existing != null) {
+            readerUiState.glossary.map { r ->
+                if (r.id == existing.id) {
+                    r.copy(replacementTerm = repl, wholeWord = wholeWord, enabled = true)
+                } else r
+            }
+        } else {
+            val rule = GlossaryRuleRecord(
+                id = ruleId,
+                bookId = bookId,
+                originalTerm = orig,
+                replacementTerm = repl,
+                caseSensitive = caseSensitive,
+                wholeWord = wholeWord,
+                enabled = true,
+                createdAtMs = now
+            )
+            listOf(rule) + readerUiState.glossary
+        }
+        readerUiState.glossary = next
+        scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
+        onReapplyDecorations()
+        BookFlowApplication.recordBreadcrumb("consistency_fix_add", "whole=$wholeWord case=$caseSensitive")
+        readerUiState.statusMessage = "Fixed: $orig → $repl"
+        return ruleId to existing
+    }
+
+    /**
+     * Reverts a glossary rule created or overwritten by [addConsistencyGlossaryRule].
+     */
+    fun undoConsistencyGlossaryRule(
+        ruleId: String,
+        previousRule: GlossaryRuleRecord?
+    ) {
+        val next = if (previousRule != null) {
+            val exists = readerUiState.glossary.any { it.id == ruleId }
+            if (exists) {
+                readerUiState.glossary.map { r -> if (r.id == ruleId) previousRule else r }
+            } else {
+                listOf(previousRule) + readerUiState.glossary
+            }
+        } else {
+            readerUiState.glossary.filterNot { it.id == ruleId }
+        }
+        readerUiState.glossary = next
+        scope.launch(dispatchers.ioWrite) { repository.saveGlossary(next) }
+        onReapplyDecorations()
+        BookFlowApplication.recordBreadcrumb("consistency_fix_undo", "restored=${previousRule != null}")
+        readerUiState.statusMessage = "Fix undone"
+    }
+
     fun applyBookWideReplace(
         book: LocalBookRecord,
         matches: List<BookReplaceMatch>,

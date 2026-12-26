@@ -1853,6 +1853,20 @@ internal class ReaderSessionController(
         caseSensitive: Boolean
     ) = selectionActions.addBookGlossaryRuleQuick(bookId, original, replacement, wholeWord, caseSensitive)
 
+    fun addConsistencyGlossaryRule(
+        bookId: String,
+        original: String,
+        replacement: String,
+        wholeWord: Boolean,
+        caseSensitive: Boolean
+    ): Pair<String, GlossaryRuleRecord?>? =
+        selectionActions.addConsistencyGlossaryRule(bookId, original, replacement, wholeWord, caseSensitive)
+
+    fun undoConsistencyGlossaryRule(
+        ruleId: String,
+        previousRule: GlossaryRuleRecord?
+    ) = selectionActions.undoConsistencyGlossaryRule(ruleId, previousRule)
+
     fun applyBookWideReplace(
         book: LocalBookRecord,
         matches: List<BookReplaceMatch>,

@@ -927,8 +927,34 @@ data class AppReaderPrefs(
     val statusBar: StatusBarConfig = StatusBarConfig(),
     val uiTheme: UiThemeConfig = UiThemeConfig(),
     val bookFontRoleMappings: Map<String, List<FontRoleMappingRecord>> = emptyMap(),
+    val dismissedConsistencyPairs: Map<String, Set<String>> = emptyMap(),
     val developerBenchmarkMode: Boolean = false
 ) {
+    fun dismissedConsistencyPairsForBook(bookKey: String): Set<String> {
+        val cleanKey = bookKey.trim().lowercase()
+        if (cleanKey.isEmpty()) return emptySet()
+        return dismissedConsistencyPairs[cleanKey].orEmpty()
+    }
+
+    fun withDismissedConsistencyPair(bookKey: String, pairKey: String): AppReaderPrefs {
+        val cleanKey = bookKey.trim().lowercase()
+        val cleanPair = pairKey.trim().lowercase()
+        if (cleanKey.isEmpty() || cleanPair.isEmpty()) return this
+        val nextMap = dismissedConsistencyPairs.toMutableMap()
+        val updated = nextMap[cleanKey].orEmpty().toMutableSet()
+        updated.add(cleanPair)
+        nextMap[cleanKey] = updated.toSet()
+        return copy(dismissedConsistencyPairs = nextMap.toMap())
+    }
+
+    fun clearDismissedConsistencyPairsForBook(bookKey: String): AppReaderPrefs {
+        val cleanKey = bookKey.trim().lowercase()
+        if (cleanKey.isEmpty() || !dismissedConsistencyPairs.containsKey(cleanKey)) return this
+        val nextMap = dismissedConsistencyPairs.toMutableMap()
+        nextMap.remove(cleanKey)
+        return copy(dismissedConsistencyPairs = nextMap.toMap())
+    }
+
     fun fontRoleMappingsForBook(bookKey: String): List<FontRoleMappingRecord> {
         val cleanKey = bookKey.trim().lowercase()
         if (cleanKey.isEmpty()) return emptyList()
@@ -1330,6 +1356,17 @@ data class AppReaderPrefs(
                 put("bookFontRoleMappings", roleMapObj)
             }
         }
+        if (dismissedConsistencyPairs.isNotEmpty()) {
+            val dismissedObj = JSONObject()
+            dismissedConsistencyPairs.forEach { (bookKey, set) ->
+                if (bookKey.isNotBlank() && set.isNotEmpty()) {
+                    dismissedObj.put(bookKey, JSONArray(set.toList().sorted()))
+                }
+            }
+            if (dismissedObj.length() > 0) {
+                put("dismissedConsistencyPairs", dismissedObj)
+            }
+        }
         put("developerBenchmarkMode", developerBenchmarkMode)
     }
 
@@ -1430,6 +1467,24 @@ data class AppReaderPrefs(
                     }
                 }
             }
+            val parsedDismissedPairs = linkedMapOf<String, Set<String>>()
+            val dismissedObj = obj.optJSONObject("dismissedConsistencyPairs")
+            if (dismissedObj != null) {
+                val keys = dismissedObj.keys()
+                while (keys.hasNext()) {
+                    val bookKey = keys.next().trim().lowercase()
+                    val arr = dismissedObj.optJSONArray(bookKey) ?: continue
+                    val pairs = buildSet {
+                        for (i in 0 until arr.length()) {
+                            val raw = arr.optString(i, "").trim().lowercase()
+                            if (raw.isNotEmpty()) add(raw)
+                        }
+                    }
+                    if (bookKey.isNotEmpty() && pairs.isNotEmpty()) {
+                        parsedDismissedPairs[bookKey] = pairs
+                    }
+                }
+            }
             return AppReaderPrefs(
                 paginationMode = mode,
                 transitionMode = transition,
@@ -1515,6 +1570,7 @@ data class AppReaderPrefs(
                 statusBar = StatusBarConfig.fromJson(obj.optJSONObject("statusBar")),
                 uiTheme = UiThemeConfig.fromJson(obj.optJSONObject("uiTheme")),
                 bookFontRoleMappings = parsedRoleMappings.toMap(),
+                dismissedConsistencyPairs = parsedDismissedPairs.toMap(),
                 developerBenchmarkMode = obj.optBoolean("developerBenchmarkMode", false)
             )
         }
