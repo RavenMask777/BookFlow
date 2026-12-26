@@ -1458,6 +1458,21 @@ internal fun SheetsHost(
                 )
                 readerUiState.bookToolsInitialTab = null
             },
+            onApplySelectedReplacesWithUndo = { matches, query, repl, caseSens, wholeW, preserveCase, allowDelete ->
+                controller.applyBookWideReplace(
+                    book = bookOpen,
+                    matches = matches,
+                    query = query,
+                    replacement = repl,
+                    caseSensitive = caseSens,
+                    wholeWord = wholeW,
+                    preserveCase = preserveCase,
+                    allowEmptyReplacement = allowDelete
+                )
+            },
+            onUndoLastBookWideReplace = { snapshot ->
+                controller.undoLastBookWideReplace(snapshot)
+            },
             onJumpToChapter = { chIdx ->
                 readerUiState.bookToolsInitialTab = null
                 controller.navigateChapter(chIdx, startAtLastPage = false)

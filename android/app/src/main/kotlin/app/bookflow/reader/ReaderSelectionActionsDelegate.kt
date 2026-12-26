@@ -3,6 +3,7 @@ package app.bookflow.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import app.bookflow.core.book.BookReplaceEngine
 import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.BookReplaceMatch
 import app.bookflow.core.epub.EpubArchiveSession
@@ -16,6 +17,14 @@ import app.bookflow.reader.data.ParagraphEditRecord
 import app.bookflow.reader.ui.ShareSheetMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+data class BatchReplaceUndoSnapshot(
+    val addedIds: Set<String>,
+    val previousRecords: List<ParagraphEditRecord>,
+    val paragraphsChanged: Int,
+    val occurrencesReplaced: Int,
+    val deleted: Boolean = false
+)
 
 /**
  * Self-contained delegate owning in-chapter text selection actions, quick highlights/notes,
@@ -263,13 +272,20 @@ internal class ReaderSelectionActionsDelegate(
         query: String,
         replacement: String,
         caseSensitive: Boolean,
-        wholeWord: Boolean
-    ) {
+        wholeWord: Boolean,
+        preserveCase: Boolean = false,
+        allowEmptyReplacement: Boolean = false
+    ): BatchReplaceUndoSnapshot? {
         val needle = query.trim()
-        if (matches.isEmpty() || needle.isEmpty()) return
+        if (matches.isEmpty() || needle.isEmpty()) return null
+        if (replacement.isEmpty() && !allowEmptyReplacement) return null
         val now = System.currentTimeMillis()
         val updated = readerUiState.paragraphEdits.toMutableList()
+        val addedIds = LinkedHashSet<String>()
+        val previousRecords = ArrayList<ParagraphEditRecord>()
+        val capturedPreviousIds = HashSet<String>()
         var appliedCount = 0
+        var totalOccurrences = 0
         for ((idx, match) in matches.withIndex()) {
             val normOrig = match.originalParagraph.replace(WS_NBSP_REGEX, " ").trim()
             if (normOrig.isEmpty()) continue
@@ -293,48 +309,81 @@ internal class ReaderSelectionActionsDelegate(
                 }
             }
             val baseText = if (existingIdx >= 0) updated[existingIdx].editedText else match.originalParagraph
-            val nextEdited = EpubEditingMoatEngine.applyReplaceToParagraph(
+            val outcome = BookReplaceEngine.applyReplacement(
                 text = baseText,
                 query = needle,
                 replacement = replacement,
                 caseSensitive = caseSensitive,
-                wholeWord = wholeWord
+                wholeWord = wholeWord,
+                preserveCase = preserveCase
             )
-            if (nextEdited == baseText) continue
+            if (outcome.replacementCount == 0 || outcome.updatedText == baseText) continue
             if (existingIdx >= 0) {
-                updated[existingIdx] = updated[existingIdx].copy(
-                    editedText = nextEdited,
+                val existingRec = updated[existingIdx]
+                if (existingRec.id !in addedIds && capturedPreviousIds.add(existingRec.id)) {
+                    previousRecords.add(existingRec)
+                }
+                updated[existingIdx] = existingRec.copy(
+                    editedText = outcome.updatedText,
                     enabled = true,
                     updatedAtMs = now
                 )
             } else {
+                val newId = "pe-$now-$idx-${match.chapterIndex}"
+                addedIds.add(newId)
                 updated.add(
                     0,
                     ParagraphEditRecord(
-                        id = "pe-$now-$idx-${match.chapterIndex}",
+                        id = newId,
                         bookId = book.id,
                         chapterIndex = match.chapterIndex,
                         chapterHref = match.chapterHref,
                         chapterTitle = match.chapterTitle,
                         elementPath = match.elementPath,
                         originalText = match.originalParagraph,
-                        editedText = nextEdited,
+                        editedText = outcome.updatedText,
                         enabled = true,
                         updatedAtMs = now
                     )
                 )
             }
             appliedCount++
+            totalOccurrences += outcome.replacementCount
         }
         if (appliedCount == 0) {
             readerUiState.statusMessage = "No selected paragraphs changed"
-            return
+            return null
         }
         readerUiState.paragraphEdits = updated
         scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(updated) }
         onReapplyDecorations()
-        BookFlowApplication.recordBreadcrumb("book_replace_apply", "paras=$appliedCount")
-        readerUiState.statusMessage = "Updated $appliedCount ${if (appliedCount == 1) "paragraph" else "paragraphs"} across book"
+        val isDelete = replacement.isEmpty() && allowEmptyReplacement
+        BookFlowApplication.recordBreadcrumb("book_replace_apply", "paras=$appliedCount,occ=$totalOccurrences,del=$isDelete")
+        readerUiState.statusMessage = BookReplaceEngine.formatApplySummary(appliedCount, totalOccurrences, isDelete)
+        return BatchReplaceUndoSnapshot(
+            addedIds = addedIds,
+            previousRecords = previousRecords,
+            paragraphsChanged = appliedCount,
+            occurrencesReplaced = totalOccurrences,
+            deleted = isDelete
+        )
+    }
+
+    fun undoLastBookWideReplace(snapshot: BatchReplaceUndoSnapshot) {
+        val prevById = snapshot.previousRecords.associateBy { it.id }
+        val next = readerUiState.paragraphEdits
+            .filterNot { it.id in snapshot.addedIds }
+            .map { rec -> prevById[rec.id] ?: rec }
+            .toMutableList()
+        val presentIds = next.map { it.id }.toSet()
+        for (prev in snapshot.previousRecords) {
+            if (prev.id !in presentIds) next.add(0, prev)
+        }
+        readerUiState.paragraphEdits = next
+        scope.launch(dispatchers.ioWrite) { repository.saveParagraphEdits(next) }
+        onReapplyDecorations()
+        BookFlowApplication.recordBreadcrumb("book_replace_undo", "paras=${snapshot.paragraphsChanged}")
+        readerUiState.statusMessage = "Undid ${snapshot.paragraphsChanged} paragraph edit${if (snapshot.paragraphsChanged == 1) "" else "s"}"
     }
 
     fun shareQuoteFromSelection() {

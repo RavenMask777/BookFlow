@@ -1900,8 +1900,22 @@ internal class ReaderSessionController(
         query: String,
         replacement: String,
         caseSensitive: Boolean,
-        wholeWord: Boolean
-    ) = selectionActions.applyBookWideReplace(book, matches, query, replacement, caseSensitive, wholeWord)
+        wholeWord: Boolean,
+        preserveCase: Boolean = false,
+        allowEmptyReplacement: Boolean = false
+    ): BatchReplaceUndoSnapshot? = selectionActions.applyBookWideReplace(
+        book = book,
+        matches = matches,
+        query = query,
+        replacement = replacement,
+        caseSensitive = caseSensitive,
+        wholeWord = wholeWord,
+        preserveCase = preserveCase,
+        allowEmptyReplacement = allowEmptyReplacement
+    )
+
+    fun undoLastBookWideReplace(snapshot: BatchReplaceUndoSnapshot) =
+        selectionActions.undoLastBookWideReplace(snapshot)
 
     fun shareQuoteFromSelection() = selectionActions.shareQuoteFromSelection()
 

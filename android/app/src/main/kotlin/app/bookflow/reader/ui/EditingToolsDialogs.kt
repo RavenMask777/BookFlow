@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
@@ -45,11 +46,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
+import app.bookflow.core.book.BookReplaceEngine
 import app.bookflow.core.book.BookSearchEngine
 import app.bookflow.core.book.EditedBookDocument
 import app.bookflow.core.book.TermRule
@@ -69,6 +73,7 @@ import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubExportChangeReport
 import app.bookflow.core.epub.HealthIssueSeverity
 import app.bookflow.core.epub.ProperNameCluster
+import app.bookflow.reader.BatchReplaceUndoSnapshot
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.ParagraphEditRecord
 import kotlinx.coroutines.Dispatchers
@@ -289,6 +294,8 @@ fun BookToolsModal(
     onUndoConsistencyFix: (ruleId: String, previousRule: GlossaryRuleRecord?) -> Unit = { _, _ -> },
     onAddGlossaryRule: (original: String, replacement: String, wholeWord: Boolean, caseSensitive: Boolean) -> Unit,
     onApplySelectedReplaces: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
+    onApplySelectedReplacesWithUndo: ((matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean, preserveCase: Boolean, allowDelete: Boolean) -> BatchReplaceUndoSnapshot?)? = null,
+    onUndoLastBookWideReplace: (BatchReplaceUndoSnapshot) -> Unit = {},
     onJumpToChapter: (Int) -> Unit,
     onOpenImagePath: (String) -> Unit,
     onDismiss: () -> Unit
@@ -435,9 +442,18 @@ fun BookToolsModal(
                         )
                         1 -> BookWideFindReplaceTab(
                             chapters = chaptersCache,
+                            activeParaEdits = activeParaEdits,
                             isLoading = isLoadingChapters,
                             palette = palette,
-                            onApplySelected = onApplySelectedReplaces,
+                            onApplySelected = { matches, q, repl, cs, ww, preserveCase, allowDelete ->
+                                if (onApplySelectedReplacesWithUndo != null) {
+                                    onApplySelectedReplacesWithUndo(matches, q, repl, cs, ww, preserveCase, allowDelete)
+                                } else {
+                                    onApplySelectedReplaces(matches, q, repl, cs, ww)
+                                    null
+                                }
+                            },
+                            onUndoLastBatch = onUndoLastBookWideReplace,
                             onJumpToChapter = { idx ->
                                 onDismiss()
                                 onJumpToChapter(idx)
@@ -763,23 +779,99 @@ private fun ConsistencyCheckerTab(
     }
 }
 
+private data class BookReplaceRow(
+    val match: BookReplaceMatch,
+    val baseText: String,
+    val occurrenceCount: Int
+)
+
+private val FIND_WS_REGEX = Regex("[\\s\\u00A0]+")
+
 @Composable
 private fun BookWideFindReplaceTab(
     chapters: List<LoadedToolChapter>?,
+    activeParaEdits: List<ParagraphEditRecord>,
     isLoading: Boolean,
     palette: ResolvedUiPalette,
-    onApplySelected: (matches: List<BookReplaceMatch>, query: String, replacement: String, caseSensitive: Boolean, wholeWord: Boolean) -> Unit,
+    onApplySelected: (
+        matches: List<BookReplaceMatch>,
+        query: String,
+        replacement: String,
+        caseSensitive: Boolean,
+        wholeWord: Boolean,
+        preserveCase: Boolean,
+        allowDelete: Boolean
+    ) -> BatchReplaceUndoSnapshot?,
+    onUndoLastBatch: (BatchReplaceUndoSnapshot) -> Unit,
     onJumpToChapter: (Int) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var caseSensitive by remember { mutableStateOf(false) }
     var wholeWord by remember { mutableStateOf(true) }
-    var matches by remember { mutableStateOf<List<BookReplaceMatch>>(emptyList()) }
+    var preserveCase by remember { mutableStateOf(true) }
+    var deleteMode by remember { mutableStateOf(false) }
+    var rows by remember { mutableStateOf<List<BookReplaceRow>>(emptyList()) }
     var checkedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var hasSearched by remember { mutableStateOf(false) }
+    var lastUndoSnapshot by remember { mutableStateOf<BatchReplaceUndoSnapshot?>(null) }
+
+    val effectiveReplacement = if (deleteMode) "" else replacement
+    val effectivePreserveCase = preserveCase && !caseSensitive && !deleteMode
+    val canShowPreview = deleteMode || replacement.isNotEmpty()
+    val totalSelectedOccurrences = remember(rows, checkedIds) {
+        rows.filter { it.match.matchId in checkedIds }.sumOf { it.occurrenceCount }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        lastUndoSnapshot?.let { snap ->
+            Surface(
+                color = palette.primarySoft,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, palette.primaryBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = BookReplaceEngine.formatApplySummary(
+                            paragraphsChanged = snap.paragraphsChanged,
+                            occurrencesReplaced = snap.occurrencesReplaced,
+                            deleted = snap.deleted
+                        ),
+                        color = palette.text,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Undo",
+                            color = palette.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                onUndoLastBatch(snap)
+                                lastUndoSnapshot = null
+                            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .clickable { lastUndoSnapshot = null },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                        }
+                    }
+                }
+            }
+        }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(
                 color = palette.surfaceInput,
@@ -787,34 +879,60 @@ private fun BookWideFindReplaceTab(
                 border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.weight(1f).height(38.dp)
             ) {
-                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("Find across book…", color = palette.textMuted, fontSize = 11.5.sp)
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
-                        cursorBrush = SolidColor(palette.primary),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text("Find across book…", color = palette.textMuted, fontSize = 11.5.sp)
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    query = ""
+                                    rows = emptyList()
+                                    checkedIds = emptySet()
+                                    hasSearched = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                        }
+                    }
                 }
             }
             Surface(
-                color = palette.surfaceInput,
+                color = if (deleteMode) Color(0x18F87171) else palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, palette.border),
+                border = BorderStroke(1.dp, if (deleteMode) Color(0x88F87171) else palette.border),
                 modifier = Modifier.weight(1f).height(38.dp)
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 11.5.sp)
-                    BasicTextField(
-                        value = replacement,
-                        onValueChange = { replacement = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
-                        cursorBrush = SolidColor(palette.primary),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (deleteMode) {
+                        Text("Matches will be deleted", color = Color(0xFFF87171), fontSize = 11.sp)
+                    } else {
+                        if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 11.5.sp)
+                        BasicTextField(
+                            value = replacement,
+                            onValueChange = { replacement = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                            cursorBrush = SolidColor(palette.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
@@ -823,14 +941,22 @@ private fun BookWideFindReplaceTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 Surface(
                     onClick = { wholeWord = !wholeWord },
                     color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
                 ) {
-                    Text(if (wholeWord) "Whole Word" else "Substring", color = if (wholeWord) palette.primary else palette.textMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                    Text(
+                        if (wholeWord) "Whole Word" else "Substring",
+                        color = if (wholeWord) palette.primary else palette.textMuted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
                 Surface(
                     onClick = { caseSensitive = !caseSensitive },
@@ -838,16 +964,54 @@ private fun BookWideFindReplaceTab(
                     shape = RoundedCornerShape(6.dp),
                     border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
                 ) {
-                    Text("Match Case", color = if (caseSensitive) palette.primary else palette.textMuted, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                    Text(
+                        "Match Case",
+                        color = if (caseSensitive) palette.primary else palette.textMuted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+                if (!caseSensitive && !deleteMode) {
+                    Surface(
+                        onClick = { preserveCase = !preserveCase },
+                        color = if (preserveCase) palette.primarySoft else palette.surfaceInput,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, if (preserveCase) palette.primaryBorder else palette.border)
+                    ) {
+                        Text(
+                            "Keep Case",
+                            color = if (preserveCase) palette.primary else palette.textMuted,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { deleteMode = !deleteMode },
+                    color = if (deleteMode) Color(0x26F87171) else palette.surfaceInput,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, if (deleteMode) Color(0x88F87171) else palette.border)
+                ) {
+                    Text(
+                        "Delete",
+                        color = if (deleteMode) Color(0xFFF87171) else palette.textMuted,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
             Button(
                 onClick = {
                     val src = chapters ?: return@Button
-                    val found = ArrayList<BookReplaceMatch>()
+                    val found = ArrayList<BookReplaceRow>()
+                    val seenEditIds = HashSet<String>()
                     val maxTotal = 200
+                    val editsByChapter = activeParaEdits.groupBy { it.chapterIndex }
+
                     for (chapter in src) {
                         if (found.size >= maxTotal) break
+                        val chEdits = editsByChapter[chapter.index].orEmpty()
                         val candidates = BookSearchEngine.findReplaceCandidates(
                             document = chapter.document,
                             query = query,
@@ -856,23 +1020,70 @@ private fun BookWideFindReplaceTab(
                             maxMatches = maxTotal - found.size
                         )
                         for (c in candidates) {
+                            val normOrig = c.originalText.replace(FIND_WS_REGEX, " ").trim()
+                            val existingEdit = chEdits.firstOrNull { rec ->
+                                c.structuralPath != "root" && c.structuralPath.isNotBlank() && rec.elementPath == c.structuralPath
+                            } ?: chEdits.firstOrNull { rec ->
+                                (rec.elementPath == "root" || c.structuralPath == "root") &&
+                                    rec.originalText.replace(FIND_WS_REGEX, " ").trim() == normOrig
+                            }
+                            if (existingEdit != null) seenEditIds.add(existingEdit.id)
+                            val baseText = existingEdit?.editedText ?: c.originalText
+                            val occCount = BookReplaceEngine.countOccurrences(baseText, query, caseSensitive, wholeWord)
+                            if (occCount == 0) continue
                             found.add(
-                                BookReplaceMatch(
-                                    matchId = "${chapter.index}:${c.structuralPath}:${c.matchOffset}",
-                                    chapterIndex = chapter.index,
-                                    chapterHref = chapter.href,
-                                    chapterTitle = chapter.title,
-                                    elementPath = c.structuralPath,
-                                    originalParagraph = c.originalText,
-                                    matchedText = c.matchedText,
-                                    previewSnippet = c.previewSnippet,
-                                    occurrenceIndex = c.occurrenceIndex
+                                BookReplaceRow(
+                                    match = BookReplaceMatch(
+                                        matchId = "${chapter.index}:${c.structuralPath}:${c.matchOffset}",
+                                        chapterIndex = chapter.index,
+                                        chapterHref = chapter.href,
+                                        chapterTitle = chapter.title,
+                                        elementPath = c.structuralPath,
+                                        originalParagraph = c.originalText,
+                                        matchedText = c.matchedText,
+                                        previewSnippet = c.previewSnippet,
+                                        occurrenceIndex = c.occurrenceIndex
+                                    ),
+                                    baseText = baseText,
+                                    occurrenceCount = occCount
+                                )
+                            )
+                        }
+                        // Also include matches introduced inside previously edited paragraphs.
+                        for (edit in chEdits) {
+                            if (found.size >= maxTotal) break
+                            if (edit.id in seenEditIds) continue
+                            val occCount = BookReplaceEngine.countOccurrences(edit.editedText, query, caseSensitive, wholeWord)
+                            if (occCount == 0) continue
+                            val preview = BookReplaceEngine.buildBeforeAfterPreview(
+                                baseText = edit.editedText,
+                                query = query,
+                                replacement = effectiveReplacement,
+                                caseSensitive = caseSensitive,
+                                wholeWord = wholeWord,
+                                preserveCase = effectivePreserveCase
+                            )
+                            found.add(
+                                BookReplaceRow(
+                                    match = BookReplaceMatch(
+                                        matchId = "${edit.chapterIndex}:${edit.elementPath}:edit:${edit.id}",
+                                        chapterIndex = edit.chapterIndex,
+                                        chapterHref = edit.chapterHref,
+                                        chapterTitle = edit.chapterTitle,
+                                        elementPath = edit.elementPath,
+                                        originalParagraph = edit.originalText,
+                                        matchedText = query.trim(),
+                                        previewSnippet = preview.beforeSnippet,
+                                        occurrenceIndex = 0
+                                    ),
+                                    baseText = edit.editedText,
+                                    occurrenceCount = occCount
                                 )
                             )
                         }
                     }
-                    matches = found
-                    checkedIds = found.map { it.matchId }.toSet()
+                    rows = found
+                    checkedIds = found.map { it.match.matchId }.toSet()
                     hasSearched = true
                 },
                 enabled = !isLoading && chapters != null && query.isNotBlank(),
@@ -885,7 +1096,7 @@ private fun BookWideFindReplaceTab(
         }
 
         if (hasSearched) {
-            if (matches.isEmpty()) {
+            if (rows.isEmpty()) {
                 Text("No matches found for \"$query\".", color = palette.textMuted, fontSize = 12.sp)
             } else {
                 Row(
@@ -893,23 +1104,40 @@ private fun BookWideFindReplaceTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("${checkedIds.size}/${matches.size} selected", color = palette.textMuted, fontSize = 11.sp)
                     Text(
-                        text = if (checkedIds.size == matches.size) "Deselect All" else "Select All",
+                        "${checkedIds.size}/${rows.size} selected · $totalSelectedOccurrences ${if (totalSelectedOccurrences == 1) "hit" else "hits"}",
+                        color = palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = if (checkedIds.size == rows.size) "Deselect All" else "Select All",
                         color = palette.primary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
-                            checkedIds = if (checkedIds.size == matches.size) emptySet() else matches.map { it.matchId }.toSet()
+                            checkedIds = if (checkedIds.size == rows.size) emptySet() else rows.map { it.match.matchId }.toSet()
                         }
                     )
                 }
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 250.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(matches, key = { it.matchId }) { m ->
+                    items(rows, key = { it.match.matchId }) { row ->
+                        val m = row.match
                         val isChecked = m.matchId in checkedIds
+                        val preview = remember(row.baseText, query, effectiveReplacement, caseSensitive, wholeWord, effectivePreserveCase, canShowPreview) {
+                            if (canShowPreview) {
+                                BookReplaceEngine.buildBeforeAfterPreview(
+                                    baseText = row.baseText,
+                                    query = query,
+                                    replacement = effectiveReplacement,
+                                    caseSensitive = caseSensitive,
+                                    wholeWord = wholeWord,
+                                    preserveCase = effectivePreserveCase
+                                )
+                            } else null
+                        }
                         Surface(
                             color = palette.surfaceCard,
                             shape = RoundedCornerShape(8.dp),
@@ -917,7 +1145,7 @@ private fun BookWideFindReplaceTab(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
@@ -927,10 +1155,58 @@ private fun BookWideFindReplaceTab(
                                     }
                                 )
                                 Column(
-                                    modifier = Modifier.weight(1f).clickable { onJumpToChapter(m.chapterIndex) }
+                                    modifier = Modifier.weight(1f).clickable { onJumpToChapter(m.chapterIndex) },
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(m.chapterTitle, color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(m.previewSnippet, color = palette.text, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            m.chapterTitle,
+                                            color = palette.primary,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (row.occurrenceCount > 1) {
+                                            Text(
+                                                "${row.occurrenceCount}×",
+                                                color = palette.textMuted,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    if (preview != null && preview.changed) {
+                                        Text(
+                                            text = preview.beforeSnippet,
+                                            color = palette.textMuted,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textDecoration = if (deleteMode) TextDecoration.LineThrough else TextDecoration.None
+                                        )
+                                        Text(
+                                            text = preview.afterSnippet,
+                                            color = if (deleteMode) Color(0xFFF87171) else palette.text,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    } else {
+                                        Text(
+                                            m.previewSnippet,
+                                            color = palette.text,
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -938,18 +1214,40 @@ private fun BookWideFindReplaceTab(
                 }
                 Button(
                     onClick = {
-                        val selected = matches.filter { it.matchId in checkedIds }
-                        onApplySelected(selected, query.trim(), replacement, caseSensitive, wholeWord)
-                        matches = emptyList()
+                        val selected = rows.filter { it.match.matchId in checkedIds }.map { it.match }
+                        val snap = onApplySelected(
+                            selected,
+                            query.trim(),
+                            effectiveReplacement,
+                            caseSensitive,
+                            wholeWord,
+                            effectivePreserveCase,
+                            deleteMode
+                        )
+                        if (snap != null) {
+                            lastUndoSnapshot = snap
+                        }
+                        rows = emptyList()
                         checkedIds = emptySet()
                         hasSearched = false
                     },
-                    enabled = checkedIds.isNotEmpty() && replacement.isNotBlank(),
+                    enabled = checkedIds.isNotEmpty() && (deleteMode || replacement.isNotBlank()),
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (deleteMode) Color(0xFFDC2626) else palette.primary,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Apply to ${checkedIds.size} Selected Match${if (checkedIds.size == 1) "" else "es"}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (deleteMode) {
+                            "Delete $totalSelectedOccurrences Match${if (totalSelectedOccurrences == 1) "" else "es"} in ${checkedIds.size} Paragraph${if (checkedIds.size == 1) "" else "s"}"
+                        } else {
+                            "Apply to ${checkedIds.size} Paragraph${if (checkedIds.size == 1) "" else "s"} ($totalSelectedOccurrences hit${if (totalSelectedOccurrences == 1) "" else "s"})"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

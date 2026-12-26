@@ -1,10 +1,15 @@
-# BookFlow v2.17.0 — Highlights Search, Notes Export & TOC Filter (Public Release)
+# BookFlow v2.18.0 — Find & Replace Previews, Keep Case, Delete Mode & Batch Undo (Public Release)
 
-**BookFlow v2.17.0** (`versionCode 21700`, package `app.bookflow.reader`) adds highlight/note search and style filters, one-tap Markdown copy and `.md`/`.txt`/`.html` notes export, and collapsible chapter filtering in the table of contents—succeeding `v2.16.0` (**`BookFlow-v2.17.0-universal.apk`**).
+**BookFlow v2.18.0** (`versionCode 21800`, package `app.bookflow.reader`) upgrades Book-Wide Find & Replace with live before/after previews, smart **Keep Case** replacement, explicit **Delete** mode, accurate occurrence counts, and one-tap batch **Undo**—succeeding `v2.17.0` (**`BookFlow-v2.18.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.17.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21700`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.18.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`21800`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.18.0
+- **Live Before/After Previews & Hit Counts**: See exactly how each paragraph will change before applying, with per-paragraph `N×` badges and total hit counts across all selected paragraphs.
+- **Keep Case & Safe Delete Mode**: Automatically match `UPPER`, `Title`, and `lower` casing when replacing terms, or toggle **Delete** to safely remove stray translator notes and repeated artifacts with a strikethrough preview.
+- **Instant Batch Undo & Smarter Edit Sync**: Shows an inline **Undo** bar right after applying a book-wide change so you can revert the whole batch in one tap, and stays accurately in sync with paragraphs you have already edited.
 
 ## What's New in v2.17.0
 - **Highlights & Notes Search + Filters**: Search across quotes, personal notes, and chapter titles right inside the Notes tab, and filter by **All**, **With Notes**, **Fill**, **Underline**, **Wavy**, **Strike**, or highlight color dots.

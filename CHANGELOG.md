@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.18.0]
+
+### Book-Wide Find & Replace Power Tools (Live Diff Preview, Keep Case, Delete & Batch Undo)
+- **Pure Kotlin Replace Engine (`BookReplaceEngine`)**: Added literal-safe regex matching (treats `$`/`\` in replacements literally), smart **Keep Case** adaptation (`UPPER`, `Title`, `lower` while preserving internal capitals like `iPhone`), exact occurrence counting, before/after context snippet previews, and apply summary formatting.
+- **Live Preview, Stale-Edit Fix & Safe Delete (`BookWideFindReplaceTab`)**: Every matched row now resolves against active paragraph edits (hiding stale already-replaced hits and surfacing matches inside previously edited paragraphs), shows `N×` hit counts and live before/after previews, adds an explicit **Delete** mode toggle for removing stray notes/artifacts, and counts total selected hits across paragraphs.
+- **Lossless Batch Undo (`BatchReplaceUndoSnapshot`)**: Applying a book-wide replace keeps the dialog open with an inline **Undo** bar that restores modified records and removes newly created records without touching unrelated edits.
+- **Unit Tests**: Added `BookReplaceEngineTest` covering case preservation, literal `$` replacement, regex metacharacter escaping, delete mode, occurrence counts, previews, and summaries.
+- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Version**: `2.18.0` (`versionCode 21800`).
+
 ## [2.17.0]
 
 ### Notes & TOC Power Tools (Highlights Search, Filters, Export & Chapter Filter)
