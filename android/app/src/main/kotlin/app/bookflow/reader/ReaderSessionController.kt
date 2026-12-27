@@ -985,7 +985,11 @@ internal class ReaderSessionController(
         readerUiState.activeAnnotationPreview = null
         readerUiState.pullState = PullStateUpdate()
         readerUiState.pendingFragment = if (anchorOverride != null) null else fragment?.ifBlank { null }
-        readerUiState.pendingTargetPage = explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
+        readerUiState.pendingTargetPage = if (anchorOverride != null) {
+            null
+        } else {
+            explicitTargetPage ?: if (startAtLastPage) Int.MAX_VALUE else 0
+        }
         readerUiState.pendingEnterAnimForward = if (playEnterAnim) forwardEnter else null
         BookFlowApplication.recordBreadcrumb("chapter_open", "ch=$clamped")
         uiRefs.owner?.loadChapter(clamped)
@@ -1003,7 +1007,6 @@ internal class ReaderSessionController(
         val hasBlockAnchor = cleanFrag == null && (cleanPath.isNotEmpty() || quoteExact.isNotBlank())
         val anchor = if (hasBlockAnchor) {
             DurableAnchor(
-                chapterIndex = chapterIndex,
                 elementPath = cleanPath.ifEmpty { "root" },
                 elementId = null,
                 quoteExact = quoteExact.take(120)
