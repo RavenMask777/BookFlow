@@ -360,11 +360,73 @@ internal fun shouldAcceptLocationPageHint(
     return true
 }
 
+internal data class ProcessMemoryBreakdown(
+    val totalPssMb: Double = 0.0,
+    val graphicsPssMb: Double = 0.0,
+    val nativeHeapAllocatedMb: Double = 0.0,
+    val javaHeapUsedMb: Double = 0.0
+)
+
+internal fun readJavaHeapUsedMb(): Double {
+    val rt = Runtime.getRuntime()
+    return (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0)
+}
+
 internal fun readProcessTotalPssMb(): Double = runCatching {
     val info = Debug.MemoryInfo()
     Debug.getMemoryInfo(info)
     info.totalPss / 1024.0
 }.getOrDefault(0.0)
+
+internal fun readProcessMemoryBreakdown(): ProcessMemoryBreakdown = runCatching {
+    val info = Debug.MemoryInfo()
+    Debug.getMemoryInfo(info)
+    val graphicsKb = info.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0
+    ProcessMemoryBreakdown(
+        totalPssMb = info.totalPss / 1024.0,
+        graphicsPssMb = graphicsKb / 1024.0,
+        nativeHeapAllocatedMb = Debug.getNativeHeapAllocatedSize() / (1024.0 * 1024.0),
+        javaHeapUsedMb = readJavaHeapUsedMb()
+    )
+}.getOrDefault(
+    ProcessMemoryBreakdown(
+        nativeHeapAllocatedMb = runCatching { Debug.getNativeHeapAllocatedSize() / (1024.0 * 1024.0) }.getOrDefault(0.0),
+        javaHeapUsedMb = readJavaHeapUsedMb()
+    )
+)
+
+/**
+ * Picks benchmark turn directions that sweep across diverse pages instead of bouncing 0 <-> 1.
+ * For paged modes, walks forward through up to [forwardRunLength] pages (or until chapter end),
+ * then sweeps backward for [backwardRunLength] pages, repeating across distinct chapter content.
+ */
+internal fun chooseBenchmarkTurnDirection(
+    step: Int,
+    currentPage: Int,
+    totalPages: Int,
+    isPaged: Boolean,
+    forwardRunLength: Int = 5,
+    backwardRunLength: Int = 2
+): Boolean {
+    if (!isPaged) {
+        val cycle = (forwardRunLength + backwardRunLength).coerceAtLeast(2)
+        return (step % cycle) < forwardRunLength
+    }
+    if (totalPages <= 1) return true
+    if (currentPage <= 0) return true
+    if (currentPage >= totalPages - 1) return false
+    val cycle = (forwardRunLength + backwardRunLength).coerceAtLeast(2)
+    return (step % cycle) < forwardRunLength
+}
+
+internal fun resolveBenchmarkTurnTimingKind(settings: ReaderSettings): String =
+    if (settings.paginationMode == PaginationMode.VERTICAL_SCROLL ||
+        settings.transitionMode == app.bookflow.core.model.PageTransitionMode.INSTANT
+    ) {
+        "dispatch_only"
+    } else {
+        "full_animation"
+    }
 
 internal fun buildBenchmarkModeJsonObject(
     snap: FrameLatencySnapshot,
@@ -373,7 +435,10 @@ internal fun buildBenchmarkModeJsonObject(
     webViewVersion: String,
     bookTitle: String,
     label: String? = null,
-    totalPssMb: Double = readProcessTotalPssMb()
+    memory: ProcessMemoryBreakdown = readProcessMemoryBreakdown(),
+    preJavaHeapUsedMb: Double? = null,
+    supportedRefreshRatesHz: List<Float> = emptyList(),
+    warmupTurnsDiscarded: Int = 0
 ): JSONObject {
     val obj = JSONObject()
     if (!label.isNullOrBlank()) obj.put("modeLabel", label)
@@ -381,8 +446,16 @@ internal fun buildBenchmarkModeJsonObject(
     obj.put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     obj.put("webView", webViewVersion)
     obj.put("refreshRateHz", snap.activeRefreshRateHz)
+    obj.put("refreshRateMinHz", snap.minRefreshRateHz)
+    obj.put("refreshRateMedianHz", snap.medianRefreshRateHz)
+    obj.put("refreshRateMaxHz", snap.maxRefreshRateHz)
+    if (supportedRefreshRatesHz.isNotEmpty()) {
+        obj.put("supportedRefreshRatesHz", JSONArray(supportedRefreshRatesHz.map { it.toDouble() }))
+    }
     obj.put("paginationMode", settings.paginationMode.wireName)
     obj.put("transitionMode", resolveEffectiveBenchmarkTransitionMode(settings))
+    obj.put("turnTimingKind", resolveBenchmarkTurnTimingKind(settings))
+    obj.put("warmupTurnsDiscarded", warmupTurnsDiscarded)
     obj.put("animationSpeedMs", settings.animationSpeedMs)
     obj.put("fontId", settings.fontId)
     obj.put("fontSizePx", settings.fontSizePx)
@@ -393,18 +466,46 @@ internal fun buildBenchmarkModeJsonObject(
     obj.put("frameP90Ms", snap.p90FrameMs)
     obj.put("frameP99Ms", snap.p99FrameMs)
     obj.put("frameMaxMs", snap.maxFrameMs)
+    obj.put("steadyStateFrameSamples", snap.steadyStateSampleCount)
+    obj.put("steadyStateFrameP50Ms", snap.steadyStateP50Ms)
+    obj.put("steadyStateFrameP99Ms", snap.steadyStateP99Ms)
+    obj.put("steadyStateFrameMaxMs", snap.steadyStateMaxMs)
     obj.put("jankOver16Ms", snap.jankFramesOver16Ms)
     obj.put("jankOverActiveBudget", snap.jankFramesOverFrameBudget)
+    obj.put(
+        "frameBreakdown",
+        JSONObject()
+            .put("mainThreadP50Ms", snap.frameBreakdown.mainThreadP50Ms)
+            .put("mainThreadP99Ms", snap.frameBreakdown.mainThreadP99Ms)
+            .put("syncP50Ms", snap.frameBreakdown.syncP50Ms)
+            .put("syncP99Ms", snap.frameBreakdown.syncP99Ms)
+            .put("commandIssueP50Ms", snap.frameBreakdown.commandIssueP50Ms)
+            .put("commandIssueP99Ms", snap.frameBreakdown.commandIssueP99Ms)
+            .put("unknownDelayP50Ms", snap.frameBreakdown.unknownDelayP50Ms)
+            .put("unknownDelayP99Ms", snap.frameBreakdown.unknownDelayP99Ms)
+            .put("firstDrawCount", snap.frameBreakdown.firstDrawCount)
+    )
     obj.put("pageTurnP50Ms", turnPercentiles.first)
     obj.put("pageTurnP90Ms", turnPercentiles.second)
     obj.put("pageTurnP99Ms", turnPercentiles.third)
-    obj.put("lastMeasureMs", snap.lastMeasureMs)
-    obj.put("lastLayoutCacheHit", snap.lastLayoutCacheHit)
-    obj.put("lastChapterPrepareMs", snap.lastChapterPrepareMs)
-    obj.put("lastCaptureMs", snap.lastCaptureMs)
-    val rt = Runtime.getRuntime()
-    obj.put("javaHeapUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0))
-    obj.put("totalPssMb", totalPssMb)
+    obj.put("lastMeasureMs", snap.lastMeasureMs ?: JSONObject.NULL)
+    obj.put("lastLayoutCacheHit", snap.lastLayoutCacheHit ?: JSONObject.NULL)
+    obj.put("lastChapterPrepareMs", snap.lastChapterPrepareMs ?: JSONObject.NULL)
+    obj.put("lastCaptureMs", snap.lastCaptureMs ?: JSONObject.NULL)
+    obj.put(
+        "captureStats",
+        JSONObject()
+            .put("count", snap.captureStats.sampleCount)
+            .put("p50Ms", snap.captureStats.p50Ms)
+            .put("p90Ms", snap.captureStats.p90Ms)
+            .put("p99Ms", snap.captureStats.p99Ms)
+            .put("maxMs", snap.captureStats.maxMs)
+    )
+    obj.put("javaHeapUsedMb", memory.javaHeapUsedMb)
+    obj.put("javaHeapDeltaMb", preJavaHeapUsedMb?.let { memory.javaHeapUsedMb - it } ?: JSONObject.NULL)
+    obj.put("nativeHeapAllocatedMb", memory.nativeHeapAllocatedMb)
+    obj.put("graphicsPssMb", memory.graphicsPssMb)
+    obj.put("totalPssMb", memory.totalPssMb)
     obj.put("blockedRemoteRequests", snap.blockedRemoteCount)
     return obj
 }
@@ -414,13 +515,15 @@ internal fun buildBenchmarkReportJson(
     turnPercentiles: Triple<Double, Double, Double>,
     settings: ReaderSettings,
     webViewVersion: String,
-    bookTitle: String
+    bookTitle: String,
+    supportedRefreshRatesHz: List<Float> = emptyList()
 ): String = buildBenchmarkModeJsonObject(
     snap = snap,
     turnPercentiles = turnPercentiles,
     settings = settings,
     webViewVersion = webViewVersion,
-    bookTitle = bookTitle
+    bookTitle = bookTitle,
+    supportedRefreshRatesHz = supportedRefreshRatesHz
 ).toString(2)
 
 internal fun buildAllInOneBenchmarkReportJson(

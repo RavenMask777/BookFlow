@@ -2,6 +2,30 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.22.0]
+
+### Stability, Performance, Verification & Zero-Drift Hardening Pass
+- **Accurate 7-Mode Benchmark & Frame Telemetry**:
+  - Split `PerfRecorder.resetFrameMetrics()` from `reset()` so `lastMeasureMs`, `lastLayoutCacheHit`, and `lastChapterPrepareMs` recorded during `applyStyle()` survive into benchmark reports (and serialize explicit `JSONObject.NULL` instead of omitting keys).
+  - Replaced the `0 <-> 1` page bounce in `runBenchmark()` / `runAllInOneBenchmark()` with a pure diverse forward/backward sweep (`chooseBenchmarkTurnDirection()`) and added 2 discarded warm-up turns per mode.
+  - Upgraded `PrototypeActivity.startFrameMetricsCollector()` with a `DisplayManager.DisplayListener`-cached live refresh rate (zero per-frame binder cost), full `FrameMetrics` stage breakdown (`mainThread`, `sync`, `commandIssue`, `unknownDelay`, `firstDrawCount`), per-frame vsync budget jank evaluation for AdaptiveSync displays (30/50/60/90/120 Hz), `captureStats` (`p50`/`p90`/`p99`/`max`), steady-state animation-only frame percentiles excluding capture-overlapping frames, `supportedRefreshRatesHz`, `turnTimingKind` (`full_animation` vs `dispatch_only`), `javaHeapDeltaMb`, `nativeHeapAllocatedMb`, and `graphicsPssMb`.
+  - Cancelled active benchmark coroutines cleanly on Activity `onPause()` so `finally` restores user prefs, chapter, reading anchor, and `FrameMetrics` listeners without leaking.
+- **Zero-Relayout Transition Rendering & Bitmap Pool Safety (`COVER` P50 & PSS Fix)**:
+  - Replaced `removeView`/`addView` in `setVeilAboveSnapshot()` and `bringToFront()` in `setIncomingOnTop()` with fixed static child ordering and RenderNode `translationZ` stacking (zero mid-animation `requestLayout()`).
+  - Replaced `edgeShadowView.layoutParams.width` mutation with a fixed `60 px` view scaled via `scaleX` + `pivotX`.
+  - Added a lightweight non-interactive `incomingBackingView` sibling in `ReaderContainer` so forward `COVER` keeps opaque paper backing without mutating Chromium's `WebView.setBackgroundColor(...)`.
+  - Removed per-turn `snapshotImageView.setLayerType(LAYER_TYPE_HARDWARE, null)` / `LAYER_TYPE_NONE` FBO allocation churn.
+  - Fixed `acquireBitmap()` dropping references to still-in-use displaced pool bitmaps by tracking them in `retiredBitmaps` and recycling promptly on animation end, `acquireBitmap()`, `cancel()`, and `releaseMemory()`.
+  - Preserved `ANIM-1` (scroll-offset snapshot capture + textured `ARGB_8888`), `ANIM-2` (distinct `Slide`/`Cover`/`Shift`/`Fade`), `ANIM-3` (dark-paper `Curl` shading), `MODE-1`, `NEW-7`, and `NEW-2`.
+- **Hardening, ART Profile & Config Cleanup**:
+  - Fixed all 5 stale signatures in `android/app/src/main/baseline-prof.txt` (`BookFlowApplication$Companion;->recordBreadcrumb`, `captureAndAnimateTransition` params, `CurlGeometry`, `TransitionOverlayView$CurlCanvasView;->onDraw`, `TapDecision`).
+  - Tightened `android/app/proguard-rules.pro` from blanket `androidx.webkit.**` / `core.model.**` / `core.epub.**` / `reader.data.**` keeps to targeted WebView/Chromium boundary and enum rules *(verify full R8 `assembleRelease` in CI)*.
+  - Tightened `DiagnosticsHarness.checkBackupRecovery()` from `in 21..22` to exact `.bak` assertion `== 21`.
+  - Tightened `OfflineTtsController` `onError`/`onDone` stale-callback guards to ignore `utteranceId == null` matching `onRangeStart`.
+  - Closed `scripts/check-version-sync.mjs` blind spot to verify `src/utils/releaseHelpers.ts` (`CURRENT_RELEASE_VERSION`).
+- **Runtime**: `reader_runtime.js` unchanged (`80,367 / 81,920` bytes, `1,553` bytes free); zero new permissions or network APIs.
+- **Version**: `2.22.0` (`versionCode 22200`).
+
 ## [2.21.1]
 
 ### Paged-Mode Scroll Regression Fix & Animation Pipeline Hardening

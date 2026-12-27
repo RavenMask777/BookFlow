@@ -3,19 +3,24 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Keep BuildConfig metadata
+# Keep BuildConfig metadata read by diagnostics and benchmark headers
 -keep class app.bookflow.reader.BuildConfig { *; }
 
-# Android WebView / androidx.webkit classes used by ReaderWebViewOwner
+# Keep WebViewClient subclass public callbacks invoked by Chromium/Android framework
 -keepclassmembers class * extends android.webkit.WebViewClient {
     public *;
 }
--keep class androidx.webkit.** { *; }
 
-# Keep offline model enums and data classes intact for reflection-free deterministic state
--keep class app.bookflow.core.model.** { *; }
--keep class app.bookflow.core.epub.** { *; }
--keep class app.bookflow.reader.data.** { *; }
+# Keep only WebViewCompat reflection/Chromium proxy interfaces instead of all androidx.webkit.**
+# NOTE: Verify full release R8 shrinking (assembleRelease) in GitHub Actions CI.
+-keep interface androidx.webkit.WebViewCompat$WebMessageListener { *; }
+-keep class org.chromium.support_lib_boundary.** { *; }
+
+# Preserve enum value lookup helpers used for persisted JSON wire names (no blanket model keeps needed)
+-keepclassmembers enum app.bookflow.core.model.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 # Strip verbose/debug logs in release APK builds
 -assumenosideeffects class android.util.Log {

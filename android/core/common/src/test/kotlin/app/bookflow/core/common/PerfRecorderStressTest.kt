@@ -116,5 +116,120 @@ class PerfRecorderStressTest {
         rec.reset()
         assertEquals(null, rec.snapshot().lastCaptureMs)
     }
+
+    @Test
+    fun resetFrameMetricsPreservesLayoutAndChapterPrepareTelemetry() {
+        val rec = PerfRecorder(capacity = 32)
+        rec.recordLayoutMeasureMs(14.2)
+        rec.recordLayoutCacheHit(true)
+        rec.recordChapterPrepare(totalMs = 9.5, sanitizeMs = 7.0, injectMs = 2.5, cacheHit = false)
+        rec.recordFrameMetrics(totalMs = 11.0, refreshRateHz = 90f, isFirstDraw = true)
+        rec.recordCaptureMs(6.2, startNs = 1_000L, endNs = 7_000_000L)
+        rec.markTouchDown(10_000L)
+        rec.markPageTurnVisible(50_010_000L)
+
+        rec.resetFrameMetrics()
+        val snap = rec.snapshot()
+
+        // Frame, capture, and turn buffers reset cleanly
+        assertEquals(0, snap.sampleCount)
+        assertEquals(0, snap.captureStats.sampleCount)
+        assertEquals(null, snap.lastCaptureMs)
+        assertEquals(null, snap.lastPageTurnTouchToVisibleMs)
+        assertEquals(0, snap.frameBreakdown.firstDrawCount)
+        assertEquals(false, rec.overlapsCaptureWindow(2_000L, 3_000L))
+
+        // Style/layout measure & chapter-prepare telemetry survive benchmark warm-up reset
+        assertEquals(14.2, snap.lastMeasureMs ?: -1.0, 0.001)
+        assertEquals(true, snap.lastLayoutCacheHit)
+        assertEquals(9.5, snap.lastChapterPrepareMs ?: -1.0, 0.001)
+        assertEquals(7.0, snap.lastChapterSanitizeMs ?: -1.0, 0.001)
+        assertEquals(2.5, snap.lastChapterInjectMs ?: -1.0, 0.001)
+        assertEquals(false, snap.lastChapterCacheHit)
+    }
+
+    @Test
+    fun perFrameRefreshRateBudgetTracksMixedHzJankAndMinMedianMax() {
+        val rec = PerfRecorder(capacity = 16)
+        // 30 Hz budget = 33.83ms -> 28ms is NOT jank
+        rec.recordFrameMetrics(totalMs = 28.0, refreshRateHz = 30f)
+        // 60 Hz budget = 17.17ms -> 15ms is NOT jank
+        rec.recordFrameMetrics(totalMs = 15.0, refreshRateHz = 60f)
+        // 60 Hz budget = 17.17ms -> 20ms IS jank (and >16.67ms)
+        rec.recordFrameMetrics(totalMs = 20.0, refreshRateHz = 60f)
+        // 90 Hz budget = 11.61ms -> 14ms IS jank over active budget, NOT >16.67ms
+        rec.recordFrameMetrics(totalMs = 14.0, refreshRateHz = 90f)
+        // 90 Hz budget = 11.61ms -> 9ms is NOT jank
+        rec.recordFrameMetrics(totalMs = 9.0, refreshRateHz = 90f)
+
+        val snap = rec.snapshot()
+        assertEquals(5, snap.sampleCount)
+        assertEquals(30f, snap.minRefreshRateHz, 0.01f)
+        assertEquals(60f, snap.medianRefreshRateHz, 0.01f)
+        assertEquals(90f, snap.maxRefreshRateHz, 0.01f)
+        assertEquals(2, snap.jankFramesOver16Ms) // 28ms and 20ms
+        assertEquals(2, snap.jankFramesOverFrameBudget) // 20ms @60Hz and 14ms @90Hz
+    }
+
+    @Test
+    fun captureWindowOverlapExcludesCaptureFramesFromSteadyStateAndRecordsStageBreakdown() {
+        val rec = PerfRecorder(capacity = 32)
+        rec.recordCaptureMs(22.0, startNs = 100_000_000L, endNs = 122_000_000L)
+        rec.recordCaptureMs(30.0, startNs = 500_000_000L, endNs = 530_000_000L)
+        assertTrue(rec.overlapsCaptureWindow(95_000_000L, 105_000_000L))
+        assertTrue(rec.overlapsCaptureWindow(510_000_000L, 520_000_000L))
+        assertEquals(false, rec.overlapsCaptureWindow(200_000_000L, 210_000_000L))
+        assertEquals(false, rec.overlapsCaptureWindow(0L, 10_000_000L))
+
+        rec.recordFrameMetrics(
+            totalMs = 42.0,
+            refreshRateHz = 90f,
+            mainThreadMs = 30.0,
+            syncMs = 4.0,
+            commandIssueMs = 5.0,
+            unknownDelayMs = 3.0,
+            isFirstDraw = true,
+            isCaptureFrame = true
+        )
+        rec.recordFrameMetrics(
+            totalMs = 8.0,
+            refreshRateHz = 90f,
+            mainThreadMs = 3.5,
+            syncMs = 1.2,
+            commandIssueMs = 2.0,
+            unknownDelayMs = 0.8,
+            isFirstDraw = false,
+            isCaptureFrame = false
+        )
+        rec.recordFrameMetrics(
+            totalMs = 10.0,
+            refreshRateHz = 90f,
+            mainThreadMs = 4.5,
+            syncMs = 1.8,
+            commandIssueMs = 2.5,
+            unknownDelayMs = 1.2,
+            isFirstDraw = false,
+            isCaptureFrame = false
+        )
+
+        val snap = rec.snapshot()
+        assertEquals(2, snap.captureStats.sampleCount)
+        assertEquals(22.0, snap.captureStats.p50Ms, 0.001)
+        assertEquals(30.0, snap.captureStats.maxMs, 0.001)
+        assertEquals(3, snap.sampleCount)
+        assertEquals(2, snap.steadyStateSampleCount)
+        assertEquals(8.0, snap.steadyStateP50Ms, 0.001)
+        assertEquals(10.0, snap.steadyStateMaxMs, 0.001)
+        assertEquals(1, snap.frameBreakdown.firstDrawCount)
+        assertEquals(4.5, snap.frameBreakdown.mainThreadP50Ms, 0.001)
+        assertEquals(30.0, snap.frameBreakdown.mainThreadP99Ms, 0.001)
+        assertEquals(1.8, snap.frameBreakdown.syncP50Ms, 0.001)
+        assertEquals(4.0, snap.frameBreakdown.syncP99Ms, 0.001)
+        assertEquals(2.5, snap.frameBreakdown.commandIssueP50Ms, 0.001)
+        assertEquals(5.0, snap.frameBreakdown.commandIssueP99Ms, 0.001)
+        assertEquals(1.2, snap.frameBreakdown.unknownDelayP50Ms, 0.001)
+        assertEquals(3.0, snap.frameBreakdown.unknownDelayP99Ms, 0.001)
+    }
 }
+
 

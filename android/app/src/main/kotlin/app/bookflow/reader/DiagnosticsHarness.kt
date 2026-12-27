@@ -101,7 +101,7 @@ object DiagnosticsHarness {
             prefsFile.writeText("{corrupt-json")
             val recovered = repo.loadPrefs()
             val preservedCorrupt = tempRoot.listFiles()?.any { it.name.startsWith("reader_prefs_v2.json.corrupt-") } == true
-            val ok = preservedCorrupt && recovered.fontSizePx in 21..22
+            val ok = preservedCorrupt && recovered.fontSizePx == 21
             ok to "recovered=${recovered.fontSizePx}px corruptPreserved=$preservedCorrupt"
         } finally {
             tempRoot.deleteRecursively()

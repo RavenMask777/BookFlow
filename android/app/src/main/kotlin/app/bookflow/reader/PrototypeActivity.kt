@@ -3,6 +3,7 @@ package app.bookflow.reader
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.database.ContentObserver
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.view.FrameMetrics
 import android.view.KeyEvent
 import android.view.Window
@@ -55,6 +57,10 @@ class PrototypeActivity : ComponentActivity() {
 
     private var frameThread: HandlerThread? = null
     private var frameListener: Window.OnFrameMetricsAvailableListener? = null
+    private var displayManager: DisplayManager? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
+    @Volatile
+    private var cachedRefreshRateHz: Float = 60f
 
     private var activeWebViewOwner: ReaderWebViewOwner? = null
     private var activeContainer: ReaderContainer? = null
@@ -208,8 +214,25 @@ class PrototypeActivity : ComponentActivity() {
                 @Suppress("DEPRECATION")
                 windowManager.defaultDisplay
             }
-            d?.refreshRate ?: 60f
+            (d?.refreshRate?.takeIf { it.isFinite() && it > 1f } ?: 60f).also {
+                cachedRefreshRateHz = it
+            }
         }.getOrDefault(60f)
+
+    private fun supportedRefreshRatesHz(): List<Float> =
+        runCatching {
+            val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            d?.supportedModes
+                ?.mapNotNull { it.refreshRate.takeIf { hz -> hz.isFinite() && hz > 1f } }
+                ?.distinct()
+                ?.sorted()
+                .orEmpty()
+        }.getOrDefault(emptyList())
 
     private fun launchExternalDictionaryLookup(term: String, preferred: PreferredLookupApp): Boolean {
         val cleaned = term.trim()
@@ -287,14 +310,54 @@ class PrototypeActivity : ComponentActivity() {
         if (frameListener != null) return false
         var started = false
         runCatching {
-            perfRecorder.updateRefreshRate(currentDisplayRefreshHz())
+            val initialHz = currentDisplayRefreshHz()
+            perfRecorder.updateRefreshRate(initialHz)
             val thread = HandlerThread("bf-framemetrics").apply { start() }
             frameThread = thread
             val handler = Handler(thread.looper)
+
+            val dm = getSystemService(DISPLAY_SERVICE) as? DisplayManager
+            displayManager = dm
+            val dListener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = Unit
+                override fun onDisplayRemoved(displayId: Int) = Unit
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == Display.DEFAULT_DISPLAY) {
+                        val nextHz = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate
+                        if (nextHz != null && nextHz.isFinite() && nextHz > 1f) {
+                            cachedRefreshRateHz = nextHz
+                            perfRecorder.updateRefreshRate(nextHz)
+                        }
+                    }
+                }
+            }
+            displayListener = dListener
+            dm?.registerDisplayListener(dListener, handler)
+
             val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
                 val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-                if (totalNs > 0) {
-                    perfRecorder.recordFrameDurationMs(totalNs / 1_000_000.0)
+                if (totalNs > 0L) {
+                    val inputMs = metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val animMs = metrics.getMetric(FrameMetrics.ANIMATION_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val layoutMs = metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val drawMs = metrics.getMetric(FrameMetrics.DRAW_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val syncMs = metrics.getMetric(FrameMetrics.SYNC_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val cmdMs = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val unkMs = metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION).coerceAtLeast(0L) / 1_000_000.0
+                    val isFirstDraw = metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L
+                    val vsyncNs = metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP)
+                    val overlapsCapture = vsyncNs > 0L &&
+                        perfRecorder.overlapsCaptureWindow(vsyncNs, vsyncNs + totalNs)
+                    perfRecorder.recordFrameMetrics(
+                        totalMs = totalNs / 1_000_000.0,
+                        refreshRateHz = cachedRefreshRateHz,
+                        mainThreadMs = inputMs + animMs + layoutMs + drawMs,
+                        syncMs = syncMs,
+                        commandIssueMs = cmdMs,
+                        unknownDelayMs = unkMs,
+                        isFirstDraw = isFirstDraw,
+                        isCaptureFrame = overlapsCapture
+                    )
                 }
             }
             frameListener = listener
@@ -307,6 +370,11 @@ class PrototypeActivity : ComponentActivity() {
     }
 
     private fun stopFrameMetricsCollector() {
+        displayListener?.let { dl ->
+            runCatching { displayManager?.unregisterDisplayListener(dl) }
+        }
+        displayListener = null
+        displayManager = null
         frameListener?.let {
             runCatching { window.removeOnFrameMetricsAvailableListener(it) }
         }
@@ -399,6 +467,7 @@ class PrototypeActivity : ComponentActivity() {
                 applyWindowBrightness = ::applyWindowBrightness,
                 startFrameMetricsCollector = ::startFrameMetricsCollector,
                 stopFrameMetricsCollector = ::stopFrameMetricsCollector,
+                getSupportedRefreshRatesHz = ::supportedRefreshRatesHz,
                 getActiveArchive = { activeArchive },
                 setActiveArchive = { activeArchive = it },
                 getActiveWebViewOwner = { activeWebViewOwner },

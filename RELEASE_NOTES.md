@@ -1,10 +1,15 @@
-# BookFlow v2.21.1 — Paged-Mode Scroll Fix & Transition Hardening (Hotfix Release)
+# BookFlow v2.22.0 — Stability, Performance & Hardening Release
 
-**BookFlow v2.21.1** (`versionCode 22101`, package `app.bookflow.reader`) fixes the critical `v2.21.0` paged-mode regression where tapping or swiping repeated Page 1 across every animation mode, hardens transition frame performance and stale scroll-callback syncing, and cleans up mid-drag cancellation edge cases—succeeding `v2.21.0` (**`BookFlow-v2.21.1-universal.apk`**).
+**BookFlow v2.22.0** (`versionCode 22200`, package `app.bookflow.reader`) is a strict stability, benchmark accuracy, transition GPU optimization, memory-leak cleanup, and zero-drift hardening pass—succeeding `v2.21.1` (**`BookFlow-v2.22.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.21.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22101`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.22.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22200`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.22.0
+- **Smoother, Lighter `Cover` & Animated Page Turns**: Eliminated mid-animation layout passes (`removeView`/`addView`, `bringToFront`, and shadow `layoutParams.width` resizing), removed per-turn GPU `LAYER_TYPE_HARDWARE` churn, moved forward `Cover` opaque backing onto a lightweight sibling view instead of mutating the Chromium WebView background, and fixed displaced in-use snapshot bitmap recycling.
+- **Accurate 7-Mode Benchmarks & AdaptiveSync Telemetry**: Preserved layout and chapter-prepare metrics across `applyStyle()`, added 2 discarded warm-up turns per mode, replaced the `0 <-> 1` page bounce with a diverse multi-page sweep, tracked live refresh rates per frame (30/50/60/90/120 Hz), separated capture-frame stalls from steady-state animation frames, and added native/graphics heap breakdowns plus clean benchmark cancellation on pause.
+- **Hardening & Maintenance**: Fixed all 5 stale ART Baseline Profile signatures, tightened R8/ProGuard keep rules, tightened backup-recovery diagnostics and TTS null-ID guards, and closed the web showcase version-sync check gap.
 
 ## What's New in v2.21.1
 - **Fixed Page Stuck on Page 1 in Paged Mode**: Restored `overflow-x:auto!important` alongside `touch-action:pan-y!important` on root `<html>` so Android WebView scrolls cleanly across CSS columns in **Curl**, **Instant**, **Fade**, **Slide**, **Cover**, and **Shift** while keeping native browser column panning disabled.

@@ -665,6 +665,7 @@ internal class ReaderSessionController(
     private val applyWindowBrightness: (Float) -> Unit,
     private val startFrameMetricsCollector: () -> Boolean,
     private val stopFrameMetricsCollector: () -> Unit,
+    private val getSupportedRefreshRatesHz: () -> List<Float> = { emptyList() },
     private val getActiveArchive: () -> EpubArchiveSession?,
     private val setActiveArchive: (EpubArchiveSession?) -> Unit,
     private val getActiveWebViewOwner: () -> ReaderWebViewOwner?,
@@ -2009,22 +2010,41 @@ internal class ReaderSessionController(
         uiRefs.benchJob = scope.launch {
             val startedCollectorHere = startFrameMetricsCollector()
             try {
-                perfRecorder.reset()
                 val isPaged = settingsDraft.prefs.paginationMode != PaginationMode.VERTICAL_SCROLL
                 val maxWaitMs = if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
                     220L
                 } else {
                     (settingsDraft.prefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 600L)
                 }
+                val warmupTurns = 2
+                for (warmup in 0 until warmupTurns) {
+                    val forward = chooseBenchmarkTurnDirection(
+                        step = warmup,
+                        currentPage = readerUiState.currentPage,
+                        totalPages = readerUiState.totalPages,
+                        isPaged = isPaged
+                    )
+                    if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
+                        turnPage(forward = forward)
+                        delay(220L)
+                    } else {
+                        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                        turnPage(forward = forward) { done.complete(Unit) }
+                        kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) { done.await() }
+                        delay(24L)
+                    }
+                }
+                // Preserve layout/chapter-prepare metrics from before the sweep.
+                perfRecorder.resetFrameMetrics()
                 val steps = minOf(25, (readerUiState.totalPages - 1).coerceAtLeast(10))
                 for (step in 0 until steps) {
                     perfRecorder.markTouchDown()
-                    val forward = if (!isPaged) {
-                        step % 2 == 0
-                    } else {
-                        readerUiState.currentPage + 1 < readerUiState.totalPages &&
-                            (step % 2 == 0 || readerUiState.currentPage == 0)
-                    }
+                    val forward = chooseBenchmarkTurnDirection(
+                        step = step,
+                        currentPage = readerUiState.currentPage,
+                        totalPages = readerUiState.totalPages,
+                        isPaged = isPaged
+                    )
                     if (!isPaged || settingsDraft.prefs.transitionMode == PageTransitionMode.INSTANT) {
                         turnPage(forward = forward)
                         delay(220L)
@@ -2103,22 +2123,43 @@ internal class ReaderSessionController(
                     uiRefs.owner?.applyStyle(engineSettings, settingsDraft.styleVersion, targetPage = 0, scrollToEnd = false)
                     delay(280L)
 
-                    perfRecorder.reset()
                     val isPaged = paginationMode != PaginationMode.VERTICAL_SCROLL
                     val maxWaitMs = if (!isPaged || transitionMode == PageTransitionMode.INSTANT) {
                         220L
                     } else {
                         (modePrefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 600L)
                     }
+                    val warmupTurns = 2
+                    for (warmup in 0 until warmupTurns) {
+                        val forward = chooseBenchmarkTurnDirection(
+                            step = warmup,
+                            currentPage = readerUiState.currentPage,
+                            totalPages = readerUiState.totalPages,
+                            isPaged = isPaged
+                        )
+                        if (!isPaged || transitionMode == PageTransitionMode.INSTANT) {
+                            turnPage(forward = forward)
+                            delay(220L)
+                        } else {
+                            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                            turnPage(forward = forward) { done.complete(Unit) }
+                            kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) { done.await() }
+                            delay(24L)
+                        }
+                    }
+
+                    // Preserve layout/chapter-prepare metrics captured during applyStyle().
+                    perfRecorder.resetFrameMetrics()
+                    val preJavaHeapMb = readJavaHeapUsedMb()
                     val steps = minOf(25, (readerUiState.totalPages - 1).coerceAtLeast(10))
                     for (step in 0 until steps) {
                         perfRecorder.markTouchDown()
-                        val forward = if (!isPaged) {
-                            step % 2 == 0
-                        } else {
-                            readerUiState.currentPage + 1 < readerUiState.totalPages &&
-                                (step % 2 == 0 || readerUiState.currentPage == 0)
-                        }
+                        val forward = chooseBenchmarkTurnDirection(
+                            step = step,
+                            currentPage = readerUiState.currentPage,
+                            totalPages = readerUiState.totalPages,
+                            isPaged = isPaged
+                        )
                         if (!isPaged || transitionMode == PageTransitionMode.INSTANT) {
                             turnPage(forward = forward)
                             delay(220L)
@@ -2139,7 +2180,10 @@ internal class ReaderSessionController(
                             settings = modePrefs.toEngineSettings(),
                             webViewVersion = readerUiState.webViewInfo,
                             bookTitle = bookTitle,
-                            label = label
+                            label = label,
+                            preJavaHeapUsedMb = preJavaHeapMb,
+                            supportedRefreshRatesHz = getSupportedRefreshRatesHz(),
+                            warmupTurnsDiscarded = warmupTurns
                         )
                     )
                 }
@@ -2210,7 +2254,8 @@ internal class ReaderSessionController(
             turnPercentiles = perfRecorder.pageTurnPercentiles(),
             settings = settingsDraft.prefs.toEngineSettings(),
             webViewVersion = readerUiState.webViewInfo,
-            bookTitle = bookTitle
+            bookTitle = bookTitle,
+            supportedRefreshRatesHz = getSupportedRefreshRatesHz()
         )
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("BookFlow Benchmark", report))

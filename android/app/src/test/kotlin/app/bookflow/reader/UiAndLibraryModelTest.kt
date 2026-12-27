@@ -1220,4 +1220,67 @@ class UiAndLibraryModelTest {
             )
         )
     }
+
+    @Test
+    fun benchmarkTurnDirectionSweepsDiversePagesAndClassifiesTimingKind() {
+        // Multi-page chapter sweeps forward across distinct pages instead of bouncing 0 <-> 1
+        var page = 0
+        val visited = mutableSetOf(page)
+        val totalPages = 12
+        for (step in 0 until 10) {
+            val forward = chooseBenchmarkTurnDirection(
+                step = step,
+                currentPage = page,
+                totalPages = totalPages,
+                isPaged = true
+            )
+            page = if (forward) (page + 1).coerceAtMost(totalPages - 1) else (page - 1).coerceAtLeast(0)
+            visited.add(page)
+        }
+        assertTrue("Expected benchmark sweep to visit >= 5 distinct pages, visited=$visited", visited.size >= 5)
+
+        // Boundary guards force valid inward turns
+        assertTrue(chooseBenchmarkTurnDirection(step = 6, currentPage = 0, totalPages = 8, isPaged = true))
+        assertFalse(chooseBenchmarkTurnDirection(step = 1, currentPage = 7, totalPages = 8, isPaged = true))
+        assertTrue(chooseBenchmarkTurnDirection(step = 3, currentPage = 0, totalPages = 1, isPaged = true))
+
+        // Vertical scroll uses repeating forward/backward cycle regardless of page index
+        assertTrue(chooseBenchmarkTurnDirection(step = 0, currentPage = 0, totalPages = 1, isPaged = false))
+        assertTrue(chooseBenchmarkTurnDirection(step = 4, currentPage = 0, totalPages = 1, isPaged = false))
+        assertFalse(chooseBenchmarkTurnDirection(step = 5, currentPage = 0, totalPages = 1, isPaged = false))
+
+        // Timing kind distinguishes dispatch-only modes from full animated transitions
+        assertEquals(
+            "dispatch_only",
+            resolveBenchmarkTurnTimingKind(AppReaderPrefs(paginationMode = PaginationMode.VERTICAL_SCROLL).toEngineSettings())
+        )
+        assertEquals(
+            "dispatch_only",
+            resolveBenchmarkTurnTimingKind(
+                AppReaderPrefs(
+                    paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                    transitionMode = PageTransitionMode.INSTANT
+                ).toEngineSettings()
+            )
+        )
+        assertEquals(
+            "full_animation",
+            resolveBenchmarkTurnTimingKind(
+                AppReaderPrefs(
+                    paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                    transitionMode = PageTransitionMode.COVER
+                ).toEngineSettings()
+            )
+        )
+        assertEquals(
+            "full_animation",
+            resolveBenchmarkTurnTimingKind(
+                AppReaderPrefs(
+                    paginationMode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                    transitionMode = PageTransitionMode.CURL
+                ).toEngineSettings()
+            )
+        )
+    }
 }
+

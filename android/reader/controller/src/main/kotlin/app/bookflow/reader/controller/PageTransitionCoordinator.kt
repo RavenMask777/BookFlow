@@ -62,9 +62,11 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private var snapshot: Bitmap? = null
     private var lastBoundBitmap: Bitmap? = null
     private var activeIncomingView: View? = null
+    private var incomingBackingView: View? = null
+    private var lastBackingBgColor: Int? = null
     private var lastIncomingBgColor: Int? = null
-    private var incomingBroughtToFront: Boolean = false
-    private var veilBroughtToFront: Boolean = false
+    private var incomingOnTop: Boolean = false
+    private var veilAboveSnapshot: Boolean = false
     private var mode: PageTransitionMode = PageTransitionMode.CURL
     private var forward: Boolean = true
     private var progress: Float = 0f // 0..1
@@ -72,7 +74,6 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private var paperBgColor: Int = Color.WHITE
     private var opaqueBackingColor: Int? = null
     private var lastShadowForward: Boolean? = null
-    private var lastShadowWidthPx: Int = -1
 
     private val shadowForwardDrawable = GradientDrawable(
         GradientDrawable.Orientation.LEFT_RIGHT,
@@ -90,6 +91,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         )
         setBackgroundColor(Color.BLACK)
         alpha = 0f
+        translationZ = 0f
         visibility = GONE
     }
 
@@ -99,12 +101,14 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         scaleType = ImageView.ScaleType.FIT_XY
+        translationZ = 0f
         visibility = GONE
     }
 
     private val edgeShadowView = View(context).apply {
-        layoutParams = LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT)
+        layoutParams = LayoutParams(MAX_EDGE_SHADOW_WIDTH_PX, ViewGroup.LayoutParams.MATCH_PARENT)
         alpha = 0f
+        translationZ = 2f
         visibility = GONE
     }
 
@@ -113,15 +117,22 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
+        translationZ = 3f
         visibility = GONE
     }
 
     init {
         visibility = GONE
-        addView(veilView)
+        // Fixed static child order: dynamic stacking uses RenderNode translationZ (zero requestLayout).
         addView(snapshotImageView)
+        addView(veilView)
         addView(edgeShadowView)
         addView(curlCanvasView)
+    }
+
+    fun attachIncomingBackingView(view: View?) {
+        incomingBackingView = view
+        lastBackingBgColor = null
     }
 
     fun updateFrame(
@@ -146,8 +157,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         }
         if (visibility != VISIBLE) {
             visibility = VISIBLE
-            if (!incomingBroughtToFront) {
-                bringToFront()
+            if (!incomingOnTop && translationZ != 1f) {
+                translationZ = 1f
             }
         }
 
@@ -168,13 +179,13 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             return
         }
 
-        // Hardware RenderNode path for FADE / SLIDE / COVER / SHIFT (zero onDraw bitmap blit)
+        // Hardware RenderNode path for FADE / SLIDE / COVER / SHIFT (zero onDraw bitmap blit,
+        // no per-turn setLayerType FBO allocation churn).
         if (curlCanvasView.visibility != GONE) {
             curlCanvasView.clear()
         }
         if (snapshotImageView.visibility != VISIBLE) {
             snapshotImageView.visibility = VISIBLE
-            snapshotImageView.setLayerType(LAYER_TYPE_HARDWARE, null)
         }
         if (lastBoundBitmap !== validBmp) {
             snapshotImageView.setImageBitmap(validBmp)
@@ -270,12 +281,13 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     incomingView.scaleY = 1f
                     incomingView.translationX = inTx
                     incomingView.alpha = 1f
-                    // Opaque backing during overlap prevents outgoing text from bleeding through textured themes
-                    applyIncomingBackground(incomingView, paperColor)
+                    // Opaque backing prevents outgoing text from bleeding through textured themes
+                    // without mutating the Chromium WebView backing store when sibling view is attached.
+                    applyIncomingBacking(incomingView, paperColor, inTx, w, h)
 
                     val shadowAlpha = (165f / 255f) * (1f - p * 0.35f)
                     updateEdgeShadow(
-                        widthPx = (w * 0.12f).toInt().coerceIn(20, 60),
+                        widthPx = (w * 0.12f).toInt().coerceIn(20, MAX_EDGE_SHADOW_WIDTH_PX),
                         edgeX = inTx,
                         isForward = false,
                         shadowAlpha = shadowAlpha
@@ -359,28 +371,60 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     }
 
     private fun setIncomingOnTop(onTop: Boolean) {
-        if (incomingBroughtToFront == onTop) return
-        incomingBroughtToFront = onTop
-        val iv = activeIncomingView ?: return
-        val parentGroup = parent as? ViewGroup ?: return
-        if (iv.parent !== parentGroup) return
+        if (incomingOnTop == onTop) return
+        incomingOnTop = onTop
+        val iv = activeIncomingView
         if (onTop) {
-            iv.bringToFront()
+            translationZ = 0f
+            incomingBackingView?.translationZ = 1f
+            iv?.translationZ = 2f
         } else {
-            this.bringToFront()
+            iv?.translationZ = 0f
+            incomingBackingView?.translationZ = 0f
+            translationZ = if (visibility == VISIBLE) 1f else 0f
+            hideIncomingBacking()
         }
     }
 
     private fun setVeilAboveSnapshot(above: Boolean) {
-        if (veilBroughtToFront == above) return
-        veilBroughtToFront = above
-        if (above) {
-            removeView(veilView)
-            val snapIdx = indexOfChild(snapshotImageView).coerceAtLeast(0)
-            addView(veilView, (snapIdx + 1).coerceAtMost(childCount))
+        if (veilAboveSnapshot == above) return
+        veilAboveSnapshot = above
+        veilView.translationZ = if (above) 1f else 0f
+    }
+
+    private fun applyIncomingBacking(view: View, color: Int, tx: Float, w: Float, h: Float) {
+        val backing = incomingBackingView
+        if (backing != null && backing.parent === parent) {
+            if (lastBackingBgColor != color) {
+                lastBackingBgColor = color
+                backing.setBackgroundColor(color)
+            }
+            if (backing.visibility != VISIBLE) {
+                backing.visibility = VISIBLE
+            }
+            backing.pivotX = w * 0.5f
+            backing.pivotY = h * 0.5f
+            backing.translationX = tx
+            backing.scaleX = 1f
+            backing.scaleY = 1f
+            backing.alpha = 1f
+            backing.translationZ = 1f
+            applyIncomingBackground(view, Color.TRANSPARENT)
         } else {
-            removeView(veilView)
-            addView(veilView, 0)
+            applyIncomingBackground(view, color)
+        }
+    }
+
+    private fun hideIncomingBacking() {
+        incomingBackingView?.let { backing ->
+            if (backing.visibility != GONE) {
+                backing.visibility = GONE
+                backing.translationX = 0f
+                backing.scaleX = 1f
+                backing.scaleY = 1f
+                backing.alpha = 1f
+                backing.translationZ = 0f
+            }
         }
     }
 
@@ -394,6 +438,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private fun resetIncomingView(view: View?) {
         if (view != null) {
             view.translationX = 0f
+            view.translationZ = 0f
             view.scaleX = 1f
             view.scaleY = 1f
             view.alpha = 1f
@@ -401,17 +446,14 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                 view.pivotX = view.width * 0.5f
                 view.pivotY = view.height * 0.5f
             }
-            if (lastIncomingBgColor != Color.TRANSPARENT) {
+            if (lastIncomingBgColor != null && lastIncomingBgColor != Color.TRANSPARENT) {
                 view.setBackgroundColor(Color.TRANSPARENT)
             }
         }
+        hideIncomingBacking()
         lastIncomingBgColor = null
-        if (incomingBroughtToFront) {
-            incomingBroughtToFront = false
-            if (parent is ViewGroup) {
-                this.bringToFront()
-            }
-        }
+        incomingOnTop = false
+        translationZ = if (visibility == VISIBLE) 1f else 0f
     }
 
     private fun updateEdgeShadow(widthPx: Int, edgeX: Float, isForward: Boolean, shadowAlpha: Float) {
@@ -419,20 +461,18 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             edgeShadowView.visibility = GONE
             return
         }
+        val clampedWidth = widthPx.coerceIn(1, MAX_EDGE_SHADOW_WIDTH_PX).toFloat()
         if (lastShadowForward != isForward) {
             lastShadowForward = isForward
             edgeShadowView.background = if (isForward) shadowForwardDrawable else shadowBackwardDrawable
         }
-        if (lastShadowWidthPx != widthPx) {
-            lastShadowWidthPx = widthPx
-            val lp = edgeShadowView.layoutParams
-            lp.width = widthPx
-            edgeShadowView.layoutParams = lp
-        }
         if (edgeShadowView.visibility != VISIBLE) {
             edgeShadowView.visibility = VISIBLE
         }
-        edgeShadowView.translationX = if (isForward) edgeX else edgeX - widthPx
+        val baseW = MAX_EDGE_SHADOW_WIDTH_PX.toFloat()
+        edgeShadowView.pivotX = if (isForward) 0f else baseW
+        edgeShadowView.scaleX = clampedWidth / baseW
+        edgeShadowView.translationX = if (isForward) edgeX else edgeX - baseW
         edgeShadowView.alpha = shadowAlpha.coerceIn(0f, 1f)
     }
 
@@ -446,7 +486,6 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         if (snapshotImageView.visibility != GONE) {
             snapshotImageView.visibility = GONE
             snapshotImageView.setImageBitmap(null)
-            snapshotImageView.setLayerType(LAYER_TYPE_NONE, null)
             snapshotImageView.translationX = 0f
             snapshotImageView.scaleX = 1f
             snapshotImageView.scaleY = 1f
@@ -469,7 +508,12 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         setBackgroundColor(Color.TRANSPARENT)
         hideAllLayers()
         activeIncomingView = null
+        translationZ = 0f
         visibility = GONE
+    }
+
+    companion object {
+        internal const val MAX_EDGE_SHADOW_WIDTH_PX = 60
     }
 
     private class CurlCanvasView(context: Context) : View(context) {
@@ -729,12 +773,18 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         private set
 
     var onCaptureDurationMs: ((Double) -> Unit)? = null
+    var onCaptureTiming: ((Double, Long, Long) -> Unit)? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snapshotPool = arrayOfNulls<Bitmap>(2)
+    private val retiredBitmaps = ArrayList<Bitmap>(2)
     private var nextSnapshotSlot = 0
     private val captureCanvas = Canvas()
     private var activeAnimationBitmap: Bitmap? = null
     private var activeFrameCallback: Choreographer.FrameCallback? = null
+
+    fun attachIncomingBackingView(view: View?) {
+        overlayView.attachIncomingBackingView(view)
+    }
 
     // Interactive drag session state
     private var dragActive = false
@@ -1111,6 +1161,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                     activeFrameCallback = null
                     activeAnimationBitmap = null
                     onEnd()
+                    recycleRetiredBitmaps()
                 } else {
                     val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
                     val cur = fromProgress + (toProgress - fromProgress) * eased
@@ -1150,8 +1201,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 captureCanvas.restoreToCount(saveCount)
                 captureCanvas.setBitmap(null)
             }
-            val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
+            val t1 = System.nanoTime()
+            val elapsedMs = (t1 - t0) / 1_000_000.0
             lastCaptureMs = elapsedMs
+            onCaptureTiming?.invoke(elapsedMs, t0, t1)
             onCaptureDurationMs?.invoke(elapsedMs)
             bmp
         }.getOrNull()
@@ -1159,7 +1212,20 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     private fun isBitmapInUse(bmp: Bitmap?): Boolean =
         bmp != null && (bmp === dragBitmap || bmp === pendingChapterBitmap || bmp === activeAnimationBitmap)
 
+    private fun recycleRetiredBitmaps() {
+        if (retiredBitmaps.isEmpty()) return
+        val iter = retiredBitmaps.iterator()
+        while (iter.hasNext()) {
+            val bmp = iter.next()
+            if (!isBitmapInUse(bmp)) {
+                if (!bmp.isRecycled) bmp.recycle()
+                iter.remove()
+            }
+        }
+    }
+
     private fun acquireBitmap(w: Int, h: Int, config: Bitmap.Config): Bitmap {
+        recycleRetiredBitmaps()
         for (offset in snapshotPool.indices) {
             val idx = (nextSnapshotSlot + offset) % snapshotPool.size
             val candidate = snapshotPool[idx]
@@ -1172,8 +1238,14 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         }
         val slot = nextSnapshotSlot % snapshotPool.size
         val previous = snapshotPool[slot]
-        if (!isBitmapInUse(previous)) {
-            previous?.recycle()
+        if (previous != null) {
+            if (isBitmapInUse(previous)) {
+                if (!retiredBitmaps.any { it === previous }) {
+                    retiredBitmaps.add(previous)
+                }
+            } else if (!previous.isRecycled) {
+                previous.recycle()
+            }
         }
         return Bitmap.createBitmap(w, h, config).also {
             snapshotPool[slot] = it
@@ -1206,6 +1278,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             dragCommitComplete = null
         }
         overlayView.clear()
+        recycleRetiredBitmaps()
     }
 
     fun releaseMemory() {
@@ -1216,8 +1289,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         pendingChapterIncomingView = null
         activeAnimationBitmap = null
         captureCanvas.setBitmap(null)
+        recycleRetiredBitmaps()
+        for (i in retiredBitmaps.indices) {
+            val bmp = retiredBitmaps[i]
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        retiredBitmaps.clear()
         for (i in snapshotPool.indices) {
-            snapshotPool[i]?.recycle()
+            val bmp = snapshotPool[i]
+            if (bmp != null && !bmp.isRecycled) bmp.recycle()
             snapshotPool[i] = null
         }
         nextSnapshotSlot = 0

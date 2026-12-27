@@ -350,7 +350,7 @@ internal class OfflineTtsController(
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     mainHandler.post {
-                        if (utteranceId != null && utteranceId != currentUtteranceId) return@post
+                        if (utteranceId == null || utteranceId != currentUtteranceId) return@post
                         if (isActive && !isPaused) {
                             stop()
                             onStatusMessage("Offline TTS playback stopped")
@@ -360,7 +360,7 @@ internal class OfflineTtsController(
 
                 override fun onDone(utteranceId: String?) {
                     mainHandler.post {
-                        if (utteranceId != null && utteranceId != currentUtteranceId) return@post
+                        if (utteranceId == null || utteranceId != currentUtteranceId) return@post
                         if (!isActive || isPaused) return@post
                         if (OfflineTtsQueue.shouldStopForSleepTimer(
                                 sleepTimer,

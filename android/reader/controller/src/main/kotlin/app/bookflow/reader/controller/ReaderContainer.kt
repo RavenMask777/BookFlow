@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -64,6 +65,17 @@ class ReaderContainer(
     private val tapGrid: TapZoneGrid = TapZoneGrid()
 ) : FrameLayout(context) {
 
+    private val incomingBackingView = View(context).apply {
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
+
     private val transitionOverlay = TransitionOverlayView(context).apply {
         layoutParams = LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -71,7 +83,9 @@ class ReaderContainer(
         )
     }
 
-    val transitionCoordinator = PageTransitionCoordinator(transitionOverlay)
+    val transitionCoordinator = PageTransitionCoordinator(transitionOverlay).also {
+        it.attachIncomingBackingView(incomingBackingView)
+    }
     private var attachedWebView: WebView? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -227,6 +241,7 @@ class ReaderContainer(
         isFocusable = true
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_AFTER_DESCENDANTS
+        addView(incomingBackingView)
         addView(transitionOverlay)
     }
 

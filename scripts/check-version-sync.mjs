@@ -71,6 +71,12 @@ const releaseNotesMatch = releaseNotesText.match(/^# BookFlow v(\d+\.\d+\.\d+)\b
 const releaseNotesVersion = releaseNotesMatch ? releaseNotesMatch[1] : '';
 checks.push({ source: 'RELEASE_NOTES.md (title)', version: releaseNotesVersion });
 
+// 6. src/utils/releaseHelpers.ts (web showcase portal release constant)
+const releaseHelpersText = readText('src/utils/releaseHelpers.ts');
+const releaseHelpersMatch = releaseHelpersText.match(/CURRENT_RELEASE_VERSION\s*=\s*['"](\d+\.\d+\.\d+)['"]/);
+const releaseHelpersVersion = releaseHelpersMatch ? releaseHelpersMatch[1] : '';
+checks.push({ source: 'src/utils/releaseHelpers.ts', version: releaseHelpersVersion });
+
 // 6. Latest semver git tag (vX.Y.Z)
 let gitCheck = null;
 if (!skipGit && existsSync(resolve(root, '.git'))) {

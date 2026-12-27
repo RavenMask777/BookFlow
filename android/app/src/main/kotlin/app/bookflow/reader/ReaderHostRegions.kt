@@ -536,8 +536,8 @@ internal fun ReaderChrome(
                     }.onFailure { err ->
                         readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
                     }
-                    container.transitionCoordinator.onCaptureDurationMs = { ms ->
-                        perfRecorder.recordCaptureMs(ms)
+                    container.transitionCoordinator.onCaptureTiming = { ms, startNs, endNs ->
+                        perfRecorder.recordCaptureMs(ms, startNs, endNs)
                     }
                     setActiveContainer(container)
                     uiRefs.container = container
@@ -2086,6 +2086,9 @@ internal fun ReaderEffectsHost(
     DisposableEffect(Unit) {
         registerLifecycleHooks(
             {
+                if (readerUiState.isBenchmarkRunning) {
+                    controller.cancelBenchmark()
+                }
                 uiRefs.prefsPersistJob?.cancel()
                 uiRefs.pendingPrefsSnapshot?.let { pending ->
                     uiRefs.pendingPrefsSnapshot = null
