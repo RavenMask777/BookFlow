@@ -125,11 +125,21 @@ export function ScreenshotGallery() {
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#13161E] p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-5 flex justify-center">
-            <div className="w-[240px] sm:w-[270px]">
+            <div
+              className={
+                selected.width / selected.height > 0.72
+                  ? 'w-full max-w-[380px] sm:max-w-[420px]'
+                  : 'w-[240px] sm:w-[270px]'
+              }
+            >
               <ScreenshotImage
                 key={selected.id}
                 shot={selected}
-                sizes="(max-width: 640px) 240px, 270px"
+                sizes={
+                  selected.width / selected.height > 0.72
+                    ? '(max-width: 640px) 360px, 420px'
+                    : '(max-width: 640px) 240px, 270px'
+                }
                 className="w-full h-auto rounded-2xl border border-slate-200 dark:border-slate-700 object-cover shadow-xs"
               />
             </div>
@@ -189,7 +199,9 @@ export function ScreenshotGallery() {
                 {visibleEntries.map((shot) => {
                   const isHighlighted = shot.id === selected.id;
                   const thumbObjectPos =
-                    shot.category === 'reader' ? 'object-top' : 'object-center';
+                    shot.category === 'workflow' && shot.id !== 'term-edits'
+                      ? 'object-center'
+                      : 'object-top';
                   return (
                     <button
                       key={shot.id}
@@ -202,10 +214,10 @@ export function ScreenshotGallery() {
                           : 'bg-transparent border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
-                      <div className="h-28 w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800">
+                      <div className="h-28 w-full overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-800 bg-[#0B0C10]">
                         <ScreenshotImage
                           shot={shot}
-                          sizes="160px"
+                          sizes="180px"
                           className={`w-full h-full object-cover ${thumbObjectPos}`}
                         />
                       </div>

@@ -177,7 +177,7 @@ export function HeroSection({ isDark, onToggleTheme }: HeroSectionProps) {
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                Fix drifting character names with <strong className="font-semibold text-slate-900 dark:text-slate-100">Edit Term</strong>, rewrite awkward machine translations with <strong className="font-semibold text-slate-900 dark:text-slate-100">Edit Whole Paragraph</strong>, or send chapters directly to installed AI apps with <strong className="font-semibold text-slate-900 dark:text-slate-100">Share Chapter to AI</strong>—then export a clean <code className="font-mono-code text-sm">.epub</code> copy with your original file untouched.
+                Fix drifting names with <strong className="font-semibold text-slate-900 dark:text-slate-100">Edit Term &amp; Consistency Analyzer</strong>, trade <strong className="font-semibold text-slate-900 dark:text-slate-100">Glossary Packs</strong>, rewrite translations with <strong className="font-semibold text-slate-900 dark:text-slate-100">Edit Whole Paragraph</strong>, or send chapters to AI apps via <strong className="font-semibold text-slate-900 dark:text-slate-100">Share Ch</strong>—then export a clean <code className="font-mono-code text-sm">.epub</code> copy with zero network permissions.
               </p>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-1">

@@ -79,10 +79,19 @@ export function UpgradeAndReleaseSection() {
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
               <div className="text-xs text-slate-500 dark:text-slate-400">
                 Package ID <span className="font-mono-code text-slate-700 dark:text-slate-200">app.bookflow.reader</span>{' '}
-                · Version{' '}
+                · Stable{' '}
                 <span className="font-mono-code text-slate-700 dark:text-slate-200">
                   {CURRENT_RELEASE_VERSION} ({CURRENT_RELEASE_VERSION_CODE})
-                </span>
+                </span>{' '}
+                ·{' '}
+                <a
+                  href={GITHUB_URLS.releasing}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-600 dark:text-sky-400 hover:underline underline-offset-4"
+                >
+                  Release policy
+                </a>
               </div>
               <a
                 href={GITHUB_URLS.releases}

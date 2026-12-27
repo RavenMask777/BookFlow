@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - dev
     paths:
       - 'android/**'
       - 'README.md'
@@ -14,6 +15,9 @@ on:
       - 'scripts/**'
       - '.github/workflows/android-ci.yml'
   pull_request:
+    branches:
+      - main
+      - dev
     paths:
       - 'android/**'
       - 'README.md'

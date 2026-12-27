@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g., v2.0.0). Defaults to v<package.json version>.'
+        description: 'Release tag (e.g., v2.22.1 or v2.23.0-rc.1). Defaults to v<package.json version>.'
         required: false
         default: ''
 
@@ -28,6 +28,7 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       version_name: ${{ steps.meta.outputs.version_name }}
       version_code: ${{ steps.meta.outputs.version_code }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
       should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - name: Checkout repository
@@ -35,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Determine release tag, monotonic versionCode & check whether release is needed
+      - name: Determine release tag, monotonic versionCode & prerelease channel
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,10 +50,6 @@ jobs:
             SHOULD_RELEASE="true"
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
-            if [[ "$TAG" != "v${PKG_VERSION}" ]]; then
-              echo "::error title=Version Mismatch::Git tag ${TAG} does not match package.json version v${PKG_VERSION}."
-              exit 1
-            fi
             SHOULD_RELEASE="true"
           else
             echo "Non-tag trigger skipped."
@@ -60,37 +57,134 @@ jobs:
             SHOULD_RELEASE="false"
           fi
 
-          VERSION_NAME="${TAG#v}"
-          VERSION_CODE=$(node -e '
-            const raw = (process.argv[1] || "2.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "2.0.0";
-            const parts = raw.split(".").map((p) => Math.max(0, parseInt(p, 10) || 0));
-            console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
-          ' "$VERSION_NAME")
+          META_JSON=$(node -e '
+            const rawTag = String(process.argv[1] || "").trim();
+            const match = rawTag.match(/^v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.([1-9]\d*))?$/);
+            if (!match) {
+              console.error(`Invalid release tag "${rawTag}". Expected vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N`);
+              process.exit(1);
+            }
+            const major = Number.parseInt(match[1], 10);
+            const minor = Number.parseInt(match[2], 10);
+            const patch = Number.parseInt(match[3], 10);
+            const channel = match[4] || "";
+            const preNum = match[5] ? Number.parseInt(match[5], 10) : 0;
 
-          if [[ "$SHOULD_RELEASE" == "true" ]]; then
-            PREV_TAG=$(gh release list --limit 25 --json tagName,isPrerelease --jq '[.[] | select((.isPrerelease | not) and (.tagName | startswith("v")) and .tagName != "'"$TAG"'")] | .[0].tagName // ""' 2>/dev/null || true)
-            if [[ -n "$PREV_TAG" ]]; then
-              PREV_CODE=$(node -e '
-                const raw = (process.argv[1] || "1.0.0").replace(/^v/i, "").replace(/[^0-9.]/g, "") || "1.0.0";
-                const parts = raw.split(".").map((p) => Math.max(0, parseInt(p, 10) || 0));
-                console.log(Math.max(1, (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0)));
-              ' "$PREV_TAG")
-              if (( VERSION_CODE <= PREV_CODE )); then
-                echo "::error title=Non-Monotonic versionCode::Target ${TAG} computes versionCode=${VERSION_CODE}, which is not higher than previous public release ${PREV_TAG} (versionCode=${PREV_CODE}). Bump package.json version before releasing."
-                exit 1
-              fi
+            if (minor > 99 || patch > 99) {
+              console.error(`Minor (${minor}) and patch (${patch}) must be in 0..99.`);
+              process.exit(1);
+            }
+
+            let stage = 99;
+            if (channel === "alpha") {
+              if (preNum < 1 || preNum > 29) {
+                console.error(`Alpha number out of range (1..29): ${preNum}`);
+                process.exit(1);
+              }
+              stage = preNum;
+            } else if (channel === "beta") {
+              if (preNum < 1 || preNum > 29) {
+                console.error(`Beta number out of range (1..29): ${preNum}`);
+                process.exit(1);
+              }
+              stage = 30 + preNum;
+            } else if (channel === "rc") {
+              if (preNum < 1 || preNum > 38) {
+                console.error(`RC number out of range (1..38): ${preNum}`);
+                process.exit(1);
+              }
+              stage = 60 + preNum;
+            }
+
+            const legacyCode = major * 10000 + minor * 100 + patch;
+            if (channel && legacyCode <= 22200) {
+              console.error(`Pre-release tags are only supported after v2.22.0 (got ${rawTag}).`);
+              process.exit(1);
+            }
+            const code = !channel && legacyCode <= 22200
+              ? Math.max(1, legacyCode)
+              : major * 1000000 + minor * 10000 + patch * 100 + stage;
+            if (!Number.isSafeInteger(code) || code > 2147483647) {
+              console.error(`Computed versionCode ${code} exceeds Android Int.MAX_VALUE.`);
+              process.exit(1);
+            }
+
+            console.log(JSON.stringify({
+              versionName: rawTag.slice(1),
+              versionCode: code,
+              isPrerelease: Boolean(channel),
+            }));
+          ' "$TAG")
+
+          VERSION_NAME=$(node -e "console.log(JSON.parse(process.argv[1]).versionName)" "$META_JSON")
+          VERSION_CODE=$(node -e "console.log(JSON.parse(process.argv[1]).versionCode)" "$META_JSON")
+          IS_PRERELEASE=$(node -e "console.log(JSON.parse(process.argv[1]).isPrerelease ? 'true' : 'false')" "$META_JSON")
+
+          if [[ "$SHOULD_RELEASE" == "true" && "${{ github.ref_type }}" == "tag" && "$IS_PRERELEASE" == "false" ]]; then
+            if [[ "$TAG" != "v${PKG_VERSION}" ]]; then
+              echo "::error title=Version Mismatch::Stable tag ${TAG} does not match package.json version v${PKG_VERSION}."
+              exit 1
             fi
           fi
 
+          if [[ "$SHOULD_RELEASE" == "true" ]]; then
+            PREV_TAGS_JSON=$(gh release list --limit 100 --json tagName,isPrerelease 2>/dev/null || echo '[]')
+            MAX_CHECK=$(node -e '
+              const targetTag = process.argv[1];
+              const targetCode = Number.parseInt(process.argv[2], 10);
+              const releases = JSON.parse(process.argv[3] || "[]");
+              function codeOf(rawTag) {
+                const m = String(rawTag || "").trim().match(/^v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.([1-9]\d*))?$/);
+                if (!m) return 0;
+                const major = Number.parseInt(m[1], 10);
+                const minor = Number.parseInt(m[2], 10);
+                const patch = Number.parseInt(m[3], 10);
+                const channel = m[4] || "";
+                const preNum = m[5] ? Number.parseInt(m[5], 10) : 0;
+                let stage = 99;
+                if (channel === "alpha") stage = preNum;
+                else if (channel === "beta") stage = 30 + preNum;
+                else if (channel === "rc") stage = 60 + preNum;
+                const legacyCode = major * 10000 + minor * 100 + patch;
+                return !channel && legacyCode <= 22200
+                  ? Math.max(1, legacyCode)
+                  : major * 1000000 + minor * 10000 + patch * 100 + stage;
+              }
+              let maxTag = "";
+              let maxCode = 0;
+              for (const rel of releases) {
+                if (!rel || !rel.tagName || rel.tagName === targetTag) continue;
+                const c = codeOf(rel.tagName);
+                if (c > maxCode) {
+                  maxCode = c;
+                  maxTag = rel.tagName;
+                }
+              }
+              console.log(JSON.stringify({ maxTag, maxCode, ok: targetCode > maxCode }));
+            ' "$TAG" "$VERSION_CODE" "$PREV_TAGS_JSON")
+
+            MAX_OK=$(node -e "console.log(JSON.parse(process.argv[1]).ok ? 'true' : 'false')" "$MAX_CHECK")
+            MAX_TAG=$(node -e "console.log(JSON.parse(process.argv[1]).maxTag)" "$MAX_CHECK")
+            MAX_CODE=$(node -e "console.log(JSON.parse(process.argv[1]).maxCode)" "$MAX_CHECK")
+            if [[ "$MAX_OK" != "true" ]]; then
+              echo "::error title=Non-Monotonic versionCode::Target ${TAG} computes versionCode=${VERSION_CODE}, which is not higher than previous release/pre-release ${MAX_TAG} (versionCode=${MAX_CODE})."
+              exit 1
+            fi
+          fi
+
+          echo "Resolved release metadata: tag=${TAG}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}, isPrerelease=${IS_PRERELEASE}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
 
-      - name: Verify strict version sync across Gradle, package.json, docs & git tag
+      - name: Verify version sync (strict on stable, non-blocking on public docs for pre-releases)
         if: steps.meta.outputs.should_release == 'true'
         run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+          if [[ "${{ steps.meta.outputs.is_prerelease }}" == "true" ]]; then
+            node scripts/check-version-sync.mjs --prerelease --target-tag "${{ steps.meta.outputs.tag }}"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             node scripts/check-version-sync.mjs
           else
             node scripts/check-version-sync.mjs --allow-ahead
@@ -115,7 +209,7 @@ jobs:
       - name: Install JS tooling, verify & build reader runtime
         run: |
           bun install --frozen-lockfile
-          bun x tsx --test android/reader/runtime-js/src/*.test.ts
+          bun x tsx --test android/reader/runtime-js/src/*.test.ts src/utils/releaseHelpers.test.ts
           node android/reader/runtime-js/build.mjs
 
       - name: Setup Java 21
@@ -284,6 +378,28 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare release notes body
+        id: release-body
+        env:
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            BODY_FILE="${{ runner.temp }}/bookflow-prerelease-notes.md"
+            {
+              echo "> **Pre-release build (${TAG} · versionCode \`${VERSION_CODE}\`):** Uses the real \`app.bookflow.reader\` package ID. Android does not allow downgrading back to stable without uninstalling (which clears local app data). Export a backup before testing, or use the side-by-side \`BookFlow-debug-ci-apk\` build instead."
+              echo ""
+              echo "---"
+              echo ""
+              cat RELEASE_NOTES.md
+            } > "$BODY_FILE"
+            echo "body_path=${BODY_FILE}" >> "$GITHUB_OUTPUT"
+          else
+            echo "body_path=RELEASE_NOTES.md" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v7
         with:
@@ -295,9 +411,9 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: BookFlow ${{ needs.prepare.outputs.tag }}
-          prerelease: false
-          make_latest: true
-          body_path: RELEASE_NOTES.md
+          name: BookFlow ${{ needs.prepare.outputs.tag }}${{ needs.prepare.outputs.is_prerelease == 'true' && ' (Pre-release)' || '' }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          make_latest: ${{ needs.prepare.outputs.is_prerelease == 'true' && 'false' || 'true' }}
+          body_path: ${{ steps.release-body.outputs.body_path }}
           generate_release_notes: true
           files: BookFlow-${{ needs.prepare.outputs.tag }}-universal.apk
