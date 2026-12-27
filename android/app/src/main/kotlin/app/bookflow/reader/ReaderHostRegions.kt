@@ -652,6 +652,11 @@ internal fun ReaderChrome(
         onShareChapterSelection = { controller.shareChapterFromSelection(chapterTitle) },
         onClearSelection = { controller.clearSelection() },
         onRunBenchmark = { controller.runBenchmark() },
+        onRunAllInOneBenchmark = { controller.runAllInOneBenchmark(bookOpen.title) },
+        onCancelBenchmark = { controller.cancelBenchmark() },
+        benchmarkProgressStep = readerUiState.benchmarkProgressStep,
+        benchmarkProgressTotal = readerUiState.benchmarkProgressTotal,
+        benchmarkProgressLabel = readerUiState.benchmarkProgressLabel,
         onCopyBenchmarkJson = { controller.copyBenchmarkJson(bookOpen.title) },
         onDismissStatusMessage = { readerUiState.statusMessage = null },
         onJumpToFootnoteSource = { controller.jumpToFootnoteSource() },
@@ -1976,9 +1981,17 @@ internal fun ReaderEffectsHost(
         applyWindowBrightness(if (readerUiState.activeBook != null) settingsDraft.prefs.brightnessFraction else -1f)
     }
 
-    LaunchedEffect(settingsDraft.prefs.keepScreenOn, readerUiState.activeBook?.id, libraryState.isHydratingInitialState) {
+    LaunchedEffect(
+        settingsDraft.prefs.keepScreenOn,
+        readerUiState.activeBook?.id,
+        readerUiState.isBenchmarkRunning,
+        libraryState.isHydratingInitialState
+    ) {
         if (libraryState.isHydratingInitialState) return@LaunchedEffect
-        applyKeepScreenOn(readerUiState.activeBook != null && settingsDraft.prefs.keepScreenOn)
+        applyKeepScreenOn(
+            readerUiState.isBenchmarkRunning ||
+                (readerUiState.activeBook != null && settingsDraft.prefs.keepScreenOn)
+        )
     }
 
     LaunchedEffect(settingsDraft.prefs.brightnessFraction, libraryState.isHydratingInitialState) {

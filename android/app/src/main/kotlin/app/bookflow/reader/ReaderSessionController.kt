@@ -215,6 +215,9 @@ internal class AppReaderWebViewCallbacks(
         } else if (enterDir != null && owner != null && (settingsDraft.prefs.paginationMode == PaginationMode.VERTICAL_SCROLL || settingsDraft.prefs.transitionMode != PageTransitionMode.INSTANT)) {
             owner.triggerChapterReveal(enterDir, settingsDraft.prefs.animationSpeedMs)
         }
+        if (owner != null && !readerUiState.isBenchmarkRunning && (pageCount <= 2 || targetIdx >= pageCount - 2)) {
+            owner.prefetchChapter(readerUiState.currentChapterIdx + 1)
+        }
 
         controller.syncActiveBookProgress(persistToDisk = false)
         uiRefs.lastSeenPerfRevision = perfRecorder.revision
@@ -2004,6 +2007,163 @@ internal class ReaderSessionController(
                     stopFrameMetricsCollector()
                 }
                 readerUiState.isBenchmarkRunning = false
+            }
+        }
+    }
+
+    fun cancelBenchmark() {
+        uiRefs.benchJob?.cancel()
+        uiRefs.benchJob = null
+        uiRefs.container?.transitionCoordinator?.cancel()
+        readerUiState.isBenchmarkRunning = false
+        readerUiState.benchmarkProgressStep = 0
+        readerUiState.benchmarkProgressTotal = 0
+        readerUiState.benchmarkProgressLabel = ""
+        readerUiState.statusMessage = "Benchmark cancelled"
+    }
+
+    fun runAllInOneBenchmark(bookTitle: String) {
+        val book = readerUiState.activeBook ?: return
+        val originalPrefs = settingsDraft.prefs
+        val originalChapterIdx = readerUiState.currentChapterIdx
+        val originalPage = readerUiState.currentPage
+        val originalAnchor = readerUiState.lastAnchor
+        val queue: List<Triple<String, PaginationMode, PageTransitionMode>> = listOf(
+            Triple("VERTICAL_SCROLL", PaginationMode.VERTICAL_SCROLL, PageTransitionMode.INSTANT),
+            Triple("INSTANT", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.INSTANT),
+            Triple("CURL", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.CURL),
+            Triple("COVER", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.COVER),
+            Triple("FADE", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.FADE),
+            Triple("SHIFT", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.SHIFT),
+            Triple("SLIDE", PaginationMode.PROTO_A_NATIVE_SCROLL, PageTransitionMode.SLIDE)
+        )
+
+        readerUiState.isBenchmarkRunning = true
+        readerUiState.benchmarkProgressStep = 0
+        readerUiState.benchmarkProgressTotal = queue.size
+        readerUiState.benchmarkProgressLabel = "Preparing..."
+        settingsDraft.settingsSheetOpen = false
+        readerUiState.chromeVisible = false
+
+        uiRefs.benchJob?.cancel()
+        uiRefs.benchJob = scope.launch {
+            val startedCollectorHere = startFrameMetricsCollector()
+            val modeReports = ArrayList<org.json.JSONObject>(queue.size)
+            try {
+                for ((idx, entry) in queue.withIndex()) {
+                    val (label, paginationMode, transitionMode) = entry
+                    readerUiState.benchmarkProgressStep = idx + 1
+                    readerUiState.benchmarkProgressLabel = label
+
+                    val modePrefs = originalPrefs.copy(
+                        paginationMode = paginationMode,
+                        transitionMode = transitionMode
+                    )
+                    settingsDraft.prefs = modePrefs
+                    settingsDraft.styleVersion += 1
+                    val engineSettings = buildEngineSettingsForChapter(modePrefs, book.id, originalChapterIdx)
+                    uiRefs.pendingAnchorRestoreOnLayout = false
+                    uiRefs.pendingAnchorRestoreTarget = null
+                    uiRefs.owner?.applyStyle(engineSettings, settingsDraft.styleVersion, targetPage = 0, scrollToEnd = false)
+                    delay(280L)
+
+                    perfRecorder.reset()
+                    val isPaged = paginationMode != PaginationMode.VERTICAL_SCROLL
+                    val maxWaitMs = if (!isPaged || transitionMode == PageTransitionMode.INSTANT) {
+                        220L
+                    } else {
+                        (modePrefs.animationSpeedMs.toLong().coerceIn(150L, 1200L) + 600L)
+                    }
+                    val steps = minOf(25, (readerUiState.totalPages - 1).coerceAtLeast(10))
+                    for (step in 0 until steps) {
+                        perfRecorder.markTouchDown()
+                        val forward = if (!isPaged) {
+                            step % 2 == 0
+                        } else {
+                            readerUiState.currentPage + 1 < readerUiState.totalPages &&
+                                (step % 2 == 0 || readerUiState.currentPage == 0)
+                        }
+                        if (!isPaged || transitionMode == PageTransitionMode.INSTANT) {
+                            turnPage(forward = forward)
+                            delay(220L)
+                        } else {
+                            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                            turnPage(forward = forward) { done.complete(Unit) }
+                            kotlinx.coroutines.withTimeoutOrNull(maxWaitMs) { done.await() }
+                            delay(24L)
+                        }
+                    }
+
+                    val snap = perfRecorder.snapshot()
+                    val turnPct = perfRecorder.pageTurnPercentiles()
+                    modeReports.add(
+                        buildBenchmarkModeJsonObject(
+                            snap = snap,
+                            turnPercentiles = turnPct,
+                            settings = modePrefs.toEngineSettings(),
+                            webViewVersion = readerUiState.webViewInfo,
+                            bookTitle = bookTitle,
+                            label = label
+                        )
+                    )
+                }
+
+                val combinedJson = buildAllInOneBenchmarkReportJson(
+                    bookTitle = bookTitle,
+                    webViewVersion = readerUiState.webViewInfo,
+                    modeReports = modeReports
+                )
+                val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date())
+                val fileName = "BookFlow_Benchmark_${BuildConfig.VERSION_NAME}_${ts}.json"
+                val savedLocation = withContext(dispatchers.ioWrite) {
+                    runCatching {
+                        saveBenchmarkJsonToDownloadsOrPrivate(context, fileName, combinedJson)
+                    }.getOrNull()
+                }
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("BookFlow 7-Mode Benchmark", combinedJson))
+                readerUiState.statusMessage = if (savedLocation != null) {
+                    "7-mode benchmark saved to $savedLocation"
+                } else {
+                    "7-mode benchmark complete (copied to clipboard)"
+                }
+                Toast.makeText(
+                    context,
+                    readerUiState.statusMessage ?: "7-mode benchmark complete",
+                    Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                if (startedCollectorHere) {
+                    stopFrameMetricsCollector()
+                }
+                // BENCH-AUTO-4: Always restore exact user mode, speed, chapter, and reading position.
+                settingsDraft.prefs = originalPrefs
+                settingsDraft.styleVersion += 1
+                val restoreSettings = buildEngineSettingsForChapter(originalPrefs, book.id, originalChapterIdx)
+                if (readerUiState.currentChapterIdx != originalChapterIdx) {
+                    navigateChapter(
+                        idx = originalChapterIdx,
+                        startAtLastPage = false,
+                        explicitTargetPage = if (originalAnchor != null) null else originalPage,
+                        playEnterAnim = false,
+                        anchorOverride = originalAnchor
+                    )
+                } else {
+                    uiRefs.pendingAnchorRestoreTarget = originalAnchor
+                    uiRefs.pendingAnchorRestoreOnLayout = originalAnchor != null
+                    uiRefs.owner?.applyStyle(
+                        restoreSettings,
+                        settingsDraft.styleVersion,
+                        targetPage = if (originalAnchor != null) null else originalPage,
+                        scrollToEnd = false
+                    )
+                }
+                uiRefs.lastSeenPerfRevision = perfRecorder.revision
+                readerUiState.metricsSnap = perfRecorder.snapshot()
+                readerUiState.isBenchmarkRunning = false
+                readerUiState.benchmarkProgressStep = 0
+                readerUiState.benchmarkProgressTotal = 0
+                readerUiState.benchmarkProgressLabel = ""
             }
         }
     }

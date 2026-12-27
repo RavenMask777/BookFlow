@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Debug
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -20,12 +21,16 @@ import app.bookflow.core.common.FrameLatencySnapshot
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.core.model.ReaderSettings
 import app.bookflow.reader.data.parseHexColorInt
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val FILENAME_SANITIZE_REGEX = Regex("[^a-zA-Z0-9._-]")
 
@@ -335,14 +340,23 @@ internal fun resolveEffectiveBenchmarkTransitionMode(settings: ReaderSettings): 
         settings.transitionMode.name
     }
 
-internal fun buildBenchmarkReportJson(
+internal fun readProcessTotalPssMb(): Double = runCatching {
+    val info = Debug.MemoryInfo()
+    Debug.getMemoryInfo(info)
+    info.totalPss / 1024.0
+}.getOrDefault(0.0)
+
+internal fun buildBenchmarkModeJsonObject(
     snap: FrameLatencySnapshot,
     turnPercentiles: Triple<Double, Double, Double>,
     settings: ReaderSettings,
     webViewVersion: String,
-    bookTitle: String
-): String {
+    bookTitle: String,
+    label: String? = null,
+    totalPssMb: Double = readProcessTotalPssMb()
+): JSONObject {
     val obj = JSONObject()
+    if (!label.isNullOrBlank()) obj.put("modeLabel", label)
     obj.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
     obj.put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     obj.put("webView", webViewVersion)
@@ -370,6 +384,75 @@ internal fun buildBenchmarkReportJson(
     obj.put("lastCaptureMs", snap.lastCaptureMs)
     val rt = Runtime.getRuntime()
     obj.put("javaHeapUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024.0 * 1024.0))
+    obj.put("totalPssMb", totalPssMb)
     obj.put("blockedRemoteRequests", snap.blockedRemoteCount)
-    return obj.toString(2)
+    return obj
+}
+
+internal fun buildBenchmarkReportJson(
+    snap: FrameLatencySnapshot,
+    turnPercentiles: Triple<Double, Double, Double>,
+    settings: ReaderSettings,
+    webViewVersion: String,
+    bookTitle: String
+): String = buildBenchmarkModeJsonObject(
+    snap = snap,
+    turnPercentiles = turnPercentiles,
+    settings = settings,
+    webViewVersion = webViewVersion,
+    bookTitle = bookTitle
+).toString(2)
+
+internal fun buildAllInOneBenchmarkReportJson(
+    bookTitle: String,
+    webViewVersion: String,
+    modeReports: List<JSONObject>
+): String {
+    val root = JSONObject()
+    root.put("suite", "BookFlow All-in-One 7-Mode Benchmark")
+    root.put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+    root.put("device", "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
+    root.put("webView", webViewVersion)
+    root.put("book", bookTitle)
+    root.put("generatedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
+    val arr = JSONArray()
+    modeReports.forEach { arr.put(it) }
+    root.put("modes", arr)
+    return root.toString(2)
+}
+
+internal fun saveBenchmarkJsonToDownloadsOrPrivate(
+    context: Context,
+    fileName: String,
+    jsonContent: String
+): String {
+    val cleanName = fileName.replace(FILENAME_SANITIZE_REGEX, "_").ifBlank { "BookFlow_Benchmark.json" }
+    val bytes = jsonContent.toByteArray(Charsets.UTF_8)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val cv = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, cleanName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+        if (uri != null) {
+            try {
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: error("Unable to open Downloads output stream")
+                stream.use { it.write(bytes) }
+                cv.clear()
+                cv.put(MediaStore.Downloads.IS_PENDING, 0)
+                context.contentResolver.update(uri, cv, null, null)
+                return "Downloads/$cleanName"
+            } catch (err: Throwable) {
+                runCatching { context.contentResolver.delete(uri, null, null) }
+                throw err
+            }
+        }
+    }
+    val outDir = File(context.filesDir, "benchmarks").apply { mkdirs() }
+    val target = File(outDir, cleanName)
+    FileOutputStream(target).use { it.write(bytes) }
+    return target.absolutePath
 }

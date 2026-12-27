@@ -131,6 +131,7 @@ fun ReaderSettingsSheet(
     onOpenColorPicker: (ColorSlotTarget) -> Unit,
     onOpenFontLicenses: () -> Unit,
     onRunBenchmark: () -> Unit,
+    onRunAllInOneBenchmark: () -> Unit = {},
     onCopyBenchmarkJson: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -309,6 +310,7 @@ fun ReaderSettingsSheet(
                             onToggleDeveloperSection = { showDeveloperSection = !showDeveloperSection },
                             onImportCustomFontClick = onImportCustomFontClick,
                             onRunBenchmark = onRunBenchmark,
+                            onRunAllInOneBenchmark = onRunAllInOneBenchmark,
                             onCopyBenchmarkJson = onCopyBenchmarkJson,
                             onUpdatePrefs = onUpdatePrefs,
                             onDismissSheet = onDismiss

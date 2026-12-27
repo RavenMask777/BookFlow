@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -636,8 +637,9 @@ fun AnchoredFootnoteOverlay(
     val maxCardWidthPx = with(density) { 420.dp.toPx() }
     val targetBubbleWidthPx = (containerWidthPx - edgePadPx * 2f).coerceIn(160f, maxCardWidthPx)
 
-    var measuredWidthPx by remember(label, bodyText) { mutableIntStateOf(0) }
-    var measuredHeightPx by remember(label, bodyText) { mutableIntStateOf(0) }
+    var measuredWidthPx by remember(label, bodyText, anchorBounds) { mutableIntStateOf(0) }
+    var measuredHeightPx by remember(label, bodyText, anchorBounds) { mutableIntStateOf(0) }
+    val isMeasured = measuredWidthPx > 0 && measuredHeightPx > 0
     val estW = if (measuredWidthPx > 0) measuredWidthPx.toFloat() else targetBubbleWidthPx
     val estH = if (measuredHeightPx > 0) measuredHeightPx.toFloat() else with(density) { 170.dp.toPx() }
 
@@ -725,11 +727,12 @@ fun AnchoredFootnoteOverlay(
             color = noteBg,
             shape = bubbleShape,
             border = BorderStroke(1.dp, noteBorder),
-            shadowElevation = 10.dp,
+            shadowElevation = if (isMeasured) 10.dp else 0.dp,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .offset { IntOffset(placement.offsetX, placement.offsetY) }
                 .width(with(density) { targetBubbleWidthPx.toDp() })
+                .graphicsLayer { alpha = if (isMeasured) 1f else 0f }
                 .onSizeChanged { sz ->
                     if (sz.width > 0) measuredWidthPx = sz.width
                     if (sz.height > 0) measuredHeightPx = sz.height

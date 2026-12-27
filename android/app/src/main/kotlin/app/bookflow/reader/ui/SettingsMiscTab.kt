@@ -42,6 +42,7 @@ internal fun MiscSettingsTab(
     onToggleDeveloperSection: () -> Unit,
     onImportCustomFontClick: () -> Unit,
     onRunBenchmark: () -> Unit,
+    onRunAllInOneBenchmark: () -> Unit = {},
     onCopyBenchmarkJson: () -> Unit,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit,
     onDismissSheet: () -> Unit
@@ -130,15 +131,28 @@ internal fun MiscSettingsTab(
                         "Active engine: ${prefs.paginationMode.label} · ${prefs.transitionMode.label} (${prefs.animationSpeedMs} ms)"
                     }
                     Text(modeSummary, color = palette.textMuted, fontSize = 10.5.sp)
+                    Button(
+                        onClick = onRunAllInOneBenchmark,
+                        enabled = !isBenchmarkRunning,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (isBenchmarkRunning) "Benchmark Running..." else "Run All-in-One Benchmark (7 Modes)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
+                        OutlinedButton(
                             onClick = onRunBenchmark,
                             enabled = !isBenchmarkRunning,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
+                            border = BorderStroke(1.dp, palette.border),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", fontSize = 10.5.sp)
+                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", color = palette.text, fontSize = 10.5.sp)
                         }
                         OutlinedButton(
                             onClick = onCopyBenchmarkJson,

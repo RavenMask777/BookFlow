@@ -1,12 +1,12 @@
 # BookFlow Master Roadmap (from v2.20.0+)
 
-**Baseline version:** `2.19.0 (21900)` · **Target release:** `2.20.0 (22000)` · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains irrevocably `Apache-2.0`) · **Last updated:** 26 December 2026  
+**Baseline version:** `2.19.0 (21900)` · **Target release:** `2.20.0 (22000)` · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains irrevocably `Apache-2.0`) · **Last updated:** 27 December 2026  
 **Purpose:** Version-proof single source of truth for BookFlow development. Designed to stay valid as app versions advance—every phase records its **Status**, **Completed In Version**, and **Next Action** so any maintainer or AI agent can pick up exactly where work left off.
 
 > **Rules for AI Agents & Maintainers:**
 > 1. **Verify before editing.** Always open the cited file/line numbers in the current commit before patching.
 > 2. **Zero-network rule:** No network permissions, cloud sync, or built-in AI APIs. Every change must pass `node scripts/check-android-security.mjs`.
-> 3. **Zero JS bloat before D.8:** `reader_runtime.js` is at **`80,021 / 81,920` bytes** (`1,899` bytes free — **97.7% full**). Keep new features Kotlin/Android-side until Phase D.8 splits optional JS modules.
+> 3. **Zero JS bloat before D.8:** `reader_runtime.js` is at **`80,229 / 81,920` bytes** (`1,691` bytes free — **97.9% full**). Keep new features Kotlin/Android-side until Phase D.8 splits optional JS modules.
 > 4. **GPL-3.0-or-later dependency hygiene:** Keep `org.json:json` strictly in `testImplementation` (never `implementation`). Preserve all `OFL-1.1` font notices and `Apache-2.0` attribution for `<= v2.19.0`.
 > 5. **Update the Master Phase Tracker** after each release: check `[x]`, fill in `Completed In`, and advance **Next Action**.
 
@@ -16,7 +16,7 @@
 
 | Phase | Name | Focus | Status | Completed In | Next Action |
 | :---: | :--- | :--- | :---: | :---: | :--- |
-| **0** | **v2.20.0 Stabilization, License Switch & Perf Alignment** | Switch to **`GPL-3.0-or-later`**, fix `V219-1`–`V219-9`, `NEW-1`–`NEW-4`, doc drift, `FontPreview` CSS parity, `BENCH-AUTO-1`–`4`, and `PERF-H1`–`H5` | 🟡 Next Up | — | Execute GPL-3.0-or-later switch commit + `v2.20.0` bug & perf fixes |
+| **0** | **v2.20.0 Stabilization, License Switch & Perf Alignment** | Switch to **`GPL-3.0-or-later`**, fix `V219-1`–`V219-9`, `NEW-1`–`NEW-4`, `NEW-6`, `NEW-7`, doc drift, `FontPreview` CSS parity, `BENCH-AUTO-1`–`4`, and `PERF-H1`–`H5` | 🟢 Code Complete | `2.20.0` | Run GitHub Actions CI + on-device Phase 1 verification & `BENCH-AUTO` |
 | **1** | **Core Trust, AI Share & Power Tools** | Consistency (`CON-1`–`7`), AI Share (`v2.15`), Glossary Packs (`v2.16`), Notes/TOC (`v2.17`), Find & Replace (`v2.18`), In-Book Search (`v2.19`) | 🟢 Code Complete | `2.14`–`2.19` | Run on-device Phase A verification checklist on `v2.20.0` |
 | **2** | **Performance Gate (Target: 9.0/10)** | Animated paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `M0`–`M5` | 🟡 Baseline Captured (`2.13.0`) | — | Run `BENCH-AUTO` on `v2.20.0` and verify `PERF-H1`/`H2` fixes |
 | **3** | **UI Polish & Accessibility** | Busy indicators (`UI-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet standardization (`UI-4`–`UI-6`) | ⚪ Not Started | — | Start `UI-1`–`UI-3` quick wins after `v2.20.0` |
@@ -45,7 +45,7 @@
 
 ### 2. F-Droid & Google Play Gate (Do Not Submit Until)
 - [ ] **Performance rated `9.0 / 10`:** Animated paged turns (`CURL`, `COVER`, `FADE`, `SHIFT`, `SLIDE`) clear `16.67 ms` P50 at 60 Hz and `11.1 ms` at 90 Hz on `BENCH-AUTO`.
-- [ ] **Zero open medium/high bugs:** `V219-1`–`V219-4`, `NEW-1`, `NEW-2`, `NEW-5`, and `BUG-12` resolved and verified on device.
+- [ ] **Zero open medium/high bugs:** `V219-1`–`V219-4`, `NEW-1`, `NEW-2`, `NEW-5`, `NEW-6`, `NEW-7`, and `BUG-12` resolved and verified on device.
 - [ ] **F-Droid readiness:** Metadata YAML uses `License: GPL-3.0-or-later`; commit `gradlew` / `gradle-wrapper.jar`; pin GitHub Actions & EPUBCheck checksum; verify reproducible APK build; confirm zero proprietary GMS/Firebase blobs (already clean).
 - [ ] **Google Play readiness:** Release keystore + Play App Signing configured; `targetSdk 36` verified; Data Safety form filled (*no data collected, zero network permissions*); privacy policy + source code URL hosted on GitHub; use a dedicated support email alias for the public Play listing; `UI-2` (48 dp targets) and `UI-6` (TalkBack) passing Accessibility Scanner.
 
@@ -60,7 +60,7 @@
 | Robustness | 8.4 | **8.8** | Fix `V219-4` archive leak + TXT/FB2 heap streaming |
 | Architecture | 7.0 | **7.2** | `ReaderSearchPanel` extracted; 12 files still `>1,000 L` |
 | Performance | 6.0 | **9.0** *(after Phase 2)* | Animated paged turns currently miss 60 Hz budget (`2.13` baseline) |
-| Interface | 8.2 | **8.6** | Search/Notes/Glossary/Replace power tools complete; fix `V219-1`/`V219-6`/`V219-7` |
+| Interface | 8.2 | **8.6** | Search/Notes/Glossary/Replace power tools complete; fix `V219-1`/`V219-6`/`V219-7`/`NEW-6`/`NEW-7` |
 | Reliability | 7.4 | **8.5** | Fix `V219-2`/`V219-3`/`NEW-1`/`NEW-2` + Phase A device verification |
 | Tests | 8.0 | **8.4** | 31 unit test files; add `04-multi-font-roles.epub` + regression tests |
 | **Average** | **7.7** | **8.6+** | |
@@ -69,51 +69,53 @@
 
 ## Phase 0: v2.20.0 Stabilization, License Switch & Perf Alignment
 
-**Goal:** Complete the `GPL-3.0-or-later` transition, resolve every code-level bug/oversight discovered in the `v2.18.0` and `v2.19.0` audits, align documentation with code, and ship the automated benchmark suite + animated turn performance fixes.
+**Goal:** Complete the `GPL-3.0-or-later` transition, resolve every code-level bug/oversight discovered in the `v2.18.0` and `v2.19.0` audits (plus `NEW-6` and `NEW-7` from on-device recordings), align documentation with code, and ship the automated benchmark suite + animated turn performance fixes.
 
 ### 0A. `GPL-3.0-or-later` License Switch Checklist (`LIC-1`–`LIC-5`)
 | Done | ID | File(s) | Action |
 | :---: | :--- | :--- | :--- |
-| [ ] | **LIC-1** | `LICENSE` | Replace root `LICENSE` with canonical GNU General Public License v3.0 text. |
-| [ ] | **LIC-2** | `NOTICE` *(new)* or `README.md` | State that `v2.19.0` and earlier were released under `Apache-2.0`, `v2.20.0+` is `GPL-3.0-or-later`, and retain third-party/Apache attribution notices. |
-| [ ] | **LIC-3** | `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md` | Update license badge, license summary, opening license line, and warranty disclaimer section to `GPL-3.0-or-later`. |
-| [ ] | **LIC-4** | `AppThemeAndInfoModals.kt` / About screen | Update any in-app **About BookFlow** license string that mentions `Apache-2.0` to `GPL-3.0-or-later` (noting historical `<= v2.19.0` Apache-2.0). |
-| [ ] | **LIC-5** | `android/app/build.gradle.kts` | Verify `org.json:json` remains in `testImplementation` only (never `implementation`). No per-file headers needed across the 108 `.kt` files. |
+| [x] | **LIC-1** | `LICENSE` | Replace root `LICENSE` with canonical GNU General Public License v3.0 text. |
+| [x] | **LIC-2** | `NOTICE` *(new)* or `README.md` | State that `v2.19.0` and earlier were released under `Apache-2.0`, `v2.20.0+` is `GPL-3.0-or-later`, and retain third-party/Apache attribution notices. |
+| [x] | **LIC-3** | `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md` | Update license badge, license summary, opening license line, and warranty disclaimer section to `GPL-3.0-or-later`. |
+| [x] | **LIC-4** | `AppThemeAndInfoModals.kt` / About screen | Update any in-app **About BookFlow** license string that mentions `Apache-2.0` to `GPL-3.0-or-later` (noting historical `<= v2.19.0` Apache-2.0). |
+| [x] | **LIC-5** | `android/app/build.gradle.kts` | Verify `org.json:json` remains in `testImplementation` only (never `implementation`). No per-file headers needed across the 108 `.kt` files. |
 
 ### 0B. v2.19.0 In-Book Search & Resource Bugs (`V219-1`–`V219-9`)
 | Done | ID | Severity | Location | Fix |
 | :---: | :--- | :---: | :--- | :--- |
-| [ ] | **V219-1** | Med–High | `ReaderSearchPanel.kt:313-352`, `ReaderSessionController.kt:1824` | Flatten navigable targets into `(chapterIndex, fragmentId/blockId)` occurrence entries so `<` / `>` match stepping works in **`This Chapter`** mode and steps every hit in **`Whole Book`** mode. |
-| [ ] | **V219-2** | Medium | `BookSearchEngine.kt:64`, `ReaderSessionController.kt:951-992` | Carry `structuralPath` / `blockId` (plus short text anchor) on `SearchMatchSnippet` so tapping hits without HTML `id` attributes scrolls to the exact block instead of reloading page `0`. |
-| [ ] | **V219-3** | Medium | `BookSearchEngine.kt:134-157`, `ReaderSearchPanel.kt:379,461` | Always style exact `[matchStart, matchEnd)` as the guaranteed match; guard secondary highlights in `findSnippetHighlightRanges` against clipped leading/trailing `'…'` edges. |
-| [ ] | **V219-4** | Medium | `ReaderSessionController.kt:1447-1493` | **Resource leak:** wrap `probe` (`EpubArchiveSession`) in `probe.use { ... }` (or `try/finally { probe.close() }`) so import exceptions cannot leak open archive handles. |
-| [ ] | **V219-5** | Low–Med | `BookSearchEngine.kt:266` | Update `isWordChar` to inspect Unicode code points (`codePointBefore`/`codePointAt`) and treat combining marks (`Mn`/`Mc`/`Me`) as word characters. |
-| [ ] | **V219-6** | Low–Med | `ReaderSearchPanel.kt:196,211,226,236,243` | Clear stale search matches when the user manually backspaces the query to empty, so `Recent:` chips never mix with stale results. |
-| [ ] | **V219-7** | Low–Med | `ReaderSessionController.kt:1782`, `ReaderSearchPanel.kt:440` | Show `"Showing ${hit.occurrences.size} of ${hit.matchCount}"` when `occurrences.size < hit.matchCount`. |
-| [ ] | **V219-8** | Low | `ReaderSessionController.kt:1745,1793-1812` | Pre-index `bookParaEdits` with `groupBy { it.chapterIndex }`, respect non-UTF-8 chapter charsets, throttle `"Searching X / Y..."` progress updates, and save option toggles even if `getActiveArchive()` is null. |
-| [ ] | **V219-9** | Low | `AppStateHelpers.kt:490`, `ReaderSessionController.kt:1179,1295` | Remove superseded `formatSearchSummaryLabel` (after checking tests); confirm whether `recentSearches` should persist per-book or remain session-only. |
+| [x] | **V219-1** | Med–High | `ReaderSearchPanel.kt:313-352`, `ReaderSessionController.kt:1824` | Flatten navigable targets into `(chapterIndex, fragmentId/blockId)` occurrence entries so `<` / `>` match stepping works in **`This Chapter`** mode and steps every hit in **`Whole Book`** mode. |
+| [x] | **V219-2** | Medium | `BookSearchEngine.kt:64`, `ReaderSessionController.kt:951-992` | Carry `structuralPath` / `blockId` (plus short text anchor) on `SearchMatchSnippet` so tapping hits without HTML `id` attributes scrolls to the exact block instead of reloading page `0`. |
+| [x] | **V219-3** | Medium | `BookSearchEngine.kt:134-157`, `ReaderSearchPanel.kt:379,461` | Always style exact `[matchStart, matchEnd)` as the guaranteed match; guard secondary highlights in `findSnippetHighlightRanges` against clipped leading/trailing `'…'` edges. |
+| [x] | **V219-4** | Medium | `ReaderSessionController.kt:1447-1493` | **Resource leak:** wrap `probe` (`EpubArchiveSession`) in `probe.use { ... }` (or `try/finally { probe.close() }`) so import exceptions cannot leak open archive handles. |
+| [x] | **V219-5** | Low–Med | `BookSearchEngine.kt:266` | Update `isWordChar` to inspect Unicode code points (`codePointBefore`/`codePointAt`) and treat combining marks (`Mn`/`Mc`/`Me`) as word characters. |
+| [x] | **V219-6** | Low–Med | `ReaderSearchPanel.kt:196,211,226,236,243` | Clear stale search matches when the user manually backspaces the query to empty, so `Recent:` chips never mix with stale results. |
+| [x] | **V219-7** | Low–Med | `ReaderSessionController.kt:1782`, `ReaderSearchPanel.kt:440` | Show `"Showing ${hit.occurrences.size} of ${hit.matchCount}"` when `occurrences.size < hit.matchCount`. |
+| [x] | **V219-8** | Low | `ReaderSessionController.kt:1745,1793-1812` | Pre-index `bookParaEdits` with `groupBy { it.chapterIndex }`, respect non-UTF-8 chapter charsets, throttle `"Searching X / Y..."` progress updates, and save option toggles even if `getActiveArchive()` is null. |
+| [x] | **V219-9** | Low | `AppStateHelpers.kt:490`, `ReaderSessionController.kt:1179,1295` | Remove superseded `formatSearchSummaryLabel` (after checking tests); confirm whether `recentSearches` should persist per-book or remain session-only. *(Kept helper for `UiAndLibraryModelTest`.)* |
 
-### 0C. Carried-Over v2.18.0 Bugs & Doc Drift
+### 0C. Carried-Over v2.18.0 Bugs, Video-Reported UI Bugs & Doc Drift
 | Done | ID | Location | Fix |
 | :---: | :--- | :--- | :--- |
-| [ ] | **NEW-1** | `BookReplaceEngine.kt:115-123` | Match `wholeWord` against full `baseText` *before* slicing ±34 chars in `buildBeforeAfterPreview`. |
-| [ ] | **NEW-2** | `BookReplaceEngine.kt:30`, `BookSearchEngine.kt:49,140,169,194,222`, `ReaderSearchPanel.kt:80` | Replace `.trim()` with `isEmpty()` check (or add a *Preserve spaces* toggle) so whitespace cleanup (`"  "` → `" "`, `" ."` → `"."`) works. |
-| [ ] | **NEW-4** | `ConsistencyAnalyzer.kt:24-25` | Expand `WORD_TOKEN_REGEX` to Unicode letters (`[\p{Lu}][\p{Ll}]{2,23}`) and raise/bucket `MAX_PROPER_NAME_CANDIDATES = 400` for huge webnovels. |
-| [ ] | **CSS-1** | `FontPreviewWebViewFactory.kt:162-165` | Align font-picker preview CSS with `textReplace.ts:199-208` (`text-rendering: auto`, `font-kerning: normal`, `font-variant-ligatures`, `font-optical-sizing`) — remove `optimizeLegibility`/`optimizeSpeed` mismatch. |
-| [ ] | **DOC-DRIFT** | `docs/ROADMAP.md`, `WEBVIEW_SETTINGS.md:13`, `BRIDGE_CONTRACT.md`, `TECH_STACK.md:15,67` | Replace `docs/ROADMAP.md` with this file; fix `LOAD_NO_CACHE` -> `LOAD_DEFAULT`; add `ttsAnchorRect` + `ttsHighlight` to `BRIDGE_CONTRACT.md`; update `TECH_STACK.md` counts to **`108` `.kt` files** and **`50` `.woff2` files**. |
+| [x] | **NEW-1** | `BookReplaceEngine.kt:115-123` | Match `wholeWord` against full `baseText` *before* slicing ±34 chars in `buildBeforeAfterPreview`. |
+| [x] | **NEW-2** | `BookReplaceEngine.kt:30`, `BookSearchEngine.kt:49,140,169,194,222`, `ReaderSearchPanel.kt:80` | Replace `.trim()` with `isEmpty()` check (or add a *Preserve spaces* toggle) so whitespace cleanup (`"  "` → `" "`, `" ."` → `"."`) works. |
+| [x] | **NEW-4** | `ConsistencyAnalyzer.kt:24-25` | Expand `WORD_TOKEN_REGEX` to Unicode letters (`[\p{Lu}][\p{Ll}]{2,23}`) and raise/bucket `MAX_PROPER_NAME_CANDIDATES = 400` for huge webnovels. |
+| [x] | **NEW-6** | `ReaderScreen.kt:434-439`, `ReaderHostRegions.kt:474-476`, `ReaderSessionController.kt:277`, `ModalsAndDrawers.kt:639-735` | **Footnote popup 1-frame position jump:** Suppress draw/shadow (`alpha = 0`) until popup dimensions are measured and reset measurement on `(label, bodyText, anchorBounds)`. *(Kotlin/Compose-only — zero JS bloat.)* |
+| [x] | **NEW-7** | `readerRuntime.ts:1318-1319` | **`Paged` ↔ `Vertical` toggle layout shift:** Removed `scrollbar-gutter:stable` and aligned `html`/`body` resets + `display:flow-root` BFC on `#bf-reader-content` with paged mode (`reader_runtime.js`: `80,229 / 81,920` B). |
+| [x] | **CSS-1** | `FontPreviewWebViewFactory.kt:162-165` | Align font-picker preview CSS with `textReplace.ts:199-208` (`text-rendering: auto`, `font-kerning: normal`, `font-variant-ligatures`, `font-optical-sizing`) — remove `optimizeLegibility`/`optimizeSpeed` mismatch. |
+| [x] | **DOC-DRIFT** | `docs/ROADMAP.md`, `WEBVIEW_SETTINGS.md:13`, `BRIDGE_CONTRACT.md`, `TECH_STACK.md:15,67` | Replace `docs/ROADMAP.md` with this file; fix `LOAD_NO_CACHE` -> `LOAD_DEFAULT`; add `ttsAnchorRect` + `ttsHighlight` to `BRIDGE_CONTRACT.md`; update `TECH_STACK.md` counts to **`108` `.kt` files** and **`50` `.woff2` files**. |
 
 ### 0D. Performance Automation & Animated Turn Fixes (v2.20.0 Alignment)
 | Done | ID | Work | Done When |
 | :---: | :--- | :--- | :--- |
-| [ ] | **BENCH-AUTO-1** | One-tap **"Run All-in-One Benchmark"** button in Diagnostics menu queueing `VERTICAL_SCROLL`, `INSTANT`, `CURL`, `COVER`, `FADE`, `SHIFT`, `SLIDE` sequentially (awaiting `onTransitionComplete`, resetting `PerfRecorder` between modes). | One tap runs all 7 modes with non-overlapping metrics. |
-| [ ] | **BENCH-AUTO-2** | Touch-blocking progress overlay (`"Benchmark in progress — do not touch screen"`, step `X / 7`, **Cancel** button) + `FLAG_KEEP_SCREEN_ON`. | Accidental touches cannot corrupt runs. |
-| [ ] | **BENCH-AUTO-3** | Export combined JSON report to `Downloads/BookFlow_Benchmark_<version>_<yyyyMMdd_HHmm>.json` via `MediaStore.Downloads` with `captureMs`, `condensePercent`, PSS/heap memory, and `lastChapterPrepareMs`. | Report saves automatically with full telemetry. |
-| [ ] | **BENCH-AUTO-4** | Restore user pagination mode, transition mode, animation speed, and reading position inside `finally`. | Cancel or completion restores exact prior state. |
-| [ ] | **PERF-H1** | Replace software/full-screen `TransitionOverlayView.onDraw()` `RGB_565` bitmap + translucent overdraw on `FADE`/`COVER`/`SHIFT`/`SLIDE` with hardware `ViewPropertyAnimator` / `RenderNode`. | `FADE`/`COVER`/`SHIFT`/`SLIDE` P50 **< 16.67 ms** (60 Hz). |
-| [ ] | **PERF-H2** | Eliminate `+39–63 ms` turn overhead in `PageTransitionCoordinator.kt` (`captureBitmap()`, duplicate `fromProgress` draw on first `Choreographer` tick, redundant `toProgress` draw before `clear()`). | Turn − Speed overhead drops below **15 ms**. |
-| [ ] | **PERF-H3** | Replace fixed `delay(animationSpeedMs + 60L)` in `ReaderSessionController.kt` benchmark loop with `onTransitionComplete`. | Zero overlapping-turn P99 spikes. |
-| [ ] | **PERF-H4** | Expand `PerfRecorder` ring buffer beyond 600 samples for `1200 ms` stress runs and log `captureMs` / `lastMeasureMs` / `lastLayoutCacheHit`. | Zero overwritten early frames on stress runs. |
-| [ ] | **PERF-H5** | Audit non-transition wins: `measureAndReportLayout()` thrashing, `stageACache` next-chapter prefetch (`M1`), `OfflineTtsController` idle unbind (`M2`), shared `FontPreviewWebView` (`M3`), `androidx.profileinstaller`. | Verified & tracked in `M0`–`M5`. |
+| [x] | **BENCH-AUTO-1** | One-tap **"Run All-in-One Benchmark"** button in Diagnostics menu queueing `VERTICAL_SCROLL`, `INSTANT`, `CURL`, `COVER`, `FADE`, `SHIFT`, `SLIDE` sequentially (awaiting `onTransitionComplete`, resetting `PerfRecorder` between modes). | One tap runs all 7 modes with non-overlapping metrics. |
+| [x] | **BENCH-AUTO-2** | Touch-blocking progress overlay (`"Benchmark in progress — do not touch screen"`, step `X / 7`, **Cancel** button) + `FLAG_KEEP_SCREEN_ON`. | Accidental touches cannot corrupt runs. |
+| [x] | **BENCH-AUTO-3** | Export combined JSON report to `Downloads/BookFlow_Benchmark_<version>_<yyyyMMdd_HHmm>.json` via `MediaStore.Downloads` with `captureMs`, `condensePercent`, PSS/heap memory, and `lastChapterPrepareMs`. | Report saves automatically with full telemetry. |
+| [x] | **BENCH-AUTO-4** | Restore user pagination mode, transition mode, animation speed, and reading position inside `finally`. | Cancel or completion restores exact prior state. |
+| [x] | **PERF-H1** | Replace software/full-screen `TransitionOverlayView.onDraw()` `RGB_565` bitmap + translucent overdraw on `FADE`/`COVER`/`SHIFT`/`SLIDE` with hardware-layered `ImageView`/`View` RenderNode properties (`CURL` kept on `CurlCanvasView`). | Verify P50 **< 16.67 ms** (60 Hz) on device via `BENCH-AUTO`. |
+| [x] | **PERF-H2** | Eliminate `+39–63 ms` turn overhead in `PageTransitionCoordinator.kt` (`captureBitmap()`, duplicate `fromProgress` draw on first `Choreographer` tick, redundant `toProgress` draw before `clear()`). | Verify overhead < **15 ms** on device. |
+| [x] | **PERF-H3** | Replace fixed `delay(animationSpeedMs + 60L)` in `ReaderSessionController.kt` benchmark loop with `onTransitionComplete`. | Zero overlapping-turn P99 spikes. |
+| [x] | **PERF-H4** | Expand `PerfRecorder` ring buffer beyond 600 samples for `1200 ms` stress runs and log `captureMs` / `lastMeasureMs` / `lastLayoutCacheHit`. | Zero overwritten early frames on stress runs. |
+| [x] | **PERF-H5** | Added low-memory-safe next-chapter `stageACache` prefetch (`M1`) and 2-min idle stopped `OfflineTtsController` unbind (`M2`). *(Shared `FontPreviewWebView` `M3` & `profileinstaller` remain in Phase 5.)* | Verified & tracked in `M0`–`M5`. |
 
 ---
 
@@ -127,6 +129,8 @@
 - [ ] **Notes & TOC (`v2.17`):** `.md`/`.txt`/`.html` export + collapsible TOC search on 1,000+ chapters.
 - [ ] **Find & Replace (`v2.18`):** Live preview, Keep Case, Delete mode, inline Undo, whitespace cleanup (`NEW-2`).
 - [ ] **In-Book Search (`v2.19`):** `<` / `>` stepping in `This Chapter` (`V219-1`), jumping to paragraphs without HTML `id` (`V219-2`), clean backspace reset (`V219-6`).
+- [ ] **Footnote popup (`NEW-6`):** Tap & re-tap footnote marker `1` rapidly 5× — opens directly at final position with zero 1-frame vertical jump and clears the reference marker line.
+- [ ] **Paged ↔ Vertical switch (`NEW-7`):** Toggle modes repeatedly on an illustrated chapter opening — header, image, and opening body lines hold exact position without a 2–3 px horizontal/vertical snap.
 - [ ] **License & Upgrade safety:** About screen shows `GPL-3.0-or-later`; install `v2.20.0` directly over `v2.19.0`; all data survives.
 
 ---

@@ -42,6 +42,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -172,6 +174,11 @@ fun ReaderScreen(
     onShareChapterSelection: () -> Unit = {},
     onClearSelection: () -> Unit,
     onRunBenchmark: () -> Unit,
+    onRunAllInOneBenchmark: () -> Unit = {},
+    onCancelBenchmark: () -> Unit = {},
+    benchmarkProgressStep: Int = 0,
+    benchmarkProgressTotal: Int = 0,
+    benchmarkProgressLabel: String = "",
     onCopyBenchmarkJson: () -> Unit,
     onDismissStatusMessage: () -> Unit,
     onJumpToFootnoteSource: () -> Unit = {},
@@ -984,9 +991,76 @@ fun ReaderScreen(
                 onOpenColorPicker = onOpenColorPicker,
                 onOpenFontLicenses = onOpenFontLicenses,
                 onRunBenchmark = onRunBenchmark,
+                onRunAllInOneBenchmark = onRunAllInOneBenchmark,
                 onCopyBenchmarkJson = onCopyBenchmarkJson,
                 onDismiss = onCloseSettings
             )
+        }
+
+        // BENCH-AUTO-2: Touch-blocking overlay during 7-mode all-in-one benchmark suite
+        if (benchmarkProgressTotal > 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent().changes.forEach { it.consume() }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = palette.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, palette.border),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier
+                        .padding(horizontal = 28.dp)
+                        .widthIn(max = 340.dp)
+                        .fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Benchmark in progress — do not touch screen",
+                            color = palette.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Step $benchmarkProgressStep / $benchmarkProgressTotal · $benchmarkProgressLabel",
+                            color = palette.textMuted,
+                            fontSize = 11.5.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        LinearProgressIndicator(
+                            progress = {
+                                (benchmarkProgressStep.toFloat() / benchmarkProgressTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            },
+                            color = palette.primary,
+                            trackColor = palette.surfaceInput,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                        OutlinedButton(
+                            onClick = onCancelBenchmark,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text("Cancel", color = palette.text, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
         }
     }
 }

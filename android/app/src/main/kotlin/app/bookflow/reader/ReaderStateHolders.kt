@@ -301,6 +301,9 @@ internal class ReaderUiState(
     var metricsSnap by mutableStateOf(initialMetricsSnap)
     var webViewInfo by mutableStateOf("WebView")
     var isBenchmarkRunning by mutableStateOf(false)
+    var benchmarkProgressStep by mutableIntStateOf(0)
+    var benchmarkProgressTotal by mutableIntStateOf(0)
+    var benchmarkProgressLabel by mutableStateOf("")
 
     fun hasNonTocOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
         chromeVisible ||

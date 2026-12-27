@@ -9,10 +9,14 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import app.bookflow.core.model.PageTransitionMode
 import kotlin.math.max
 import kotlin.math.min
@@ -49,110 +53,71 @@ internal fun computeDragFinishDurationMs(
 }
 
 /**
- * Custom hardware-accelerated Canvas View rendering realistic Apple Page Curl (tapered cylinder +
- * back-page paper gradient + crease drop shadow), Slide, Cover, Shift, and Fade overlays.
+ * Hardware-accelerated transition container:
+ * - `FADE`, `SLIDE`, `COVER`, and `SHIFT` animate GPU-layered child Views via RenderNode properties
+ *   (`translationX`, `scaleX`, `scaleY`, `alpha`) with zero per-frame Canvas bitmap redraws.
+ * - `CURL` renders the tapered cylindrical page-curl mesh on an internal [CurlCanvasView].
  */
-class TransitionOverlayView(context: Context) : View(context) {
+class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private var snapshot: Bitmap? = null
+    private var lastBoundBitmap: Bitmap? = null
     private var mode: PageTransitionMode = PageTransitionMode.CURL
     private var forward: Boolean = true
     private var progress: Float = 0f // 0..1
     private var fingerYRatio: Float = 0.5f
     private var paperBgColor: Int = Color.WHITE
     private var opaqueBackingColor: Int? = null
+    private var lastShadowForward: Boolean? = null
+    private var lastShadowWidthPx: Int = -1
 
-    private val backingPaint = Paint()
-    private val frontPath = Path()
-    private val revPath = Path()
-    private val flapPath = Path()
-    private val twoColors = IntArray(2)
-    private val flapColors = IntArray(4)
-    private val flapStops = floatArrayOf(0f, 0.35f, 0.78f, 1f)
-    private var cachedShadeSourceColor: Int = Int.MIN_VALUE
-    private var cachedDarkCrease: Int = Color.GRAY
-    private var cachedHighlight: Int = Color.WHITE
-    private var cachedBaseTone: Int = Color.LTGRAY
-
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val flapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-    }
-
-    private val shadowForwardShader = LinearGradient(
-        0f, 0f, 1f, 0f,
-        intArrayOf(Color.BLACK, Color.TRANSPARENT),
-        null,
-        Shader.TileMode.CLAMP
+    private val shadowForwardDrawable = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(Color.BLACK, Color.TRANSPARENT)
     )
-    private val shadowBackwardShader = LinearGradient(
-        0f, 0f, 1f, 0f,
-        intArrayOf(Color.TRANSPARENT, Color.BLACK),
-        null,
-        Shader.TileMode.CLAMP
+    private val shadowBackwardDrawable = GradientDrawable(
+        GradientDrawable.Orientation.RIGHT_LEFT,
+        intArrayOf(Color.BLACK, Color.TRANSPARENT)
     )
-    private val shaderMatrix = Matrix()
-    private var cachedFlapShaderKey: Long = Long.MIN_VALUE
-    private var cachedFlapShader: LinearGradient? = null
 
-    private fun ensurePaperShades(color: Int) {
-        if (cachedShadeSourceColor == color) return
-        cachedShadeSourceColor = color
-        cachedFlapShaderKey = Long.MIN_VALUE
-        val r = Color.red(color)
-        val g = Color.green(color)
-        val b = Color.blue(color)
-        cachedDarkCrease = Color.rgb((r * 0.72f).toInt(), (g * 0.72f).toInt(), (b * 0.72f).toInt())
-        cachedHighlight = Color.rgb(
-            min(255, (r * 0.92f + 30).toInt()),
-            min(255, (g * 0.92f + 30).toInt()),
-            min(255, (b * 0.92f + 30).toInt())
+    private val veilView = View(context).apply {
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
-        cachedBaseTone = Color.rgb((r * 0.88f).toInt(), (g * 0.88f).toInt(), (b * 0.88f).toInt())
+        setBackgroundColor(Color.BLACK)
+        alpha = 0f
+        visibility = GONE
     }
 
-    private fun applyHorizontalShadowGradient(startX: Float, endX: Float, isForward: Boolean, alpha: Int) {
-        val span = (endX - startX).coerceAtLeast(1f)
-        val shader = if (isForward) shadowForwardShader else shadowBackwardShader
-        shaderMatrix.setScale(span, 1f)
-        shaderMatrix.postTranslate(startX, 0f)
-        shader.setLocalMatrix(shaderMatrix)
-        shadowPaint.shader = shader
-        shadowPaint.alpha = alpha.coerceIn(0, 255)
+    private val snapshotImageView = ImageView(context).apply {
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        scaleType = ImageView.ScaleType.FIT_XY
+        visibility = GONE
     }
 
-    private fun applyFlapGradient(startX: Float, span: Float, paperColor: Int, isForward: Boolean) {
-        ensurePaperShades(paperColor)
-        val key = (paperColor.toLong() shl 1) or (if (isForward) 1L else 0L)
-        var shader = cachedFlapShader
-        if (shader == null || cachedFlapShaderKey != key) {
-            flapColors[0] = cachedDarkCrease
-            if (isForward) {
-                flapColors[1] = cachedHighlight
-                flapColors[2] = cachedBaseTone
-            } else {
-                flapColors[1] = cachedBaseTone
-                flapColors[2] = cachedHighlight
-            }
-            flapColors[3] = cachedDarkCrease
-            shader = LinearGradient(0f, 0f, 1f, 0f, flapColors, flapStops, Shader.TileMode.CLAMP)
-            cachedFlapShader = shader
-            cachedFlapShaderKey = key
-        }
-        shaderMatrix.setScale(span.coerceAtLeast(2f), 1f)
-        shaderMatrix.postTranslate(startX, 0f)
-        shader.setLocalMatrix(shaderMatrix)
-        flapPaint.shader = shader
-        flapPaint.alpha = 255
+    private val edgeShadowView = View(context).apply {
+        layoutParams = LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT)
+        alpha = 0f
+        visibility = GONE
+    }
+
+    private val curlCanvasView = CurlCanvasView(context).apply {
+        layoutParams = LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        visibility = GONE
     }
 
     init {
-        setWillNotDraw(false)
-        // Draw directly to the window surface: TransitionOverlayView invalidates every frame
-        // while animating, so LAYER_TYPE_HARDWARE would force a full-screen FBO copy every frame.
         visibility = GONE
+        addView(veilView)
+        addView(snapshotImageView)
+        addView(edgeShadowView)
+        addView(curlCanvasView)
     }
 
     fun updateFrame(
@@ -170,192 +135,380 @@ class TransitionOverlayView(context: Context) : View(context) {
         progress = turnProgress.coerceIn(0f, 1f)
         fingerYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
         paperBgColor = paperColor
-        opaqueBackingColor = backingColor
+        if (opaqueBackingColor != backingColor) {
+            opaqueBackingColor = backingColor
+            setBackgroundColor(backingColor ?: Color.TRANSPARENT)
+        }
         if (visibility != VISIBLE) {
             visibility = VISIBLE
             bringToFront()
         }
-        invalidate()
+
+        val validBmp = bitmap?.takeIf { !it.isRecycled }
+        if (validBmp == null || transitionMode == PageTransitionMode.INSTANT) {
+            hideAllLayers()
+            return
+        }
+
+        if (transitionMode == PageTransitionMode.CURL) {
+            hideHardwareLayers()
+            curlCanvasView.render(validBmp, isForward, progress, fingerYRatio, paperColor)
+            return
+        }
+
+        // Hardware RenderNode path for FADE / SLIDE / COVER / SHIFT (zero onDraw bitmap blit)
+        if (curlCanvasView.visibility != GONE) {
+            curlCanvasView.clear()
+        }
+        if (snapshotImageView.visibility != VISIBLE) {
+            snapshotImageView.visibility = VISIBLE
+            snapshotImageView.setLayerType(LAYER_TYPE_HARDWARE, null)
+        }
+        if (lastBoundBitmap !== validBmp) {
+            snapshotImageView.setImageBitmap(validBmp)
+            lastBoundBitmap = validBmp
+        }
+
+        val w = width.toFloat().coerceAtLeast(validBmp.width.toFloat()).coerceAtLeast(1f)
+        val h = height.toFloat().coerceAtLeast(validBmp.height.toFloat()).coerceAtLeast(1f)
+        val p = progress
+
+        when (transitionMode) {
+            PageTransitionMode.FADE -> {
+                veilView.visibility = GONE
+                edgeShadowView.visibility = GONE
+                snapshotImageView.translationX = 0f
+                snapshotImageView.scaleX = 1f
+                snapshotImageView.scaleY = 1f
+                snapshotImageView.pivotX = w * 0.5f
+                snapshotImageView.pivotY = h * 0.5f
+                snapshotImageView.alpha = (1f - p).coerceIn(0f, 1f)
+            }
+            PageTransitionMode.SLIDE -> {
+                veilView.visibility = GONE
+                val tx = if (isForward) -p * w else p * w
+                snapshotImageView.translationX = tx
+                snapshotImageView.scaleX = 1f
+                snapshotImageView.scaleY = 1f
+                snapshotImageView.pivotX = w * 0.5f
+                snapshotImageView.pivotY = h * 0.5f
+                snapshotImageView.alpha = (1f - p * 0.28f).coerceIn(0f, 1f)
+
+                val shadowAlpha = (48f / 255f) * (1f - p)
+                updateEdgeShadow(
+                    widthPx = (w * 0.05f).toInt().coerceIn(10, 28),
+                    edgeX = if (isForward) w + tx else tx,
+                    isForward = isForward,
+                    shadowAlpha = shadowAlpha
+                )
+            }
+            PageTransitionMode.COVER -> {
+                val tx = if (isForward) -p * w else p * w
+                val veilAlpha = (84f / 255f) * (1f - p)
+                if (veilAlpha > 0.004f) {
+                    if (veilView.visibility != VISIBLE) veilView.visibility = VISIBLE
+                    veilView.alpha = veilAlpha.coerceIn(0f, 1f)
+                } else {
+                    veilView.visibility = GONE
+                }
+
+                val liftScale = (1f - 0.024f * p).coerceIn(0.95f, 1f)
+                snapshotImageView.pivotX = if (isForward) 0f else w
+                snapshotImageView.pivotY = h * 0.5f
+                snapshotImageView.scaleX = liftScale
+                snapshotImageView.scaleY = liftScale
+                snapshotImageView.translationX = tx
+                snapshotImageView.alpha = 1f
+
+                val shadowAlpha = (145f / 255f) * (1f - p)
+                updateEdgeShadow(
+                    widthPx = (w * 0.14f).toInt().coerceIn(22, 64),
+                    edgeX = if (isForward) w + tx else tx,
+                    isForward = isForward,
+                    shadowAlpha = shadowAlpha
+                )
+            }
+            PageTransitionMode.SHIFT -> {
+                veilView.visibility = GONE
+                edgeShadowView.visibility = GONE
+                val tx = if (isForward) -p * w else p * w
+                val scale = (1f - p * 0.045f).coerceIn(0.9f, 1f)
+                snapshotImageView.pivotX = w * 0.5f
+                snapshotImageView.pivotY = h * 0.5f
+                snapshotImageView.scaleX = scale
+                snapshotImageView.scaleY = scale
+                snapshotImageView.translationX = tx
+                snapshotImageView.alpha = (1f - p * 0.25f).coerceIn(0f, 1f)
+            }
+            PageTransitionMode.INSTANT, PageTransitionMode.CURL -> Unit
+        }
+    }
+
+    private fun updateEdgeShadow(widthPx: Int, edgeX: Float, isForward: Boolean, shadowAlpha: Float) {
+        if (shadowAlpha <= 0.004f) {
+            edgeShadowView.visibility = GONE
+            return
+        }
+        if (lastShadowForward != isForward) {
+            lastShadowForward = isForward
+            edgeShadowView.background = if (isForward) shadowForwardDrawable else shadowBackwardDrawable
+        }
+        if (lastShadowWidthPx != widthPx) {
+            lastShadowWidthPx = widthPx
+            val lp = edgeShadowView.layoutParams
+            lp.width = widthPx
+            edgeShadowView.layoutParams = lp
+        }
+        if (edgeShadowView.visibility != VISIBLE) {
+            edgeShadowView.visibility = VISIBLE
+        }
+        edgeShadowView.translationX = if (isForward) edgeX else edgeX - widthPx
+        edgeShadowView.alpha = shadowAlpha.coerceIn(0f, 1f)
+    }
+
+    private fun hideHardwareLayers() {
+        veilView.visibility = GONE
+        veilView.alpha = 0f
+        edgeShadowView.visibility = GONE
+        edgeShadowView.alpha = 0f
+        if (snapshotImageView.visibility != GONE) {
+            snapshotImageView.visibility = GONE
+            snapshotImageView.setImageBitmap(null)
+            snapshotImageView.setLayerType(LAYER_TYPE_NONE, null)
+            snapshotImageView.translationX = 0f
+            snapshotImageView.scaleX = 1f
+            snapshotImageView.scaleY = 1f
+            snapshotImageView.alpha = 1f
+        }
+        lastBoundBitmap = null
+    }
+
+    private fun hideAllLayers() {
+        hideHardwareLayers()
+        if (curlCanvasView.visibility != GONE) {
+            curlCanvasView.clear()
+        }
     }
 
     fun clear() {
         snapshot = null
         progress = 0f
         opaqueBackingColor = null
+        setBackgroundColor(Color.TRANSPARENT)
+        hideAllLayers()
         visibility = GONE
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val bmp = snapshot ?: return
-        if (bmp.isRecycled) return
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 1f || h <= 1f) return
-        val p = progress
+    private class CurlCanvasView(context: Context) : View(context) {
+        private var snapshot: Bitmap? = null
+        private var forward: Boolean = true
+        private var progress: Float = 0f
+        private var fingerYRatio: Float = 0.5f
+        private var paperBgColor: Int = Color.WHITE
 
-        opaqueBackingColor?.let { bg ->
-            backingPaint.color = bg
-            canvas.drawRect(0f, 0f, w, h, backingPaint)
+        private val frontPath = Path()
+        private val revPath = Path()
+        private val flapPath = Path()
+        private val flapColors = IntArray(4)
+        private val flapStops = floatArrayOf(0f, 0.35f, 0.78f, 1f)
+        private var cachedShadeSourceColor: Int = Int.MIN_VALUE
+        private var cachedDarkCrease: Int = Color.GRAY
+        private var cachedHighlight: Int = Color.WHITE
+        private var cachedBaseTone: Int = Color.LTGRAY
+
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val flapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
         }
 
-        when (mode) {
-            PageTransitionMode.INSTANT -> Unit
-            PageTransitionMode.FADE -> {
-                bitmapPaint.alpha = ((1f - p) * 255f).toInt().coerceIn(0, 255)
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-                bitmapPaint.alpha = 255
-            }
-            PageTransitionMode.SLIDE -> {
-                val tx = if (forward) -p * w else p * w
-                canvas.save()
-                canvas.translate(tx, 0f)
-                bitmapPaint.alpha = ((1f - p * 0.28f) * 255f).toInt().coerceIn(0, 255)
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-                bitmapPaint.alpha = 255
-                canvas.restore()
+        private val shadowForwardShader = LinearGradient(
+            0f, 0f, 1f, 0f,
+            intArrayOf(Color.BLACK, Color.TRANSPARENT),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        private val shadowBackwardShader = LinearGradient(
+            0f, 0f, 1f, 0f,
+            intArrayOf(Color.TRANSPARENT, Color.BLACK),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        private val shaderMatrix = Matrix()
+        private var cachedFlapShaderKey: Long = Long.MIN_VALUE
+        private var cachedFlapShader: LinearGradient? = null
 
-                val edgeX = if (forward) w + tx else tx
-                val shadowW = (w * 0.05f).coerceIn(10f, 28f)
-                val sx0 = if (forward) edgeX else edgeX - shadowW
-                val sx1 = if (forward) edgeX + shadowW else edgeX
-                val edgeShadowAlpha = (48 * (1f - p)).toInt().coerceIn(0, 48)
-                if (edgeShadowAlpha > 0) {
-                    applyHorizontalShadowGradient(sx0, sx1, forward, edgeShadowAlpha)
-                    canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
-                }
-            }
-            PageTransitionMode.COVER -> {
-                val tx = if (forward) -p * w else p * w
-                // Subtle ambient dim on the newly revealed underlying page
-                val veilAlpha = (84f * (1f - p)).toInt().coerceIn(0, 84)
-                if (veilAlpha > 0) {
-                    val revLeft = if (forward) (w + tx).coerceAtLeast(0f) else 0f
-                    val revRight = if (forward) w else tx.coerceAtMost(w)
-                    if (revRight > revLeft) {
-                        shadowPaint.shader = null
-                        shadowPaint.color = Color.argb(veilAlpha, 0, 0, 0)
-                        canvas.drawRect(revLeft, 0f, revRight, h, shadowPaint)
-                    }
-                }
-
-                val liftScale = (1f - 0.024f * p).coerceIn(0.95f, 1f)
-                canvas.save()
-                canvas.translate(tx, 0f)
-                canvas.scale(liftScale, liftScale, if (forward) 0f else w, h * 0.5f)
-                bitmapPaint.alpha = 255
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-                canvas.restore()
-
-                // Deep layered book-cover drop shadow cast onto incoming sheet
-                val edgeX = if (forward) w + tx else tx
-                val shadowW = (w * 0.14f).coerceIn(22f, 64f)
-                val sx0 = if (forward) edgeX else edgeX - shadowW
-                val sx1 = if (forward) edgeX + shadowW else edgeX
-                val shadowAlpha = (145 * (1f - p)).toInt().coerceIn(0, 145)
-                if (shadowAlpha > 0) {
-                    applyHorizontalShadowGradient(sx0, sx1, forward, shadowAlpha)
-                    canvas.drawRect(sx0, 0f, sx1, h, shadowPaint)
-                }
-            }
-            PageTransitionMode.SHIFT -> {
-                val tx = if (forward) -p * w else p * w
-                val scale = (1f - p * 0.045f).coerceIn(0.9f, 1f)
-                canvas.save()
-                canvas.translate(tx, 0f)
-                canvas.scale(scale, scale, w * 0.5f, h * 0.5f)
-                bitmapPaint.alpha = ((1f - p * 0.25f) * 255f).toInt().coerceIn(0, 255)
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-                bitmapPaint.alpha = 255
-                canvas.restore()
-            }
-            PageTransitionMode.CURL -> {
-                drawApplePageCurl(canvas, bmp, w, h, p)
-            }
+        init {
+            setWillNotDraw(false)
+            visibility = GONE
         }
-    }
 
-    private fun drawApplePageCurl(canvas: Canvas, bmp: Bitmap, w: Float, h: Float, p: Float) {
-        val geom = PageCurlMath.computePageCurlGeometry(forward = forward, rawProgress = p, fingerYRatio = fingerYRatio)
-        val topFoldX = geom.topFoldFraction * w
-        val bottomFoldX = geom.bottomFoldFraction * w
-        val outerTopX = geom.flapOuterTopFraction * w
-        val outerBottomX = geom.flapOuterBottomFraction * w
-
-        // 1. Outgoing front page clipped at the angled curl crease line
-        frontPath.reset()
-        if (forward) {
-            frontPath.moveTo(0f, 0f)
-            frontPath.lineTo(topFoldX, 0f)
-            frontPath.lineTo(bottomFoldX, h)
-            frontPath.lineTo(0f, h)
-        } else {
-            frontPath.moveTo(topFoldX, 0f)
-            frontPath.lineTo(w, 0f)
-            frontPath.lineTo(w, h)
-            frontPath.lineTo(bottomFoldX, h)
+        fun render(
+            bitmap: Bitmap,
+            isForward: Boolean,
+            turnProgress: Float,
+            touchYRatio: Float,
+            paperColor: Int
+        ) {
+            snapshot = bitmap
+            forward = isForward
+            progress = turnProgress
+            fingerYRatio = touchYRatio
+            paperBgColor = paperColor
+            if (visibility != VISIBLE) {
+                visibility = VISIBLE
+            }
+            invalidate()
         }
-        frontPath.close()
 
-        canvas.save()
-        canvas.clipPath(frontPath)
-        bitmapPaint.alpha = 255
-        canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-        canvas.restore()
+        fun clear() {
+            snapshot = null
+            progress = 0f
+            visibility = GONE
+        }
 
-        // 2. Ambient drop shadow cast onto underlying revealed page
-        val shadowAlpha = (geom.shadowOpacity * 92f).toInt().coerceIn(0, 120)
-        if (shadowAlpha > 0) {
-            val foldMidX = (topFoldX + bottomFoldX) * 0.5f
-            val castWidth = (w * 0.14f).coerceIn(24f, 76f)
-            val gradStartX = if (forward) foldMidX else foldMidX - castWidth
-            val gradEndX = if (forward) foldMidX + castWidth else foldMidX
-            applyHorizontalShadowGradient(gradStartX, gradEndX, forward, shadowAlpha)
+        private fun ensurePaperShades(color: Int) {
+            if (cachedShadeSourceColor == color) return
+            cachedShadeSourceColor = color
+            cachedFlapShaderKey = Long.MIN_VALUE
+            val r = Color.red(color)
+            val g = Color.green(color)
+            val b = Color.blue(color)
+            cachedDarkCrease = Color.rgb((r * 0.72f).toInt(), (g * 0.72f).toInt(), (b * 0.72f).toInt())
+            cachedHighlight = Color.rgb(
+                min(255, (r * 0.92f + 30).toInt()),
+                min(255, (g * 0.92f + 30).toInt()),
+                min(255, (b * 0.92f + 30).toInt())
+            )
+            cachedBaseTone = Color.rgb((r * 0.88f).toInt(), (g * 0.88f).toInt(), (b * 0.88f).toInt())
+        }
+
+        private fun applyHorizontalShadowGradient(startX: Float, endX: Float, isForward: Boolean, alpha: Int) {
+            val span = (endX - startX).coerceAtLeast(1f)
+            val shader = if (isForward) shadowForwardShader else shadowBackwardShader
+            shaderMatrix.setScale(span, 1f)
+            shaderMatrix.postTranslate(startX, 0f)
+            shader.setLocalMatrix(shaderMatrix)
+            shadowPaint.shader = shader
+            shadowPaint.alpha = alpha.coerceIn(0, 255)
+        }
+
+        private fun applyFlapGradient(startX: Float, span: Float, paperColor: Int, isForward: Boolean) {
+            ensurePaperShades(paperColor)
+            val key = (paperColor.toLong() shl 1) or (if (isForward) 1L else 0L)
+            var shader = cachedFlapShader
+            if (shader == null || cachedFlapShaderKey != key) {
+                flapColors[0] = cachedDarkCrease
+                if (isForward) {
+                    flapColors[1] = cachedHighlight
+                    flapColors[2] = cachedBaseTone
+                } else {
+                    flapColors[1] = cachedBaseTone
+                    flapColors[2] = cachedHighlight
+                }
+                flapColors[3] = cachedDarkCrease
+                shader = LinearGradient(0f, 0f, 1f, 0f, flapColors, flapStops, Shader.TileMode.CLAMP)
+                cachedFlapShader = shader
+                cachedFlapShaderKey = key
+            }
+            shaderMatrix.setScale(span.coerceAtLeast(2f), 1f)
+            shaderMatrix.postTranslate(startX, 0f)
+            shader.setLocalMatrix(shaderMatrix)
+            flapPaint.shader = shader
+            flapPaint.alpha = 255
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val bmp = snapshot ?: return
+            if (bmp.isRecycled) return
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 1f || h <= 1f) return
+            val p = progress
+
+            val geom = PageCurlMath.computePageCurlGeometry(forward = forward, rawProgress = p, fingerYRatio = fingerYRatio)
+            val topFoldX = geom.topFoldFraction * w
+            val bottomFoldX = geom.bottomFoldFraction * w
+            val outerTopX = geom.flapOuterTopFraction * w
+            val outerBottomX = geom.flapOuterBottomFraction * w
+
+            // 1. Outgoing front page clipped at the angled curl crease line
+            frontPath.reset()
+            if (forward) {
+                frontPath.moveTo(0f, 0f)
+                frontPath.lineTo(topFoldX, 0f)
+                frontPath.lineTo(bottomFoldX, h)
+                frontPath.lineTo(0f, h)
+            } else {
+                frontPath.moveTo(topFoldX, 0f)
+                frontPath.lineTo(w, 0f)
+                frontPath.lineTo(w, h)
+                frontPath.lineTo(bottomFoldX, h)
+            }
+            frontPath.close()
+
             canvas.save()
-            // Clip shadow only to revealed region (outside frontPath)
-            revPath.reset()
-            if (forward) {
-                revPath.moveTo(topFoldX, 0f)
-                revPath.lineTo(w, 0f)
-                revPath.lineTo(w, h)
-                revPath.lineTo(bottomFoldX, h)
-            } else {
-                revPath.moveTo(0f, 0f)
-                revPath.lineTo(topFoldX, 0f)
-                revPath.lineTo(bottomFoldX, h)
-                revPath.lineTo(0f, h)
-            }
-            revPath.close()
-            canvas.clipPath(revPath)
-            canvas.drawRect(min(gradStartX, gradEndX), 0f, max(gradStartX, gradEndX), h, shadowPaint)
+            canvas.clipPath(frontPath)
+            bitmapPaint.alpha = 255
+            canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
             canvas.restore()
-        }
 
-        // 3. Cylindrical curled back-of-page paper flap
-        if (geom.flapWidthFraction > 0.005f) {
-            flapPath.reset()
-            if (forward) {
-                flapPath.moveTo(outerTopX, 0f)
-                flapPath.lineTo(topFoldX, 0f)
-                flapPath.lineTo(bottomFoldX, h)
-                flapPath.lineTo(outerBottomX, h)
-            } else {
-                flapPath.moveTo(topFoldX, 0f)
-                flapPath.lineTo(outerTopX, 0f)
-                flapPath.lineTo(outerBottomX, h)
-                flapPath.lineTo(bottomFoldX, h)
+            // 2. Ambient drop shadow cast onto underlying revealed page
+            val shadowAlpha = (geom.shadowOpacity * 92f).toInt().coerceIn(0, 120)
+            if (shadowAlpha > 0) {
+                val foldMidX = (topFoldX + bottomFoldX) * 0.5f
+                val castWidth = (w * 0.14f).coerceIn(24f, 76f)
+                val gradStartX = if (forward) foldMidX else foldMidX - castWidth
+                val gradEndX = if (forward) foldMidX + castWidth else foldMidX
+                applyHorizontalShadowGradient(gradStartX, gradEndX, forward, shadowAlpha)
+                canvas.save()
+                revPath.reset()
+                if (forward) {
+                    revPath.moveTo(topFoldX, 0f)
+                    revPath.lineTo(w, 0f)
+                    revPath.lineTo(w, h)
+                    revPath.lineTo(bottomFoldX, h)
+                } else {
+                    revPath.moveTo(0f, 0f)
+                    revPath.lineTo(topFoldX, 0f)
+                    revPath.lineTo(bottomFoldX, h)
+                    revPath.lineTo(0f, h)
+                }
+                revPath.close()
+                canvas.clipPath(revPath)
+                canvas.drawRect(min(gradStartX, gradEndX), 0f, max(gradStartX, gradEndX), h, shadowPaint)
+                canvas.restore()
             }
-            flapPath.close()
 
-            val flapStartX = min(outerTopX, min(topFoldX, min(outerBottomX, bottomFoldX)))
-            val flapEndX = max(outerTopX, max(topFoldX, max(outerBottomX, bottomFoldX)))
-            val span = (flapEndX - flapStartX).coerceAtLeast(2f)
+            // 3. Cylindrical curled back-of-page paper flap
+            if (geom.flapWidthFraction > 0.005f) {
+                flapPath.reset()
+                if (forward) {
+                    flapPath.moveTo(outerTopX, 0f)
+                    flapPath.lineTo(topFoldX, 0f)
+                    flapPath.lineTo(bottomFoldX, h)
+                    flapPath.lineTo(outerBottomX, h)
+                } else {
+                    flapPath.moveTo(topFoldX, 0f)
+                    flapPath.lineTo(outerTopX, 0f)
+                    flapPath.lineTo(outerBottomX, h)
+                    flapPath.lineTo(bottomFoldX, h)
+                }
+                flapPath.close()
 
-            applyFlapGradient(flapStartX, span, paperBgColor, forward)
-            canvas.drawPath(flapPath, flapPaint)
+                val flapStartX = min(outerTopX, min(topFoldX, min(outerBottomX, bottomFoldX)))
+                val flapEndX = max(outerTopX, max(topFoldX, max(outerBottomX, bottomFoldX)))
+                val span = (flapEndX - flapStartX).coerceAtLeast(2f)
 
-            seamPaint.color = Color.argb((65 * geom.shadowOpacity).toInt().coerceIn(0, 90), 0, 0, 0)
-            canvas.drawLine(outerTopX, 0f, outerBottomX, h, seamPaint)
+                applyFlapGradient(flapStartX, span, paperBgColor, forward)
+                canvas.drawPath(flapPath, flapPaint)
+
+                seamPaint.color = Color.argb((65 * geom.shadowOpacity).toInt().coerceIn(0, 90), 0, 0, 0)
+                canvas.drawLine(outerTopX, 0f, outerBottomX, h, seamPaint)
+            }
         }
     }
 }

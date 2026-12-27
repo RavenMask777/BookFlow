@@ -60,6 +60,13 @@ internal class OfflineTtsController(
     private var pausedByAudioFocus = false
     private var sleepDeadlineEpochMs = 0L
     private var currentUtteranceId: String? = null
+    private val idleReleaseRunnable = Runnable {
+        if (!isActive && !isPaused && tts != null) {
+            runCatching { tts?.shutdown() }
+            tts = null
+            initialized = false
+        }
+    }
 
     var isActive by mutableStateOf(false)
         private set
@@ -139,6 +146,7 @@ internal class OfflineTtsController(
         pausedByAudioFocus = false
         sleepDeadlineEpochMs = OfflineTtsQueue.computeDeadlineEpochMs(sleepTimer, System.currentTimeMillis())
 
+        mainHandler.removeCallbacks(idleReleaseRunnable)
         if (tts == null && !initFailed) {
             pendingStartAfterInit = true
             tts = TextToSpeech(context.applicationContext, this)
@@ -284,10 +292,16 @@ internal class OfflineTtsController(
         unregisterNoisyReceiver()
         abandonAudioFocus()
         onSpeechHighlight(null)
+        mainHandler.removeCallbacks(idleReleaseRunnable)
+        if (tts != null) {
+            mainHandler.postDelayed(idleReleaseRunnable, 120_000L)
+        }
     }
 
     fun release() {
+        mainHandler.removeCallbacks(idleReleaseRunnable)
         stop()
+        mainHandler.removeCallbacks(idleReleaseRunnable)
         runCatching { tts?.shutdown() }
         tts = null
         initialized = false

@@ -435,6 +435,43 @@ class ReaderWebViewOwner(
         }
     }
 
+    /**
+     * Pre-sanitizes and caches Stage A HTML for an adjacent chapter on a daemon thread,
+     * skipping work when already cached or when the device reports low memory.
+     */
+    fun prefetchChapter(spineIndex: Int) {
+        val archive = activeArchive ?: return
+        val item = archive.manifest.spine.getOrNull(spineIndex) ?: return
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        if (am != null) {
+            val info = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (info.lowMemory) return
+        }
+        val safePath = runCatching { ArchivePathGuard.normalize(item.href) }.getOrNull() ?: return
+        val cacheKey = "${archive.manifest.fileSha256}|$safePath|${archive.manifest.language}"
+        val alreadyCached = synchronized(stageACacheLock) { stageACache.containsKey(cacheKey) }
+        if (alreadyCached) return
+        val lang = archive.manifest.language
+        val t = Thread({
+            runCatching {
+                val bytes = archive.useRetained { it.readEntryBytes(safePath) } ?: return@runCatching
+                val freshStageA = XhtmlPreparedDocument.sanitizeStageA(
+                    rawXhtml = bytes.decodeToString(),
+                    language = lang
+                )
+                synchronized(stageACacheLock) {
+                    if (activeArchive === archive) {
+                        stageACache[cacheKey] = freshStageA
+                    }
+                }
+            }
+        }, "bf-prefetch-$spineIndex")
+        t.isDaemon = true
+        t.priority = Thread.MIN_PRIORITY
+        t.start()
+    }
+
     fun onTrimMemory() {
         synchronized(stageACacheLock) {
             stageACache.clear()
