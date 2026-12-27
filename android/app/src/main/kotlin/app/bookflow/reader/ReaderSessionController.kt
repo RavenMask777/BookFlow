@@ -595,10 +595,13 @@ internal class AppReaderControllerListener(
     override fun isSelectionActive(): Boolean = owner.isSelectionActive
     override fun isOverlayOpen(): Boolean =
         readerUiState.hasOpenOverlay(libraryState, settingsDraft) || readerUiState.activeFootnote != null
+    override fun isDragBlockedByOverlay(): Boolean =
+        readerUiState.hasModalOverlay(libraryState, settingsDraft) || readerUiState.activeFootnote != null
     override fun currentPaginationMode(): PaginationMode = settingsDraft.prefs.paginationMode
     override fun currentTransitionMode(): PageTransitionMode = settingsDraft.prefs.transitionMode
     override fun currentAnimationSpeedMs(): Int = settingsDraft.prefs.animationSpeedMs
     override fun currentReaderBgColorInt(): Int = parseHexColorInt(settingsDraft.prefs.effectiveBgHex())
+    override fun currentHasBackgroundTexture(): Boolean = settingsDraft.prefs.backgroundTexture.wireId != "none"
     override fun currentBrightness(): Float =
         if (settingsDraft.prefs.brightnessFraction < 0f) {
             readSystemBrightnessFraction(context)
@@ -843,10 +846,16 @@ internal class ReaderSessionController(
         val ver = settingsDraft.styleVersion
         BookFlowApplication.recordBreadcrumb("style_apply", "v=$ver mode=${next.paginationMode.wireName} fs=${next.fontSizePx}")
         val engineSettings = buildEngineSettingsForChapter(next, book.id, readerUiState.currentChapterIdx)
-        val targetPage = if (!preserveAnchor) readerUiState.currentPage else null
-        val anchorSnapshot = if (preserveAnchor) readerUiState.lastAnchor else null
+        val modeChangedAtStart = next.paginationMode != prev.paginationMode && readerUiState.currentPage == 0
+        val effectivePreserveAnchor = preserveAnchor && !modeChangedAtStart
+        val targetPage = when {
+            modeChangedAtStart -> 0
+            !effectivePreserveAnchor -> readerUiState.currentPage
+            else -> null
+        }
+        val anchorSnapshot = if (effectivePreserveAnchor) readerUiState.lastAnchor else null
         uiRefs.pendingAnchorRestoreTarget = anchorSnapshot
-        uiRefs.pendingAnchorRestoreOnLayout = preserveAnchor && anchorSnapshot != null
+        uiRefs.pendingAnchorRestoreOnLayout = effectivePreserveAnchor && anchorSnapshot != null
         uiRefs.styleDebounceJob?.cancel()
         if (debounceMs <= 0L) {
             uiRefs.owner?.applyStyle(engineSettings, ver, targetPage, scrollToEnd = false)
@@ -1824,7 +1833,8 @@ internal class ReaderSessionController(
         readerUiState.searchCurrentChapterOnly = currentChapterOnly
 
         val archive = getActiveArchive() ?: return
-        val preserveWhitespace = query.isNotEmpty() && query.isBlank()
+        val preserveWhitespace = query.isNotEmpty() &&
+            (query.isBlank() || query.first().isWhitespace() || query.last().isWhitespace())
         val effectiveQuery = if (preserveWhitespace) query else query.trim()
         if (effectiveQuery.isEmpty()) {
             clearInBookSearch(cancelJob = true)

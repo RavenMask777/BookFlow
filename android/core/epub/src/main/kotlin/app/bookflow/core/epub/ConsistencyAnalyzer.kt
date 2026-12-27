@@ -21,7 +21,8 @@ enum class ConsistencyConfidence(val label: String) {
  */
 internal object ConsistencyAnalyzer {
 
-    private const val MAX_PROPER_NAME_CANDIDATES = 400
+    private const val MAX_PROPER_NAME_CANDIDATES = 1200
+    private const val MAX_CANDIDATES_PER_INITIAL = 120
     private val WORD_TOKEN_REGEX = Regex("(?<![\\p{L}\\p{N}])([\\p{Lu}][\\p{Ll}]{2,23})(?![\\p{L}\\p{N}])")
     private val PARAGRAPH_SPLIT_REGEX = Regex("\\n{2,}")
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
@@ -298,15 +299,24 @@ internal object ConsistencyAnalyzer {
             st.lowerCount = lowerCounts[term.lowercase(Locale.ROOT)] ?: 0
         }
 
-        // Keep strong canonical names and viable rare typo variants (both reject ordinary lowercase words).
-        val candidates = statsByTerm.entries
+        // Keep strong canonical names and viable rare typo variants, bucketed per initial letter
+        // so large webnovels don't drop rarer names behind high-frequency initials.
+        val bucketCounts = HashMap<Char, Int>()
+        val candidates = ArrayList<Pair<String, WordStats>>()
+        val sortedEntries = statsByTerm.entries
             .filter { (term, st) ->
                 val lower = term.lowercase(Locale.ROOT)
                 lower !in ignoredLower && isVariantCandidate(st, lower)
             }
             .sortedWith(compareByDescending<Map.Entry<String, WordStats>> { it.value.capTotal }.thenBy { it.key })
-            .take(MAX_PROPER_NAME_CANDIDATES)
-            .map { it.key to it.value }
+        for (entry in sortedEntries) {
+            if (candidates.size >= MAX_PROPER_NAME_CANDIDATES) break
+            val initial = entry.key[0]
+            val seen = bucketCounts[initial] ?: 0
+            if (seen >= MAX_CANDIDATES_PER_INITIAL) continue
+            bucketCounts[initial] = seen + 1
+            candidates.add(entry.key to entry.value)
+        }
 
         val assigned = BooleanArray(candidates.size)
         val clusters = mutableListOf<ProperNameCluster>()

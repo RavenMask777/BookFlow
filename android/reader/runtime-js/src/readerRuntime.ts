@@ -1315,7 +1315,7 @@ declare global {
       : '';
 
     const layoutModeCss = isColumnPaged
-      ? `html{margin:0!important;padding:0!important;border:0!important;width:${vw}px!important;height:${vh}px!important;overflow-y:hidden!important;overflow-x:auto!important;scrollbar-width:none}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;column-width:${condenseSpec.layoutColumnWidthPx}px!important;column-gap:${condenseSpec.layoutColumnGapPx}px!important;column-fill:auto!important;width:${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'}!important;max-width:none!important;min-width:0!important;margin:0!important;${condenseTransformCss}}`
+      ? `html{margin:0!important;padding:0!important;border:0!important;width:${vw}px!important;height:${vh}px!important;overflow-y:hidden!important;overflow-x:hidden!important;touch-action:pan-y;scrollbar-width:none}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;column-width:${condenseSpec.layoutColumnWidthPx}px!important;column-gap:${condenseSpec.layoutColumnGapPx}px!important;column-fill:auto!important;width:${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'}!important;max-width:none!important;min-width:0!important;margin:0!important;${condenseTransformCss}}`
       : `html{margin:0!important;padding:0!important;border:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow-y:visible!important;overflow-x:clip!important;scrollbar-width:none}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:${condenseSpec.wrapperWidthPct}%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;overflow-x:hidden;${condenseTransformCss}}`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
@@ -1651,11 +1651,11 @@ declare global {
       lastImageTransformKey = nextImageKey;
     }
 
-    if (!isColumnPaged && !style.scrollToEnd && (prevMode !== currentMode || style.targetPage === 0)) {
+    if (!style.scrollToEnd && (prevMode !== currentMode || style.targetPage === 0)) {
       verticalAnchorEl = null;
       verticalAnchorTopPx = null;
       lastVerticalProgrammaticY = 0;
-      window.scrollTo(0, 0);
+      window.scrollTo({ left: 0, top: 0, behavior: 'auto' });
     }
 
     const docFonts = (document as unknown as {
@@ -2176,7 +2176,7 @@ declare global {
             false,
             pendingScrollToEnd,
             shouldPreserveAnchor ? preAnchorEl : null,
-            shouldPreserveAnchor && postIsVertical
+            shouldPreserveAnchor && postIsVertical && data.payload?.targetPage !== 0
           );
           break;
         }

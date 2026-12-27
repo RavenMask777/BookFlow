@@ -2,6 +2,21 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.21.0]
+
+### Phase 0.5: Page-Turn Transition Fixes, Mode-Switch Polish & Whitespace/Consistency Cleanup
+- **Scroll-Offset Snapshot Capture (`ANIM-1`)**: Translated `captureCanvas` by `(-contentView.scrollX, -contentView.scrollY)` inside `save()`/`restoreToCount()` in `PageTransitionCoordinator.captureBitmap()` so Page 2+ captures real rendered text instead of solid `#000000` on backward turns across all animated modes. Also selects `Bitmap.Config.ARGB_8888` when `backgroundTexture` is active (`currentHasBackgroundTexture()`).
+- **Distinct Dual-View GPU Transitions (`ANIM-2`)**: Animated the incoming `WebView` alongside the outgoing snapshot in `TransitionOverlayView` (zero extra bitmap capture) with clean z-order and state restoration on `clear()`/`cancel()`:
+  - **`SLIDE`**: True side-by-side push at `alpha = 1f` with no scaling and crisp seam shadow.
+  - **`COVER`**: Forward keeps the outgoing page dimmed and scaled down (`1f → 0.94f`) underneath while the incoming card slides over it from the right with opaque paper backing and leading shadow; backward slides outgoing off right uncovering incoming (`0.94f → 1f`).
+  - **`SHIFT`**: Depth parallax moving outgoing full width (`alpha 1f → 0.65f`) while incoming shifts in `28%` with `0.96f → 1f` scale.
+  - **`FADE`**: Crisp cross-dissolve reducing mid-frame ghosting on dark themes.
+- **Dark-Theme Curl Shading (`ANIM-3`)**: Added low-luminance detection (`luminance < 40`) in `CurlCanvasView.ensurePaperShades()` lifting near-black/OLED curl flaps to `#121216` / `#24242B` / `#3A3A44`, added a zero-allocation horizontally mirrored low-alpha slice of the outgoing page clipped to the flap, and drew subtle translucent light edge/fold seams on dark paper.
+- **Paged Drag & Mode-Switch Fixes (`MODE-1`, `NEW-7`)**: Changed paged-mode `html` CSS from `overflow-x:auto!important` to `overflow-x:hidden!important` with `touch-action:pan-y` in `readerRuntime.ts`, decoupled bare `chromeVisible` from `isDragBlockedByOverlay()` so dragging with the bottom toolbar open triggers page-turn animations instead of native CSS column panning, reset `window.scrollTo({ left: 0, top: 0, behavior: 'auto' })` on mode change or `targetPage === 0`, skipped `preserveVerticalAnchor` when `targetPage === 0`, and cleared pending anchor restore when switching modes at chapter start (`currentPage == 0`).
+- **Carry-Over Fixes (`NEW-2`, `V219-9`, `NEW-4`)**: Removed remaining `query.trim()` calls and `isNotBlank()` button gates in `BookReplaceDialog` (`EditingToolsDialogs.kt`) so whitespace searches and replacements (`"  "` → `" "`) work end-to-end; preserved leading/trailing whitespace in mixed queries (`" ."`) across `ReaderSearchPanel` and `ReaderSessionController`; removed dead `formatSearchSummaryLabel` helper and its test references; replaced `ConsistencyAnalyzer`'s flat `400` cap with per-initial-letter bucketing (`120` per letter, `1,200` total) for large webnovels.
+- **Runtime**: Rebuilt `reader_runtime.js` (`80,299 / 81,920` bytes, `1,621` bytes free); zero new permissions or network APIs.
+- **Version**: `2.21.0` (`versionCode 22100`).
+
 ## [2.20.0]
 
 ### GPL-3.0-or-later License Transition, Phase 0 Bug Fixes & Performance Alignment
@@ -18,7 +33,7 @@ All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in th
 - **Carry-Over & CSS Parity Fixes (`NEW-1`, `NEW-2`, `NEW-4`, `CSS-1`)**: Evaluated `wholeWord` on full `baseText` before slicing `BookReplaceEngine` preview windows (`NEW-1`); supported whitespace-only queries (`"  "`, `" ."`) across `BookReplaceEngine`, `BookSearchEngine`, `ReaderSearchPanel`, and `BookWideFindReplaceTab` (`NEW-2`); expanded `ConsistencyAnalyzer.WORD_TOKEN_REGEX` to Unicode letters (`NEW-4`); aligned `FontPreviewWebViewFactory` font-smoothing CSS with `textReplace.ts` (`CSS-1`).
 - **Transition & Benchmark Performance (`PERF-H2`, `PERF-H3`, `PERF-H4`)**: Eliminated duplicate initial `fromProgress` and redundant final `toProgress` draws in `PageTransitionCoordinator`, tracked `captureMs` into `PerfRecorder` (default ring buffer expanded from `600` to `4096`), included `condensePercent`, `lastLayoutCacheHit`, `lastChapterPrepareMs`, `lastCaptureMs`, and `javaHeapUsedMb` in benchmark JSON reports, and awaited `onTransitionComplete` instead of blind fixed delays in `runBenchmark()`.
 - **Docs Alignment (`DOC-DRIFT`)**: Synced `docs/ROADMAP.md`, `WEBVIEW_SETTINGS.md` (`LOAD_DEFAULT`), `BRIDGE_CONTRACT.md` (`ttsAnchorRect`, `ttsHighlight`), and `TECH_STACK.md` (`108` `.kt` files, `50` `.woff2` files).
-- **Runtime**: Unchanged (`reader_runtime.js` stays at `80,021 / 81,920` bytes); zero new permissions or network APIs.
+- **Runtime**: Rebuilt `reader_runtime.js` (`80,229 / 81,920` bytes, `1,691` bytes free); zero new permissions or network APIs.
 - **Version**: `2.20.0` (`versionCode 22000`).
 
 ## [2.19.0]

@@ -36,10 +36,12 @@ interface ReaderControllerListener {
     fun revertPageForDrag(forward: Boolean) {}
     fun isSelectionActive(): Boolean
     fun isOverlayOpen(): Boolean
+    fun isDragBlockedByOverlay(): Boolean = isOverlayOpen()
     fun currentPaginationMode(): PaginationMode
     fun currentTransitionMode(): PageTransitionMode = PageTransitionMode.CURL
     fun currentAnimationSpeedMs(): Int = 320
     fun currentReaderBgColorInt(): Int = Color.WHITE
+    fun currentHasBackgroundTexture(): Boolean = false
     fun currentBrightness(): Float
     fun currentFontSizePx(): Int
     fun isLeftEdgeBrightnessEnabled(): Boolean = true
@@ -200,7 +202,7 @@ class ReaderContainer(
                 velocityX: Float,
                 velocityY: Float
             ): Boolean {
-                if (e1 == null || listener.isSelectionActive() || listener.isOverlayOpen()) {
+                if (e1 == null || listener.isSelectionActive() || listener.isDragBlockedByOverlay()) {
                     return false
                 }
                 if (horizontalDragActive || transitionCoordinator.isDragging) {
@@ -261,6 +263,7 @@ class ReaderContainer(
             forward = forward,
             durationMs = listener.currentAnimationSpeedMs().toLong(),
             paperBgColor = listener.currentReaderBgColorInt(),
+            hasBackgroundTexture = listener.currentHasBackgroundTexture(),
             commitNewPage = commitNewPage,
             onTransitionComplete = {
                 perfRecorder.markPageTurnVisible()
@@ -280,6 +283,7 @@ class ReaderContainer(
             forward = forward,
             durationMs = listener.currentAnimationSpeedMs().toLong(),
             paperBgColor = listener.currentReaderBgColorInt(),
+            hasBackgroundTexture = listener.currentHasBackgroundTexture(),
             onTransitionComplete = {
                 perfRecorder.markPageTurnVisible()
             }
@@ -435,7 +439,7 @@ class ReaderContainer(
         // 3. Interactive Finger-Following Page Curl / Slide Drag in Paged Modes
         if (mode != PaginationMode.VERTICAL_SCROLL &&
             !edgeActivated &&
-            !listener.isOverlayOpen() &&
+            !listener.isDragBlockedByOverlay() &&
             !listener.isSelectionActive() &&
             attachedWebView != null
         ) {
@@ -457,6 +461,7 @@ class ReaderContainer(
                             touchYRatio = (ev.y / height.coerceAtLeast(1).toFloat()),
                             paperBgColor = listener.currentReaderBgColorInt(),
                             isCrossChapter = isCrossChapter,
+                            hasBackgroundTexture = listener.currentHasBackgroundTexture(),
                             commitNewPage = { listener.commitPageForDrag(forward) },
                             revertOldPage = { listener.revertPageForDrag(forward) },
                             onCommitComplete = { perfRecorder.markPageTurnVisible() }

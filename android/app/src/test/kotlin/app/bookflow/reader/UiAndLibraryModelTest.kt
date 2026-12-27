@@ -38,7 +38,6 @@ import app.bookflow.reader.data.computeBookLevelPages
 import app.bookflow.reader.data.computeOverallPercent
 import app.bookflow.reader.data.computeOverallPercentExact
 import app.bookflow.reader.data.formatDurationShort
-import app.bookflow.reader.data.formatSearchSummaryLabel
 import app.bookflow.reader.data.hexToHsv
 import app.bookflow.reader.data.hsvToHex
 import app.bookflow.reader.data.inferFontMimeType
@@ -810,15 +809,7 @@ class UiAndLibraryModelTest {
     }
 
     @Test
-    fun searchSummaryAndBenchmarkTransitionReportingBehaveAccurately() {
-        val matches = listOf(
-            InBookSearchMatch(0, "Chapter 1", null, "...shadow...", 3),
-            InBookSearchMatch(2, "Chapter 3", null, "...shadow...", 5)
-        )
-        assertEquals("8 \"shadow\" found across 2 chapters", formatSearchSummaryLabel("shadow", matches))
-        assertEquals("1 \"rune\" found across 1 chapter", formatSearchSummaryLabel("rune", listOf(matches.first().copy(matchCount = 1))))
-        assertEquals("No \"missing\" found in this book", formatSearchSummaryLabel("missing", emptyList()))
-
+    fun benchmarkTransitionReportingBehavesAccurately() {
         val verticalSettings = AppReaderPrefs(
             paginationMode = PaginationMode.VERTICAL_SCROLL,
             transitionMode = PageTransitionMode.CURL

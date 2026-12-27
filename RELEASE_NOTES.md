@@ -1,10 +1,17 @@
-# BookFlow v2.20.0 — GPL-3.0-or-later, Search & Replace Fixes & Performance Alignment (Public Release)
+# BookFlow v2.21.0 — Page-Turn Animation Fixes, Mode-Switch Polish & Whitespace Search Fixes (Public Release)
 
-**BookFlow v2.20.0** (`versionCode 22000`, package `app.bookflow.reader`) transitions the project license to **`GPL-3.0-or-later`** (with `<= v2.19.0` remaining irrevocably `Apache-2.0`), fixes all audited `v2.18`–`v2.19` search/replace/import bugs, aligns font-preview CSS and docs, and cuts redundant page-turn animation draws with expanded benchmark telemetry—succeeding `v2.19.0` (**`BookFlow-v2.20.0-universal.apk`**).
+**BookFlow v2.21.0** (`versionCode 22100`, package `app.bookflow.reader`) fixes the broken Page 2+ black snapshot across all animated page turns, separates **Slide**, **Cover**, and **Shift** into unmistakably distinct GPU transitions, upgrades dark-theme **Curl** shading, stops native CSS column panning after switching from Vertical to Paged, fixes chapter-start vertical jumping when toggling reading modes, and resolves remaining whitespace search/replace and large-novel consistency leftovers—succeeding `v2.20.0` (**`BookFlow-v2.21.0-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.20.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22000`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.21.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22100`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.21.0
+- **Fixed Page 2+ Black Snapshots (`ANIM-1`)**: Captured the actual scrolled WebView viewport offset so backward turns in **Curl**, **Slide**, **Cover**, **Shift**, and **Fade** show real Page 2+ text instead of a solid black box, using `ARGB_8888` snapshots on textured themes.
+- **Distinct Slide, Cover, Shift & Fade (`ANIM-2`)**: Animated the incoming page alongside the outgoing snapshot so **Slide** pushes side-by-side, **Cover** slides the incoming card over a dimmed shrinking page (and reverses cleanly on backward turns), **Shift** runs depth parallax, and **Fade** cross-dissolves cleanly with less mid-frame ghosting.
+- **Shaded Dark-Theme Page Curl (`ANIM-3`)**: Lifted near-black/OLED curl flaps to soft charcoal tones with subtle light seams and a faint mirrored slice of the outgoing page so curls read like real paper on `#000000` themes.
+- **Smooth Paged Drag & Mode Toggle (`MODE-1`, `NEW-7`)**: Locked horizontal overflow in paged mode and allowed dragging even while the bottom toolbar is visible so drags always animate instead of panning raw CSS columns, and reset vertical scroll cleanly when toggling **Vertical ↔ Paged** at chapter start so headings never jump under the top bar.
+- **Whitespace Cleanup & Large-Novel Consistency (`NEW-2`, `V219-9`, `NEW-4`)**: Preserved intentional spaces for queries like `"  "` → `" "` and `" ."` across Find & Replace and In-Book Search, removed dead search summary code, and bucketed proper-name consistency candidates by initial letter up to `1,200` total for long webnovels.
 
 ## What's New in v2.20.0
 - **GPL-3.0-or-later License (`v2.20.0+`)**: Updated `LICENSE`, `NOTICE`, `README.md`, `THIRD_PARTY_LICENSES.md`, `DISCLAIMER.md`, and the in-app **About BookFlow** screen. Releases `v2.19.0` and earlier remain irrevocably under `Apache-2.0`.

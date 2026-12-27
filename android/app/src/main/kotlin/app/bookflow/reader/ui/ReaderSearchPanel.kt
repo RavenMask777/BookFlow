@@ -119,7 +119,8 @@ internal fun ReaderSearchPanel(
     }
 
     fun effectiveQueryForRun(raw: String): String {
-        val preserveWs = raw.isNotEmpty() && raw.isBlank()
+        val preserveWs = raw.isNotEmpty() &&
+            (raw.isBlank() || raw.first().isWhitespace() || raw.last().isWhitespace())
         return if (preserveWs) raw else raw.trim()
     }
 
@@ -373,7 +374,8 @@ internal fun ReaderSearchPanel(
                         chapterCount = searchMatches.size,
                         currentChapterOnly = currentChapterOnly,
                         truncated = searchTruncated,
-                        preserveWhitespace = lastSearchedQuery.isNotEmpty() && lastSearchedQuery.isBlank()
+                        preserveWhitespace = lastSearchedQuery.isNotEmpty() &&
+                            (lastSearchedQuery.isBlank() || lastSearchedQuery.first().isWhitespace() || lastSearchedQuery.last().isWhitespace())
                     ),
                     color = palette.textMuted,
                     fontSize = 11.sp,

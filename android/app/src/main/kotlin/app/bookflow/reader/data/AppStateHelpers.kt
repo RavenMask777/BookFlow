@@ -487,17 +487,6 @@ fun hexToHsv(hex: String): Triple<Float, Float, Float> {
     return Triple(normHue, sat, maxC)
 }
 
-fun formatSearchSummaryLabel(query: String, matches: List<InBookSearchMatch>): String {
-    val cleanQuery = query.trim()
-    if (cleanQuery.isEmpty()) return ""
-    val totalHits = matches.sumOf { it.matchCount.coerceAtLeast(1) }
-    if (totalHits <= 0 || matches.isEmpty()) {
-        return "No \"$cleanQuery\" found in this book"
-    }
-    val chWord = if (matches.size == 1) "chapter" else "chapters"
-    return "$totalHits \"$cleanQuery\" found across ${matches.size} $chWord"
-}
-
 data class AnchoredBubblePlacement(
     val offsetX: Int,
     val offsetY: Int,

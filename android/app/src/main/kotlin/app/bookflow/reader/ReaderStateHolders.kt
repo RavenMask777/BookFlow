@@ -305,9 +305,8 @@ internal class ReaderUiState(
     var benchmarkProgressTotal by mutableIntStateOf(0)
     var benchmarkProgressLabel by mutableStateOf("")
 
-    fun hasNonTocOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
-        chromeVisible ||
-            settingsDraft.hasOpenOverlay() ||
+    fun hasBlockingModalOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+        settingsDraft.hasOpenOverlay() ||
             showGlossaryDrawer ||
             imageGalleryIndex != null ||
             quoteShareText != null ||
@@ -322,6 +321,12 @@ internal class ReaderUiState(
             bookToolsInitialTab != null ||
             libraryState.hasOpenModal() ||
             fatalErrorText != null
+
+    fun hasModalOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+        tocDrawerOpen || hasBlockingModalOverlay(libraryState, settingsDraft)
+
+    fun hasNonTocOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
+        chromeVisible || hasBlockingModalOverlay(libraryState, settingsDraft)
 
     fun hasOpenOverlay(libraryState: LibraryState, settingsDraft: SettingsDraft): Boolean =
         tocDrawerOpen || hasNonTocOverlay(libraryState, settingsDraft)

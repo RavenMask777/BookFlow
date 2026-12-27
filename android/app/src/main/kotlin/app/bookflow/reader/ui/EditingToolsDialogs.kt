@@ -1075,7 +1075,7 @@ private fun BookWideFindReplaceTab(
                                         chapterTitle = edit.chapterTitle,
                                         elementPath = edit.elementPath,
                                         originalParagraph = edit.originalText,
-                                        matchedText = query.trim(),
+                                        matchedText = query,
                                         previewSnippet = preview.beforeSnippet,
                                         occurrenceIndex = 0
                                     ),
@@ -1089,7 +1089,7 @@ private fun BookWideFindReplaceTab(
                     checkedIds = found.map { it.match.matchId }.toSet()
                     hasSearched = true
                 },
-                enabled = !isLoading && chapters != null && query.isNotBlank(),
+                enabled = !isLoading && chapters != null && query.isNotEmpty(),
                 shape = RoundedCornerShape(7.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
@@ -1220,7 +1220,7 @@ private fun BookWideFindReplaceTab(
                         val selected = rows.filter { it.match.matchId in checkedIds }.map { it.match }
                         val snap = onApplySelected(
                             selected,
-                            query.trim(),
+                            query,
                             effectiveReplacement,
                             caseSensitive,
                             wholeWord,
@@ -1234,7 +1234,7 @@ private fun BookWideFindReplaceTab(
                         checkedIds = emptySet()
                         hasSearched = false
                     },
-                    enabled = checkedIds.isNotEmpty() && (deleteMode || replacement.isNotBlank()),
+                    enabled = checkedIds.isNotEmpty() && (deleteMode || replacement.isNotEmpty()),
                     shape = RoundedCornerShape(palette.buttonRadius),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (deleteMode) Color(0xFFDC2626) else palette.primary,
