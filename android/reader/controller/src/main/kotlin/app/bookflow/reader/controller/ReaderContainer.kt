@@ -530,6 +530,11 @@ class ReaderContainer(
         }
 
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (horizontalDragActive) {
+                horizontalDragActive = false
+                transitionCoordinator.cancel()
+            }
+            horizontalDragAbsorbed = false
             velocityTracker?.recycle()
             velocityTracker = null
             if (edgeActivated) {

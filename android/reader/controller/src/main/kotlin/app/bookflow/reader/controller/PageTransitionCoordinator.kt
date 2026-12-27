@@ -62,6 +62,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private var snapshot: Bitmap? = null
     private var lastBoundBitmap: Bitmap? = null
     private var activeIncomingView: View? = null
+    private var lastIncomingBgColor: Int? = null
     private var incomingBroughtToFront: Boolean = false
     private var veilBroughtToFront: Boolean = false
     private var mode: PageTransitionMode = PageTransitionMode.CURL
@@ -205,7 +206,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     iv.scaleX = 1f
                     iv.scaleY = 1f
                     iv.alpha = if (isHeldBack) 1f else (0.35f + 0.65f * p).coerceIn(0f, 1f)
-                    iv.setBackgroundColor(Color.TRANSPARENT)
+                    applyIncomingBackground(iv, Color.TRANSPARENT)
                 }
             }
             PageTransitionMode.SLIDE -> {
@@ -229,7 +230,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     iv.scaleY = 1f
                     iv.translationX = if (isHeldBack) 0f else inTx
                     iv.alpha = 1f
-                    iv.setBackgroundColor(Color.TRANSPARENT)
+                    applyIncomingBackground(iv, Color.TRANSPARENT)
                 }
 
                 val shadowAlpha = (90f / 255f) * (1f - p * 0.4f)
@@ -270,7 +271,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     incomingView.translationX = inTx
                     incomingView.alpha = 1f
                     // Opaque backing during overlap prevents outgoing text from bleeding through textured themes
-                    incomingView.setBackgroundColor(paperColor)
+                    applyIncomingBackground(incomingView, paperColor)
 
                     val shadowAlpha = (165f / 255f) * (1f - p * 0.35f)
                     updateEdgeShadow(
@@ -308,7 +309,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                         iv.scaleY = inScale
                         iv.translationX = 0f
                         iv.alpha = 1f
-                        iv.setBackgroundColor(Color.TRANSPARENT)
+                        applyIncomingBackground(iv, Color.TRANSPARENT)
                     }
 
                     val shadowAlpha = (165f / 255f) * (1f - p * 0.35f)
@@ -342,7 +343,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     iv.scaleY = inScale
                     iv.translationX = inTx
                     iv.alpha = if (isHeldBack) 1f else (0.78f + 0.22f * p).coerceIn(0f, 1f)
-                    iv.setBackgroundColor(Color.TRANSPARENT)
+                    applyIncomingBackground(iv, Color.TRANSPARENT)
                 }
 
                 val shadowAlpha = (110f / 255f) * (1f - p * 0.5f)
@@ -383,6 +384,13 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun applyIncomingBackground(view: View, color: Int) {
+        if (lastIncomingBgColor != color) {
+            lastIncomingBgColor = color
+            view.setBackgroundColor(color)
+        }
+    }
+
     private fun resetIncomingView(view: View?) {
         if (view != null) {
             view.translationX = 0f
@@ -393,8 +401,11 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                 view.pivotX = view.width * 0.5f
                 view.pivotY = view.height * 0.5f
             }
-            view.setBackgroundColor(Color.TRANSPARENT)
+            if (lastIncomingBgColor != Color.TRANSPARENT) {
+                view.setBackgroundColor(Color.TRANSPARENT)
+            }
         }
+        lastIncomingBgColor = null
         if (incomingBroughtToFront) {
             incomingBroughtToFront = false
             if (parent is ViewGroup) {
@@ -540,8 +551,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             val r = Color.red(color)
             val g = Color.green(color)
             val b = Color.blue(color)
-            val luminance = 0.299f * r + 0.587f * g + 0.114f * b
-            if (luminance < 40f) {
+            if (PageCurlMath.isDarkPaperColor(color)) {
                 cachedIsDarkPaper = true
                 cachedDarkCrease = Color.rgb(18, 18, 22)
                 cachedBaseTone = Color.rgb(36, 36, 43)
@@ -759,6 +769,9 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
 
     val isWaitingForChapterReveal: Boolean
         get() = pendingChapterActive
+
+    val isTransitionActive: Boolean
+        get() = dragActive || pendingChapterActive || activeFrameCallback != null
 
     fun captureAndAnimateTransition(
         contentView: View,

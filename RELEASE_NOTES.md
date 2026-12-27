@@ -1,10 +1,15 @@
-# BookFlow v2.21.0 — Page-Turn Animation Fixes, Mode-Switch Polish & Whitespace Search Fixes (Public Release)
+# BookFlow v2.21.1 — Paged-Mode Scroll Fix & Transition Hardening (Hotfix Release)
 
-**BookFlow v2.21.0** (`versionCode 22100`, package `app.bookflow.reader`) fixes the broken Page 2+ black snapshot across all animated page turns, separates **Slide**, **Cover**, and **Shift** into unmistakably distinct GPU transitions, upgrades dark-theme **Curl** shading, stops native CSS column panning after switching from Vertical to Paged, fixes chapter-start vertical jumping when toggling reading modes, and resolves remaining whitespace search/replace and large-novel consistency leftovers—succeeding `v2.20.0` (**`BookFlow-v2.21.0-universal.apk`**).
+**BookFlow v2.21.1** (`versionCode 22101`, package `app.bookflow.reader`) fixes the critical `v2.21.0` paged-mode regression where tapping or swiping repeated Page 1 across every animation mode, hardens transition frame performance and stale scroll-callback syncing, and cleans up mid-drag cancellation edge cases—succeeding `v2.21.0` (**`BookFlow-v2.21.1-universal.apk`**).
 
-> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.21.0-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22100`), and the same permanent release signing certificate.
+> **Upgrading from v1.6.0 or v2.x:** Install **`BookFlow-v2.21.1-universal.apk`** directly over your existing BookFlow installation—do **not** uninstall first. It preserves the `app.bookflow.reader` package ID, higher monotonic `versionCode` (`22101`), and the same permanent release signing certificate.
 
 ---
+
+## What's New in v2.21.1
+- **Fixed Page Stuck on Page 1 in Paged Mode**: Restored `overflow-x:auto!important` alongside `touch-action:pan-y!important` on root `<html>` so Android WebView scrolls cleanly across CSS columns in **Curl**, **Instant**, **Fade**, **Slide**, **Cover**, and **Shift** while keeping native browser column panning disabled.
+- **Smoother Transitions & Reliable Page Counter Sync**: Eliminated redundant per-frame `WebView.setBackgroundColor(...)` invalidations during animations, guarded `currentPage` against delayed 120 ms JS scroll callbacks during or right after native page turns, made native horizontal scroll offset math overflow-safe, and ensured lingering drag state always clears if an overlay or selection changes mid-drag.
+- **Regression Tests**: Added unit tests locking down the paged-mode root CSS invariant, dark-theme curl luminance threshold, and stale scroll callback guard.
 
 ## What's New in v2.21.0
 - **Fixed Page 2+ Black Snapshots (`ANIM-1`)**: Captured the actual scrolled WebView viewport offset so backward turns in **Curl**, **Slide**, **Cover**, **Shift**, and **Fade** show real Page 2+ text instead of a solid black box, using `ARGB_8888` snapshots on textured themes.

@@ -1166,6 +1166,58 @@ class UiAndLibraryModelTest {
         assertEquals("para-14", decoded.lastAnchorId)
         assertEquals(0.4321, decoded.lastChapterProgress, 0.0001)
     }
+
+    @Test
+    fun shouldAcceptLocationPageHintGuardsStalePagedCallbacks() {
+        // Vertical scroll always accepts location page hints
+        assertTrue(
+            shouldAcceptLocationPageHint(
+                mode = PaginationMode.VERTICAL_SCROLL,
+                hintPageIndex = 1,
+                transitionActive = true,
+                lastNativeTargetPage = 4,
+                msSinceNativeTurn = 20L
+            )
+        )
+        // Active animation blocks delayed scroll callbacks in paged modes
+        assertFalse(
+            shouldAcceptLocationPageHint(
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                hintPageIndex = 2,
+                transitionActive = true,
+                lastNativeTargetPage = 3,
+                msSinceNativeTurn = 100L
+            )
+        )
+        // Stale mismatched hint within 350ms guard window is rejected
+        assertFalse(
+            shouldAcceptLocationPageHint(
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                hintPageIndex = 2,
+                transitionActive = false,
+                lastNativeTargetPage = 3,
+                msSinceNativeTurn = 120L
+            )
+        )
+        // Matching target page hint is accepted immediately
+        assertTrue(
+            shouldAcceptLocationPageHint(
+                mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                hintPageIndex = 3,
+                transitionActive = false,
+                lastNativeTargetPage = 3,
+                msSinceNativeTurn = 120L
+            )
+        )
+        // After guard window expires, JS scroll hints sync normally
+        assertTrue(
+            shouldAcceptLocationPageHint(
+                mode = PaginationMode.PROTO_A_JS_SCROLL,
+                hintPageIndex = 4,
+                transitionActive = false,
+                lastNativeTargetPage = 3,
+                msSinceNativeTurn = 400L
+            )
+        )
+    }
 }
-
-

@@ -2,6 +2,16 @@
 
 All notable changes to **BookFlow** (`app.bookflow.reader`) are documented in this file.
 
+## [2.21.1]
+
+### Paged-Mode Scroll Regression Fix & Animation Pipeline Hardening
+- **Restored Programmatic Horizontal Scroll in Paged Mode (`MODE-1` Hotfix)**: Replaced `overflow-x:hidden!important` on root `<html>` with `overflow-x:auto!important;touch-action:pan-y!important;` (extracted into pure `buildRootHtmlLayoutCss()` in `paginationMath.ts`) so Android Chromium WebView allows `wv.scrollTo()` / `window.scrollTo()` across CSS columns while still blocking browser-native horizontal touch panning. Fixes the `v2.21.0` device regression where page counters advanced while the viewport stayed stuck on Page 1 across **Curl**, **Instant**, **Fade**, **Slide**, **Cover**, and **Shift**.
+- **Stale JS Scroll Callback Guard**: Added pure `shouldAcceptLocationPageHint()` (`ReaderActivityHelpers.kt`) and tracked `lastNativePageTurnTarget`/`AtMs` in `ReaderUiRefs` plus `PageTransitionCoordinator.isTransitionActive` so delayed 120 ms debounced JS `scroll` callbacks cannot roll back `currentPage` during or immediately after a native page turn.
+- **Animation & Touch Pipeline Hardening**: Cached `lastIncomingBgColor` in `TransitionOverlayView` to avoid redundant `WebView.setBackgroundColor(...)` invalidations on every Choreographer frame (60–120×/sec), extracted pure JVM-testable `PageCurlMath.computeCurlPaperLuminance()` / `isDarkPaperColor()` helpers, extracted overflow-safe `computeNativePageScrollOffsetX()` in `ReaderWebViewOwner`, and cleaned up lingering `horizontalDragActive` / `horizontalDragAbsorbed` state on `ACTION_UP`/`ACTION_CANCEL` if an overlay or selection changes mid-drag.
+- **Regression Tests**: Added TS unit test for `buildRootHtmlLayoutCss` (`overflow-x:auto!important`, `touch-action:pan-y!important`, never `overflow-x:hidden`/`clip` on paged `html`) and JVM unit tests for `PageCurlMath.isDarkPaperColor` and `shouldAcceptLocationPageHint`.
+- **Runtime**: Rebuilt `reader_runtime.js` (`80,367 / 81,920` bytes, `1,553` bytes free); zero new permissions or network APIs.
+- **Version**: `2.21.1` (`versionCode 22101`).
+
 ## [2.21.0]
 
 ### Phase 0.5: Page-Turn Transition Fixes, Mode-Switch Polish & Whitespace/Consistency Cleanup

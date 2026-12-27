@@ -82,4 +82,19 @@ object PageCurlMath {
         if (directionalVelocity <= -0.35f) return false
         return progress >= 0.3f
     }
+
+    /**
+     * Computes ITU-R BT.601 luminance (0..255) from a packed ARGB integer without Android framework calls.
+     */
+    fun computeCurlPaperLuminance(argb: Int): Float {
+        val r = (argb ushr 16) and 0xFF
+        val g = (argb ushr 8) and 0xFF
+        val b = argb and 0xFF
+        return 0.299f * r + 0.587f * g + 0.114f * b
+    }
+
+    /**
+     * Returns true when a reader theme background is near-black/OLED and curl flaps need lifted charcoal shading.
+     */
+    fun isDarkPaperColor(argb: Int): Boolean = computeCurlPaperLuminance(argb) < 40f
 }

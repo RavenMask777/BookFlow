@@ -347,13 +347,22 @@ class ReaderWebViewOwner(
     }
 
     /**
+     * Computes a non-negative, overflow-safe horizontal pixel offset for native WebView paging.
+     */
+    private fun computeNativePageScrollOffsetX(pageIndex: Int, viewportWidthPx: Int): Int {
+        if (viewportWidthPx <= 0 || pageIndex <= 0) return 0
+        val raw = pageIndex.toLong() * viewportWidthPx.toLong()
+        return raw.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    /**
      * Native scroll without JS round-trip for Prototype A (Native Scroll).
      */
     fun scrollToPageNative(pageIndex: Int, viewportWidthPx: Int) {
         val wv = webView ?: return
         val effectiveWidth = wv.width.takeIf { it > 0 } ?: viewportWidthPx
         if (effectiveWidth <= 0) return
-        val targetX = pageIndex.coerceAtLeast(0) * effectiveWidth
+        val targetX = computeNativePageScrollOffsetX(pageIndex, effectiveWidth)
         wv.scrollTo(targetX, 0)
     }
 

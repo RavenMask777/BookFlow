@@ -199,6 +199,8 @@ internal class AppReaderWebViewCallbacks(
             }
             owner.goToAnchor(anchorToRestore, alignStart = true)
         } else if (mode == PaginationMode.PROTO_A_NATIVE_SCROLL && owner != null && container != null) {
+            uiRefs.lastNativePageTurnTarget = targetIdx
+            uiRefs.lastNativePageTurnAtMs = SystemClock.uptimeMillis()
             owner.scrollToPageNative(targetIdx, container.width)
         }
 
@@ -235,8 +237,22 @@ internal class AppReaderWebViewCallbacks(
         }
         readerUiState.lastAnchor = anchor
         if (pageHint != null) {
-            readerUiState.currentPage = pageHint.index
             readerUiState.totalPages = pageHint.pageCount
+            val transitionActive = uiRefs.container?.transitionCoordinator?.isTransitionActive == true
+            val msSinceTurn = SystemClock.uptimeMillis() - uiRefs.lastNativePageTurnAtMs
+            val acceptPage = shouldAcceptLocationPageHint(
+                mode = settingsDraft.prefs.paginationMode,
+                hintPageIndex = pageHint.index,
+                transitionActive = transitionActive,
+                lastNativeTargetPage = uiRefs.lastNativePageTurnTarget,
+                msSinceNativeTurn = msSinceTurn
+            )
+            if (acceptPage) {
+                readerUiState.currentPage = pageHint.index
+                if (pageHint.index == uiRefs.lastNativePageTurnTarget) {
+                    uiRefs.lastNativePageTurnTarget = null
+                }
+            }
         }
         controller.syncActiveBookProgress(persistToDisk = false)
     }
@@ -567,6 +583,8 @@ internal class AppReaderControllerListener(
         val target = if (forward) (readerUiState.currentPage + 1) else (readerUiState.currentPage - 1)
         val clamped = target.coerceIn(0, (readerUiState.totalPages - 1).coerceAtLeast(0))
         readerUiState.currentPage = clamped
+        uiRefs.lastNativePageTurnTarget = clamped
+        uiRefs.lastNativePageTurnAtMs = SystemClock.uptimeMillis()
         controller.performPageTurnHaptic()
         when (settingsDraft.prefs.paginationMode) {
             PaginationMode.PROTO_A_NATIVE_SCROLL ->
@@ -582,6 +600,8 @@ internal class AppReaderControllerListener(
         val restored = if (forward) (readerUiState.currentPage - 1) else (readerUiState.currentPage + 1)
         val clamped = restored.coerceIn(0, (readerUiState.totalPages - 1).coerceAtLeast(0))
         readerUiState.currentPage = clamped
+        uiRefs.lastNativePageTurnTarget = clamped
+        uiRefs.lastNativePageTurnAtMs = SystemClock.uptimeMillis()
         when (settingsDraft.prefs.paginationMode) {
             PaginationMode.PROTO_A_NATIVE_SCROLL ->
                 uiRefs.container?.let { c -> owner.scrollToPageNative(clamped, c.width) }
@@ -991,6 +1011,8 @@ internal class ReaderSessionController(
         uiRefs.pendingAnchorRestoreOnLayout = anchorOverride != null
         uiRefs.pendingAnchorRestoreTarget = anchorOverride
         uiRefs.suppressNextVerticalLocation = false
+        uiRefs.lastNativePageTurnTarget = null
+        uiRefs.lastNativePageTurnAtMs = 0L
         readerUiState.selectedText = ""
         readerUiState.selectionBounds = null
         readerUiState.shareTextCandidate = null
@@ -1095,6 +1117,8 @@ internal class ReaderSessionController(
             if (readerUiState.currentPage + 1 < readerUiState.totalPages) {
                 val target = readerUiState.currentPage + 1
                 readerUiState.currentPage = target
+                uiRefs.lastNativePageTurnTarget = target
+                uiRefs.lastNativePageTurnAtMs = SystemClock.uptimeMillis()
                 performPageTurnHaptic()
                 container.animatePageTurn(
                     mode = settingsDraft.prefs.transitionMode,
@@ -1121,6 +1145,8 @@ internal class ReaderSessionController(
             if (readerUiState.currentPage > 0) {
                 val target = readerUiState.currentPage - 1
                 readerUiState.currentPage = target
+                uiRefs.lastNativePageTurnTarget = target
+                uiRefs.lastNativePageTurnAtMs = SystemClock.uptimeMillis()
                 performPageTurnHaptic()
                 container.animatePageTurn(
                     mode = settingsDraft.prefs.transitionMode,

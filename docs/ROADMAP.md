@@ -1,12 +1,12 @@
-# BookFlow Master Roadmap (from v2.21.0+)
+# BookFlow Master Roadmap (from v2.21.1+)
 
-**Baseline version:** `2.21.0 (22100)` · **Target release:** `2.21.0 (22100)` · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains irrevocably `Apache-2.0`) · **Last updated:** 27 December 2026  
+**Baseline version:** `2.21.1 (22101)` · **Target release:** `2.21.1 (22101)` · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains irrevocably `Apache-2.0`) · **Last updated:** 27 December 2026  
 **Companion file:** `BookFlow_Future_Features_Roadmap.md` *(tracks R1–R6 post-stabilization R&D)*
 
 > **Rules for AI Agents & Maintainers:**
 > 1. **Verify before editing.** Always open the cited file/line numbers in the current commit before patching.
 > 2. **Zero-network rule:** No `INTERNET`, cloud sync, built-in AI APIs, or MP3/M4B audiobook studio / background media services. Every change must pass `node scripts/check-android-security.mjs`.
-> 3. **Zero JS bloat before D.8:** `reader_runtime.js` is at **`80,299 / 81,920` bytes** (`1,621` bytes free — **98.0% full**). Keep new features Kotlin/Android-side until Phase D.8 splits optional JS modules.
+> 3. **Zero JS bloat before D.8:** `reader_runtime.js` is at **`80,367 / 81,920` bytes** (`1,553` bytes free — **98.1% full**). Keep new features Kotlin/Android-side until Phase D.8 splits optional JS modules.
 > 4. **GPL-3.0-or-later dependency hygiene:** Keep `org.json:json` strictly in `testImplementation` (never `implementation`). Preserve all `OFL-1.1` font notices and `Apache-2.0` attribution for `<= v2.19.0`.
 > 5. **Update the Master Phase Tracker** after each release: check `[x]`, fill in `Completed In`, and advance **Next Action**.
 
@@ -17,9 +17,9 @@
 | Phase | Name | Focus | Status | Completed In | Next Action |
 | :---: | :--- | :--- | :---: | :---: | :--- |
 | **0** | **v2.20.0 Stabilization, License Switch & Perf Wiring** | `GPL-3.0-or-later` switch, `V219-1`–`V219-8`, `NEW-1`, `NEW-6` (verified fixed on device), `CSS-1`, `DOC-DRIFT`, `BENCH-AUTO-1`–`4`, `PERF-H1`–`H4`, `M1`–`M2` | 🟢 Done | `2.20.0` | Closed; leftovers finished in **Phase 0.5 (`v2.21.0`)** |
-| **0.5** | **v2.21.0 Critical Bug Fixes & Transition Polish** | Fix `ANIM-1` (black backward snapshot), `ANIM-2` (distinct `Slide`/`Cover`/`Shift`), `ANIM-3` (dark `Curl` flap), `MODE-1` (column panning), `NEW-7` (Vertical↔Paged jump), `NEW-2` trim bugs, `V219-9`, `NEW-4` cap, `CHANGELOG` JS byte count | 🟢 Code Complete | `2.21.0` | Run Phase 1 on-device verification checklist on `v2.21.0` |
-| **1** | **Core Trust, AI Share & Power Tools** | Consistency (`CON-1`–`7`), AI Share (`v2.15`), Glossary Packs (`v2.16`), Notes/TOC (`v2.17`), Find & Replace (`v2.18`), In-Book Search (`v2.19`) | 🟢 Code Complete | `2.14`–`2.21` | Run on-device Phase 1 verification checklist on `v2.21.0` |
-| **2** | **Performance Gate (Target: 9.0/10)** | Animated paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `M0`–`M5` | 🟡 Baseline Captured (`2.13.0`) | — | Run `BENCH-AUTO` on `v2.21.0` and verify `PERF-H1`/`H2` + `ANIM-1`/`2` |
+| **0.5** | **v2.21.x Critical Bug Fixes & Transition Polish** | Fix `ANIM-1` (black backward snapshot), `ANIM-2` (distinct `Slide`/`Cover`/`Shift`), `ANIM-3` (dark `Curl` flap), `MODE-1` (column panning + `v2.21.1` `overflow-x:auto!important` hotfix), `NEW-7` (Vertical↔Paged jump), stale scroll guard, `WebView.setBackgroundColor` cache, `NEW-2` trim bugs, `V219-9`, `NEW-4` cap, `CHANGELOG` JS byte count | 🟢 Code Complete | `2.21.1` | Run Phase 1 on-device verification checklist on `v2.21.1` |
+| **1** | **Core Trust, AI Share & Power Tools** | Consistency (`CON-1`–`7`), AI Share (`v2.15`), Glossary Packs (`v2.16`), Notes/TOC (`v2.17`), Find & Replace (`v2.18`), In-Book Search (`v2.19`) | 🟢 Code Complete | `2.14`–`2.21.1` | Run on-device Phase 1 verification checklist on `v2.21.1` |
+| **2** | **Performance Gate (Target: 9.0/10)** | Animated paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `M0`–`M5` | 🟡 Baseline Captured (`2.13.0`) | — | Run `BENCH-AUTO` on `v2.21.1` and verify `PERF-H1`/`H2` + `ANIM-1`/`2` |
 | **3** | **UI Polish & Accessibility** | Busy indicators (`UI-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet standardization (`UI-4`–`UI-6`) | ⚪ Not Started | — | Start `UI-1`–`UI-3` quick wins after `v2.21.0` |
 | **4** | **Proof, Corpus & CI Hardening** | `04-multi-font-roles.epub`, instrumented `androidTest` CI, SHA-pinned Actions, EPUBCheck SHA-256, Gradle wrapper | ⚪ Not Started | — | Pin Action SHAs, hash EPUBCheck, commit `gradlew` |
 | **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), unified `BookPipeline` (`D.2`), stable block IDs (`D.3`), split 11 files `>1,000 L` (`D.6`) | 🟡 Partial (`BookPipeline`, `M1`, `M2`) | — | Run `D.8` first to free `reader_runtime.js` headroom |
@@ -48,7 +48,7 @@ Every bug below was reproduced directly on `v2.20.0` (source audit + on-device s
 
 | Done | ID | Severity | Location | Root Cause & Applied Fix |
 | :---: | :--- | :---: | :--- | :--- |
-| [x] | **MODE-1** | **High** | `readerRuntime.ts`, `ReaderStateHolders.kt`, `ReaderContainer.kt`, `ReaderSessionController.kt` | **After toggling `Vertical → Paged`, horizontal drags panned raw CSS columns with black gaps instead of running `Curl`.** Changed paged-mode `html` CSS from `overflow-x:auto!important` to `overflow-x:hidden!important` with `touch-action:pan-y`. Added `hasBlockingModalOverlay`/`hasModalOverlay` and `isDragBlockedByOverlay()` so bare `chromeVisible` no longer blocks horizontal page drags or flings in paged mode. |
+| [x] | **MODE-1** | **High** | `paginationMath.ts`, `readerRuntime.ts`, `ReaderStateHolders.kt`, `ReaderContainer.kt`, `ReaderSessionController.kt`, `PageTransitionCoordinator.kt`, `ReaderWebViewOwner.kt` | **After `v2.21.0` set `overflow-x:hidden!important` on `html`, Android WebView clamped `wv.scrollTo()` to `0` so every animation repeated Page 1.** Restored `overflow-x:auto!important;touch-action:pan-y!important;` via pure `buildRootHtmlLayoutCss()`, kept `isDragBlockedByOverlay()` decoupled from bare `chromeVisible`, guarded `onLocationUpdated` against stale 120 ms JS scroll callbacks, cached `lastIncomingBgColor`, made native scroll offset overflow-safe, and cleared stuck mid-drag state on `ACTION_UP`/`ACTION_CANCEL` (`v2.21.1`). |
 | [x] | **NEW-7** | **Medium** | `ReaderSessionController.kt`, `readerRuntime.ts` | **Toggling `Vertical ↔ Paged` shifted `CHAPTER 229` vertically.** In `updateAndApplyPrefs()`, switching `paginationMode` when `currentPage == 0` now sets `effectivePreserveAnchor = false`, `targetPage = 0`, and clears `pendingAnchorRestoreOnLayout`. In `readerRuntime.ts`, mode change or `targetPage === 0` always calls `window.scrollTo({ left: 0, top: 0, behavior: 'auto' })` and skips `preserveVerticalAnchor` when `targetPage === 0`. |
 
 ### 0.5C. Carried-Over `v2.20.0` Code & Doc Leftovers

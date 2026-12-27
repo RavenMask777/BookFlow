@@ -340,6 +340,26 @@ internal fun resolveEffectiveBenchmarkTransitionMode(settings: ReaderSettings): 
         settings.transitionMode.name
     }
 
+/**
+ * Guards paged-mode UI counters against stale 120ms debounced JS scroll callbacks arriving
+ * while a native page transition is active or immediately after a native page turn.
+ */
+internal fun shouldAcceptLocationPageHint(
+    mode: PaginationMode,
+    hintPageIndex: Int,
+    transitionActive: Boolean,
+    lastNativeTargetPage: Int?,
+    msSinceNativeTurn: Long,
+    guardWindowMs: Long = 350L
+): Boolean {
+    if (mode == PaginationMode.VERTICAL_SCROLL) return true
+    if (transitionActive) return false
+    if (lastNativeTargetPage != null && msSinceNativeTurn in 0L until guardWindowMs && hintPageIndex != lastNativeTargetPage) {
+        return false
+    }
+    return true
+}
+
 internal fun readProcessTotalPssMb(): Double = runCatching {
     val info = Debug.MemoryInfo()
     Debug.getMemoryInfo(info)

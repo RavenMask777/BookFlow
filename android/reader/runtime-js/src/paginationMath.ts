@@ -265,6 +265,21 @@ export function computeColumnEndSpacerLeftPx(pageCount: number, viewportWidth: n
   return Math.max(0, Math.round((safePages * safeVw - 1) * 1000) / 1000);
 }
 
+/**
+ * Root <html> layout rule. Paged modes MUST keep overflow-x:auto!important so Android
+ * WebView allows programmatic scrollTo() across CSS columns (overflow-x:hidden clamps
+ * scrollX to 0), while touch-action:pan-y!important disables native horizontal panning.
+ */
+export function buildRootHtmlLayoutCss(
+  isColumnPaged: boolean,
+  vw: number,
+  vh: number
+): string {
+  return isColumnPaged
+    ? `html{margin:0!important;padding:0!important;border:0!important;width:${vw}px!important;height:${vh}px!important;overflow-y:hidden!important;overflow-x:auto!important;touch-action:pan-y!important;scrollbar-width:none}`
+    : `html{margin:0!important;padding:0!important;border:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow-y:visible!important;overflow-x:clip!important;scrollbar-width:none}`;
+}
+
 export function shouldPreserveEndOnReflow(
   pendingScrollToEnd: boolean,
   userMovedSinceLoad: boolean

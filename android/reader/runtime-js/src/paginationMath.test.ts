@@ -4,6 +4,7 @@ import {
   MAX_SINGLE_COLUMN_WIDTH_PX,
   TWO_COLUMN_MIN_COL_WIDTH_PX,
   TWO_COLUMN_MIN_VIEWPORT_PX,
+  buildRootHtmlLayoutCss,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
@@ -669,6 +670,18 @@ test('L-2: two-column spread sweeps 600px to 850px cleanly without cramped colum
   assert.equal(crampedMargins.columnWidthPx, 572);
 });
 
+test('v2.21.1 regression: paged root HTML keeps overflow-x:auto!important and touch-action:pan-y!important', () => {
+  const pagedPhone = buildRootHtmlLayoutCss(true, 392.727, 872);
+  assert.match(pagedPhone, /overflow-x:auto!important/);
+  assert.match(pagedPhone, /overflow-y:hidden!important/);
+  assert.match(pagedPhone, /touch-action:pan-y!important/);
+  assert.doesNotMatch(pagedPhone, /overflow-x:\s*hidden/);
+  assert.doesNotMatch(pagedPhone, /overflow-x:\s*clip/);
+  assert.match(pagedPhone, /width:392\.727px!important/);
+  assert.match(pagedPhone, /height:872px!important/);
 
-
-
+  const vertical = buildRootHtmlLayoutCss(false, 412, 915);
+  assert.match(vertical, /overflow-y:visible!important/);
+  assert.match(vertical, /overflow-x:clip!important/);
+  assert.match(vertical, /height:auto!important/);
+});

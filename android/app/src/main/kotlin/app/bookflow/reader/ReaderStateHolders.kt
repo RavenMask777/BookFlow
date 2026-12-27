@@ -104,6 +104,8 @@ internal class ReaderUiRefs {
     var pendingAnchorRestoreOnLayout: Boolean = false
     var pendingAnchorRestoreTarget: DurableAnchor? = null
     var suppressNextVerticalLocation: Boolean = false
+    var lastNativePageTurnTarget: Int? = null
+    var lastNativePageTurnAtMs: Long = 0L
 }
 
 /**

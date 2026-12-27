@@ -403,4 +403,15 @@ class ControllerInputTest {
         assertEquals(true, backMid.topFoldFraction in 0f..1f)
         assertEquals(true, backMid.flapWidthFraction > 0.05f)
     }
+
+    @Test
+    fun darkPaperLuminanceThresholdDetectsOledAndDarkThemes() {
+        assertEquals(0f, PageCurlMath.computeCurlPaperLuminance(0xFF000000.toInt()), 0.01f)
+        assertEquals(255f, PageCurlMath.computeCurlPaperLuminance(0xFFFFFFFF.toInt()), 0.01f)
+        assertEquals(true, PageCurlMath.isDarkPaperColor(0xFF000000.toInt()))
+        assertEquals(true, PageCurlMath.isDarkPaperColor(0xFF1A1A22.toInt()))
+        assertEquals(false, PageCurlMath.isDarkPaperColor(0xFF323232.toInt()))
+        assertEquals(false, PageCurlMath.isDarkPaperColor(0xFFF5E6C8.toInt()))
+        assertEquals(false, PageCurlMath.isDarkPaperColor(0xFFFFFFFF.toInt()))
+    }
 }
