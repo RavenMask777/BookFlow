@@ -262,6 +262,8 @@ internal class ReaderUiState(
     var activeEditProvenance by mutableStateOf<EditProvenanceState?>(null)
     var pendingExportChangeReport by mutableStateOf<EpubExportChangeReport?>(null)
     var isBuildingExportReport by mutableStateOf(false)
+    val exportLog = SessionExportLog()
+    var exportLogRevision by mutableIntStateOf(0)
     var bookToolsInitialTab by mutableStateOf<Int?>(null)
     var lookupTerm by mutableStateOf<String?>(null)
     var volumeKeyHintShown by mutableStateOf(false)

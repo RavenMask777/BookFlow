@@ -94,6 +94,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 
+enum class BookmarkSortMode(val label: String) {
+    POSITION("Position"),
+    DATE("Date")
+}
+
+internal fun sortBookmarksForDrawer(
+    bookmarks: List<BookmarkRecord>,
+    mode: BookmarkSortMode
+): List<BookmarkRecord> = when (mode) {
+    BookmarkSortMode.POSITION -> bookmarks.sortedWith(
+        compareBy<BookmarkRecord> { it.chapterIndex }
+            .thenBy { it.pageIndex }
+            .thenBy { it.createdAtMs }
+            .thenBy { it.id }
+    )
+    BookmarkSortMode.DATE -> bookmarks.sortedWith(
+        compareByDescending<BookmarkRecord> { it.createdAtMs }
+            .thenBy { it.chapterIndex }
+            .thenBy { it.pageIndex }
+            .thenBy { it.id }
+    )
+}
+
 @Composable
 fun TocAndBookmarksDrawer(
     bookTitle: String,
@@ -128,6 +151,11 @@ fun TocAndBookmarksDrawer(
     var notesQuery by remember { mutableStateOf("") }
     var notesFilterMode by remember { mutableStateOf(AnnotationFilterMode.ALL) }
     var notesColorFilter by remember { mutableStateOf<String?>(null) }
+    var bookmarkSortMode by remember { mutableStateOf(BookmarkSortMode.POSITION) }
+
+    val sortedBookmarks = remember(bookmarks, bookmarkSortMode) {
+        sortBookmarksForDrawer(bookmarks, bookmarkSortMode)
+    }
 
     val displaySpine = remember(spine, reverseOrder) {
         if (reverseOrder) spine.reversed() else spine
@@ -546,12 +574,49 @@ fun TocAndBookmarksDrawer(
                                 )
                             }
                         } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Sort",
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    BookmarkSortMode.entries.forEach { mode ->
+                                        val selected = bookmarkSortMode == mode
+                                        Surface(
+                                            onClick = { bookmarkSortMode = mode },
+                                            color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                            shape = RoundedCornerShape(palette.buttonRadius),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (selected) palette.primary else palette.border
+                                            )
+                                        ) {
+                                            Text(
+                                                text = mode.label,
+                                                color = if (selected) palette.primary else palette.textMuted,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = palette.border)
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentPadding = PaddingValues(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                items(bookmarks, key = { it.id }) { bm ->
+                                items(sortedBookmarks, key = { it.id }) { bm ->
                                     Surface(
                                         onClick = {
                                             onSelectBookmark(bm)

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.bookflow.core.common.NaturalOrderComparator
 import app.bookflow.reader.BuildConfig
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.LocalBookRecord
@@ -81,25 +82,25 @@ internal fun sortShelfBooks(
     ShelfSortOrder.RECENT -> books.sortedWith(
         compareByDescending<LocalBookRecord> { it.lastReadAtMs }
             .thenByDescending { it.addedAtMs }
-            .thenBy { it.title.lowercase(Locale.ROOT) }
+            .thenBy(NaturalOrderComparator) { it.title }
     )
     ShelfSortOrder.TITLE -> books.sortedWith(
-        compareBy<LocalBookRecord> { it.title.lowercase(Locale.ROOT) }
-            .thenBy { it.author.lowercase(Locale.ROOT) }
+        compareBy<LocalBookRecord, String>(NaturalOrderComparator) { it.title }
+            .thenBy(NaturalOrderComparator) { it.author }
     )
     ShelfSortOrder.AUTHOR -> books.sortedWith(
-        compareBy<LocalBookRecord> { it.author.lowercase(Locale.ROOT) }
-            .thenBy { it.title.lowercase(Locale.ROOT) }
+        compareBy<LocalBookRecord, String>(NaturalOrderComparator) { it.author }
+            .thenBy(NaturalOrderComparator) { it.title }
     )
     ShelfSortOrder.PROGRESS -> books.sortedWith(
         compareByDescending<LocalBookRecord> { it.overallPercent }
             .thenByDescending { it.lastReadAtMs }
-            .thenBy { it.title.lowercase(Locale.ROOT) }
+            .thenBy(NaturalOrderComparator) { it.title }
     )
     ShelfSortOrder.SERIES -> books.sortedWith(
         compareBy<LocalBookRecord> { it.series.trim().isEmpty() }
-            .thenBy { it.series.trim().lowercase(Locale.ROOT) }
-            .thenBy { it.title.lowercase(Locale.ROOT) }
+            .thenBy(NaturalOrderComparator) { it.series.trim() }
+            .thenBy(NaturalOrderComparator) { it.title }
     )
 }
 
@@ -123,7 +124,7 @@ internal fun buildSeriesGroups(books: List<LocalBookRecord>): List<SeriesBookGro
                 books = list
             )
         }
-        .sortedBy { it.title.lowercase(Locale.ROOT) }
+        .sortedWith(NaturalOrderComparator.comparing { it.title })
         .toMutableList()
     if (standalone.isNotEmpty()) {
         groups.add(SeriesBookGroup(title = "Standalone Books", isStandalone = true, books = standalone))

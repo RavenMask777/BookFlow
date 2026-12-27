@@ -25,6 +25,7 @@ import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubStreamingParser
+import app.bookflow.core.epub.EpubStructuralValidator
 import app.bookflow.core.epub.EpubTermExportEngine
 import app.bookflow.core.epub.TermReplacementSpec
 import app.bookflow.reader.data.AnnotationRecord
@@ -78,10 +79,33 @@ internal class ReaderExportAndShareDelegate(
     private val onReapplyDecorations: () -> Unit = {}
 ) {
 
+    private fun recordExportLog(
+        kind: ExportLogKind,
+        status: ExportLogStatus,
+        label: String,
+        detail: String = "",
+        validationValid: Boolean? = null,
+        validationSummary: String? = null
+    ) {
+        readerUiState.exportLog.record(
+            kind = kind,
+            status = status,
+            label = label,
+            detail = detail,
+            validationValid = validationValid,
+            validationSummary = validationSummary
+        )
+        readerUiState.exportLogRevision++
+    }
+
     fun handleExportBackupUri(uri: Uri?) {
         val scopedIds = libraryState.pendingExportBookIds
         libraryState.pendingExportBookIds = null
-        if (uri == null) return
+        val scopeLabel = if (scopedIds.isNullOrEmpty()) "Full backup" else "${scopedIds.size} selected books"
+        if (uri == null) {
+            recordExportLog(ExportLogKind.BACKUP, ExportLogStatus.CANCELLED, scopeLabel, "Picker cancelled")
+            return
+        }
         scope.launch {
             runCatching {
                 val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
@@ -111,8 +135,20 @@ internal class ReaderExportAndShareDelegate(
                     }
                 }
                 val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
+                recordExportLog(
+                    ExportLogKind.BACKUP,
+                    ExportLogStatus.DONE,
+                    scopeLabel,
+                    "${exportBooks.size} ${if (exportBooks.size == 1) "book" else "books"}"
+                )
                 Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
+                recordExportLog(
+                    ExportLogKind.BACKUP,
+                    ExportLogStatus.FAILED,
+                    scopeLabel,
+                    err.message ?: err.javaClass.simpleName
+                )
                 if (err is InsufficientStorageException) {
                     readerUiState.statusMessage = err.message
                     Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
@@ -209,7 +245,12 @@ internal class ReaderExportAndShareDelegate(
     fun handleExportAllImagesZipUri(uri: Uri?) {
         val archive = getActiveArchive()
         val paths = readerUiState.bookImagePaths
-        if (uri == null || archive == null || paths.isEmpty()) return
+        if (archive == null || paths.isEmpty()) return
+        val bookLabel = readerUiState.activeBook?.title ?: "Images ZIP"
+        if (uri == null) {
+            recordExportLog(ExportLogKind.IMAGES_ZIP, ExportLogStatus.CANCELLED, bookLabel, "Picker cancelled")
+            return
+        }
         scope.launch {
             runCatching {
                 val count = withContext(dispatchers.io) {
@@ -223,8 +264,15 @@ internal class ReaderExportAndShareDelegate(
                         EpubTermExportEngine.exportArchiveImagesAsZip(archive, paths, out)
                     }
                 }
+                recordExportLog(ExportLogKind.IMAGES_ZIP, ExportLogStatus.DONE, bookLabel, "$count images")
                 readerUiState.statusMessage = "Exported $count images to ZIP"
             }.onFailure { err ->
+                recordExportLog(
+                    ExportLogKind.IMAGES_ZIP,
+                    ExportLogStatus.FAILED,
+                    bookLabel,
+                    err.message ?: err.javaClass.simpleName
+                )
                 readerUiState.statusMessage = if (err is InsufficientStorageException) {
                     err.message
                 } else {
@@ -305,7 +353,11 @@ internal class ReaderExportAndShareDelegate(
     fun handleExportModifiedEpubUri(uri: Uri?) {
         val targetBook = readerUiState.pendingModifiedEpubBook ?: readerUiState.activeBook
         readerUiState.pendingModifiedEpubBook = null
-        if (uri == null || targetBook == null) return
+        if (targetBook == null) return
+        if (uri == null) {
+            recordExportLog(ExportLogKind.MODIFIED_EPUB, ExportLogStatus.CANCELLED, targetBook.title, "Picker cancelled")
+            return
+        }
         val activeSpecs = readerUiState.glossary
             .filter { it.enabled && (it.bookId == null || it.bookId == targetBook.id) }
             .map {
@@ -321,7 +373,7 @@ internal class ReaderExportAndShareDelegate(
         val activeArchiveSnapshot = getActiveArchive()
         scope.launch {
             runCatching {
-                val res = withContext(dispatchers.io) {
+                val (res, validation) = withContext(dispatchers.io) {
                     val spineHrefByIdx = if (readerUiState.activeBook?.id == targetBook.id && activeArchiveSnapshot != null) {
                         activeArchiveSnapshot.manifest.spine.associate { it.index to it.href }
                     } else if (bookParaEdits.isNotEmpty()) {
@@ -357,18 +409,37 @@ internal class ReaderExportAndShareDelegate(
                                 paragraphEdits = paraSpecs
                             )
                         }
+                        val validationReport = EpubStructuralValidator.validate(tempExport)
                         writeSafOutputStream(context, uri, "Unable to open destination EPUB stream") { dest ->
                             tempExport.inputStream().use { src -> src.copyTo(dest) }
                         }
-                        exportResult
+                        exportResult to validationReport
                     } finally {
                         tempExport.delete()
                     }
                 }
-                BookFlowApplication.recordBreadcrumb("export_done", "ch=${res.modifiedEntryCount} terms=${res.totalReplacements} paras=${res.replacedParagraphs}")
-                readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters)"
+                val summary = validation.summaryLine()
+                BookFlowApplication.recordBreadcrumb(
+                    "export_done",
+                    "ch=${res.modifiedEntryCount} terms=${res.totalReplacements} paras=${res.replacedParagraphs} valid=${validation.isValid} err=${validation.errorCount} warn=${validation.warningCount}"
+                )
+                recordExportLog(
+                    kind = ExportLogKind.MODIFIED_EPUB,
+                    status = ExportLogStatus.DONE,
+                    label = targetBook.title,
+                    detail = "${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters",
+                    validationValid = validation.isValid,
+                    validationSummary = summary
+                )
+                readerUiState.statusMessage = "Exported EPUB (${res.replacedParagraphs} paragraphs, ${res.totalReplacements} terms in ${res.modifiedEntryCount} chapters) · $summary"
             }.onFailure { err ->
                 BookFlowApplication.recordBreadcrumb("export_fail", err.javaClass.simpleName)
+                recordExportLog(
+                    ExportLogKind.MODIFIED_EPUB,
+                    ExportLogStatus.FAILED,
+                    targetBook.title,
+                    err.message ?: err.javaClass.simpleName
+                )
                 if (err is InsufficientStorageException) {
                     readerUiState.statusMessage = err.message
                     Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
@@ -660,8 +731,13 @@ internal class ReaderExportAndShareDelegate(
     fun handleExportGlossaryUri(uri: Uri?) {
         val pending = readerUiState.pendingGlossaryExport
         readerUiState.pendingGlossaryExport = null
-        if (uri == null || pending == null) return
+        if (pending == null) return
         val (rulesToExport, format, bookTitle) = pending
+        val logLabel = bookTitle?.takeIf { it.isNotBlank() } ?: "Glossary"
+        if (uri == null) {
+            recordExportLog(ExportLogKind.GLOSSARY, ExportLogStatus.CANCELLED, logLabel, "Picker cancelled")
+            return
+        }
         scope.launch {
             runCatching {
                 val entries = rulesToExport.map { r ->
@@ -695,9 +771,11 @@ internal class ReaderExportAndShareDelegate(
                     }
                 }
                 val ruleLabel = if (entries.size == 1) "rule" else "rules"
+                recordExportLog(ExportLogKind.GLOSSARY, ExportLogStatus.DONE, logLabel, "${entries.size} $ruleLabel")
                 Toast.makeText(context, "Exported ${entries.size} glossary $ruleLabel", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 val msg = "Glossary export failed: ${err.message ?: "unknown error"}"
+                recordExportLog(ExportLogKind.GLOSSARY, ExportLogStatus.FAILED, logLabel, err.message ?: err.javaClass.simpleName)
                 readerUiState.statusMessage = msg
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
@@ -813,7 +891,12 @@ internal class ReaderExportAndShareDelegate(
     fun handleExportNotesUri(uri: Uri?) {
         val pending = readerUiState.pendingNotesExport
         readerUiState.pendingNotesExport = null
-        if (uri == null || pending == null) return
+        if (pending == null) return
+        val logLabel = pending.bookTitle.ifBlank { "Notes" }
+        if (uri == null) {
+            recordExportLog(ExportLogKind.NOTES, ExportLogStatus.CANCELLED, logLabel, "Picker cancelled")
+            return
+        }
         scope.launch {
             runCatching {
                 val content = withContext(dispatchers.default) {
@@ -838,6 +921,13 @@ internal class ReaderExportAndShareDelegate(
                         out.write(bytes)
                     }
                 }
+                val itemCount = pending.annotations.size + pending.bookmarks.size
+                recordExportLog(
+                    ExportLogKind.NOTES,
+                    ExportLogStatus.DONE,
+                    logLabel,
+                    "$itemCount items (${pending.format.extension.uppercase()})"
+                )
                 Toast.makeText(
                     context,
                     "Exported notes (${pending.format.extension.uppercase()})",
@@ -845,6 +935,7 @@ internal class ReaderExportAndShareDelegate(
                 ).show()
             }.onFailure { err ->
                 val msg = "Notes export failed: ${err.message ?: "unknown error"}"
+                recordExportLog(ExportLogKind.NOTES, ExportLogStatus.FAILED, logLabel, err.message ?: err.javaClass.simpleName)
                 readerUiState.statusMessage = msg
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }

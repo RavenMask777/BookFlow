@@ -414,4 +414,46 @@ class ControllerInputTest {
         assertEquals(false, PageCurlMath.isDarkPaperColor(0xFFF5E6C8.toInt()))
         assertEquals(false, PageCurlMath.isDarkPaperColor(0xFFFFFFFF.toInt()))
     }
+
+    @Test
+    fun hardwareKeyboardShortcutsMapAndRespectOverlaysAndModifiers() {
+        val codes = InputPriorityEngine.AndroidKeyCodes
+        val expected = listOf(
+            codes.KEY_J to NineZoneAction.NEXT_PAGE,
+            codes.KEY_K to NineZoneAction.PREV_PAGE,
+            codes.RIGHT_BRACKET to NineZoneAction.NEXT_CHAPTER,
+            codes.LEFT_BRACKET to NineZoneAction.PREV_CHAPTER,
+            codes.KEY_T to NineZoneAction.TOC,
+            codes.KEY_B to NineZoneAction.BOOKMARK,
+            codes.KEY_O to NineZoneAction.OPTIONS,
+            codes.KEY_M to NineZoneAction.TOGGLE_MENU
+        )
+        for ((keyCode, expectedAction) in expected) {
+            assertEquals(
+                expectedAction,
+                InputPriorityEngine.shouldInterceptHardwareKey(
+                    keyCode = keyCode,
+                    mode = PaginationMode.VERTICAL_SCROLL,
+                    isOverlayOpen = false,
+                    hasModifierKey = false
+                )
+            )
+            assertNull(
+                InputPriorityEngine.shouldInterceptHardwareKey(
+                    keyCode = keyCode,
+                    mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                    isOverlayOpen = true,
+                    hasModifierKey = false
+                )
+            )
+            assertNull(
+                InputPriorityEngine.shouldInterceptHardwareKey(
+                    keyCode = keyCode,
+                    mode = PaginationMode.PROTO_A_NATIVE_SCROLL,
+                    isOverlayOpen = false,
+                    hasModifierKey = true
+                )
+            )
+        }
+    }
 }

@@ -102,8 +102,16 @@ object InputPriorityEngine {
         const val DPAD_CENTER = 23
         const val VOLUME_UP = 24
         const val VOLUME_DOWN = 25
+        const val KEY_B = 30
+        const val KEY_J = 38
+        const val KEY_K = 39
+        const val KEY_M = 41
+        const val KEY_O = 43
+        const val KEY_T = 48
         const val SPACE = 62
         const val ENTER = 66
+        const val LEFT_BRACKET = 71
+        const val RIGHT_BRACKET = 72
         const val PAGE_UP = 92
         const val PAGE_DOWN = 93
     }
@@ -117,10 +125,18 @@ object InputPriorityEngine {
         return when (keyCode) {
             AndroidKeyCodes.DPAD_RIGHT,
             AndroidKeyCodes.PAGE_DOWN,
-            AndroidKeyCodes.SPACE -> NineZoneAction.NEXT_PAGE
+            AndroidKeyCodes.SPACE,
+            AndroidKeyCodes.KEY_J -> NineZoneAction.NEXT_PAGE
 
             AndroidKeyCodes.DPAD_LEFT,
-            AndroidKeyCodes.PAGE_UP -> NineZoneAction.PREV_PAGE
+            AndroidKeyCodes.PAGE_UP,
+            AndroidKeyCodes.KEY_K -> NineZoneAction.PREV_PAGE
+
+            AndroidKeyCodes.RIGHT_BRACKET -> NineZoneAction.NEXT_CHAPTER
+            AndroidKeyCodes.LEFT_BRACKET -> NineZoneAction.PREV_CHAPTER
+            AndroidKeyCodes.KEY_T -> NineZoneAction.TOC
+            AndroidKeyCodes.KEY_B -> NineZoneAction.BOOKMARK
+            AndroidKeyCodes.KEY_O -> NineZoneAction.OPTIONS
 
             AndroidKeyCodes.VOLUME_DOWN ->
                 if (!volumeKeyPageTurn) null
@@ -139,7 +155,8 @@ object InputPriorityEngine {
                 if (mode == PaginationMode.VERTICAL_SCROLL) null else NineZoneAction.PREV_PAGE
 
             AndroidKeyCodes.DPAD_CENTER,
-            AndroidKeyCodes.ENTER -> NineZoneAction.TOGGLE_MENU
+            AndroidKeyCodes.ENTER,
+            AndroidKeyCodes.KEY_M -> NineZoneAction.TOGGLE_MENU
 
             else -> null
         }
