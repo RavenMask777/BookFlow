@@ -281,9 +281,9 @@ No `INTERNET` permission. No accounts, analytics, or trackers. Your books, readi
 - **Upgrade in-place**: Install `BookFlow-v2.22.0-universal.apk` **directly over v1.6.0 or any v2.x release — do NOT uninstall first.** Same package ID and permanent release signing key preserve your library, progress, profiles, notes, and glossary rules automatically.
 
 ### For Testers: Pre-releases & Daily Debug CI Builds
-BookFlow uses a **3-tier release pipeline** (see [`docs/RELEASING.md`](docs/RELEASING.md)):
-1. **Side-by-side daily builds (`dev` branch):** Download **`BookFlow-debug-ci-apk`** from passing [`Android CI & Runtime Tests`](https://github.com/RavenMask777/BookFlow/actions/workflows/android-ci.yml) runs. Uses `app.bookflow.reader.debug` so it installs safely **alongside** your stable app.
-2. **Signed Pre-releases (`-alpha.N`, `-beta.N`, `-rc.N`):** Tagged on GitHub Releases with the **Pre-release** badge (never marked *Latest*).
+BookFlow uses a **`main`-only tag-based pre-release pipeline** (see [`docs/RELEASING.md`](docs/RELEASING.md)):
+1. **Side-by-side daily builds (`main` CI):** Download **`BookFlow-debug-ci-apk`** from passing [`Android CI & Runtime Tests`](https://github.com/RavenMask777/BookFlow/actions/workflows/android-ci.yml) runs. Uses `app.bookflow.reader.debug` so it installs safely **alongside** your stable app.
+2. **Signed Pre-releases (`-alpha.N`, `-beta.N`, `-rc.N`):** Tagged directly on `main` and published on GitHub Releases with the **Pre-release** badge (never marked *Latest* and never changing the live website).
 
 > **Pre-release downgrade warning:** Signed pre-release APKs share the real `app.bookflow.reader` package ID. Android forbids downgrading back to stable without uninstalling (which clears local app data). Export a `.json` backup before testing a pre-release, or use the side-by-side `BookFlow-debug-ci-apk` build instead.
 

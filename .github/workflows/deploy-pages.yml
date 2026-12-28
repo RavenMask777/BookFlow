@@ -1,9 +1,8 @@
 name: Deploy BookFlow to GitHub Pages
 
 on:
-  push:
-    branches:
-      - main
+  release:
+    types: [published]
   workflow_dispatch:
 
 env:
@@ -20,6 +19,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

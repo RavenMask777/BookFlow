@@ -1,6 +1,6 @@
 # BookFlow Dev Next (`v2.23.0-alpha.1` Experimental Batch)
 
-This document tracks experimental work landing on the `dev` branch while the public stable showcase (`README.md`, `package.json`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts`) stays locked to **`v2.22.0` (`versionCode 22200`)** per `docs/RELEASING.md` and `scripts/check-version-sync.mjs --prerelease`.
+This document tracks experimental work landing on `main` ahead of the next stable tag while the public stable showcase (`README.md`, `package.json`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts`) stays locked to **`v2.22.0` (`versionCode 22200`)** per `docs/RELEASING.md` and `scripts/check-version-sync.mjs --prerelease`.
 
 ## Guardrails
 
@@ -57,4 +57,4 @@ This document tracks experimental work landing on the `dev` branch while the pub
 
 ## Verification Note
 
-In environments without JDK / Gradle / Android SDK, Kotlin compilation, JUnit execution, and APK assembly must be run via the `dev` branch CI workflow (`android-ci.yml`).
+In environments without JDK / Gradle / Android SDK, Kotlin compilation, JUnit execution, and APK assembly must be run via the `main` CI workflow (`android-ci.yml`) or a pre-release tag (`release-apk.yml`).

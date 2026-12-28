@@ -1,10 +1,10 @@
-# BookFlow Releasing & Pre-Release Promotion Guide
+# BookFlow Releasing & Pre-Release Promotion Guide (`main`-Only)
 
-BookFlow uses a **3-tier release pipeline** so public users only receive device-verified stable builds on `main`:
+BookFlow stays **100% on the `main` branch** and uses **tag-based pre-releases** so public users only receive device-verified stable builds while daily work stays safe:
 
-1. **`dev` branch (Daily Debug CI):** Every push or pull request to `dev` runs `android-ci.yml` (unit tests, security gate, bridge contract check, Android Lint, EPUBCheck 5.3) and uploads the side-by-side **`BookFlow-debug-ci-apk`** (`app.bookflow.reader.debug`).
-2. **Pre-release tags (`-alpha.N`, `-beta.N`, `-rc.N`):** Pushing a pre-release tag on `dev` runs `release-apk.yml`, signs with the permanent release keystore, verifies manifest/permissions/certificate, and publishes a **GitHub Pre-release** (`prerelease: true`, `make_latest: false`) named `BookFlow-vX.Y.Z-<stage>.N-universal.apk`.
-3. **Stable `main` branch (`vX.Y.Z`):** Only merged after real-device verification. Pushing a clean tag `vX.Y.Z` publishes the **Latest** public APK (`make_latest: true`), and pushing to `main` deploys the GitHub Pages showcase (`deploy-pages.yml` **never** runs on `dev`).
+1. **Daily `main` commits (Debug CI):** Every push or pull request to `main` touching Android/scripts/docs runs `android-ci.yml` (unit tests, security gate, bridge contract check, Android Lint, EPUBCheck 5.3) and uploads the side-by-side **`BookFlow-debug-ci-apk`** (`app.bookflow.reader.debug`).
+2. **Pre-release tags (`-alpha.N`, `-beta.N`, `-rc.N` on `main`):** Pushing a pre-release tag on `main` runs `release-apk.yml`, injects the tag's `versionName`/`versionCode` at Gradle build time, signs with the permanent release keystore, verifies manifest/permissions/certificate, and publishes a **GitHub Pre-release** (`prerelease: true`, `make_latest: false`) named `BookFlow-vX.Y.Z-<stage>.N-universal.apk`. Public docs (`package.json`, `README.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, `src/utils/releaseHelpers.ts`) stay locked to the current stable version.
+3. **Stable release tags (`vX.Y.Z` on `main`):** Only tagged after real-device verification. Pushing a clean `vX.Y.Z` tag publishes the **Latest** public APK (`make_latest: true`) and automatically triggers `deploy-pages.yml` to redeploy the live GitHub Pages site (`deploy-pages.yml` **never** runs on normal pushes or pre-releases).
 
 ---
 
@@ -30,19 +30,19 @@ Upgrade order is strictly monotonic: `22200 < 2220199 < 2230001 < 2230031 < 2230
 
 ---
 
-## Promotion Checklist (`dev` → Pre-release → Stable `main`)
+## `main`-Only Release Checklist
 
-1. **Develop & verify on `dev`**
-   - Push changes to `dev`.
-   - Confirm `Android CI & Runtime Tests` passes and install **`BookFlow-debug-ci-apk`** side-by-side if testing daily work.
-2. **Cut a signed Pre-release candidate from `dev`**
-   - Tag `vX.Y.Z-rc.1` (or `-alpha.1` / `-beta.1`) on the verified `dev` commit and push the tag.
-   - `release-apk.yml` automatically prepends the downgrade warning banner, validates monotonicity across **all** prior releases & pre-releases, skips requiring `README.md` / Pages to advertise the pre-release as Latest, and publishes a **Pre-release** (`make_latest: false`).
+1. **Develop directly on `main`**
+   - Commit changes to `main` (AI Studio syncs directly to `main`).
+   - Confirm `Android CI & Runtime Tests` passes and test daily work with the side-by-side **`BookFlow-debug-ci-apk`** (`app.bookflow.reader.debug`).
+2. **Tag a signed Pre-release on `main`**
+   - Tag `vX.Y.Z-alpha.1` (or `-beta.1` / `-rc.1`) on `main` and push the tag.
+   - `release-apk.yml` bypasses requiring public docs to match the pre-release, passes `BOOKFLOW_VERSION_NAME` / `BOOKFLOW_VERSION_CODE` straight into Gradle, prepends the downgrade warning banner, validates monotonicity across **all** prior releases & pre-releases, and publishes a **Pre-release** (`make_latest: false`). The live GitHub Pages site remains untouched.
 3. **Real-device gate (Xiaomi M2103K19I)**
    - Verify R8 release build (`minifyEnabled + shrinkResources`), clean in-place upgrade over the previous stable APK, animation modes, editing workflows, zero-network behavior, and 7-mode benchmark telemetry.
-   - If fixes are needed, commit to `dev` and push `vX.Y.Z-rc.2` (etc.).
-4. **Promote to `main` (stable docs bump)**
-   - Update all stable version sources to `X.Y.Z` (`versionCode` per formula above):
+   - If fixes are needed, commit to `main` and push the next pre-release tag (e.g., `vX.Y.Z-rc.2`).
+4. **Bump stable release docs on `main`**
+   - When ready for public release, update all stable version sources to `X.Y.Z` (`versionCode` per formula above):
      - `package.json`
      - `android/app/build.gradle.kts`
      - `src/utils/releaseHelpers.ts`
@@ -50,8 +50,7 @@ Upgrade order is strictly monotonic: `22200 < 2220199 < 2230001 < 2230031 < 2230
      - `CHANGELOG.md` (newest heading)
      - `RELEASE_NOTES.md` (title & notes)
    - Run `node scripts/check-version-sync.mjs --allow-ahead` (confirm all 8 sources agree).
-   - Merge `dev` → `main` via PR (recommended: protect `main` with required CI status checks).
 5. **Tag & publish stable public release**
-   - Tag clean `vX.Y.Z` on `main` and push the tag.
-   - `release-apk.yml` verifies strict sync, builds the signed universal APK, and publishes **Latest** (`make_latest: true`).
-   - `deploy-pages.yml` deploys the updated GitHub Pages site from `main` automatically.
+   - Push clean tag `vX.Y.Z` on `main`.
+   - `release-apk.yml` enforces strict version sync, builds the signed universal APK, and publishes **Latest** (`make_latest: true`).
+   - Publishing the non-prerelease GitHub Release automatically triggers `deploy-pages.yml` to update `https://ravenmask777.github.io/BookFlow/`.

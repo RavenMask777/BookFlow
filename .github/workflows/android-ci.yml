@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - dev
     paths:
       - 'android/**'
       - 'README.md'
@@ -17,7 +16,6 @@ on:
   pull_request:
     branches:
       - main
-      - dev
     paths:
       - 'android/**'
       - 'README.md'
