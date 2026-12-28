@@ -2,6 +2,7 @@ package app.bookflow.core.epub
 
 import app.bookflow.core.model.BookManifest
 import app.bookflow.core.model.FontObfuscationAlgorithm
+import app.bookflow.core.model.PageListEntry
 import app.bookflow.core.model.SpineItem
 import app.bookflow.core.model.TocEntry
 import org.w3c.dom.Document
