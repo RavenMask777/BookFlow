@@ -3,6 +3,7 @@ package app.bookflow.reader.data
 import app.bookflow.core.epub.EpubBookFontInventory
 import app.bookflow.core.epub.ParagraphReplacementSpec
 import app.bookflow.core.model.BundledFontFamily
+import app.bookflow.core.model.ImageRenderMode
 import app.bookflow.core.model.NineZoneAction
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
@@ -867,6 +868,8 @@ data class AppReaderPrefs(
     val applyBgToLibrary: Boolean = false,
     val invertImageInDarkMode: Boolean = false,
     val transparentImageBackground: Boolean = false,
+    val imageRenderMode: ImageRenderMode = ImageRenderMode.ORIGINAL,
+    val imageWhiteDimPercent: Int = 35,
     val fontId: String = "epub-default",
     val customFonts: List<CustomFontRecord> = emptyList(),
     val fontSizePx: Int = 18,
@@ -1125,6 +1128,8 @@ data class AppReaderPrefs(
             highlightFirstWord != previous.highlightFirstWord ||
             invertImageInDarkMode != previous.invertImageInDarkMode ||
             transparentImageBackground != previous.transparentImageBackground ||
+            imageRenderMode != previous.imageRenderMode ||
+            imageWhiteDimPercent != previous.imageWhiteDimPercent ||
             bookFontRoleMappings != previous.bookFontRoleMappings ||
             (backgroundTexture != BackgroundTexturePreset.NONE) != (previous.backgroundTexture != BackgroundTexturePreset.NONE)
     }
@@ -1186,6 +1191,8 @@ data class AppReaderPrefs(
             highlightFirstWord = highlightFirstWord,
             invertImageInDarkMode = invertImageInDarkMode,
             transparentImageBackground = transparentImageBackground,
+            imageRenderMode = imageRenderMode,
+            imageWhiteDimPercent = imageWhiteDimPercent.coerceIn(0, 60),
             hasBackgroundTexture = backgroundTexture != BackgroundTexturePreset.NONE,
             customFontsCss = customFontsCss,
             customFontFamilyCss = customFamilyCss,
@@ -1296,6 +1303,8 @@ data class AppReaderPrefs(
         put("applyBgToLibrary", applyBgToLibrary)
         put("invertImageInDarkMode", invertImageInDarkMode)
         put("transparentImageBackground", transparentImageBackground)
+        put("imageRenderMode", imageRenderMode.wireId)
+        put("imageWhiteDimPercent", imageWhiteDimPercent.coerceIn(0, 60))
         put("fontId", fontId)
         put("customFonts", JSONArray(customFonts.map { it.toJson() }))
         put("fontSizePx", fontSizePx)
@@ -1529,6 +1538,15 @@ data class AppReaderPrefs(
                 applyBgToLibrary = obj.optBoolean("applyBgToLibrary", false),
                 invertImageInDarkMode = obj.optBoolean("invertImageInDarkMode", false),
                 transparentImageBackground = obj.optBoolean("transparentImageBackground", false),
+                imageRenderMode = if (obj.has("imageRenderMode")) {
+                    ImageRenderMode.fromWire(obj.optString("imageRenderMode", "original"))
+                } else {
+                    ImageRenderMode.fromLegacy(
+                        transparentBg = obj.optBoolean("transparentImageBackground", false),
+                        invertInDark = obj.optBoolean("invertImageInDarkMode", false)
+                    )
+                },
+                imageWhiteDimPercent = obj.optInt("imageWhiteDimPercent", 35).coerceIn(0, 60),
                 fontId = resolvedFontId,
                 customFonts = customFonts,
                 fontSizePx = obj.optInt("fontSizePx", 18).coerceIn(10, 36),

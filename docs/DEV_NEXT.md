@@ -6,12 +6,33 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI identity preserved:** Only surgical additions to existing drawers, status bar, scrubber, and bookshelf sorting.
-- **JS byte budget untouched:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` remains untouched at `80,367 / 81,920` bytes pending the `D.8` JS split.
+- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,878 / 81,920` bytes** (`42` bytes headroom pending the `N2-1` JS split).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-alpha.3` (Track N1 — Image Rendering & OLED White-Dimmer Overhaul)
+
+### N1-1 — Highlight-Only White Background Dimmer (`0%–60%`)
+- Added `computeWhiteDimCurve` (`android/reader/runtime-js/src/imageTransform.ts`) and matching 256-entry `computeWhiteDimCurveLut` (`android/core/model/src/main/kotlin/app/bookflow/core/model/BookModels.kt`) with an adaptive monotonic knee (`ceiling = 1 - dim * 0.6`, `knee = min(0.78, ceiling - 0.08)`). Shadows and midtones stay 1:1 while bright white paper glare softens cleanly.
+- Wired inline `<svg id="bf-wd-svg"><filter id="bf-wd" color-interpolation-filters="sRGB">...</filter></svg>` inside `readerRuntime.ts` and non-mutating off-main LUT rendering inside `ImageGalleryModal.kt`.
+
+### N1-2 — Auto Color vs. Monochrome Classifier
+- Extended `classifyTextLikeImagePixels` with saturation/chroma histogram checks (`isColorIllustration`, `colorfulRatio >= 0.08`) cached by compact bitmask (`statsCache`, max 128 entries) so color light-novel illustrations are automatically protected from destructive B&W inversion/ink-lift.
+
+### N1-3 — Safe Border Flood-Fill Knockout
+- Added edge-seeded `Int32Array` flood-fill (`floodFillBorderWhiteKnockout` in JS, matching `IntArray` flood-fill in `ImageGalleryModal.kt`) with 1 px edge feathering. Removes only border-connected white background pixels, keeping interior whites (eyes, shirts, teeth) and dark hair/linework opaque and unbleached.
+
+### N1-4 — 4-Mode Image Selector & Per-Image Gallery Override
+- Added `ImageRenderMode` (`Original` · `Dim White` · `Knockout` · `Mono Ink`), `imageRenderMode`, and `imageWhiteDimPercent` (default `35`, clamped `0..60`) across `BookModels.kt`, `BundledFontCatalog.kt`, and `AppStateModels.kt` (with automatic JSON migration from legacy booleans).
+- Replaced the two legacy switches in `SettingsThemesTab.kt` with a 4-mode selector (`Dim White ★` recommended) and dimmer strength slider.
+- Added tap-to-cycle and a 4-chip **per-image override** row inside `ImageGalleryModal.kt` lightbox without altering global prefs.
+- Added tests in `android/reader/runtime-js/src/imageTransform.test.ts` and `android/app/src/test/kotlin/app/bookflow/reader/data/ImageRenderModeTest.kt`.
+
+### N1-5 — Manual Device Regression Note
+- On-device OLED visual check (4-image matrix: B&W manga, white-border color LN illustration, transparent icon/callout, dark-bg plate on `Xiaomi M2103K19I`) remains a manual verification step after CI builds `v2.23.0-alpha.3`.
 
 ## Landed in `v2.23.0-alpha.2`
 

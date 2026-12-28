@@ -179,6 +179,8 @@ data class ReaderSettings(
     val highlightFirstWord: Boolean = false,
     val invertImageInDarkMode: Boolean = false,
     val transparentImageBackground: Boolean = false,
+    val imageRenderMode: ImageRenderMode = ImageRenderMode.ORIGINAL,
+    val imageWhiteDimPercent: Int = 35,
     val hasBackgroundTexture: Boolean = false,
     val customFontsCss: String = "",
     val customFontFamilyCss: String? = null,
@@ -187,6 +189,48 @@ data class ReaderSettings(
     val glossaryJson: String = "[]",
     val paragraphEditsJson: String = "[]"
 )
+
+enum class ImageRenderMode(val wireId: String, val label: String) {
+    ORIGINAL("original", "Original"),
+    DIM_WHITE("dim_white", "Dim White"),
+    KNOCKOUT_EDGES("knockout_edges", "Knockout"),
+    MONO_INK("mono_ink", "Mono Ink");
+
+    companion object {
+        fun fromWire(value: String?): ImageRenderMode {
+            if (value.isNullOrBlank()) return ORIGINAL
+            val normalized = value.trim().lowercase()
+            return entries.firstOrNull {
+                it.wireId == normalized || it.name.equals(normalized, ignoreCase = true)
+            } ?: ORIGINAL
+        }
+
+        fun fromLegacy(transparentBg: Boolean, invertInDark: Boolean): ImageRenderMode = when {
+            transparentBg -> KNOCKOUT_EDGES
+            invertInDark -> MONO_INK
+            else -> ORIGINAL
+        }
+    }
+}
+
+/**
+ * Computes a 256-entry highlight-only exposure LUT (0..255) matching JS computeWhiteDimCurve().
+ * Shadows and midtones stay 1:1 while bright whites lower smoothly by dimPercent (0..60%).
+ */
+fun computeWhiteDimCurveLut(dimPercent: Int): IntArray {
+    val dim = dimPercent.coerceIn(0, 60) / 100.0
+    val ceiling = 1.0 - dim * 0.6
+    val knee = kotlin.math.min(0.78, ceiling - 0.08)
+    return IntArray(256) { i ->
+        if (dim <= 0.0) {
+            i
+        } else {
+            val x = i / 255.0
+            val y = if (x <= knee) x else knee + ((x - knee) / (1.0 - knee)) * (ceiling - knee)
+            (y * 255.0).roundToInt().coerceIn(0, 255)
+        }
+    }
+}
 
 /**
  * Computes the effective CSS margin (px) after optional proportional scaling with fontScale.

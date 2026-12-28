@@ -1,194 +1,268 @@
+export type ImageRenderMode = 'original' | 'dim_white' | 'knockout_edges' | 'mono_ink';
+
 export interface PixelImageStats {
   isTextLikeLightBg: boolean;
   isTextLikeDarkBg: boolean;
   borderWhiteRatio: number;
   borderDarkRatio: number;
+  isColorIllustration?: boolean;
+  colorfulRatio?: number;
 }
 
 export interface ImageTransformOptions {
   transparentImageBackground: boolean;
   invertImageInDarkMode: boolean;
   isDarkTheme: boolean;
+  imageRenderMode?: ImageRenderMode;
+  imageWhiteDimPercent?: number;
 }
 
+const WHITE_DIM_STEPS = 16;
+
 /**
- * Classifies whether an RGBA pixel buffer looks like a text/callout/diagram card on
- * uniform paper (white or black) vs a full illustration or photograph.
+ * Computes a 17-point highlight-only exposure curve (0..1) for SVG <feComponentTransfer>.
+ * Shadows and midtones stay 1:1 while bright whites lower smoothly by dimPercent (0..60%).
+ */
+export function computeWhiteDimCurve(dimPercent: number): number[] {
+  const dim = Math.max(0, Math.min(60, Number.isFinite(dimPercent) ? dimPercent : 0)) / 100;
+  const ceiling = 1 - dim * 0.6;
+  const knee = Math.min(0.78, ceiling - 0.08);
+  const out: number[] = [];
+  for (let i = 0; i <= WHITE_DIM_STEPS; i++) {
+    const x = i / WHITE_DIM_STEPS;
+    out.push(
+      x <= knee || dim <= 0
+        ? +x.toFixed(3)
+        : +(knee + ((x - knee) / (1 - knee)) * (ceiling - knee)).toFixed(3)
+    );
+  }
+  return out;
+}
+
+export function resolveEffectiveImageMode(options: ImageTransformOptions): ImageRenderMode {
+  const explicit = options.imageRenderMode;
+  if (
+    explicit === 'original' ||
+    explicit === 'dim_white' ||
+    explicit === 'knockout_edges' ||
+    explicit === 'mono_ink'
+  ) {
+    return explicit;
+  }
+  if (options.transparentImageBackground) return 'knockout_edges';
+  if (options.isDarkTheme && options.invertImageInDarkMode) return 'mono_ink';
+  return 'original';
+}
+
+const EMPTY_STATS: PixelImageStats = {
+  isTextLikeLightBg: false,
+  isTextLikeDarkBg: false,
+  borderWhiteRatio: 0,
+  borderDarkRatio: 0,
+  isColorIllustration: false,
+  colorfulRatio: 0,
+};
+
+/**
+ * Classifies whether an RGBA buffer is a paper callout/B&W page or a colorful illustration.
  */
 export function classifyTextLikeImagePixels(
   data: Uint8ClampedArray,
   width: number,
   height: number
 ): PixelImageStats {
-  if (width < 4 || height < 4 || data.length < width * height * 4) {
-    return {
-      isTextLikeLightBg: false,
-      isTextLikeDarkBg: false,
-      borderWhiteRatio: 0,
-      borderDarkRatio: 0,
-    };
-  }
+  if (width < 4 || height < 4 || data.length < width * height * 4) return EMPTY_STATS;
 
-  let borderSamples = 0;
-  let borderWhite = 0;
-  let borderDark = 0;
-  let midtoneColorful = 0;
-  let totalSamples = 0;
+  let bN = 0, bW = 0, bD = 0, midC = 0, anyC = 0, tot = 0;
+  const sX = Math.max(1, (width / 64) | 0);
+  const sY = Math.max(1, (height / 64) | 0);
+  const pX = Math.max(2, (width * 0.04) | 0);
+  const pY = Math.max(2, (height * 0.04) | 0);
 
-  const stepX = Math.max(1, Math.floor(width / 64));
-  const stepY = Math.max(1, Math.floor(height / 64));
-  const borderPadX = Math.max(2, Math.floor(width * 0.04));
-  const borderPadY = Math.max(2, Math.floor(height * 0.04));
-
-  for (let y = 0; y < height; y += stepY) {
-    for (let x = 0; x < width; x += stepX) {
-      const idx = (y * width + x) * 4;
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-      const a = data[idx + 3];
-      if (a < 20) continue;
-
+  for (let y = 0; y < height; y += sY) {
+    for (let x = 0; x < width; x += sX) {
+      const i = (y * width + x) * 4;
+      if (data[i + 3] < 20) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
       const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+      const chroma = maxC - Math.min(r, g, b);
+      const sat = maxC ? chroma / maxC : 0;
       const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
-      totalSamples++;
-      if (sat > 0.22 && luma > 45 && luma < 225) {
-        midtoneColorful++;
-      }
-
-      const isBorder =
-        x < borderPadX || x >= width - borderPadX || y < borderPadY || y >= height - borderPadY;
-      if (isBorder) {
-        borderSamples++;
-        if (luma >= 218 && (sat <= 0.16 || (maxC - minC) <= 16)) {
-          borderWhite++;
-        } else if (luma <= 36 && (sat <= 0.25 || (maxC - minC) <= 18)) {
-          borderDark++;
-        }
+      tot++;
+      if (sat > 0.22 && luma > 45 && luma < 225) midC++;
+      if (chroma >= 24 && sat >= 0.16 && luma > 25 && luma < 245) anyC++;
+      if (x < pX || x >= width - pX || y < pY || y >= height - pY) {
+        bN++;
+        if (luma >= 218 && (sat <= 0.16 || chroma <= 16)) bW++;
+        else if (luma <= 36 && (sat <= 0.25 || chroma <= 18)) bD++;
       }
     }
   }
 
-  if (borderSamples === 0 || totalSamples === 0) {
-    return {
-      isTextLikeLightBg: false,
-      isTextLikeDarkBg: false,
-      borderWhiteRatio: 0,
-      borderDarkRatio: 0,
-    };
-  }
-
-  const borderWhiteRatio = borderWhite / borderSamples;
-  const borderDarkRatio = borderDark / borderSamples;
-  const colorfulAreaRatio = midtoneColorful / totalSamples;
-
-  const isTextLikeLightBg = borderWhiteRatio >= 0.78 && colorfulAreaRatio < 0.35;
-  const isTextLikeDarkBg = borderDarkRatio >= 0.78 && colorfulAreaRatio < 0.35;
-
+  if (!bN || !tot) return EMPTY_STATS;
+  const borderWhiteRatio = bW / bN;
+  const borderDarkRatio = bD / bN;
+  const colorfulAreaRatio = midC / tot;
+  const colorfulRatio = anyC / tot;
   return {
-    isTextLikeLightBg,
-    isTextLikeDarkBg,
+    isTextLikeLightBg: borderWhiteRatio >= 0.78 && colorfulAreaRatio < 0.35,
+    isTextLikeDarkBg: borderDarkRatio >= 0.78 && colorfulAreaRatio < 0.35,
     borderWhiteRatio,
     borderDarkRatio,
+    isColorIllustration: colorfulRatio >= 0.08,
+    colorfulRatio,
   };
 }
 
-/**
- * Only white/light paper backgrounds should be stripped when "Transparent Image Background"
- * is enabled so dark illustrations, silhouettes, and shadows are never turned transparent.
- */
 export function shouldTransparentizeForStats(stats: PixelImageStats): boolean {
   return stats.isTextLikeLightBg;
 }
 
 /**
- * Removes uniform paper background (making it transparent) and adapts ink luminance for
- * dark/light reading themes while preserving chromatic hues (e.g. red horror callouts).
+ * Legacy global transform kept for contract tests & monochrome text cards.
  */
 export function transformTextImagePixels(
   src: Uint8ClampedArray,
-  options: {
-    targetDarkBg: boolean;
-    transparentBg: boolean;
-    sourceBgMode: 'light';
-  }
+  options: { targetDarkBg: boolean; transparentBg: boolean; sourceBgMode: 'light' }
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(src.length);
-
   for (let i = 0; i < src.length; i += 4) {
     let r = src[i];
     let g = src[i + 1];
     let b = src[i + 2];
     const a = src[i + 3];
-
-    if (a === 0) {
-      out[i] = 0;
-      out[i + 1] = 0;
-      out[i + 2] = 0;
-      out[i + 3] = 0;
-      continue;
-    }
+    if (a === 0) continue;
 
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
     const chroma = maxC - minC;
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-
     const distFromWhite = Math.max(255 - r, 255 - g, 255 - b);
     let newAlpha = a;
 
     if (options.transparentBg) {
-      if (distFromWhite <= 22 && chroma <= 22) {
-        newAlpha = 0;
-      } else if (distFromWhite < 85 && chroma < 40) {
-        const t = (distFromWhite - 22) / (85 - 22);
-        newAlpha = Math.round(a * Math.min(1, Math.max(0, t)));
+      if (distFromWhite <= 22 && chroma <= 22) newAlpha = 0;
+      else if (distFromWhite < 85 && chroma < 40) {
+        newAlpha = Math.round(a * Math.min(1, Math.max(0, (distFromWhite - 22) / 63)));
       }
     }
-
     if (options.targetDarkBg && newAlpha > 0) {
       if (chroma < 32) {
-        const inkStrength = Math.min(1, Math.max(0, (235 - luma) / 215));
-        const bright = Math.round(135 + inkStrength * 106);
+        const bright = Math.round(135 + Math.min(1, Math.max(0, (235 - luma) / 215)) * 106);
         r = bright;
         g = bright + 2;
         b = Math.min(255, bright + 6);
       } else if (luma < 90) {
-        const lift = 1.28;
-        r = Math.min(255, Math.round(r * lift + 18));
-        g = Math.min(255, Math.round(g * lift));
-        b = Math.min(255, Math.round(b * lift));
+        r = Math.min(255, Math.round(r * 1.28 + 18));
+        g = Math.min(255, Math.round(g * 1.28));
+        b = Math.min(255, Math.round(b * 1.28));
       }
     }
-
     out[i] = r;
     out[i + 1] = g;
     out[i + 2] = b;
     out[i + 3] = newAlpha;
   }
-
   return out;
 }
 
-const MAX_PROCESSED_CACHE_ENTRIES = 24;
-const MAX_PROCESSED_CACHE_CHARS = 12 * 1024 * 1024;
+/**
+ * Border-seeded flood-fill white knockout (N1-3).
+ * Removes only near-white background pixels connected to the 4 outer edges, so interior
+ * whites (eyes, shirts, teeth) and dark hair/linework remain 100% opaque and untouched.
+ */
+export function floodFillBorderWhiteKnockout(
+  src: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: { targetDarkBg: boolean; liftMonochromeInk: boolean }
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src);
+  const total = width * height;
+  if (width < 2 || height < 2 || src.length < total * 4) return out;
+
+  const isBg = (p: number): boolean => {
+    const i = p * 4;
+    const a = src[i + 3];
+    if (a < 20) return true;
+    const r = src[i];
+    const g = src[i + 1];
+    const b = src[i + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return 255 - minC <= 32 && maxC - minC <= 24;
+  };
+
+  const visited = new Uint8Array(total);
+  const stack = new Int32Array(total);
+  let sp = 0;
+  const push = (p: number) => {
+    if (!visited[p] && isBg(p)) {
+      visited[p] = 1;
+      stack[sp++] = p;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    push(x);
+    push((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    push(y * width);
+    push(y * width + width - 1);
+  }
+
+  while (sp > 0) {
+    const p = stack[--sp];
+    out[p * 4 + 3] = 0;
+    const x = p % width;
+    if (x > 0) push(p - 1);
+    if (x + 1 < width) push(p + 1);
+    if (p >= width) push(p - width);
+    if (p + width < total) push(p + width);
+  }
+
+  // Soft 1px feather on pixels bordering knocked-out area + optional ink lift for B&W only
+  for (let p = 0; p < total; p++) {
+    const i = p * 4;
+    const a = out[i + 3];
+    if (a === 0) continue;
+    const r = out[i];
+    const g = out[i + 1];
+    const b = out[i + 2];
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const distW = 255 - Math.min(r, g, b);
+    if (distW < 70 && chroma < 32) {
+      const x = p % width;
+      const touchesBg =
+        (x > 0 && visited[p - 1]) ||
+        (x + 1 < width && visited[p + 1]) ||
+        (p >= width && visited[p - width]) ||
+        (p + width < total && visited[p + width]);
+      if (touchesBg) {
+        out[i + 3] = Math.round(a * Math.min(1, Math.max(0.15, distW / 70)));
+      }
+    }
+    if (options.targetDarkBg && options.liftMonochromeInk && chroma < 28) {
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const bright = Math.round(135 + Math.min(1, Math.max(0, (235 - luma) / 215)) * 106);
+      out[i] = bright;
+      out[i + 1] = bright + 2;
+      out[i + 2] = Math.min(255, bright + 6);
+    }
+  }
+  return out;
+}
+
+const MAX_CACHE_ENTRIES = 24;
+const MAX_CACHE_CHARS = 12 * 1024 * 1024;
 const processedImageCache = new Map<string, string>();
+const statsCache = new Map<string, number>();
 let processedImageCacheChars = 0;
 
-function revokeIfBlobUrl(value: string): void {
-  if (
-    value.startsWith('blob:') &&
-    typeof URL !== 'undefined' &&
-    typeof URL.revokeObjectURL === 'function'
-  ) {
-    try {
-      URL.revokeObjectURL(value);
-    } catch {
-      // Ignore revoke errors
-    }
+function revokeIfBlobUrl(val: string): void {
+  if (val.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(val); } catch { /* ignore */ }
   }
 }
 
@@ -199,12 +273,10 @@ export function setProcessedImageCacheEntry(key: string, value: string): void {
     if (existing !== value) revokeIfBlobUrl(existing);
     processedImageCache.delete(key);
   }
-  if (value.length > MAX_PROCESSED_CACHE_CHARS) {
-    return;
-  }
+  if (value.length > MAX_CACHE_CHARS) return;
   while (
-    processedImageCache.size >= MAX_PROCESSED_CACHE_ENTRIES ||
-    (processedImageCacheChars + value.length > MAX_PROCESSED_CACHE_CHARS && processedImageCache.size > 0)
+    processedImageCache.size >= MAX_CACHE_ENTRIES ||
+    (processedImageCacheChars + value.length > MAX_CACHE_CHARS && processedImageCache.size > 0)
   ) {
     const oldestKey = processedImageCache.keys().next().value;
     if (oldestKey === undefined) break;
@@ -222,46 +294,29 @@ export function getProcessedImageCacheStats(): { entries: number; totalChars: nu
 }
 
 export function clearProcessedImageCache(): void {
-  for (const val of processedImageCache.values()) {
-    revokeIfBlobUrl(val);
-  }
+  for (const val of processedImageCache.values()) revokeIfBlobUrl(val);
   processedImageCache.clear();
+  statsCache.clear();
   processedImageCacheChars = 0;
 }
 
 function fnv1aHash(str: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    hash ^= str.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(36);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
 }
 
 export function computeImageCacheKey(src: string, options: ImageTransformOptions): string {
-  return `${options.isDarkTheme ? 'D' : 'L'}_${options.transparentImageBackground ? 'T' : '0'}_${options.invertImageInDarkMode ? 'I' : '0'}_${fnv1aHash(src)}_${src.length}`;
+  return `${options.isDarkTheme ? 'D' : 'L'}_${resolveEffectiveImageMode(options)}_${options.imageWhiteDimPercent ?? 0}_${fnv1aHash(src)}_${src.length}`;
 }
 
 export function shouldSkipImageSrc(src: string): boolean {
-  if (!src) return true;
-  return /^data:image\/svg\+xml/i.test(src) || /\.svg(?:[?#].*)?$/i.test(src);
+  return !src || /^data:image\/svg\+xml/i.test(src) || /\.svg(?:[?#].*)?$/i.test(src);
 }
 
 function canvasToPreferredUrl(canvas: HTMLCanvasElement): Promise<string> {
-  if (
-    typeof canvas.toBlob === 'function' &&
-    typeof URL !== 'undefined' &&
-    typeof URL.createObjectURL === 'function'
-  ) {
-    return new Promise<string>((resolve) => {
-      canvas.toBlob((blob) => {
-        if (blob) {
-          resolve(URL.createObjectURL(blob));
-        } else {
-          resolve(canvas.toDataURL('image/png'));
-        }
-      }, 'image/png');
-    });
+  if (typeof canvas.toBlob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    return new Promise((r) => canvas.toBlob((b) => r(b ? URL.createObjectURL(b) : canvas.toDataURL('image/png')), 'image/png'));
   }
   return Promise.resolve(canvas.toDataURL('image/png'));
 }
@@ -269,88 +324,64 @@ function canvasToPreferredUrl(canvas: HTMLCanvasElement): Promise<string> {
 export async function processImageSrcForReader(
   src: string,
   options: ImageTransformOptions
-): Promise<{ src: string; mode: 'original' | 'transparent-text' | 'css-invert' }> {
-  if (!src || (!options.transparentImageBackground && !(options.isDarkTheme && options.invertImageInDarkMode))) {
-    return { src, mode: 'original' };
-  }
-  if (shouldSkipImageSrc(src)) {
-    return { src, mode: 'original' };
-  }
-
-  // Fast path: when only CSS dark-mode inversion is requested, skip loading into a canvas entirely.
-  if (!options.transparentImageBackground) {
-    return {
-      src,
-      mode: options.isDarkTheme && options.invertImageInDarkMode ? 'css-invert' : 'original',
-    };
-  }
+): Promise<{ src: string; mode: 'original' | 'transparent-text' | 'css-invert' | 'dim-white' | 'mono-blend' }> {
+  const mode = resolveEffectiveImageMode(options);
+  const fallback = () => ({ src, mode: (options.isDarkTheme && (options.imageWhiteDimPercent ?? 0) > 0 ? 'dim-white' : 'original') as 'dim-white' | 'original' });
+  if (!src || mode === 'original' || shouldSkipImageSrc(src)) return { src, mode: 'original' };
+  if (mode === 'dim_white') return { src, mode: (options.imageWhiteDimPercent ?? 35) > 0 ? 'dim-white' : 'original' };
 
   const cacheKey = computeImageCacheKey(src, options);
-  const cached = processedImageCache.get(cacheKey);
-  if (cached !== undefined) {
-    processedImageCache.delete(cacheKey);
-    processedImageCache.set(cacheKey, cached);
-    return { src: cached, mode: 'transparent-text' };
+  if (mode === 'knockout_edges') {
+    const cached = processedImageCache.get(cacheKey);
+    if (cached !== undefined) {
+      processedImageCache.delete(cacheKey);
+      processedImageCache.set(cacheKey, cached);
+      return { src: cached, mode: 'transparent-text' };
+    }
   }
-
-  if (typeof document === 'undefined' || typeof Image === 'undefined') {
-    return { src, mode: 'original' };
-  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return { src, mode: 'original' };
 
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
       const el = new Image();
-      if (/^https?:/i.test(src)) {
-        el.crossOrigin = 'anonymous';
-      }
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Image load error'));
+      if (/^https?:/i.test(src)) el.crossOrigin = 'anonymous';
+      el.onload = () => res(el);
+      el.onerror = rej;
       el.src = src;
     });
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (w < 8 || h < 8 || w > 2400 || h > 2400 || w * h > 4_000_000) return fallback();
 
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    if (w < 8 || h < 8 || w > 2400 || h > 2400 || w * h > 4_000_000) {
-      return { src, mode: 'original' };
+    const sKey = `${fnv1aHash(src)}_${w}x${h}`;
+    let flags = statsCache.get(sKey);
+    if (flags === undefined) {
+      const pw = Math.min(w, 64), ph = Math.min(h, 64);
+      const pc = document.createElement('canvas');
+      pc.width = pw; pc.height = ph;
+      const pctx = pc.getContext('2d', { willReadFrequently: true });
+      if (!pctx) return { src, mode: 'original' };
+      pctx.drawImage(img, 0, 0, pw, ph);
+      const st = classifyTextLikeImagePixels(pctx.getImageData(0, 0, pw, ph).data, pw, ph);
+      flags = (st.isTextLikeLightBg ? 1 : 0) | (st.isColorIllustration ? 2 : 0);
+      if (statsCache.size >= 128) statsCache.clear();
+      statsCache.set(sKey, flags);
     }
 
-    // Cheap 64x64 probe canvas avoids reading back megabytes for photos/illustrations.
-    const probeW = Math.min(w, 64);
-    const probeH = Math.min(h, 64);
-    const probeCanvas = document.createElement('canvas');
-    probeCanvas.width = probeW;
-    probeCanvas.height = probeH;
-    const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
-    if (!probeCtx) return { src, mode: 'original' };
-    probeCtx.drawImage(img, 0, 0, probeW, probeH);
-    const probeData = probeCtx.getImageData(0, 0, probeW, probeH);
-    const stats = classifyTextLikeImagePixels(probeData.data, probeW, probeH);
+    const isColor = (flags & 2) !== 0;
+    if (mode === 'mono_ink') return isColor ? fallback() : { src, mode: 'mono-blend' };
+    if ((flags & 1) === 0) return fallback();
 
-    if (shouldTransparentizeForStats(stats)) {
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return { src, mode: 'original' };
-      ctx.drawImage(img, 0, 0);
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const transformed = transformTextImagePixels(imgData.data, {
-        targetDarkBg: options.isDarkTheme,
-        transparentBg: true,
-        sourceBgMode: 'light',
-      });
-      imgData.data.set(transformed);
-      ctx.putImageData(imgData, 0, 0);
-      const outUrl = await canvasToPreferredUrl(canvas);
-      setProcessedImageCacheEntry(cacheKey, outUrl);
-      return { src: outUrl, mode: 'transparent-text' };
-    }
-
-    if (options.isDarkTheme && options.invertImageInDarkMode) {
-      return { src, mode: 'css-invert' };
-    }
-
-    return { src, mode: 'original' };
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return { src, mode: 'original' };
+    ctx.drawImage(img, 0, 0);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    imgData.data.set(floodFillBorderWhiteKnockout(imgData.data, w, h, { targetDarkBg: options.isDarkTheme, liftMonochromeInk: !isColor }));
+    ctx.putImageData(imgData, 0, 0);
+    const outUrl = await canvasToPreferredUrl(canvas);
+    setProcessedImageCacheEntry(cacheKey, outUrl);
+    return { src: outUrl, mode: 'transparent-text' };
   } catch {
     return { src, mode: 'original' };
   }
@@ -358,86 +389,51 @@ export async function processImageSrcForReader(
 
 let activeProcessGeneration = 0;
 
-/**
- * Processes inline <img> elements in the WebView DOM non-destructively (preserving data-bf-orig-src
- * so toggling themes or options re-evaluates cleanly without re-processing data/blob URLs).
- */
 export function processInlineImagesInContainer(
   wrapper: HTMLElement,
   options: ImageTransformOptions,
   onCompleted?: () => void
 ): void {
-  activeProcessGeneration += 1;
-  const gen = activeProcessGeneration;
-  const imgs = Array.from(wrapper.querySelectorAll('img'));
-  if (imgs.length === 0) return;
-
-  const needsWork =
-    options.transparentImageBackground ||
-    (options.isDarkTheme && options.invertImageInDarkMode);
-
+  const gen = ++activeProcessGeneration;
+  const imgs = wrapper.querySelectorAll('img');
+  if (!imgs.length) return;
+  const mode = resolveEffectiveImageMode(options);
+  const needsWork = mode !== 'original';
   let pending = 0;
-  for (const imgEl of imgs) {
-    if (!imgEl.hasAttribute('decoding')) {
-      imgEl.decoding = 'async';
-    }
-    if (
-      imgEl.getAttribute('data-bf-cover') === 'true' ||
-      Boolean(imgEl.closest('.bf-cover-page'))
-    ) {
-      imgEl.removeAttribute('data-bf-invert');
-      imgEl.removeAttribute('data-bf-processed');
-      continue;
-    }
+  const clearAttrs = (el: HTMLImageElement) => ['invert', 'processed', 'img'].forEach((k) => el.removeAttribute(`data-bf-${k}`));
 
+  imgs.forEach((imgEl) => {
+    if (!imgEl.hasAttribute('decoding')) imgEl.decoding = 'async';
+    if (imgEl.getAttribute('data-bf-cover') === 'true' || imgEl.closest('.bf-cover-page')) return clearAttrs(imgEl);
     const origSrc = imgEl.getAttribute('data-bf-orig-src') || imgEl.getAttribute('src') || '';
-    if (!origSrc) continue;
-    if (!imgEl.hasAttribute('data-bf-orig-src')) {
-      imgEl.setAttribute('data-bf-orig-src', origSrc);
+    if (!origSrc) return;
+    if (!imgEl.hasAttribute('data-bf-orig-src')) imgEl.setAttribute('data-bf-orig-src', origSrc);
+    const reset = () => { if (imgEl.getAttribute('src') !== origSrc) imgEl.setAttribute('src', origSrc); clearAttrs(imgEl); };
+    if (!needsWork || shouldSkipImageSrc(origSrc)) return reset();
+    if (mode === 'dim_white') {
+      reset();
+      if ((options.imageWhiteDimPercent ?? 35) > 0) imgEl.setAttribute('data-bf-img', 'dim');
+      return;
     }
-
-    if (!needsWork || shouldSkipImageSrc(origSrc)) {
-      if (imgEl.getAttribute('src') !== origSrc) {
-        imgEl.setAttribute('src', origSrc);
-      }
-      imgEl.removeAttribute('data-bf-invert');
-      imgEl.removeAttribute('data-bf-processed');
-      continue;
-    }
-
-    const resolvedSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
-    if (resolvedSrc && !resolvedSrc.startsWith('data:image/png') && !resolvedSrc.startsWith('blob:')) {
-      imgEl.dataset.bfResolvedUrl = resolvedSrc;
-    }
-    const fetchUrl = imgEl.dataset.bfResolvedUrl || origSrc;
-
-    pending += 1;
-    processImageSrcForReader(fetchUrl, options)
+    const rSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
+    if (rSrc && !rSrc.startsWith('data:image/png') && !rSrc.startsWith('blob:')) imgEl.dataset.bfResolvedUrl = rSrc;
+    pending++;
+    processImageSrcForReader(imgEl.dataset.bfResolvedUrl || origSrc, options)
       .then((res) => {
         if (gen !== activeProcessGeneration || !wrapper.contains(imgEl)) return;
+        clearAttrs(imgEl);
         if (res.mode === 'transparent-text') {
-          imgEl.removeAttribute('data-bf-invert');
           imgEl.setAttribute('data-bf-processed', 'transparent');
           imgEl.setAttribute('src', res.src);
-        } else if (res.mode === 'css-invert') {
-          imgEl.removeAttribute('data-bf-processed');
-          if (imgEl.getAttribute('src') !== origSrc) {
-            imgEl.setAttribute('src', origSrc);
-          }
-          imgEl.setAttribute('data-bf-invert', 'true');
         } else {
-          imgEl.removeAttribute('data-bf-invert');
-          imgEl.removeAttribute('data-bf-processed');
-          if (imgEl.getAttribute('src') !== origSrc) {
-            imgEl.setAttribute('src', origSrc);
-          }
+          if (imgEl.getAttribute('src') !== origSrc) imgEl.setAttribute('src', origSrc);
+          if (res.mode === 'dim-white') imgEl.setAttribute('data-bf-img', 'dim');
+          else if (res.mode === 'mono-blend') imgEl.setAttribute('data-bf-img', options.isDarkTheme ? 'mono-dark' : 'mono-light');
+          else if (res.mode === 'css-invert') imgEl.setAttribute('data-bf-invert', 'true');
         }
       })
       .finally(() => {
-        pending -= 1;
-        if (pending === 0 && gen === activeProcessGeneration && onCompleted) {
-          onCompleted();
-        }
+        if (--pending === 0 && gen === activeProcessGeneration && onCompleted) onCompleted();
       });
-  }
+  });
 }

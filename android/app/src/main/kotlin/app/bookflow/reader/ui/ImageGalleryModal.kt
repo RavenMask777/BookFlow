@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,12 +48,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import app.bookflow.core.epub.EpubImageRef
+import app.bookflow.core.model.ImageRenderMode
+import app.bookflow.core.model.computeWhiteDimCurveLut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private fun formatImageByteCount(bytes: Int): String {
     if (bytes <= 0) return "0 B"
@@ -61,6 +72,177 @@ private fun formatImageByteCount(bytes: Int): String {
     return String.format(Locale.US, "%.2f MB", kb / 1024.0)
 }
 
+private fun computeColorfulRatio(pixels: IntArray, width: Int, height: Int): Float {
+    val stepX = max(1, width / 64)
+    val stepY = max(1, height / 64)
+    var total = 0
+    var colorful = 0
+    var y = 0
+    while (y < height) {
+        var x = 0
+        while (x < width) {
+            val c = pixels[y * width + x]
+            if (AndroidColor.alpha(c) >= 20) {
+                val r = AndroidColor.red(c)
+                val g = AndroidColor.green(c)
+                val b = AndroidColor.blue(c)
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                val chroma = maxC - minC
+                val sat = if (maxC == 0) 0f else chroma.toFloat() / maxC.toFloat()
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                total++
+                if (chroma >= 24 && sat >= 0.16f && luma > 25f && luma < 245f) colorful++
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+    return if (total == 0) 0f else colorful.toFloat() / total.toFloat()
+}
+
+private fun readSoftwarePixels(source: ImageBitmap): Triple<IntArray, Int, Int> {
+    val raw = source.asAndroidBitmap()
+    val w = raw.width
+    val h = raw.height
+    val pixels = IntArray(w * h)
+    val readable = if (raw.config == Bitmap.Config.HARDWARE) {
+        raw.copy(Bitmap.Config.ARGB_8888, false)
+    } else {
+        raw
+    }
+    readable.getPixels(pixels, 0, w, 0, 0, w, h)
+    if (readable !== raw) readable.recycle()
+    return Triple(pixels, w, h)
+}
+
+private fun applyWhiteDimPixels(pixels: IntArray, dimPercent: Int): IntArray {
+    val lut = computeWhiteDimCurveLut(dimPercent)
+    val out = IntArray(pixels.size)
+    for (i in pixels.indices) {
+        val c = pixels[i]
+        val a = AndroidColor.alpha(c)
+        out[i] = AndroidColor.argb(
+            a,
+            lut[AndroidColor.red(c)],
+            lut[AndroidColor.green(c)],
+            lut[AndroidColor.blue(c)]
+        )
+    }
+    return out
+}
+
+private fun transformGalleryBitmap(
+    source: ImageBitmap,
+    mode: ImageRenderMode,
+    dimPercent: Int,
+    isDarkTheme: Boolean
+): ImageBitmap {
+    if (mode == ImageRenderMode.ORIGINAL) return source
+    val (pixels, w, h) = readSoftwarePixels(source)
+    if (w < 2 || h < 2) return source
+    val outPixels = when (mode) {
+        ImageRenderMode.ORIGINAL -> return source
+        ImageRenderMode.DIM_WHITE -> {
+            if (dimPercent <= 0) return source
+            applyWhiteDimPixels(pixels, dimPercent)
+        }
+        ImageRenderMode.MONO_INK -> {
+            val isColor = computeColorfulRatio(pixels, w, h) >= 0.08f
+            if (isColor) {
+                if (isDarkTheme && dimPercent > 0) applyWhiteDimPixels(pixels, dimPercent) else return source
+            } else if (!isDarkTheme) {
+                return source
+            } else {
+                IntArray(pixels.size) { i ->
+                    val c = pixels[i]
+                    val a = AndroidColor.alpha(c)
+                    val r = AndroidColor.red(c)
+                    val g = AndroidColor.green(c)
+                    val b = AndroidColor.blue(c)
+                    val ir = 255 - (r * 0.9f).roundToInt()
+                    val ig = 255 - (g * 0.9f).roundToInt()
+                    val ib = 255 - (b * 0.9f).roundToInt()
+                    AndroidColor.argb(a, ir.coerceIn(0, 255), ig.coerceIn(0, 255), ib.coerceIn(0, 255))
+                }
+            }
+        }
+        ImageRenderMode.KNOCKOUT_EDGES -> {
+            val isColor = computeColorfulRatio(pixels, w, h) >= 0.08f
+            val total = w * h
+            val visited = BooleanArray(total)
+            val stack = IntArray(total)
+            var sp = 0
+            fun isBg(p: Int): Boolean {
+                val c = pixels[p]
+                if (AndroidColor.alpha(c) < 20) return true
+                val r = AndroidColor.red(c)
+                val g = AndroidColor.green(c)
+                val b = AndroidColor.blue(c)
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                return 255 - minC <= 32 && maxC - minC <= 24
+            }
+            fun push(p: Int) {
+                if (!visited[p] && isBg(p)) {
+                    visited[p] = true
+                    stack[sp++] = p
+                }
+            }
+            for (x in 0 until w) {
+                push(x)
+                push((h - 1) * w + x)
+            }
+            for (y in 1 until h - 1) {
+                push(y * w)
+                push(y * w + w - 1)
+            }
+            val out = pixels.copyOf()
+            while (sp > 0) {
+                val p = stack[--sp]
+                out[p] = 0
+                val x = p % w
+                if (x > 0) push(p - 1)
+                if (x + 1 < w) push(p + 1)
+                if (p >= w) push(p - w)
+                if (p + w < total) push(p + w)
+            }
+            for (p in 0 until total) {
+                val c = out[p]
+                val a = AndroidColor.alpha(c)
+                if (a == 0) continue
+                var r = AndroidColor.red(c)
+                var g = AndroidColor.green(c)
+                var b = AndroidColor.blue(c)
+                val chroma = max(r, max(g, b)) - min(r, min(g, b))
+                val distW = 255 - min(r, min(g, b))
+                var newA = a
+                if (distW < 70 && chroma < 32) {
+                    val x = p % w
+                    val touchesBg =
+                        (x > 0 && visited[p - 1]) ||
+                            (x + 1 < w && visited[p + 1]) ||
+                            (p >= w && visited[p - w]) ||
+                            (p + w < total && visited[p + w])
+                    if (touchesBg) {
+                        newA = (a * (distW / 70f).coerceIn(0.15f, 1f)).roundToInt()
+                    }
+                }
+                if (isDarkTheme && !isColor && chroma < 28) {
+                    val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                    val bright = (135f + ((235f - luma) / 215f).coerceIn(0f, 1f) * 106f).roundToInt()
+                    r = bright
+                    g = (bright + 2).coerceAtMost(255)
+                    b = (bright + 6).coerceAtMost(255)
+                }
+                out[p] = AndroidColor.argb(newA, r, g, b)
+            }
+            out
+        }
+    }
+    return Bitmap.createBitmap(outPixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 @Composable
 fun ImageGalleryModal(
     bookTitle: String,
@@ -68,6 +250,9 @@ fun ImageGalleryModal(
     imageRefs: List<EpubImageRef> = emptyList(),
     initialIndex: Int,
     palette: ResolvedUiPalette,
+    defaultImageRenderMode: ImageRenderMode = ImageRenderMode.ORIGINAL,
+    defaultWhiteDimPercent: Int = 35,
+    isDarkTheme: Boolean = false,
     readImageBytes: suspend (String) -> ByteArray?,
     openImageStream: ((String) -> InputStream?)? = null,
     onGoToChapter: ((Int) -> Unit)? = null,
@@ -77,6 +262,7 @@ fun ImageGalleryModal(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var perImageModeOverrides by remember { mutableStateOf<Map<String, ImageRenderMode>>(emptyMap()) }
     val hasOrderedScan = imageRefs.isNotEmpty()
     val effectiveRefs = remember(imageRefs, imagePaths) {
         if (imageRefs.isNotEmpty()) {
@@ -404,6 +590,25 @@ fun ImageGalleryModal(
                 val bmp = assetState.value?.second
                 val dims = assetState.value?.third ?: (0 to 0)
 
+                val activeMode = perImageModeOverrides[path] ?: defaultImageRenderMode
+                val renderedBmpState = produceState<ImageBitmap?>(
+                    initialValue = bmp,
+                    bmp,
+                    isSvg,
+                    activeMode,
+                    defaultWhiteDimPercent,
+                    isDarkTheme
+                ) {
+                    value = if (bmp == null || isSvg || activeMode == ImageRenderMode.ORIGINAL) {
+                        bmp
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            transformGalleryBitmap(bmp, activeMode, defaultWhiteDimPercent, isDarkTheme)
+                        }
+                    }
+                }
+                val renderedBmp = renderedBmpState.value ?: bmp
+
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -454,7 +659,12 @@ fun ImageGalleryModal(
                                 .fillMaxWidth()
                                 .height(340.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surfaceInput),
+                                .background(palette.surfaceInput)
+                                .clickable(enabled = !isSvg && bmp != null) {
+                                    val modes = ImageRenderMode.entries
+                                    val next = modes[(modes.indexOf(activeMode) + 1) % modes.size]
+                                    perImageModeOverrides = perImageModeOverrides + (path to next)
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             when {
@@ -463,13 +673,39 @@ fun ImageGalleryModal(
                                     Text("SVG Vector Graphic", color = palette.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                     Text("Tap Save or Share to export lossless SVG", color = palette.textMuted, fontSize = 11.sp)
                                 }
-                                bmp != null -> Image(
-                                    bitmap = bmp,
+                                renderedBmp != null -> Image(
+                                    bitmap = renderedBmp,
                                     contentDescription = path,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize().padding(6.dp)
                                 )
                                 else -> Text("Unable to decode image", color = palette.textMuted, fontSize = 12.sp)
+                            }
+                        }
+
+                        if (!isSvg && bmp != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ImageRenderMode.entries.forEach { mode ->
+                                    val selected = activeMode == mode
+                                    Surface(
+                                        onClick = { perImageModeOverrides = perImageModeOverrides + (path to mode) },
+                                        color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                        shape = RoundedCornerShape(palette.buttonRadius),
+                                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            color = if (selected) palette.primary else palette.textMuted,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 

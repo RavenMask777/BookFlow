@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.bookflow.core.model.ImageRenderMode
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.BackgroundTexturePreset
 import app.bookflow.reader.data.CustomThemePreset
@@ -161,7 +162,9 @@ internal fun ThemeSettingsTab(
                     backgroundTextureOpacity = 0.40f,
                     overridePublisherColors = true,
                     invertImageInDarkMode = false,
-                    transparentImageBackground = false
+                    transparentImageBackground = false,
+                    imageRenderMode = ImageRenderMode.ORIGINAL,
+                    imageWhiteDimPercent = 35
                 ),
                 false,
                 0L
@@ -468,21 +471,95 @@ private fun ThemeTextureSection(
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
-            SwitchSettingRow(
-                title = "Invert Book Images in Dark Mode",
-                subtitle = "Useful for black-on-white diagrams in night themes",
-                checked = prefs.invertImageInDarkMode,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(invertImageInDarkMode = it), false, 0L) },
-                palette = palette
-            )
-            HorizontalDivider(color = palette.border)
-            SwitchSettingRow(
-                title = "Transparent Image Background",
-                subtitle = "Blend white paper illustrations seamlessly on paper themes",
-                checked = prefs.transparentImageBackground,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(transparentImageBackground = it), false, 0L) },
-                palette = palette
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "Book Images (OLED & Night Safe)",
+                        color = palette.text,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        when (prefs.imageRenderMode) {
+                            ImageRenderMode.ORIGINAL -> "Show embedded artwork untouched."
+                            ImageRenderMode.DIM_WHITE -> "Recommended: lowers bright white glare while preserving colors and shadows."
+                            ImageRenderMode.KNOCKOUT_EDGES -> "Removes only border-connected white edges; keeps eyes, shirts, and dark ink intact."
+                            ImageRenderMode.MONO_INK -> "Blends B&W diagrams on dark themes; auto-protects color illustrations with dimming."
+                        },
+                        color = palette.textMuted,
+                        fontSize = 10.5.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ImageRenderMode.entries.forEach { mode ->
+                        val active = prefs.imageRenderMode == mode
+                        Surface(
+                            onClick = {
+                                onUpdatePrefs(
+                                    prefs.copy(
+                                        imageRenderMode = mode,
+                                        invertImageInDarkMode = mode == ImageRenderMode.MONO_INK,
+                                        transparentImageBackground = mode == ImageRenderMode.KNOCKOUT_EDGES
+                                    ),
+                                    false,
+                                    0L
+                                )
+                            },
+                            color = if (active) palette.primarySoft else palette.surfaceInput,
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = BorderStroke(1.dp, if (active) palette.primaryBorder else palette.border)
+                        ) {
+                            Text(
+                                text = if (mode == ImageRenderMode.DIM_WHITE) "${mode.label} ★" else mode.label,
+                                color = if (active) palette.primary else palette.text,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                if (prefs.imageRenderMode != ImageRenderMode.ORIGINAL) {
+                    StepperSliderRow(
+                        label = if (prefs.imageRenderMode == ImageRenderMode.DIM_WHITE) {
+                            "White Dimmer Strength"
+                        } else {
+                            "Color Fallback Dimmer"
+                        },
+                        valueText = "${prefs.imageWhiteDimPercent.coerceIn(0, 60)}%",
+                        value = prefs.imageWhiteDimPercent.coerceIn(0, 60).toFloat(),
+                        valueRange = 0f..60f,
+                        onStepMinus = {
+                            onUpdatePrefs(
+                                prefs.copy(imageWhiteDimPercent = (prefs.imageWhiteDimPercent - 5).coerceIn(0, 60)),
+                                false,
+                                0L
+                            )
+                        },
+                        onStepPlus = {
+                            onUpdatePrefs(
+                                prefs.copy(imageWhiteDimPercent = (prefs.imageWhiteDimPercent + 5).coerceIn(0, 60)),
+                                false,
+                                0L
+                            )
+                        },
+                        onSliderChange = {
+                            onUpdatePrefs(
+                                prefs.copy(imageWhiteDimPercent = it.roundToInt().coerceIn(0, 60)),
+                                false,
+                                0L
+                            )
+                        },
+                        palette = palette
+                    )
+                }
+            }
         }
     }
 }

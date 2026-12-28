@@ -4,7 +4,10 @@ import {
   classifyTextLikeImagePixels,
   clearProcessedImageCache,
   computeImageCacheKey,
+  computeWhiteDimCurve,
+  floodFillBorderWhiteKnockout,
   getProcessedImageCacheStats,
+  resolveEffectiveImageMode,
   setProcessedImageCacheEntry,
   shouldSkipImageSrc,
   shouldTransparentizeForStats,
@@ -22,8 +25,29 @@ function createSolidRgba(width: number, height: number, r: number, g: number, b:
   return data;
 }
 
+test('computeWhiteDimCurve preserves shadows/midtones and lowers only bright white ceiling', () => {
+  const off = computeWhiteDimCurve(0);
+  const d20 = computeWhiteDimCurve(20);
+  const d40 = computeWhiteDimCurve(40);
+  const d60 = computeWhiteDimCurve(60);
+  assert.equal(off[0], 0);
+  assert.equal(off[off.length - 1], 1);
+
+  // Shadows & normal midtones (<= 0.5) stay untouched 1:1
+  assert.equal(d40[0], 0);
+  assert.equal(d40[4], 0.25);
+  assert.equal(d40[8], 0.5);
+  // Strictly monotonic across all steps (no flat highlight clipping)
+  for (let i = 1; i < d40.length; i++) {
+    assert.ok(d40[i] > d40[i - 1], `Expected monotonic increase at ${i}: ${d40[i - 1]} -> ${d40[i]}`);
+  }
+  // White ceiling drops smoothly with dimPercent
+  const last = off.length - 1;
+  assert.ok(d60[last] < d40[last] && d40[last] < d20[last] && d20[last] < off[last]);
+  assert.ok(d40[last] >= 0.72 && d40[last] <= 0.80);
+});
+
 test('classifyTextLikeImagePixels distinguishes paper callout cards from colorful illustrations', () => {
-  // Light paper card with dark ink interior rectangle
   const w = 100;
   const h = 100;
   const lightCard = createSolidRgba(w, h, 252, 252, 250, 255);
@@ -37,10 +61,10 @@ test('classifyTextLikeImagePixels distinguishes paper callout cards from colorfu
   }
   const lightStats = classifyTextLikeImagePixels(lightCard, w, h);
   assert.equal(lightStats.isTextLikeLightBg, true);
-  assert.equal(lightStats.isTextLikeDarkBg, false);
+  assert.equal(lightStats.isColorIllustration, false);
   assert.equal(shouldTransparentizeForStats(lightStats), true);
 
-  // Dark paper card / dark shadow illustration must NOT be stripped transparent
+  // Dark paper card must NOT be stripped transparent
   const darkCard = createSolidRgba(w, h, 14, 15, 18, 255);
   for (let y = 30; y < 70; y++) {
     for (let x = 25; x < 75; x++) {
@@ -55,34 +79,87 @@ test('classifyTextLikeImagePixels distinguishes paper callout cards from colorfu
   assert.equal(darkStats.isTextLikeLightBg, false);
   assert.equal(shouldTransparentizeForStats(darkStats), false);
 
-  // Colorful photo / illustration (saturated midtones throughout)
-  const photo = createSolidRgba(w, h, 42, 138, 210, 255);
-  const photoStats = classifyTextLikeImagePixels(photo, w, h);
-  assert.equal(photoStats.isTextLikeLightBg, false);
-  assert.equal(photoStats.isTextLikeDarkBg, false);
-  assert.equal(shouldTransparentizeForStats(photoStats), false);
+  // Color light-novel illustration with white border must be flagged as color!
+  const colorLn = createSolidRgba(w, h, 255, 255, 255, 255);
+  for (let y = 15; y < 85; y++) {
+    for (let x = 15; x < 85; x++) {
+      const idx = (y * w + x) * 4;
+      colorLn[idx] = 220;
+      colorLn[idx + 1] = 165;
+      colorLn[idx + 2] = 120;
+    }
+  }
+  const lnStats = classifyTextLikeImagePixels(colorLn, w, h);
+  assert.equal(lnStats.isColorIllustration, true);
+});
+
+test('floodFillBorderWhiteKnockout removes edge white while preserving interior whites and dark ink', () => {
+  const w = 10;
+  const h = 10;
+  // White outer background
+  const buf = createSolidRgba(w, h, 254, 254, 254, 255);
+  // Closed dark ink outline box (x: 2..7, y: 2..7)
+  for (let y = 2; y <= 7; y++) {
+    for (let x = 2; x <= 7; x++) {
+      const isEdge = x === 2 || x === 7 || y === 2 || y === 7;
+      if (isEdge) {
+        const idx = (y * w + x) * 4;
+        buf[idx] = 20;
+        buf[idx + 1] = 20;
+        buf[idx + 2] = 22;
+      }
+    }
+  }
+  // Center (4,4) is pure white inside the outline (e.g. eye/shirt)
+  const out = floodFillBorderWhiteKnockout(buf, w, h, {
+    targetDarkBg: true,
+    liftMonochromeInk: false,
+  });
+
+  // Outer corner knocked out
+  assert.equal(out[3], 0);
+  // Dark outline stays opaque AND original dark ink (no hair bleaching)
+  const outlineIdx = (2 * w + 2) * 4;
+  assert.equal(out[outlineIdx + 3], 255);
+  assert.equal(out[outlineIdx], 20);
+  // Interior white stays completely opaque!
+  const interiorIdx = (4 * w + 4) * 4;
+  assert.equal(out[interiorIdx + 3], 255);
+});
+
+test('resolveEffectiveImageMode honors explicit mode and migrates legacy booleans', () => {
+  assert.equal(
+    resolveEffectiveImageMode({ isDarkTheme: true, transparentImageBackground: false, invertImageInDarkMode: false, imageRenderMode: 'dim_white' }),
+    'dim_white'
+  );
+  assert.equal(
+    resolveEffectiveImageMode({ isDarkTheme: true, transparentImageBackground: true, invertImageInDarkMode: false }),
+    'knockout_edges'
+  );
+  assert.equal(
+    resolveEffectiveImageMode({ isDarkTheme: true, transparentImageBackground: false, invertImageInDarkMode: true }),
+    'mono_ink'
+  );
+  assert.equal(
+    resolveEffectiveImageMode({ isDarkTheme: false, transparentImageBackground: false, invertImageInDarkMode: true }),
+    'original'
+  );
 });
 
 test('transformTextImagePixels strips uniform background, adapts neutral ink, and keeps chromatic hues', () => {
-  // 3 pixels: [white bg, black ink, crimson red accent]
   const src = new Uint8ClampedArray([
     254, 254, 254, 255,
     18, 18, 20, 255,
     190, 24, 28, 255,
   ]);
-
   const out = transformTextImagePixels(src, {
     targetDarkBg: true,
     transparentBg: true,
     sourceBgMode: 'light',
   });
-
-  // White background becomes fully transparent
   assert.equal(out[3], 0);
-  // Dark monochrome ink brightens above 180 on dark theme while opaque
   assert.ok(out[4] > 180 && out[5] > 180 && out[6] > 180);
   assert.equal(out[7], 255);
-  // Crimson accent stays predominantly red instead of desaturating
   assert.ok(out[8] > out[9] + 100 && out[8] > out[10] + 100);
   assert.equal(out[11], 255);
 });
@@ -108,12 +185,10 @@ test('processed image cache enforces entry limit and distinct option keys', () =
     invertImageInDarkMode: false,
   });
   assert.notEqual(kLight, kDark);
-
   for (let i = 0; i < 30; i++) {
     setProcessedImageCacheEntry(`k-${i}`, `val-${i}`);
   }
-  const stats = getProcessedImageCacheStats();
-  assert.equal(stats.entries, 24);
+  assert.equal(getProcessedImageCacheStats().entries, 24);
   clearProcessedImageCache();
 });
 
@@ -127,7 +202,6 @@ test('transformTextImagePixels 1MP RGBA micro-benchmark meets interactive frame 
     buf[i + 2] = isInk ? 25 : 250;
     buf[i + 3] = 255;
   }
-
   const t0 = performance.now();
   const out = transformTextImagePixels(buf, {
     targetDarkBg: true,
@@ -135,7 +209,6 @@ test('transformTextImagePixels 1MP RGBA micro-benchmark meets interactive frame 
     sourceBgMode: 'light',
   });
   const elapsedMs = performance.now() - t0;
-
   assert.equal(out.length, buf.length);
   assert.ok(elapsedMs < 350, `Expected 1MP transform < 350ms, took ${elapsedMs.toFixed(2)}ms`);
 });

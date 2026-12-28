@@ -14,7 +14,12 @@ import {
   PaginationMode,
   resolveAsyncRemeasureParams,
 } from './paginationMath';
-import { processInlineImagesInContainer } from './imageTransform';
+import {
+  computeWhiteDimCurve,
+  processInlineImagesInContainer,
+  resolveEffectiveImageMode,
+  type ImageRenderMode,
+} from './imageTransform';
 import {
   buildChapterEnterAnimationName,
   buildDropCapCssRules,
@@ -106,6 +111,8 @@ interface StylePayload {
   highlightFirstWord: boolean;
   invertImageInDarkMode: boolean;
   transparentImageBackground: boolean;
+  imageRenderMode?: ImageRenderMode;
+  imageWhiteDimPercent?: number;
   hasBackgroundTexture?: boolean;
   annotationsJson?: string;
   glossaryJson?: string;
@@ -1260,6 +1267,14 @@ declare global {
     const twoColumnOnWide = Boolean(style.twoColumnOnWide ?? true);
     const invertImages = Boolean(style.invertImageInDarkMode ?? false);
     const transparentImgBg = Boolean(style.transparentImageBackground ?? false);
+    const imageWhiteDimPercent = Math.max(0, Math.min(60, Math.round(Number(style.imageWhiteDimPercent ?? 35))));
+    const imageRenderMode = resolveEffectiveImageMode({
+      transparentImageBackground: transparentImgBg,
+      invertImageInDarkMode: invertImages,
+      isDarkTheme,
+      imageRenderMode: style.imageRenderMode,
+      imageWhiteDimPercent,
+    });
     const hasTexture = Boolean(style.hasBackgroundTexture ?? false);
 
     const isColumnPaged =
@@ -1571,7 +1586,8 @@ declare global {
     const ttsLitFg = isDarkTheme ? '#fff' : '#1c1917';
     const ttsDimOp = isDarkTheme ? '.42' : '.46';
     const ttsCss = `#bf-reader-content.bf-tts-active :is(p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th):not(.bf-tts-para):not(.bf-tts-anc){opacity:${ttsDimOp};transition:opacity .18s ease}.bf-tts-para{opacity:1!important}[data-bf-tts-seg]{padding:1px 0;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}[data-bf-tts-seg="r"]{background:${ttsBaseBg}}[data-bf-tts-seg="l"]{background:${ttsLitBg};color:${ttsLitFg}}`;
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}#bf-reader-content figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}#bf-reader-content img,#bf-reader-content svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}#bf-reader-content img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}#bf-reader-content img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}#bf-reader-content pre,#bf-reader-content code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}#bf-reader-content table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
+    const R = '#bf-reader-content';
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}${R} figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:url(#bf-wd)}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(0.9) hue-rotate(180deg)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre,${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}${R} table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
 
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
     if (sanitizeKey !== lastSanitizeKey) {
@@ -1618,8 +1634,21 @@ declare global {
       );
       lastReadingTransformKey = nextTransformKey;
     }
-    const nextImageKey = `${isDarkTheme}:${transparentImgBg}:${invertImages}`;
-    const needsImageWork = transparentImgBg || (isDarkTheme && invertImages);
+    if (imageRenderMode !== 'original' && imageWhiteDimPercent > 0) {
+      let svgEl = document.getElementById('bf-wd-svg');
+      if (!svgEl) {
+        svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svgEl.id = 'bf-wd-svg';
+        svgEl.setAttribute('width', '0');
+        svgEl.setAttribute('height', '0');
+        svgEl.style.position = 'absolute';
+        document.body.appendChild(svgEl);
+      }
+      const tv = computeWhiteDimCurve(imageWhiteDimPercent).join(' ');
+      svgEl.innerHTML = `<filter id="bf-wd" color-interpolation-filters="sRGB"><feComponentTransfer>${['R', 'G', 'B'].map((c) => `<feFunc${c} type="table" tableValues="${tv}"/>`).join('')}</feComponentTransfer></filter>`;
+    }
+    const nextImageKey = `${isDarkTheme}:${imageRenderMode}:${imageWhiteDimPercent}`;
+    const needsImageWork = imageRenderMode !== 'original';
     if (nextImageKey !== lastImageTransformKey && (needsImageWork || hasAppliedImageTransforms)) {
       lastImageTransformKey = nextImageKey;
       hasAppliedImageTransforms = needsImageWork;
@@ -1630,6 +1659,8 @@ declare global {
           transparentImageBackground: transparentImgBg,
           invertImageInDarkMode: invertImages,
           isDarkTheme,
+          imageRenderMode,
+          imageWhiteDimPercent,
         },
         () => {
           if (epochAtTransform !== appliedStyleEpoch) return;
