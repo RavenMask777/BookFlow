@@ -610,6 +610,7 @@ class PrototypeActivity : ComponentActivity() {
                     DrawersHost(
                         bookOpen = bookOpen,
                         activeArchive = activeArchive,
+                        settingsDraft = settingsDraft,
                         readerUiState = readerUiState,
                         uiRefs = uiRefs,
                         uiPalette = uiPalette,

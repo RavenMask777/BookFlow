@@ -677,6 +677,7 @@ internal fun ReaderChrome(
 internal fun DrawersHost(
     bookOpen: LocalBookRecord,
     activeArchive: EpubArchiveSession?,
+    settingsDraft: SettingsDraft,
     readerUiState: ReaderUiState,
     uiRefs: ReaderUiRefs,
     uiPalette: ResolvedUiPalette,
