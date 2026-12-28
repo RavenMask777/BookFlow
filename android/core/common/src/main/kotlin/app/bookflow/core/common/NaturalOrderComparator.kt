@@ -2,14 +2,35 @@ package app.bookflow.core.common
 
 /**
  * Clean-room natural-order string comparator so numbered titles, volumes, and chapters sort
- * in human order ("Chapter 2" before "Chapter 10", "Vol 1.2" before "Vol 1.10").
+ * in human order ("Chapter 01" before "Chapter 1.2", "Chapter 2" before "Chapter 10").
  *
- * Numeric runs are compared by magnitude without overflowing Long, handling arbitrarily long
- * digit sequences and breaking ties deterministically on leading-zero count and raw code units.
+ * Uses a two-pass strict weak ordering:
+ * 1. Primary pass compares numeric runs strictly by magnitude (ignoring leading zeros and
+ *    handling arbitrarily long digit sequences without overflowing Long), non-digits
+ *    case-insensitively, and remaining length — so "01" sorts before "1.2" and "1.10".
+ * 2. Tie-break pass (only reached when primary passes match identically at every token
+ *    boundary) orders shorter leading-zero runs first ("3" before "003", "1.2" before "1.02"),
+ *    then raw UTF-16 code units ("Alpha" before "alpha").
  */
 object NaturalOrderComparator : Comparator<String> {
 
     override fun compare(a: String, b: String): Int {
+        val primary = comparePrimary(a, b)
+        if (primary != 0) return primary
+
+        val zeroTie = compareLeadingZeroLengths(a, b)
+        if (zeroTie != 0) return zeroTie
+
+        return a.compareTo(b)
+    }
+
+    /**
+     * Convenience helper returning a natural comparator derived from a string selector.
+     */
+    fun <T> comparing(selector: (T) -> String): Comparator<T> =
+        Comparator { left, right -> compare(selector(left), selector(right)) }
+
+    private fun comparePrimary(a: String, b: String): Int {
         var ia = 0
         var ib = 0
         val lenA = a.length
@@ -25,7 +46,7 @@ object NaturalOrderComparator : Comparator<String> {
                 val endA = findDigitRunEnd(a, ia)
                 val endB = findDigitRunEnd(b, ib)
 
-                val cmp = compareDigitRuns(a, ia, endA, b, ib, endB)
+                val cmp = compareDigitMagnitude(a, ia, endA, b, ib, endB)
                 if (cmp != 0) return cmp
 
                 ia = endA
@@ -41,16 +62,30 @@ object NaturalOrderComparator : Comparator<String> {
             }
         }
 
-        val lengthCmp = (lenA - ia).compareTo(lenB - ib)
-        if (lengthCmp != 0) return lengthCmp
-        return a.compareTo(b)
+        return (lenA - ia).compareTo(lenB - ib)
     }
 
-    /**
-     * Convenience helper returning a natural comparator derived from a string selector.
-     */
-    fun <T> comparing(selector: (T) -> String): Comparator<T> =
-        Comparator { left, right -> compare(selector(left), selector(right)) }
+    private fun compareLeadingZeroLengths(a: String, b: String): Int {
+        var ia = 0
+        var ib = 0
+        val lenA = a.length
+        val lenB = b.length
+
+        while (ia < lenA && ib < lenB) {
+            if (isAsciiDigit(a[ia]) && isAsciiDigit(b[ib])) {
+                val endA = findDigitRunEnd(a, ia)
+                val endB = findDigitRunEnd(b, ib)
+                val rawLenCmp = (endA - ia).compareTo(endB - ib)
+                if (rawLenCmp != 0) return rawLenCmp
+                ia = endA
+                ib = endB
+            } else {
+                ia++
+                ib++
+            }
+        }
+        return 0
+    }
 
     private fun isAsciiDigit(c: Char): Boolean = c in '0'..'9'
 
@@ -60,7 +95,7 @@ object NaturalOrderComparator : Comparator<String> {
         return idx
     }
 
-    private fun compareDigitRuns(
+    private fun compareDigitMagnitude(
         a: String,
         startA: Int,
         endA: Int,
@@ -87,9 +122,6 @@ object NaturalOrderComparator : Comparator<String> {
             }
         }
 
-        // Numerically equal (e.g. "003" vs "3"): shorter leading-zero run sorts first.
-        val rawLenA = endA - startA
-        val rawLenB = endB - startB
-        return rawLenA.compareTo(rawLenB)
+        return 0
     }
 }
