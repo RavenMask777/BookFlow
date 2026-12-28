@@ -6,7 +6,7 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI identity preserved:** Only surgical additions to existing drawers, status bar, scrubber, and bookshelf sorting.
-- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,878 / 81,920` bytes** (`42` bytes headroom pending the `N2-1` JS split).
+- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,890 / 81,920` bytes** (`30` bytes headroom pending the `N2-1` JS split).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix

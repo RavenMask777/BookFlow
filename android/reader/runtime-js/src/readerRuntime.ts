@@ -1635,14 +1635,15 @@ declare global {
       lastReadingTransformKey = nextTransformKey;
     }
     if (imageRenderMode !== 'original' && imageWhiteDimPercent > 0) {
-      let svgEl = document.getElementById('bf-wd-svg');
+      let svgEl: Element | null = document.getElementById('bf-wd-svg');
       if (!svgEl) {
-        svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svgEl.id = 'bf-wd-svg';
-        svgEl.setAttribute('width', '0');
-        svgEl.setAttribute('height', '0');
-        svgEl.style.position = 'absolute';
-        document.body.appendChild(svgEl);
+        const created = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        created.id = 'bf-wd-svg';
+        created.setAttribute('width', '0');
+        created.setAttribute('height', '0');
+        created.style.position = 'absolute';
+        document.body.appendChild(created);
+        svgEl = created;
       }
       const tv = computeWhiteDimCurve(imageWhiteDimPercent).join(' ');
       svgEl.innerHTML = `<filter id="bf-wd" color-interpolation-filters="sRGB"><feComponentTransfer>${['R', 'G', 'B'].map((c) => `<feFunc${c} type="table" tableValues="${tv}"/>`).join('')}</feComponentTransfer></filter>`;
