@@ -144,6 +144,8 @@ fun ReaderScreen(
     onCloseSettings: () -> Unit,
     onOpenTocDrawer: (Int) -> Unit,
     onOpenGlossary: () -> Unit,
+    onOpenConsistency: () -> Unit = {},
+    onOpenBookHealth: () -> Unit = {},
     onOpenImageGallery: () -> Unit,
     onToggleBookmark: () -> Unit,
     onPrevChapter: () -> Unit,
@@ -740,6 +742,20 @@ fun ReaderScreen(
                                         onClick = {
                                             overflowExpanded = false
                                             onOpenGlossary()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Check Name Consistency", color = palette.text, fontSize = 13.sp) },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onOpenConsistency()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Check EPUB Health", color = palette.text, fontSize = 13.sp) },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            onOpenBookHealth()
                                         }
                                     )
                                     DropdownMenuItem(

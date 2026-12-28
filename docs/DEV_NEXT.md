@@ -13,6 +13,27 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
 
+## Landed in `v2.23.0-alpha.4` (Stability, Memory & Discoverability Fixes)
+
+### OOM-1 — Streaming Low-Heap Consistency & Find/Replace (`OutOfMemoryError` Fix)
+- Refactored `ConsistencyAnalyzer` with `findClustersStreaming(...)`, replacing retained `HashSet<String>` paragraph word sets with dense integer token IDs and a single flat `-1`-delimited `IntArray` buffer. Exact paragraph co-occurrence counts are computed in one linear pass over candidate pairs only — **zero accuracy loss, zero sampling, zero artificial limits**.
+- Added `EpubEditingMoatEngine.extractPlainTextFromXhtml(...)` and `findProperNameClustersStreaming(...)` so scanning never parses full DOM ASTs for Consistency.
+- Removed the eager all-chapter `chaptersCache` preload from `BookToolsModal` (`EditingToolsDialogs.kt`). Consistency now runs asynchronously on `Dispatchers.Default` with live `done / total` progress bar, instant Back/Cancel support (`ensureActive()`), and safe `OutOfMemoryError` reporting.
+- Converted **Book-Wide Find & Replace** to stream one chapter at a time on **Find** (stopping at `200` matches, pre-filtering raw XHTML when safe, zero retained ASTs) with **Stop** cancellation and progress feedback.
+
+### UI-ABOUT-1 — About BookFlow License Card Overlap
+- Wrapped the rows and divider inside **Typography & Open Licenses** (`LibraryAndInfoModals.kt`) in a vertical `Column(Modifier.fillMaxWidth())` so `OpaqueSectionCard` no longer stacks both rows on top of each other.
+
+### HEALTH-1 — Front-Matter `MISSING_NAV_ENTRY` False Positives
+- Added `EpubEditingMoatEngine.isFrontMatterSpineItem(...)` so standard front-matter spine items (`cover`, `titlepage`, `synopsis`, `inline_toc`, `copyright`, `colophon`, `dedication`, `epigraph`, etc., with optional leading index prefixes like `01_titlepage`) are no longer flagged as missing TOC entries while unlinked body chapters continue to be reported.
+
+### UI-TOOLS-1 — Direct Consistency & EPUB Health Menu Entries
+- Added **Check Name Consistency** and **Check EPUB Health** directly to both the Reader overflow menu (`ReaderScreen.kt`) and the Bookshelf per-book 3-dot overflow menu (`BookshelfScreen.kt`), launching `BookToolsModal` straight to the relevant tab using a lifecycle-managed ephemeral `EpubArchiveSession` on the shelf (`ReaderHostRegions.kt`, `ReaderStateHolders.kt`, `PrototypeActivity.kt`).
+
+### Tests & Deferred Queue
+- Added `android/core/epub/src/test/kotlin/app/bookflow/core/epub/ConsistencyStreamingAndHealthTest.kt` (streaming parity + exact co-occurrence, early cancellation, XHTML text stripping, and front-matter health filtering).
+- Deferred to subsequent pre-releases: **N1-B** (2D Corner-Curl overhaul), **HEALTH-2** (unified `EpubStructuralValidator` + EPUB 3 errors), and **BENCH-1** (capture latency / graphics PSS).
+
 ## Landed in `v2.23.0-alpha.3` (Track N1 — Image Rendering & OLED White-Dimmer Overhaul)
 
 ### N1-1 — Highlight-Only White Background Dimmer (`0%–60%`)

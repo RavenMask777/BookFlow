@@ -551,6 +551,7 @@ class PrototypeActivity : ComponentActivity() {
                 readerUiState.imageGalleryIndex != null -> readerUiState.imageGalleryIndex = null
                 readerUiState.showGlossaryDrawer -> readerUiState.showGlossaryDrawer = false
                 libraryState.removeConfirmBook != null -> libraryState.removeConfirmBook = null
+                libraryState.toolsModalRequest != null -> libraryState.toolsModalRequest = null
                 libraryState.infoModalBook != null -> libraryState.infoModalBook = null
                 libraryState.showFontLicenses -> libraryState.showFontLicenses = false
                 libraryState.showCustomFontsModal -> libraryState.showCustomFontsModal = false

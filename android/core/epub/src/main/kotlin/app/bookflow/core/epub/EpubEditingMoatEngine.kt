@@ -144,6 +144,39 @@ object EpubEditingMoatEngine {
     private val CSS_URL_REGEX = Regex("url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)", RegexOption.IGNORE_CASE)
     private val OPF_ITEM_HREF_REGEX = Regex("<item\\b[^>]*\\bhref\\s*=\\s*['\"]([^'\"]+)['\"][^>]*/?>", RegexOption.IGNORE_CASE)
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+    private val HTML_COMMENT_REGEX = Regex("<!--[\\s\\S]*?-->")
+    private val NON_PROSE_BLOCK_REGEX = Regex("<(head|script|style)\\b[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
+    private val BLOCK_BREAK_TAG_REGEX = Regex("</?(?:p|div|h[1-6]|li|blockquote|section|article|tr|br|hr|dt|dd|figcaption)\\b[^>]*>", RegexOption.IGNORE_CASE)
+    private val ANY_TAG_REGEX = Regex("<[^>]+>")
+    private val NUMERIC_ENTITY_REGEX = Regex("&#(x[0-9a-fA-F]+|\\d+);")
+    private val LEADING_INDEX_PREFIX_REGEX = Regex("^\\d+[-_\\s]*")
+    private val FRONT_MATTER_STEMS = setOf(
+        "cover", "coverpage", "title", "titlepage", "title-page", "title_page",
+        "halftitle", "half-title", "half_title", "copyright", "colophon",
+        "dedication", "epigraph", "synopsis", "blurb", "description", "summary",
+        "inline_toc", "inlinetoc", "toc", "nav", "contents", "tableofcontents",
+        "frontmatter", "front-matter", "front_matter", "acknowledgment",
+        "acknowledgements", "acknowledgments", "preface", "foreword", "about", "info"
+    )
+    private val FRONT_MATTER_TITLE_PREFIXES = listOf(
+        "cover", "title page", "titlepage", "half title", "copyright", "colophon",
+        "dedication", "epigraph", "synopsis", "blurb", "table of contents",
+        "contents", "acknowledgment", "acknowledgement", "about this book", "book info"
+    )
+
+    internal fun isFrontMatterSpineItem(href: String, title: String, spineIndex: Int): Boolean {
+        val stem = href.substringAfterLast('/').substringBeforeLast('.').trim().lowercase(Locale.ROOT)
+        if (stem in FRONT_MATTER_STEMS) return true
+        val strippedStem = stem.replace(LEADING_INDEX_PREFIX_REGEX, "")
+        if (strippedStem.isNotEmpty() && strippedStem in FRONT_MATTER_STEMS) return true
+        if (spineIndex < 10) {
+            val cleanTitle = title.trim().lowercase(Locale.ROOT)
+            if (FRONT_MATTER_TITLE_PREFIXES.any { cleanTitle == it || cleanTitle.startsWith("$it ") || cleanTitle.startsWith("$it:") }) {
+                return true
+            }
+        }
+        return false
+    }
 
     private fun normalizePath(path: String): String =
         runCatching { ArchivePathGuard.normalize(path) }
@@ -287,6 +320,72 @@ object EpubEditingMoatEngine {
         minCanonicalCount = minCanonicalCount,
         dismissedPairs = dismissedPairs
     )
+
+    /**
+     * Low-heap streaming wrapper around [ConsistencyAnalyzer.findClustersStreaming] so large
+     * books never hold all chapter ASTs or plain text in memory at once.
+     */
+    fun findProperNameClustersStreaming(
+        chapterCount: Int,
+        chapterIndexAt: (Int) -> Int,
+        chapterTitleAt: (Int) -> String,
+        readChapterPlainText: (Int) -> String,
+        existingReplacedTerms: Set<String> = emptySet(),
+        minCanonicalCount: Int = 2,
+        dismissedPairs: Set<String> = emptySet(),
+        checkCancelled: () -> Unit = {},
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): List<ProperNameCluster> = ConsistencyAnalyzer.findClustersStreaming(
+        chapterCount = chapterCount,
+        chapterIndexAt = chapterIndexAt,
+        chapterTitleAt = chapterTitleAt,
+        readChapterPlainText = readChapterPlainText,
+        existingReplacedTerms = existingReplacedTerms,
+        minCanonicalCount = minCanonicalCount,
+        dismissedPairs = dismissedPairs,
+        checkCancelled = checkCancelled,
+        onProgress = onProgress
+    )
+
+    /**
+     * Lightweight, zero-AST HTML/XHTML to paragraph-delimited plain-text converter for
+     * streaming scans (keeps `<script>`, `<style>`, `<head>` and comments out of prose).
+     */
+    fun extractPlainTextFromXhtml(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val withoutNoise = raw
+            .replace(HTML_COMMENT_REGEX, " ")
+            .replace(NON_PROSE_BLOCK_REGEX, " ")
+        val withBreaks = withoutNoise
+            .replace(BLOCK_BREAK_TAG_REGEX, "\n\n")
+            .replace(ANY_TAG_REGEX, "")
+        if (withBreaks.indexOf('&') < 0) return withBreaks
+        val decoded = withBreaks
+            .replace("&nbsp;", " ")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+        return if (decoded.indexOf("&#") < 0) {
+            decoded
+        } else {
+            NUMERIC_ENTITY_REGEX.replace(decoded) { m ->
+                val rawNum = m.groupValues[1]
+                val codePoint = if (rawNum.startsWith("x", ignoreCase = true)) {
+                    rawNum.substring(1).toIntOrNull(16)
+                } else {
+                    rawNum.toIntOrNull(10)
+                }
+                if (codePoint != null && codePoint in 1..0x10FFFF) {
+                    String(Character.toChars(codePoint))
+                } else {
+                    m.value
+                }
+            }
+        }
+    }
 
     private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 
@@ -489,7 +588,9 @@ object EpubEditingMoatEngine {
         for (item in manifest.spine) {
             if (!item.linear) continue
             val norm = normalizePath(item.href).lowercase(Locale.ROOT)
-            if (norm !in tocCovered && manifest.toc.isNotEmpty()) {
+            if (norm !in tocCovered && manifest.toc.isNotEmpty() &&
+                !isFrontMatterSpineItem(item.href, item.title, item.index)
+            ) {
                 issues.add(
                     BookHealthIssue(
                         id = "missingnav:${item.href}",

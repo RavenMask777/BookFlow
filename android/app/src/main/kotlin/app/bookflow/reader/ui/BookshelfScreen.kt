@@ -93,6 +93,7 @@ fun BookshelfScreen(
     onImportBackupClick: () -> Unit,
     onToggleFavorite: (LocalBookRecord) -> Unit,
     onOpenBookInfo: (LocalBookRecord) -> Unit,
+    onOpenBookTools: (LocalBookRecord, Int) -> Unit = { _, _ -> },
     onRequestRemoveBook: (LocalBookRecord) -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenAppTheme: () -> Unit,
@@ -600,6 +601,7 @@ fun BookshelfScreen(
                                     onLongClick = { enterSelectionWith(book.id) },
                                     onToggleFavorite = { onToggleFavorite(book) },
                                     onOpenInfo = { onOpenBookInfo(book) },
+                                    onOpenTools = { tab -> onOpenBookTools(book, tab) },
                                     onRemove = { onRequestRemoveBook(book) }
                                 )
                             }
@@ -615,6 +617,7 @@ fun BookshelfScreen(
                                 onLongClick = { enterSelectionWith(book.id) },
                                 onToggleFavorite = { onToggleFavorite(book) },
                                 onOpenInfo = { onOpenBookInfo(book) },
+                                onOpenTools = { tab -> onOpenBookTools(book, tab) },
                                 onRemove = { onRequestRemoveBook(book) }
                             )
                         }
@@ -641,6 +644,7 @@ fun BookshelfScreen(
                                     onLongClick = { enterSelectionWith(book.id) },
                                     onToggleFavorite = { onToggleFavorite(book) },
                                     onOpenInfo = { onOpenBookInfo(book) },
+                                    onOpenTools = { tab -> onOpenBookTools(book, tab) },
                                     onRemove = { onRequestRemoveBook(book) }
                                 )
                             }
@@ -656,6 +660,7 @@ fun BookshelfScreen(
                                 onLongClick = { enterSelectionWith(book.id) },
                                 onToggleFavorite = { onToggleFavorite(book) },
                                 onOpenInfo = { onOpenBookInfo(book) },
+                                onOpenTools = { tab -> onOpenBookTools(book, tab) },
                                 onRemove = { onRequestRemoveBook(book) }
                             )
                         }
@@ -810,6 +815,7 @@ private fun BookGridCard(
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenInfo: () -> Unit,
+    onOpenTools: (Int) -> Unit = {},
     onRemove: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -870,6 +876,7 @@ private fun BookGridCard(
                             palette = palette,
                             onDismiss = { menuExpanded = false },
                             onOpenInfo = onOpenInfo,
+                            onOpenTools = onOpenTools,
                             onToggleFavorite = onToggleFavorite,
                             onRemove = onRemove
                         )
@@ -927,6 +934,7 @@ private fun BookListRow(
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenInfo: () -> Unit,
+    onOpenTools: (Int) -> Unit = {},
     onRemove: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1012,6 +1020,7 @@ private fun BookListRow(
                             palette = palette,
                             onDismiss = { menuExpanded = false },
                             onOpenInfo = onOpenInfo,
+                            onOpenTools = onOpenTools,
                             onToggleFavorite = onToggleFavorite,
                             onRemove = onRemove
                         )
@@ -1029,6 +1038,7 @@ private fun BookOverflowMenu(
     palette: ResolvedUiPalette,
     onDismiss: () -> Unit,
     onOpenInfo: () -> Unit,
+    onOpenTools: (Int) -> Unit,
     onToggleFavorite: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -1036,6 +1046,14 @@ private fun BookOverflowMenu(
         DropdownMenuItem(
             text = { Text("Book Info & Stats", color = palette.text, fontSize = 13.sp) },
             onClick = { onDismiss(); onOpenInfo() }
+        )
+        DropdownMenuItem(
+            text = { Text("Check Name Consistency", color = palette.text, fontSize = 13.sp) },
+            onClick = { onDismiss(); onOpenTools(0) }
+        )
+        DropdownMenuItem(
+            text = { Text("Check EPUB Health", color = palette.text, fontSize = 13.sp) },
+            onClick = { onDismiss(); onOpenTools(2) }
         )
         DropdownMenuItem(
             text = { Text(if (book.isFavorite) "Remove from Favorites" else "Add to Favorites", color = palette.text, fontSize = 13.sp) },

@@ -135,6 +135,7 @@ internal class LibraryState(
     var showFontLicenses by mutableStateOf(initialShowFontLicenses)
     var showCustomFontsModal by mutableStateOf(initialShowCustomFontsModal)
     var infoModalBook by mutableStateOf<LocalBookRecord?>(null)
+    var toolsModalRequest by mutableStateOf<Pair<LocalBookRecord, Int>?>(null)
     var removeConfirmBook by mutableStateOf<LocalBookRecord?>(null)
     var pendingExportBookIds by mutableStateOf<Set<String>?>(null)
 
@@ -146,6 +147,7 @@ internal class LibraryState(
             showFontLicenses ||
             showCustomFontsModal ||
             infoModalBook != null ||
+            toolsModalRequest != null ||
             removeConfirmBook != null
 
     companion object {

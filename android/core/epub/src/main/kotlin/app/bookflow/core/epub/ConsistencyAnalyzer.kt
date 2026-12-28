@@ -249,50 +249,107 @@ internal object ConsistencyAnalyzer {
         return stats.capMidSentence >= 1 || stats.lowerCount == 0
     }
 
+    private fun packPairKey(a: Int, b: Int): Long {
+        val lo = if (a < b) a else b
+        val hi = if (a < b) b else a
+        return (lo.toLong() shl 32) or (hi.toLong() and 0xFFFFFFFFL)
+    }
+
     fun findClusters(
         chapters: List<Triple<Int, String, String>>,
         existingReplacedTerms: Set<String> = emptySet(),
         minCanonicalCount: Int = 2,
         dismissedPairs: Set<String> = emptySet()
+    ): List<ProperNameCluster> = findClustersStreaming(
+        chapterCount = chapters.size,
+        chapterIndexAt = { idx -> chapters[idx].first },
+        chapterTitleAt = { idx -> chapters[idx].second },
+        readChapterPlainText = { idx -> chapters[idx].third },
+        existingReplacedTerms = existingReplacedTerms,
+        minCanonicalCount = minCanonicalCount,
+        dismissedPairs = dismissedPairs
+    )
+
+    /**
+     * Streaming, low-heap consistency scan across [chapterCount] chapters without retaining
+     * chapter text or boxed `HashSet<String>` paragraph sets. Computes exact paragraph
+     * co-occurrence counts using a single flat `-1`-delimited `IntArray` buffer.
+     */
+    fun findClustersStreaming(
+        chapterCount: Int,
+        chapterIndexAt: (Int) -> Int,
+        chapterTitleAt: (Int) -> String,
+        readChapterPlainText: (Int) -> String,
+        existingReplacedTerms: Set<String> = emptySet(),
+        minCanonicalCount: Int = 2,
+        dismissedPairs: Set<String> = emptySet(),
+        checkCancelled: () -> Unit = {},
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): List<ProperNameCluster> {
+        if (chapterCount <= 0) return emptyList()
         val ignoredLower = existingReplacedTerms.map { it.lowercase(Locale.ROOT) }.toSet()
         val statsByTerm = HashMap<String, WordStats>() // exact capitalized form -> stats
         val lowerCounts = HashMap<String, Int>()
-        val paraWordSets = ArrayList<Set<String>>()
+        val idByLower = HashMap<String, Int>()
+        var nextLowerId = 0
+        val paraSeen = HashSet<Int>(16)
 
-        for ((chIdx, chTitle, rawText) in chapters) {
-            if (rawText.isEmpty()) continue
-            val paragraphs = rawText.split(PARAGRAPH_SPLIT_REGEX)
-            for (rawPara in paragraphs) {
-                val para = rawPara.replace(MULTI_WS_REGEX, " ").trim()
-                if (para.isEmpty()) continue
-                val presentCaps = HashSet<String>()
-                var match = WORD_TOKEN_REGEX.find(para)
-                while (match != null) {
-                    val token = match.groupValues[1]
-                    val start = match.range.first
-                    val end = match.range.last + 1
-                    if (token[0].isUpperCase() && token.length >= 4 && token.drop(1).all { it.isLowerCase() }) {
-                        val lower = token.lowercase(Locale.ROOT)
-                        val st = statsByTerm.getOrPut(token) { WordStats() }
-                        st.capTotal += 1
-                        if (!isSentenceStart(para, start)) {
-                            st.capMidSentence += 1
-                        }
-                        if (st.sampleSentence.isEmpty()) {
-                            st.firstCapChapterIndex = chIdx
-                            st.firstCapChapterTitle = chTitle
-                            st.sampleSentence = extractSampleSentence(para, start, end)
-                        }
-                        presentCaps.add(lower)
-                    } else if (token.all { it.isLowerCase() }) {
-                        lowerCounts[token] = (lowerCounts[token] ?: 0) + 1
-                    }
-                    match = match.next()
-                }
-                if (presentCaps.size >= 2) paraWordSets.add(presentCaps)
+        // Flat sentinel-delimited buffer of unique lowercase token IDs per paragraph (size >= 2).
+        var paraIds = IntArray(4096)
+        var paraIdsLen = 0
+        fun appendParaId(value: Int) {
+            if (paraIdsLen == paraIds.size) {
+                val nextSize = if (paraIds.size < 1_048_576) paraIds.size * 2 else paraIds.size + (paraIds.size shr 1)
+                paraIds = paraIds.copyOf(nextSize)
             }
+            paraIds[paraIdsLen++] = value
         }
+
+        for (pos in 0 until chapterCount) {
+            checkCancelled()
+            val chIdx = chapterIndexAt(pos)
+            val chTitle = chapterTitleAt(pos)
+            val rawText = readChapterPlainText(pos)
+            if (rawText.isNotEmpty()) {
+                val paragraphs = rawText.split(PARAGRAPH_SPLIT_REGEX)
+                for (rawPara in paragraphs) {
+                    val para = rawPara.replace(MULTI_WS_REGEX, " ").trim()
+                    if (para.isEmpty()) continue
+                    paraSeen.clear()
+                    var match = WORD_TOKEN_REGEX.find(para)
+                    while (match != null) {
+                        val token = match.groupValues[1]
+                        val start = match.range.first
+                        val end = match.range.last + 1
+                        if (token[0].isUpperCase() && token.length >= 4 && token.drop(1).all { it.isLowerCase() }) {
+                            val lower = token.lowercase(Locale.ROOT)
+                            val st = statsByTerm.getOrPut(token) { WordStats() }
+                            st.capTotal += 1
+                            if (!isSentenceStart(para, start)) {
+                                st.capMidSentence += 1
+                            }
+                            if (st.sampleSentence.isEmpty()) {
+                                st.firstCapChapterIndex = chIdx
+                                st.firstCapChapterTitle = chTitle
+                                st.sampleSentence = extractSampleSentence(para, start, end)
+                            }
+                            val id = idByLower.getOrPut(lower) { nextLowerId++ }
+                            paraSeen.add(id)
+                        } else if (token.all { it.isLowerCase() }) {
+                            lowerCounts[token] = (lowerCounts[token] ?: 0) + 1
+                        }
+                        match = match.next()
+                    }
+                    if (paraSeen.size >= 2) {
+                        for (id in paraSeen) appendParaId(id)
+                        appendParaId(-1)
+                    }
+                }
+            }
+            onProgress(pos + 1, chapterCount)
+        }
+
+        checkCancelled()
 
         // Attach lowercase counts to every capitalized candidate
         for ((term, st) in statsByTerm) {
@@ -318,18 +375,84 @@ internal object ConsistencyAnalyzer {
             candidates.add(entry.key to entry.value)
         }
 
+        val candLowers = Array(candidates.size) { candidates[it].first.lowercase(Locale.ROOT) }
+        val candIds = IntArray(candidates.size) { idByLower[candLowers[it]] ?: -1 }
+
+        // Pass 2a: identify all candidate pairs that can possibly be compared so we only count
+        // exact paragraph co-occurrences for those pairs in one linear scan over paraIds.
+        val interesting = BooleanArray(nextLowerId)
+        val pairCounts = HashMap<Long, Int>()
+        for (i in candidates.indices) {
+            val (canonTerm, canonStats) = candidates[i]
+            if (canonStats.capTotal < minCanonicalCount) continue
+            val canonLower = candLowers[i]
+            if (!isProperNameCandidate(canonStats, canonLower)) continue
+            val canonId = candIds[i]
+            if (canonId < 0) continue
+
+            for (j in (i + 1) until candidates.size) {
+                val (candTerm, _) = candidates[j]
+                if (candTerm[0] != canonTerm[0]) continue
+                val candLower = candLowers[j]
+                if (candLower == canonLower) continue
+                if (normalizePairKey(canonLower, candLower) in dismissedPairs) continue
+                val maxDist = if (min(canonTerm.length, candTerm.length) >= 7) 2 else 1
+                val dist = EpubEditingMoatEngine.boundedLevenshtein(canonLower, candLower, maxDist)
+                if (dist !in 1..maxDist) continue
+                if (areMorphologicalVariants(canonLower, candLower)) continue
+                val candId = candIds[j]
+                if (candId < 0) continue
+                interesting[canonId] = true
+                interesting[candId] = true
+                pairCounts[packPairKey(canonId, candId)] = 0
+            }
+        }
+
+        // Pass 2b: single linear scan over the flat IntArray buffer for exact co-occurrence counts.
+        if (pairCounts.isNotEmpty() && paraIdsLen > 0) {
+            checkCancelled()
+            var currentIds = IntArray(32)
+            var currentLen = 0
+            for (k in 0 until paraIdsLen) {
+                val id = paraIds[k]
+                if (id < 0) {
+                    if (currentLen >= 2) {
+                        for (a in 0 until currentLen) {
+                            val idA = currentIds[a]
+                            for (b in (a + 1) until currentLen) {
+                                val key = packPairKey(idA, currentIds[b])
+                                val prev = pairCounts[key]
+                                if (prev != null) {
+                                    pairCounts[key] = prev + 1
+                                }
+                            }
+                        }
+                    }
+                    currentLen = 0
+                } else if (interesting[id]) {
+                    if (currentLen == currentIds.size) {
+                        currentIds = currentIds.copyOf(currentIds.size * 2)
+                    }
+                    currentIds[currentLen++] = id
+                }
+            }
+        }
+
+        // Pass 3: cluster identically to the legacy in-memory implementation.
         val assigned = BooleanArray(candidates.size)
         val clusters = mutableListOf<ProperNameCluster>()
         val pinyinCache = HashMap<String, Boolean>()
         fun isPinyin(lower: String): Boolean = pinyinCache.getOrPut(lower) { isLikelyPinyinName(lower) }
 
         for (i in candidates.indices) {
+            checkCancelled()
             if (assigned[i]) continue
             val (canonTerm, canonStats) = candidates[i]
             val canonCount = canonStats.capTotal
             if (canonCount < minCanonicalCount) continue
-            val canonLower = canonTerm.lowercase(Locale.ROOT)
+            val canonLower = candLowers[i]
             if (!isProperNameCandidate(canonStats, canonLower)) continue
+            val canonId = candIds[i]
             val canonIsPinyin = isPinyin(canonLower)
             val variants = mutableListOf<ProperNameVariant>()
 
@@ -337,7 +460,7 @@ internal object ConsistencyAnalyzer {
                 if (assigned[j]) continue
                 val (candTerm, candStats) = candidates[j]
                 if (candTerm[0] != canonTerm[0]) continue
-                val candLower = candTerm.lowercase(Locale.ROOT)
+                val candLower = candLowers[j]
                 if (candLower == canonLower) continue
                 if (normalizePairKey(canonLower, candLower) in dismissedPairs) continue
 
@@ -348,10 +471,12 @@ internal object ConsistencyAnalyzer {
                 // CON-2: skip inflections/derivations and ordinary word pairs
                 if (areMorphologicalVariants(canonLower, candLower)) continue
 
-                // CON-4: count how many paragraphs contain both spellings
-                var coOccur = 0
-                for (wset in paraWordSets) {
-                    if (canonLower in wset && candLower in wset) coOccur++
+                // CON-4: exact count of paragraphs containing both spellings
+                val candId = candIds[j]
+                val coOccur = if (canonId >= 0 && candId >= 0) {
+                    pairCounts[packPairKey(canonId, candId)] ?: 0
+                } else {
+                    0
                 }
 
                 val candCount = candStats.capTotal

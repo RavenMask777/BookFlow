@@ -33,10 +33,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,7 +64,6 @@ import app.bookflow.core.book.BlockOverride
 import app.bookflow.core.book.BookPipeline
 import app.bookflow.core.book.BookReplaceEngine
 import app.bookflow.core.book.BookSearchEngine
-import app.bookflow.core.book.EditedBookDocument
 import app.bookflow.core.book.TermRule
 import app.bookflow.core.epub.BookHealthIssue
 import app.bookflow.core.epub.BookHealthReport
@@ -77,9 +78,12 @@ import app.bookflow.reader.BatchReplaceUndoSnapshot
 import app.bookflow.reader.data.GlossaryRuleRecord
 import app.bookflow.reader.data.ParagraphEditRecord
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 
 /**
  * Pre-export receipt listing every chapter modified by active glossary rules and paragraph edits
@@ -272,12 +276,6 @@ fun EditProvenanceDialog(
 /**
  * Three-tab Editing Studio modal: Consistency Checker, Book-Wide Find & Replace, and Book Health Report.
  */
-private data class LoadedToolChapter(
-    val index: Int,
-    val title: String,
-    val href: String,
-    val document: EditedBookDocument
-)
 
 @Composable
 fun BookToolsModal(
@@ -319,48 +317,13 @@ fun BookToolsModal(
     val activeParaEdits = remember(bookId, paragraphEdits) {
         paragraphEdits.filter { it.enabled && it.bookId == bookId }
     }
-
-    var chaptersCache by remember(archive, activeTermRules, activeParaEdits) {
-        mutableStateOf<List<LoadedToolChapter>?>(null)
+    val existingReplacedTerms = remember(bookId, glossaryRules) {
+        glossaryRules
+            .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
+            .map { it.originalTerm }
+            .toSet()
     }
-    var isLoadingChapters by remember(archive, activeTermRules, activeParaEdits) {
-        mutableStateOf(false)
-    }
-
-    LaunchedEffect(archive, activeTermRules, activeParaEdits) {
-        if (chaptersCache == null) {
-            isLoadingChapters = true
-            val loaded = withContext(Dispatchers.IO) {
-                archive.manifest.spine.map { item ->
-                    val raw = archive.readSpineItemText(item.index)
-                    val chOverrides = activeParaEdits
-                        .filter { it.chapterIndex == item.index }
-                        .map { rec ->
-                            BlockOverride(
-                                elementPath = rec.elementPath,
-                                originalText = rec.originalText,
-                                editedText = rec.editedText,
-                                enabled = rec.enabled
-                            )
-                        }
-                    val doc = BookPipeline.run(
-                        originalMarkup = raw,
-                        chapterHref = item.href,
-                        paragraphOverrides = chOverrides,
-                        termRules = activeTermRules
-                    )
-                    LoadedToolChapter(
-                        index = item.index,
-                        title = item.title.ifBlank { "Chapter ${item.index + 1}" },
-                        href = item.href,
-                        document = doc
-                    )
-                }
-            }
-            chaptersCache = loaded
-            isLoadingChapters = false
-        }
-    }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -414,36 +377,95 @@ fun BookToolsModal(
 
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (activeTab) {
-                        0 -> ConsistencyCheckerTab(
-                            chapters = remember(chaptersCache) {
-                                chaptersCache?.map { Triple(it.index, it.title, it.document.extractPlainText()) }
-                            },
-                            isLoading = isLoadingChapters,
-                            existingReplacedTerms = glossaryRules
-                                .filter { it.enabled && (it.bookId == null || it.bookId == bookId) }
-                                .map { it.originalTerm }
-                                .toSet(),
-                            dismissedPairs = dismissedConsistencyPairs,
-                            palette = palette,
-                            onDismissPair = onDismissConsistencyPair,
-                            onResetDismissedPairs = onResetDismissedConsistencyPairs,
-                            onApplyFix = { from, to ->
-                                val result = onApplyConsistencyFix(from, to, true, true)
-                                if (result == null) {
-                                    onAddGlossaryRule(from, to, true, true)
-                                }
-                                result
-                            },
-                            onUndoFix = onUndoConsistencyFix,
-                            onJumpToChapter = { idx ->
-                                onDismiss()
-                                onJumpToChapter(idx)
+                        0 -> {
+                            val scanTotal = archive.manifest.spine.size
+                            var consistencyClusters by remember(archive, bookId, existingReplacedTerms, dismissedConsistencyPairs, activeParaEdits) {
+                                mutableStateOf<List<ProperNameCluster>?>(null)
                             }
-                        )
+                            var scanDone by remember(archive, bookId, existingReplacedTerms, dismissedConsistencyPairs, activeParaEdits) {
+                                mutableIntStateOf(0)
+                            }
+                            var scanError by remember(archive, bookId, existingReplacedTerms, dismissedConsistencyPairs, activeParaEdits) {
+                                mutableStateOf<String?>(null)
+                            }
+
+                            LaunchedEffect(archive, bookId, existingReplacedTerms, dismissedConsistencyPairs, activeParaEdits) {
+                                consistencyClusters = null
+                                scanDone = 0
+                                scanError = null
+                                val spine = archive.manifest.spine
+                                val editsByChapter = activeParaEdits.groupBy { it.chapterIndex }
+                                val result = try {
+                                    withContext(Dispatchers.Default) {
+                                        val scanContext = coroutineContext
+                                        var lastPosted = 0
+                                        EpubEditingMoatEngine.findProperNameClustersStreaming(
+                                            chapterCount = spine.size,
+                                            chapterIndexAt = { pos -> spine[pos].index },
+                                            chapterTitleAt = { pos -> spine[pos].title.ifBlank { "Chapter ${spine[pos].index + 1}" } },
+                                            readChapterPlainText = { pos ->
+                                                val item = spine[pos]
+                                                val raw = archive.readSpineItemText(item.index)
+                                                var text = EpubEditingMoatEngine.extractPlainTextFromXhtml(raw)
+                                                val chEdits = editsByChapter[item.index]
+                                                if (!chEdits.isNullOrEmpty()) {
+                                                    for (edit in chEdits) {
+                                                        if (edit.originalText.isNotEmpty() && text.contains(edit.originalText)) {
+                                                            text = text.replace(edit.originalText, edit.editedText)
+                                                        }
+                                                    }
+                                                }
+                                                text
+                                            },
+                                            existingReplacedTerms = existingReplacedTerms,
+                                            dismissedPairs = dismissedConsistencyPairs,
+                                            checkCancelled = { scanContext.ensureActive() },
+                                            onProgress = { done, total ->
+                                                if (done == total || done - lastPosted >= 16) {
+                                                    lastPosted = done
+                                                    mainHandler.post { scanDone = done }
+                                                }
+                                            }
+                                        )
+                                    }
+                                } catch (_: OutOfMemoryError) {
+                                    scanError = "Not enough free memory to finish scanning this book."
+                                    null
+                                }
+                                if (result != null) {
+                                    scanDone = scanTotal
+                                    consistencyClusters = result
+                                }
+                            }
+
+                            ConsistencyCheckerTab(
+                                allClusters = consistencyClusters,
+                                chapterCount = scanTotal,
+                                scanDone = scanDone,
+                                scanError = scanError,
+                                dismissedPairs = dismissedConsistencyPairs,
+                                palette = palette,
+                                onCancelScan = onDismiss,
+                                onDismissPair = onDismissConsistencyPair,
+                                onResetDismissedPairs = onResetDismissedConsistencyPairs,
+                                onApplyFix = { from, to ->
+                                    val result = onApplyConsistencyFix(from, to, true, true)
+                                    if (result == null) {
+                                        onAddGlossaryRule(from, to, true, true)
+                                    }
+                                    result
+                                },
+                                onUndoFix = onUndoConsistencyFix,
+                                onJumpToChapter = { idx ->
+                                    onDismiss()
+                                    onJumpToChapter(idx)
+                                }
+                            )
+                        }
                         1 -> BookWideFindReplaceTab(
-                            chapters = chaptersCache,
+                            archive = archive,
+                            activeTermRules = activeTermRules,
                             activeParaEdits = activeParaEdits,
-                            isLoading = isLoadingChapters,
                             palette = palette,
                             onApplySelected = { matches, q, repl, cs, ww, preserveCase, allowDelete ->
                                 if (onApplySelectedReplacesWithUndo != null) {
@@ -501,11 +523,13 @@ fun BookToolsModal(
 
 @Composable
 private fun ConsistencyCheckerTab(
-    chapters: List<Triple<Int, String, String>>?,
-    isLoading: Boolean,
-    existingReplacedTerms: Set<String>,
+    allClusters: List<ProperNameCluster>?,
+    chapterCount: Int,
+    scanDone: Int,
+    scanError: String?,
     dismissedPairs: Set<String>,
     palette: ResolvedUiPalette,
+    onCancelScan: () -> Unit,
     onDismissPair: (pairKey: String) -> Unit,
     onResetDismissedPairs: () -> Unit,
     onApplyFix: (from: String, to: String) -> Pair<String, GlossaryRuleRecord?>?,
@@ -516,25 +540,18 @@ private fun ConsistencyCheckerTab(
     var pendingFix by remember { mutableStateOf<ConsistencyFixDraft?>(null) }
     var lastFix by remember { mutableStateOf<LastConsistencyFix?>(null) }
 
-    val allClusters: List<ProperNameCluster> = remember(chapters, existingReplacedTerms, dismissedPairs) {
-        if (chapters == null) emptyList()
-        else EpubEditingMoatEngine.findProperNameClusters(
-            chapters = chapters,
-            existingReplacedTerms = existingReplacedTerms,
-            dismissedPairs = dismissedPairs
-        )
+    val resolvedClusters = allClusters ?: emptyList()
+    val likelyCount = remember(resolvedClusters) {
+        resolvedClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.LIKELY } }
     }
-    val likelyCount = remember(allClusters) {
-        allClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.LIKELY } }
+    val possibleCount = remember(resolvedClusters) {
+        resolvedClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.POSSIBLE } }
     }
-    val possibleCount = remember(allClusters) {
-        allClusters.sumOf { c -> c.variants.count { it.confidence == ConsistencyConfidence.POSSIBLE } }
-    }
-    val visibleClusters = remember(allClusters, showPossible) {
+    val visibleClusters = remember(resolvedClusters, showPossible) {
         if (showPossible) {
-            allClusters
+            resolvedClusters
         } else {
-            allClusters.mapNotNull { cluster ->
+            resolvedClusters.mapNotNull { cluster ->
                 val likelyVars = cluster.variants.filter { it.confidence == ConsistencyConfidence.LIKELY }
                 if (likelyVars.isEmpty()) null else cluster.copy(variants = likelyVars)
             }
@@ -561,8 +578,65 @@ private fun ConsistencyCheckerTab(
         )
     }
 
-    if (isLoading || chapters == null) {
-        Text("Scanning chapters for near-duplicate names…", color = palette.textMuted, fontSize = 12.sp)
+    if (scanError != null) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(scanError, color = Color(0xFFF87171), fontSize = 12.sp)
+            OutlinedButton(
+                onClick = onCancelScan,
+                shape = RoundedCornerShape(palette.buttonRadius),
+                border = BorderStroke(1.dp, palette.border)
+            ) {
+                Text("Close", color = palette.text, fontSize = 11.5.sp)
+            }
+        }
+        return
+    }
+
+    if (allClusters == null) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (chapterCount > 0) {
+                        "Scanning chapters… ($scanDone / $chapterCount)"
+                    } else {
+                        "Scanning chapters for near-duplicate names…"
+                    },
+                    color = palette.textMuted,
+                    fontSize = 12.sp
+                )
+                Text(
+                    text = "Cancel",
+                    color = palette.primary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { onCancelScan() }
+                )
+            }
+            if (chapterCount > 0) {
+                LinearProgressIndicator(
+                    progress = { (scanDone.toFloat() / chapterCount.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = palette.primary,
+                    trackColor = palette.border
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = palette.primary,
+                    trackColor = palette.border
+                )
+            }
+        }
         return
     }
 
@@ -645,7 +719,7 @@ private fun ConsistencyCheckerTab(
 
     if (visibleClusters.isEmpty()) {
         val emptyMsg = when {
-            allClusters.isEmpty() -> "No likely name typos found across ${chapters.size} chapters."
+            resolvedClusters.isEmpty() -> "No likely name typos found across $chapterCount chapters."
             !showPossible && possibleCount > 0 -> "No Likely typos found. $possibleCount Possible pair${if (possibleCount == 1) "" else "s"} hidden."
             else -> "No matching pairs found."
         }
@@ -789,9 +863,9 @@ private val FIND_WS_REGEX = Regex("[\\s\\u00A0]+")
 
 @Composable
 private fun BookWideFindReplaceTab(
-    chapters: List<LoadedToolChapter>?,
+    archive: EpubArchiveSession,
+    activeTermRules: List<TermRule>,
     activeParaEdits: List<ParagraphEditRecord>,
-    isLoading: Boolean,
     palette: ResolvedUiPalette,
     onApplySelected: (
         matches: List<BookReplaceMatch>,
@@ -805,6 +879,8 @@ private fun BookWideFindReplaceTab(
     onUndoLastBatch: (BatchReplaceUndoSnapshot) -> Unit,
     onJumpToChapter: (Int) -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var query by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var caseSensitive by remember { mutableStateOf(false) }
@@ -814,7 +890,14 @@ private fun BookWideFindReplaceTab(
     var rows by remember { mutableStateOf<List<BookReplaceRow>>(emptyList()) }
     var checkedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var hasSearched by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchDone by remember { mutableIntStateOf(0) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
     var lastUndoSnapshot by remember { mutableStateOf<BatchReplaceUndoSnapshot?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose { searchJob?.cancel() }
+    }
 
     val effectiveReplacement = if (deleteMode) "" else replacement
     val effectivePreserveCase = preserveCase && !caseSensitive && !deleteMode
@@ -822,6 +905,7 @@ private fun BookWideFindReplaceTab(
     val totalSelectedOccurrences = remember(rows, checkedIds) {
         rows.filter { it.match.matchId in checkedIds }.sumOf { it.occurrenceCount }
     }
+    val totalSpine = archive.manifest.spine.size
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lastUndoSnapshot?.let { snap ->
@@ -1003,98 +1087,169 @@ private fun BookWideFindReplaceTab(
             Spacer(modifier = Modifier.width(6.dp))
             Button(
                 onClick = {
-                    val src = chapters ?: return@Button
-                    val found = ArrayList<BookReplaceRow>()
-                    val seenEditIds = HashSet<String>()
-                    val maxTotal = 200
-                    val editsByChapter = activeParaEdits.groupBy { it.chapterIndex }
-
-                    for (chapter in src) {
-                        if (found.size >= maxTotal) break
-                        val chEdits = editsByChapter[chapter.index].orEmpty()
-                        val preserveWs = query.isNotEmpty() &&
-                            (query.isBlank() || query.first().isWhitespace() || query.last().isWhitespace())
-                        val candidates = BookSearchEngine.findReplaceCandidates(
-                            document = chapter.document,
-                            query = query,
-                            caseSensitive = caseSensitive,
-                            wholeWord = wholeWord,
-                            maxMatches = maxTotal - found.size,
-                            preserveWhitespace = preserveWs
-                        )
-                        for (c in candidates) {
-                            val normOrig = c.originalText.replace(FIND_WS_REGEX, " ").trim()
-                            val existingEdit = chEdits.firstOrNull { rec ->
-                                c.structuralPath != "root" && c.structuralPath.isNotBlank() && rec.elementPath == c.structuralPath
-                            } ?: chEdits.firstOrNull { rec ->
-                                (rec.elementPath == "root" || c.structuralPath == "root") &&
-                                    rec.originalText.replace(FIND_WS_REGEX, " ").trim() == normOrig
-                            }
-                            if (existingEdit != null) seenEditIds.add(existingEdit.id)
-                            val baseText = existingEdit?.editedText ?: c.originalText
-                            val occCount = BookReplaceEngine.countOccurrences(baseText, query, caseSensitive, wholeWord)
-                            if (occCount == 0) continue
-                            found.add(
-                                BookReplaceRow(
-                                    match = BookReplaceMatch(
-                                        matchId = "${chapter.index}:${c.structuralPath}:${c.matchOffset}",
-                                        chapterIndex = chapter.index,
-                                        chapterHref = chapter.href,
-                                        chapterTitle = chapter.title,
-                                        elementPath = c.structuralPath,
-                                        originalParagraph = c.originalText,
-                                        matchedText = c.matchedText,
-                                        previewSnippet = c.previewSnippet,
-                                        occurrenceIndex = c.occurrenceIndex
-                                    ),
-                                    baseText = baseText,
-                                    occurrenceCount = occCount
-                                )
-                            )
-                        }
-                        // Also include matches introduced inside previously edited paragraphs.
-                        for (edit in chEdits) {
-                            if (found.size >= maxTotal) break
-                            if (edit.id in seenEditIds) continue
-                            val occCount = BookReplaceEngine.countOccurrences(edit.editedText, query, caseSensitive, wholeWord)
-                            if (occCount == 0) continue
-                            val preview = BookReplaceEngine.buildBeforeAfterPreview(
-                                baseText = edit.editedText,
-                                query = query,
-                                replacement = effectiveReplacement,
-                                caseSensitive = caseSensitive,
-                                wholeWord = wholeWord,
-                                preserveCase = effectivePreserveCase
-                            )
-                            found.add(
-                                BookReplaceRow(
-                                    match = BookReplaceMatch(
-                                        matchId = "${edit.chapterIndex}:${edit.elementPath}:edit:${edit.id}",
-                                        chapterIndex = edit.chapterIndex,
-                                        chapterHref = edit.chapterHref,
-                                        chapterTitle = edit.chapterTitle,
-                                        elementPath = edit.elementPath,
-                                        originalParagraph = edit.originalText,
-                                        matchedText = query,
-                                        previewSnippet = preview.beforeSnippet,
-                                        occurrenceIndex = 0
-                                    ),
-                                    baseText = edit.editedText,
-                                    occurrenceCount = occCount
-                                )
-                            )
-                        }
+                    if (isSearching) {
+                        searchJob?.cancel()
+                        searchJob = null
+                        isSearching = false
+                        return@Button
                     }
-                    rows = found
-                    checkedIds = found.map { it.match.matchId }.toSet()
-                    hasSearched = true
+                    val capturedQuery = query
+                    val capturedCaseSensitive = caseSensitive
+                    val capturedWholeWord = wholeWord
+                    val capturedEffectiveReplacement = effectiveReplacement
+                    val capturedEffectivePreserveCase = effectivePreserveCase
+                    searchJob?.cancel()
+                    isSearching = true
+                    searchDone = 0
+                    searchJob = scope.launch {
+                        val found = withContext(Dispatchers.Default) {
+                            val scanContext = coroutineContext
+                            val results = ArrayList<BookReplaceRow>()
+                            val seenEditIds = HashSet<String>()
+                            val maxTotal = 200
+                            val editsByChapter = activeParaEdits.groupBy { it.chapterIndex }
+                            val spine = archive.manifest.spine
+                            val canPreFilterRaw = activeTermRules.isEmpty() &&
+                                !capturedQuery.contains('&') &&
+                                !capturedQuery.contains('\'') &&
+                                !capturedQuery.contains('"')
+                            val preserveWs = capturedQuery.isNotEmpty() &&
+                                (capturedQuery.isBlank() || capturedQuery.first().isWhitespace() || capturedQuery.last().isWhitespace())
+                            var lastPosted = 0
+
+                            for (pos in spine.indices) {
+                                scanContext.ensureActive()
+                                if (results.size >= maxTotal) break
+                                val item = spine[pos]
+                                val chEdits = editsByChapter[item.index].orEmpty()
+                                val raw = archive.readSpineItemText(item.index)
+                                val skipDom = canPreFilterRaw && chEdits.isEmpty() &&
+                                    !raw.contains(capturedQuery, ignoreCase = !capturedCaseSensitive)
+                                if (!skipDom) {
+                                    val chOverrides = chEdits.map { rec ->
+                                        BlockOverride(
+                                            elementPath = rec.elementPath,
+                                            originalText = rec.originalText,
+                                            editedText = rec.editedText,
+                                            enabled = rec.enabled
+                                        )
+                                    }
+                                    val doc = BookPipeline.run(
+                                        originalMarkup = raw,
+                                        chapterHref = item.href,
+                                        paragraphOverrides = chOverrides,
+                                        termRules = activeTermRules
+                                    )
+                                    val chTitle = item.title.ifBlank { "Chapter ${item.index + 1}" }
+                                    val candidates = BookSearchEngine.findReplaceCandidates(
+                                        document = doc,
+                                        query = capturedQuery,
+                                        caseSensitive = capturedCaseSensitive,
+                                        wholeWord = capturedWholeWord,
+                                        maxMatches = maxTotal - results.size,
+                                        preserveWhitespace = preserveWs
+                                    )
+                                    for (c in candidates) {
+                                        val normOrig = c.originalText.replace(FIND_WS_REGEX, " ").trim()
+                                        val existingEdit = chEdits.firstOrNull { rec ->
+                                            c.structuralPath != "root" && c.structuralPath.isNotBlank() && rec.elementPath == c.structuralPath
+                                        } ?: chEdits.firstOrNull { rec ->
+                                            (rec.elementPath == "root" || c.structuralPath == "root") &&
+                                                rec.originalText.replace(FIND_WS_REGEX, " ").trim() == normOrig
+                                        }
+                                        if (existingEdit != null) seenEditIds.add(existingEdit.id)
+                                        val baseText = existingEdit?.editedText ?: c.originalText
+                                        val occCount = BookReplaceEngine.countOccurrences(baseText, capturedQuery, capturedCaseSensitive, capturedWholeWord)
+                                        if (occCount == 0) continue
+                                        results.add(
+                                            BookReplaceRow(
+                                                match = BookReplaceMatch(
+                                                    matchId = "${item.index}:${c.structuralPath}:${c.matchOffset}",
+                                                    chapterIndex = item.index,
+                                                    chapterHref = item.href,
+                                                    chapterTitle = chTitle,
+                                                    elementPath = c.structuralPath,
+                                                    originalParagraph = c.originalText,
+                                                    matchedText = c.matchedText,
+                                                    previewSnippet = c.previewSnippet,
+                                                    occurrenceIndex = c.occurrenceIndex
+                                                ),
+                                                baseText = baseText,
+                                                occurrenceCount = occCount
+                                            )
+                                        )
+                                    }
+                                    for (edit in chEdits) {
+                                        if (results.size >= maxTotal) break
+                                        if (edit.id in seenEditIds) continue
+                                        val occCount = BookReplaceEngine.countOccurrences(edit.editedText, capturedQuery, capturedCaseSensitive, capturedWholeWord)
+                                        if (occCount == 0) continue
+                                        val preview = BookReplaceEngine.buildBeforeAfterPreview(
+                                            baseText = edit.editedText,
+                                            query = capturedQuery,
+                                            replacement = capturedEffectiveReplacement,
+                                            caseSensitive = capturedCaseSensitive,
+                                            wholeWord = capturedWholeWord,
+                                            preserveCase = capturedEffectivePreserveCase
+                                        )
+                                        results.add(
+                                            BookReplaceRow(
+                                                match = BookReplaceMatch(
+                                                    matchId = "${edit.chapterIndex}:${edit.elementPath}:edit:${edit.id}",
+                                                    chapterIndex = edit.chapterIndex,
+                                                    chapterHref = edit.chapterHref,
+                                                    chapterTitle = edit.chapterTitle,
+                                                    elementPath = edit.elementPath,
+                                                    originalParagraph = edit.originalText,
+                                                    matchedText = capturedQuery,
+                                                    previewSnippet = preview.beforeSnippet,
+                                                    occurrenceIndex = 0
+                                                ),
+                                                baseText = edit.editedText,
+                                                occurrenceCount = occCount
+                                            )
+                                        )
+                                    }
+                                }
+                                val done = pos + 1
+                                if (done == spine.size || done - lastPosted >= 16) {
+                                    lastPosted = done
+                                    mainHandler.post { searchDone = done }
+                                }
+                            }
+                            results
+                        }
+                        rows = found
+                        checkedIds = found.map { it.match.matchId }.toSet()
+                        hasSearched = true
+                        isSearching = false
+                        searchJob = null
+                    }
                 },
-                enabled = !isLoading && chapters != null && query.isNotEmpty(),
+                enabled = isSearching || query.isNotEmpty(),
                 shape = RoundedCornerShape(7.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text("Find", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (isSearching) "Stop" else "Find", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (isSearching) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Searching chapters… ($searchDone / $totalSpine)",
+                    color = palette.textMuted,
+                    fontSize = 11.sp
+                )
+                LinearProgressIndicator(
+                    progress = {
+                        if (totalSpine > 0) (searchDone.toFloat() / totalSpine.toFloat()).coerceIn(0f, 1f) else 0f
+                    },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = palette.primary,
+                    trackColor = palette.border
+                )
             }
         }
 

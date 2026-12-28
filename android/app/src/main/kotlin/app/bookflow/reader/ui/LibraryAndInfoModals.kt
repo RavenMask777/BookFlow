@@ -420,46 +420,48 @@ fun AboutBookFlowModal(
 
                     SectionLabelText("Typography & Open Licenses", palette)
                     OpaqueSectionCard(palette = palette) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onDismiss()
-                                    onOpenFontLicenses()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        ) {
-                            Text(
-                                text = "Offline Bundled Fonts ($fontCount OFL-1.1)",
-                                color = palette.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Inspect bundled fonts, weights & licenses",
-                                color = palette.textMuted,
-                                fontSize = 11.sp
-                            )
-                        }
-                        HorizontalDivider(color = palette.border)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "App License: GPL-3.0-or-later",
-                                color = palette.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Effective v2.20.0+. Releases v2.19.0 and earlier remain irrevocably under Apache-2.0.",
-                                color = palette.textMuted,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp
-                            )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenFontLicenses()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Offline Bundled Fonts ($fontCount OFL-1.1)",
+                                    color = palette.text,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Inspect bundled fonts, weights & licenses",
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            HorizontalDivider(color = palette.border)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "App License: GPL-3.0-or-later",
+                                    color = palette.text,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Effective v2.20.0+. Releases v2.19.0 and earlier remain irrevocably under Apache-2.0.",
+                                    color = palette.textMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
+                                )
+                            }
                         }
                     }
 

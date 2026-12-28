@@ -52,6 +52,7 @@ import app.bookflow.core.common.AppDispatchers
 import app.bookflow.core.common.DiagnosticReportWriter
 import app.bookflow.core.common.PerfRecorder
 import app.bookflow.core.epub.EpubArchiveSession
+import app.bookflow.core.epub.EpubStreamingParser
 import app.bookflow.core.model.DurableAnchor
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.reader.controller.ReaderContainer
@@ -320,6 +321,10 @@ internal fun BookshelfHost(
             controller.flushActiveBookSession(persistToDisk = false)
             libraryState.infoModalBook = it
         },
+        onOpenBookTools = { target, tab ->
+            controller.flushActiveBookSession(persistToDisk = false)
+            libraryState.toolsModalRequest = target to tab
+        },
         onRequestRemoveBook = { libraryState.removeConfirmBook = it },
         onOpenCalendar = {
             controller.flushActiveBookSession(persistToDisk = false)
@@ -566,6 +571,14 @@ internal fun ReaderChrome(
         onOpenGlossary = {
             readerUiState.glossaryPrefill = ""
             readerUiState.showGlossaryDrawer = true
+            readerUiState.chromeVisible = false
+        },
+        onOpenConsistency = {
+            readerUiState.bookToolsInitialTab = 0
+            readerUiState.chromeVisible = false
+        },
+        onOpenBookHealth = {
+            readerUiState.bookToolsInitialTab = 2
             readerUiState.chromeVisible = false
         },
         onOpenImageGallery = {
@@ -1815,6 +1828,163 @@ internal fun ModalsHost(
             },
             onDismiss = { libraryState.infoModalBook = null }
         )
+    }
+
+    libraryState.toolsModalRequest?.let { (target, initialTab) ->
+        val freshBook = libraryState.books.firstOrNull { it.id == target.id } ?: target
+        var ephemeralArchive by remember(freshBook.id, freshBook.filePath) {
+            mutableStateOf<EpubArchiveSession?>(null)
+        }
+        var openError by remember(freshBook.id, freshBook.filePath) {
+            mutableStateOf<String?>(null)
+        }
+
+        DisposableEffect(freshBook.id, freshBook.filePath) {
+            var disposed = false
+            var localSession: EpubArchiveSession? = null
+            val job = scope.launch(dispatchers.io) {
+                val openedResult = runCatching {
+                    val file = File(freshBook.filePath)
+                    require(file.isFile) { "EPUB file not found on device." }
+                    EpubStreamingParser.openSession(
+                        epubFile = file,
+                        bookId = freshBook.id,
+                        sourceUri = freshBook.sourceUri,
+                        knownSha256 = freshBook.fileSha256.ifBlank { null }
+                    )
+                }
+                withContext(dispatchers.main) {
+                    val opened = openedResult.getOrNull()
+                    if (disposed) {
+                        runCatching { opened?.close() }
+                    } else if (opened != null) {
+                        localSession = opened
+                        ephemeralArchive = opened
+                    } else {
+                        openError = openedResult.exceptionOrNull()?.message ?: "Could not open EPUB."
+                    }
+                }
+            }
+            onDispose {
+                disposed = true
+                job.cancel()
+                val toClose = localSession ?: ephemeralArchive
+                ephemeralArchive = null
+                if (toClose != null) {
+                    runCatching { toClose.close() }
+                }
+            }
+        }
+
+        val readyArchive = ephemeralArchive
+        if (readyArchive != null) {
+            BookToolsModal(
+                archive = readyArchive,
+                bookId = freshBook.id,
+                glossaryRules = readerUiState.glossary,
+                paragraphEdits = readerUiState.paragraphEdits,
+                initialTab = initialTab,
+                palette = uiPalette,
+                dismissedConsistencyPairs = settingsDraft.prefs.dismissedConsistencyPairsForBook(freshBook.id),
+                onDismissConsistencyPair = { pairKey ->
+                    controller.persistPrefs(settingsDraft.prefs.withDismissedConsistencyPair(freshBook.id, pairKey))
+                },
+                onResetDismissedConsistencyPairs = {
+                    controller.persistPrefs(settingsDraft.prefs.clearDismissedConsistencyPairsForBook(freshBook.id))
+                },
+                onApplyConsistencyFix = { orig, repl, wholeW, caseSens ->
+                    controller.addConsistencyGlossaryRule(
+                        bookId = freshBook.id,
+                        original = orig,
+                        replacement = repl,
+                        wholeWord = wholeW,
+                        caseSensitive = caseSens
+                    )
+                },
+                onUndoConsistencyFix = { ruleId, previousRule ->
+                    controller.undoConsistencyGlossaryRule(ruleId = ruleId, previousRule = previousRule)
+                },
+                onAddGlossaryRule = { orig, repl, wholeW, caseSens ->
+                    controller.addBookGlossaryRuleQuick(
+                        bookId = freshBook.id,
+                        original = orig,
+                        replacement = repl,
+                        wholeWord = wholeW,
+                        caseSensitive = caseSens
+                    )
+                },
+                onApplySelectedReplaces = { matches, query, repl, caseSens, wholeW ->
+                    controller.applyBookWideReplace(
+                        book = freshBook,
+                        matches = matches,
+                        query = query,
+                        replacement = repl,
+                        caseSensitive = caseSens,
+                        wholeWord = wholeW
+                    )
+                    libraryState.toolsModalRequest = null
+                },
+                onApplySelectedReplacesWithUndo = { matches, query, repl, caseSens, wholeW, preserveCase, allowDelete ->
+                    controller.applyBookWideReplace(
+                        book = freshBook,
+                        matches = matches,
+                        query = query,
+                        replacement = repl,
+                        caseSensitive = caseSens,
+                        wholeWord = wholeW,
+                        preserveCase = preserveCase,
+                        allowEmptyReplacement = allowDelete
+                    )
+                },
+                onUndoLastBookWideReplace = { snapshot ->
+                    controller.undoLastBookWideReplace(snapshot)
+                },
+                onJumpToChapter = { _ ->
+                    libraryState.toolsModalRequest = null
+                    controller.openBookRecord(freshBook)
+                },
+                onOpenImagePath = { _ ->
+                    libraryState.toolsModalRequest = null
+                    controller.openBookRecord(freshBook)
+                },
+                onDismiss = { libraryState.toolsModalRequest = null }
+            )
+        } else {
+            Dialog(onDismissRequest = { libraryState.toolsModalRequest = null }) {
+                Surface(
+                    color = uiPalette.surface,
+                    shape = RoundedCornerShape(uiPalette.cardRadius),
+                    border = BorderStroke(1.dp, uiPalette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (initialTab == 2) "EPUB Health" else "Name Consistency",
+                            color = uiPalette.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = openError ?: "Opening ${freshBook.title}…",
+                            color = uiPalette.textMuted,
+                            fontSize = 12.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        OutlinedButton(
+                            onClick = { libraryState.toolsModalRequest = null },
+                            shape = RoundedCornerShape(uiPalette.buttonRadius),
+                            border = BorderStroke(1.dp, uiPalette.border)
+                        ) {
+                            Text(if (openError != null) "Close" else "Cancel", color = uiPalette.text, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     libraryState.removeConfirmBook?.let { target ->
