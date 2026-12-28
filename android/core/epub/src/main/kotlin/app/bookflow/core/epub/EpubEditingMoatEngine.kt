@@ -86,16 +86,27 @@ data class BookReplaceMatch(
 )
 
 enum class HealthIssueSeverity {
+    ERROR,
     WARNING,
     INFO
 }
 
 enum class HealthIssueKind(val label: String) {
+    STRUCTURAL_ERROR("EPUB Structure"),
+    FOREIGN_MEDIA_TYPE("Foreign Media Type"),
+    INVALID_LANDMARKS("Invalid Landmarks"),
+    MALFORMED_XHTML("Malformed XHTML"),
+    INVALID_RESOURCE_URI("Invalid Resource URI"),
+    MISSING_ITEM_PROPERTY("Missing Item Property"),
+    INVALID_OPF_METADATA("Invalid OPF Metadata"),
+    IMAGE_COMPATIBILITY("Image Compatibility"),
+    INVALID_FONT("Invalid Font"),
     OVERSIZED_IMAGE("Oversized Image"),
     UNMANIFESTED_FILE("Unmanifested File"),
     MISSING_NAV_ENTRY("Missing Nav Entry"),
     BROKEN_TOC_LINK("Broken TOC Link"),
-    MISSING_FONT("Missing Font")
+    MISSING_FONT("Missing Font"),
+    CSS_OVERRIDE_BLOAT("CSS Override Bloat")
 }
 
 /**
@@ -144,6 +155,8 @@ object EpubEditingMoatEngine {
     private val CSS_URL_REGEX = Regex("url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)", RegexOption.IGNORE_CASE)
     private val OPF_ITEM_HREF_REGEX = Regex("<item\\b[^>]*\\bhref\\s*=\\s*['\"]([^'\"]+)['\"][^>]*/?>", RegexOption.IGNORE_CASE)
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+    private val ATTR_REF_REGEX = Regex("(?:src|xlink:href|href)\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE)
+    private val CSS_IMPORTANT_REGEX = Regex("!\\s*important\\b", RegexOption.IGNORE_CASE)
     private val HTML_COMMENT_REGEX = Regex("<!--[\\s\\S]*?-->")
     private val NON_PROSE_BLOCK_REGEX = Regex("<(head|script|style)\\b[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
     private val BLOCK_BREAK_TAG_REGEX = Regex("</?(?:p|div|h[1-6]|li|blockquote|section|article|tr|br|hr|dt|dd|figcaption)\\b[^>]*>", RegexOption.IGNORE_CASE)
@@ -484,7 +497,9 @@ object EpubEditingMoatEngine {
         manifest: BookManifest,
         entrySizes: Map<String, Long>,
         readTextEntry: (String) -> String?,
-        maxImageBytes: Long = 1_500_000L
+        maxImageBytes: Long = 1_500_000L,
+        structuralReport: EpubValidationReport? = null,
+        checkCancelled: () -> Unit = {}
     ): BookHealthReport {
         val issues = mutableListOf<BookHealthIssue>()
         val normalizedEntries = entrySizes.entries.associate { normalizePath(it.key) to it.value }
@@ -493,13 +508,15 @@ object EpubEditingMoatEngine {
         var scannedImages = 0
 
         // 1. Oversized images
+        val spineByLowerHref = HashMap<String, Int>(manifest.spine.size * 2)
         val spineFirstImage = HashMap<String, Int>()
         val imageRefsByPath = HashMap<String, Int>()
         manifest.spine.forEach { item ->
+            checkCancelled()
+            spineByLowerHref[normalizePath(item.href).lowercase(Locale.ROOT)] = item.index
             val dir = item.href.substringBeforeLast('/', "")
             val text = readTextEntry(item.href).orEmpty()
-            val srcMatches = Regex("(?:src|xlink:href|href)\\s*=\\s*['\"]([^'\"]+)['\"]", RegexOption.IGNORE_CASE).findAll(text)
-            for (mr in srcMatches) {
+            for (mr in ATTR_REF_REGEX.findAll(text)) {
                 val raw = mr.groupValues[1]
                 if (raw.startsWith("data:") || raw.startsWith("http://") || raw.startsWith("https://")) continue
                 val resolved = resolveRelativePath(dir, raw).lowercase(Locale.ROOT)
@@ -605,11 +622,25 @@ object EpubEditingMoatEngine {
             }
         }
 
-        // 4. Declared-but-missing @font-face font URLs
+        // 4. Declared-but-missing @font-face font URLs & CSS !important bloat
         val reportedMissingFonts = HashSet<String>()
         for (cssPath in normalizedEntries.keys.filter { it.endsWith(".css", ignoreCase = true) }) {
+            checkCancelled()
             val cssDir = cssPath.substringBeforeLast('/', "")
             val cssText = readTextEntry(cssPath).orEmpty()
+            val importantCount = CSS_IMPORTANT_REGEX.findAll(cssText).count()
+            if (importantCount > 20) {
+                issues.add(
+                    BookHealthIssue(
+                        id = "cssbloat:$cssPath",
+                        kind = HealthIssueKind.CSS_OVERRIDE_BLOAT,
+                        severity = HealthIssueSeverity.INFO,
+                        title = cssPath.substringAfterLast('/'),
+                        detail = "$importantCount !important declarations may override reader typography.",
+                        archivePath = cssPath
+                    )
+                )
+            }
             for (block in CSS_FONT_FACE_REGEX.findAll(cssText)) {
                 val body = block.groupValues[1]
                 for (urlMatch in CSS_URL_REGEX.findAll(body)) {
@@ -635,10 +666,53 @@ object EpubEditingMoatEngine {
             }
         }
 
+        // 5. Merge unified EpubStructuralValidator findings (HEALTH-2)
+        if (structuralReport != null) {
+            structuralReport.issues.forEachIndexed { idx, v ->
+                val mappedKind = when (v.code) {
+                    "FOREIGN_MEDIA_TYPE" -> HealthIssueKind.FOREIGN_MEDIA_TYPE
+                    "INVALID_LANDMARKS" -> HealthIssueKind.INVALID_LANDMARKS
+                    "MALFORMED_XHTML" -> HealthIssueKind.MALFORMED_XHTML
+                    "INVALID_RESOURCE_URI" -> HealthIssueKind.INVALID_RESOURCE_URI
+                    "MISSING_ITEM_PROPERTY" -> HealthIssueKind.MISSING_ITEM_PROPERTY
+                    "INVALID_OPF_METADATA" -> HealthIssueKind.INVALID_OPF_METADATA
+                    "IMAGE_COMPATIBILITY" -> HealthIssueKind.IMAGE_COMPATIBILITY
+                    "INVALID_FONT" -> HealthIssueKind.INVALID_FONT
+                    else -> HealthIssueKind.STRUCTURAL_ERROR
+                }
+                val mappedSeverity = when (v.severity) {
+                    EpubValidationSeverity.ERROR -> HealthIssueSeverity.ERROR
+                    EpubValidationSeverity.WARNING -> HealthIssueSeverity.WARNING
+                }
+                val normLoc = normalizePath(v.location)
+                val lowerLoc = normLoc.lowercase(Locale.ROOT)
+                val ext = normLoc.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val targetImg = if (ext in imgExts && lowerLoc in lowerToActual) lowerToActual[lowerLoc] else null
+                val targetCh = spineByLowerHref[lowerLoc]
+                issues.add(
+                    BookHealthIssue(
+                        id = "struct:${v.code}:$normLoc:$idx",
+                        kind = mappedKind,
+                        severity = mappedSeverity,
+                        title = normLoc.substringAfterLast('/').ifBlank { v.code },
+                        detail = v.message,
+                        archivePath = normLoc.ifBlank { null },
+                        targetChapterIndex = targetCh,
+                        targetImagePath = targetImg
+                    )
+                )
+            }
+        }
+
+        val sortedIssues = issues.sortedWith(
+            compareBy<BookHealthIssue> { it.severity.ordinal }
+                .thenBy { it.kind.ordinal }
+                .thenBy { it.title }
+        )
         return BookHealthReport(
             scannedChapters = manifest.spine.size,
             scannedImages = scannedImages,
-            issues = issues
+            issues = sortedIssues
         )
     }
 

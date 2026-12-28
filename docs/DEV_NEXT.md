@@ -13,6 +13,20 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
 
+## Landed in `v2.23.0-alpha.5` (HEALTH-2 — Unified EPUB 3 Validator & Health Report)
+
+### HEALTH-2 — Unified `EpubStructuralValidator` & EPUB 3 Error Detection
+- Upgraded `EpubStructuralValidator.kt` with a `checkCancelled` hook, safe bare `<!DOCTYPE html>` stripping (keeping XXE / entity-expansion strictly disabled), and EPUB 3 / Apple Books checks:
+  - `FOREIGN_MEDIA_TYPE` (`ERROR`) for non-core spine MIME types (e.g. `text/plain`) without a core-media fallback.
+  - `INVALID_LANDMARKS` (`ERROR`) for missing/duplicate `epub:type` or empty `href` inside `<nav epub:type="landmarks">`.
+  - `MALFORMED_XHTML` (`ERROR`) for unclosed/invalid XHTML documents.
+  - `INVALID_FONT` (`ERROR`) validating TTF/OTF/WOFF/WOFF2 magic bytes against declared MIME types (skipping `META-INF/encryption.xml` obfuscated fonts).
+  - `INVALID_OPF_METADATA`, `INVALID_RESOURCE_URI`, `MISSING_ITEM_PROPERTY` (`mathml`/`scripted`), and header-only `IMAGE_COMPATIBILITY` (`WARNING`: progressive/CMYK JPEG, >5.6 MP, RGBA cover PNG).
+- Extended `EpubEditingMoatEngine.kt` with `HealthIssueSeverity.ERROR`, matching `HealthIssueKind` entries, `CSS_OVERRIDE_BLOAT` (`!important` count > 20), hoisted `ATTR_REF_REGEX`, optional `structuralReport` merging, and severity-first sorting (`ERROR` → `WARNING` → `INFO`).
+- Wired `EpubStructuralValidator.validate(epubFile, checkCancelled)` into `BookHealthReportTab` (`EditingToolsDialogs.kt`) on `Dispatchers.IO`, with red/amber/neutral styling, summary counts, and Cancel support. Passed `epubFile` from both Reader and Bookshelf `BookToolsModal` call sites (`ReaderHostRegions.kt`).
+- Added unit tests in `android/core/epub/src/test/kotlin/app/bookflow/core/epub/EpubHealthUnifiedTest.kt`.
+- Deferred next: **N1-B** (2D Corner-Curl overhaul) and **BENCH-1** (capture latency / graphics PSS).
+
 ## Landed in `v2.23.0-alpha.4` (Stability, Memory & Discoverability Fixes)
 
 ### OOM-1 — Streaming Low-Heap Consistency & Find/Replace (`OutOfMemoryError` Fix)

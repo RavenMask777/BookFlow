@@ -72,6 +72,7 @@ import app.bookflow.core.epub.ConsistencyConfidence
 import app.bookflow.core.epub.EpubArchiveSession
 import app.bookflow.core.epub.EpubEditingMoatEngine
 import app.bookflow.core.epub.EpubExportChangeReport
+import app.bookflow.core.epub.EpubStructuralValidator
 import app.bookflow.core.epub.HealthIssueSeverity
 import app.bookflow.core.epub.ProperNameCluster
 import app.bookflow.reader.BatchReplaceUndoSnapshot
@@ -82,6 +83,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
@@ -296,7 +298,8 @@ fun BookToolsModal(
     onUndoLastBookWideReplace: (BatchReplaceUndoSnapshot) -> Unit = {},
     onJumpToChapter: (Int) -> Unit,
     onOpenImagePath: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    epubFile: File? = null
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val scope = rememberCoroutineScope()
@@ -482,19 +485,32 @@ fun BookToolsModal(
                             }
                         )
                         else -> {
-                            var healthReport by remember(archive) { mutableStateOf<BookHealthReport?>(null) }
-                            LaunchedEffect(archive) {
+                            var healthReport by remember(archive, epubFile) { mutableStateOf<BookHealthReport?>(null) }
+                            LaunchedEffect(archive, epubFile) {
+                                healthReport = null
                                 healthReport = withContext(Dispatchers.IO) {
+                                    val scanContext = coroutineContext
+                                    val structural = if (epubFile != null && epubFile.isFile) {
+                                        EpubStructuralValidator.validate(
+                                            epubFile = epubFile,
+                                            checkCancelled = { scanContext.ensureActive() }
+                                        )
+                                    } else {
+                                        null
+                                    }
                                     EpubEditingMoatEngine.analyzeBookHealth(
                                         manifest = archive.manifest,
                                         entrySizes = archive.listArchiveEntrySizes(),
-                                        readTextEntry = { path -> archive.readEntryBytes(path)?.toString(Charsets.UTF_8) }
+                                        readTextEntry = { path -> archive.readEntryBytes(path)?.toString(Charsets.UTF_8) },
+                                        structuralReport = structural,
+                                        checkCancelled = { scanContext.ensureActive() }
                                     )
                                 }
                             }
                             BookHealthReportTab(
                                 report = healthReport,
                                 palette = palette,
+                                onCancel = onDismiss,
                                 onJumpToIssue = { issue ->
                                     val imgPath = issue.targetImagePath
                                     val chIdx = issue.targetChapterIndex
@@ -1416,10 +1432,34 @@ private fun BookWideFindReplaceTab(
 private fun BookHealthReportTab(
     report: BookHealthReport?,
     palette: ResolvedUiPalette,
+    onCancel: () -> Unit = {},
     onJumpToIssue: (BookHealthIssue) -> Unit
 ) {
     if (report == null) {
-        Text("Inspecting EPUB archive health…", color = palette.textMuted, fontSize = 12.sp)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Inspecting EPUB structure & archive health…", color = palette.textMuted, fontSize = 12.sp)
+                Text(
+                    text = "Cancel",
+                    color = palette.primary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { onCancel() }
+                )
+            }
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = palette.primary,
+                trackColor = palette.border
+            )
+        }
         return
     }
     if (report.issues.isEmpty()) {
@@ -1432,8 +1472,16 @@ private fun BookHealthReportTab(
         )
         return
     }
+    val errorCount = report.issues.count { it.severity == HealthIssueSeverity.ERROR }
+    val warningCount = report.issues.count { it.severity == HealthIssueSeverity.WARNING }
+    val infoCount = report.issues.count { it.severity == HealthIssueSeverity.INFO }
+    val summaryParts = buildList {
+        if (errorCount > 0) add("$errorCount error${if (errorCount == 1) "" else "s"}")
+        if (warningCount > 0) add("$warningCount warning${if (warningCount == 1) "" else "s"}")
+        if (infoCount > 0) add("$infoCount info")
+    }.joinToString(" · ")
     Text(
-        "${report.issues.size} finding${if (report.issues.size == 1) "" else "s"} across ${report.scannedChapters} chapters & ${report.scannedImages} images.",
+        "$summaryParts across ${report.scannedChapters} chapters & ${report.scannedImages} images.",
         color = palette.textMuted,
         fontSize = 11.sp
     )
@@ -1443,13 +1491,25 @@ private fun BookHealthReportTab(
     ) {
         items(report.issues, key = { it.id }) { issue ->
             val canJump = issue.targetChapterIndex != null || issue.targetImagePath != null
+            val borderColor = when (issue.severity) {
+                HealthIssueSeverity.ERROR -> Color(0xAAF87171)
+                HealthIssueSeverity.WARNING -> Color(0x88F59E0B)
+                HealthIssueSeverity.INFO -> palette.border
+            }
+            val titleColor = when (issue.severity) {
+                HealthIssueSeverity.ERROR -> Color(0xFFF87171)
+                HealthIssueSeverity.WARNING -> Color(0xFFF59E0B)
+                HealthIssueSeverity.INFO -> palette.text
+            }
+            val severityTag = when (issue.severity) {
+                HealthIssueSeverity.ERROR -> "ERROR · "
+                HealthIssueSeverity.WARNING -> ""
+                HealthIssueSeverity.INFO -> ""
+            }
             Surface(
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (issue.severity == HealthIssueSeverity.WARNING) Color(0x88F59E0B) else palette.border
-                ),
+                border = BorderStroke(1.dp, borderColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (canJump) Modifier.clickable { onJumpToIssue(issue) } else Modifier)
@@ -1461,8 +1521,8 @@ private fun BookHealthReportTab(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = "${issue.kind.label} · ${issue.title}",
-                            color = if (issue.severity == HealthIssueSeverity.WARNING) Color(0xFFF59E0B) else palette.text,
+                            text = "$severityTag${issue.kind.label} · ${issue.title}",
+                            color = titleColor,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,

@@ -1545,7 +1545,8 @@ internal fun SheetsHost(
                     readerUiState.imageGalleryIndex = if (idx >= 0) idx else 0
                 }
             },
-            onDismiss = { readerUiState.bookToolsInitialTab = null }
+            onDismiss = { readerUiState.bookToolsInitialTab = null },
+            epubFile = File(bookOpen.filePath)
         )
     }
 }
@@ -1947,7 +1948,8 @@ internal fun ModalsHost(
                     libraryState.toolsModalRequest = null
                     controller.openBookRecord(freshBook)
                 },
-                onDismiss = { libraryState.toolsModalRequest = null }
+                onDismiss = { libraryState.toolsModalRequest = null },
+                epubFile = File(freshBook.filePath)
             )
         } else {
             Dialog(onDismissRequest = { libraryState.toolsModalRequest = null }) {
