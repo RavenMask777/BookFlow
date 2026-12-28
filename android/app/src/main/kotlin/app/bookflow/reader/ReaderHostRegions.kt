@@ -489,6 +489,12 @@ internal fun ReaderChrome(
         metricsSnap = readerUiState.metricsSnap,
         isBenchmarkRunning = readerUiState.isBenchmarkRunning,
         statusMessage = readerUiState.statusMessage,
+        bookmarkChapters = remember(readerUiState.bookmarks, bookOpen.id) {
+            readerUiState.bookmarks.filter { it.bookId == bookOpen.id }.map { it.chapterIndex }
+        },
+        editedChapters = remember(readerUiState.paragraphEdits, bookOpen.id) {
+            readerUiState.paragraphEdits.filter { it.enabled && it.bookId == bookOpen.id }.map { it.chapterIndex }
+        },
         webViewContent = {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -701,6 +707,7 @@ internal fun DrawersHost(
             openImageStream = { imgPath -> activeArchive?.openEntryStream(imgPath) },
             palette = uiPalette,
             initialTab = readerUiState.tocDrawerTab,
+            pageList = activeArchive?.manifest?.pageList.orEmpty(),
             onSelectTocHref = { href ->
                 val pathOnly = href.substringBefore('#')
                 val frag = href.substringAfter('#', "").ifBlank { null }

@@ -449,6 +449,7 @@ object EpubStreamingParser {
 
             val parsedOpf = parseOpf(opfBytes, opfDir)
             val toc = loadToc(zipFile, lookup, parsedOpf.navHref, parsedOpf.ncxHref, parsedOpf.spine)
+            val pageList = loadPageList(zipFile, lookup, parsedOpf.navHref, parsedOpf.ncxHref)
             val tocTitleByHref = linkedMapOf<String, String>()
             for (entry in toc) {
                 val fileKey = entry.href.substringBefore('#').lowercase()
@@ -476,7 +477,8 @@ object EpubStreamingParser {
                 coverHref = parsedOpf.coverHref,
                 description = parsedOpf.description,
                 language = parsedOpf.language,
-                pageProgressionDirection = parsedOpf.pageProgressionDirection
+                pageProgressionDirection = parsedOpf.pageProgressionDirection,
+                pageList = pageList
             )
             return EpubArchiveSession(manifest, zipFile, lookup)
         } catch (t: Throwable) {
@@ -853,6 +855,98 @@ object EpubStreamingParser {
                 if (frag.isNotEmpty()) "$path#$frag" else path
             }.getOrNull() ?: continue
             out.add(TocEntry(title = label, href = norm, level = 0))
+        }
+        return out
+    }
+
+    private fun loadPageList(
+        zipFile: ZipFile,
+        lookup: Map<String, String>,
+        navHref: String?,
+        ncxHref: String?
+    ): List<PageListEntry> {
+        if (navHref != null) {
+            val navBytes = readRawZipEntry(zipFile, lookup, navHref)
+            if (navBytes != null) {
+                val navDir = if (navHref.contains('/')) navHref.substringBeforeLast('/') else ""
+                val parsed = parseNavPageList(navBytes, navDir)
+                if (parsed.isNotEmpty()) return parsed
+            }
+        }
+        if (ncxHref != null) {
+            val ncxBytes = readRawZipEntry(zipFile, lookup, ncxHref)
+            if (ncxBytes != null) {
+                val ncxDir = if (ncxHref.contains('/')) ncxHref.substringBeforeLast('/') else ""
+                val parsed = parseNcxPageList(ncxBytes, ncxDir)
+                if (parsed.isNotEmpty()) return parsed
+            }
+        }
+        return emptyList()
+    }
+
+    internal fun parseNavPageList(bytes: ByteArray, baseDir: String): List<PageListEntry> {
+        val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return emptyList()
+        val navNodes = doc.getElementsByTagNameNS("*", "nav").let {
+            if (it.length > 0) it else doc.getElementsByTagName("nav")
+        }
+        var pageListNav: Element? = null
+        for (i in 0 until navNodes.length) {
+            val nav = navNodes.item(i) as? Element ?: continue
+            val epubType = (
+                nav.getAttributeNS("http://www.idpf.org/2007/ops", "type")
+                    .ifBlank { nav.getAttribute("epub:type") }
+                ).lowercase()
+            val role = nav.getAttribute("role").lowercase()
+            val tokens = epubType.split(WHITESPACE_REGEX).filter { it.isNotBlank() }.toSet()
+            if (tokens.contains("page-list") || role == "doc-pagelist") {
+                pageListNav = nav
+                break
+            }
+        }
+        val targetRoot = pageListNav ?: return emptyList()
+        val links = targetRoot.getElementsByTagNameNS("*", "a").let {
+            if (it.length > 0) it else targetRoot.getElementsByTagName("a")
+        }
+        val out = mutableListOf<PageListEntry>()
+        for (i in 0 until links.length) {
+            val a = links.item(i) as? Element ?: continue
+            val href = a.getAttribute("href")
+            val label = a.textContent?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
+            if (href.isBlank() || label.isBlank()) continue
+            val norm = runCatching {
+                val frag = href.substringAfter('#', "")
+                val path = ArchivePathGuard.normalize(href, baseDir)
+                if (frag.isNotEmpty()) "$path#$frag" else path
+            }.getOrNull() ?: continue
+            out.add(PageListEntry(label = label, href = norm))
+        }
+        return out
+    }
+
+    internal fun parseNcxPageList(bytes: ByteArray, baseDir: String): List<PageListEntry> {
+        val doc = runCatching { newSafeDocument(bytes) }.getOrNull() ?: return emptyList()
+        val pageLists = doc.getElementsByTagNameNS("*", "pageList").let {
+            if (it.length > 0) it else doc.getElementsByTagName("pageList")
+        }
+        val root = pageLists.item(0) as? Element ?: return emptyList()
+        val targets = root.getElementsByTagNameNS("*", "pageTarget").let {
+            if (it.length > 0) it else root.getElementsByTagName("pageTarget")
+        }
+        val out = mutableListOf<PageListEntry>()
+        for (i in 0 until targets.length) {
+            val pt = targets.item(i) as? Element ?: continue
+            val textEl = firstByLocalName(pt, "text")
+            val contentEl = firstByLocalName(pt, "content")
+            val label = textEl?.textContent?.replace(WHITESPACE_REGEX, " ")?.trim()
+                ?.ifBlank { pt.getAttribute("value").trim() }.orEmpty()
+            val src = contentEl?.getAttribute("src").orEmpty()
+            if (label.isBlank() || src.isBlank()) continue
+            val norm = runCatching {
+                val frag = src.substringAfter('#', "")
+                val path = ArchivePathGuard.normalize(src, baseDir)
+                if (frag.isNotEmpty()) "$path#$frag" else path
+            }.getOrNull() ?: continue
+            out.add(PageListEntry(label = label, href = norm))
         }
         return out
     }

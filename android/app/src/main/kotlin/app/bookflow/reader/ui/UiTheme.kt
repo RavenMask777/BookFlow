@@ -218,7 +218,11 @@ fun BfCompactSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
     palette: ResolvedUiPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    markerFractions: List<Float> = emptyList(),
+    markerColor: Color = palette.primary.copy(alpha = 0.72f),
+    secondaryMarkerFractions: List<Float> = emptyList(),
+    secondaryMarkerColor: Color = palette.textMuted.copy(alpha = 0.65f)
 ) {
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
@@ -268,6 +272,28 @@ fun BfCompactSlider(
             size = Size((thumbX - pad).coerceAtLeast(0f), trackHeight),
             cornerRadius = CornerRadius(trackHeight * 0.5f, trackHeight * 0.5f)
         )
+        // Optional secondary (e.g. edits/notes) & primary (e.g. bookmarks) chapter tick marks
+        val tickStroke = 1.6.dp.toPx()
+        val secondaryHalfH = 4.2.dp.toPx()
+        for (mf in secondaryMarkerFractions) {
+            val mx = pad + mf.coerceIn(0f, 1f) * trackWidth
+            drawLine(
+                color = secondaryMarkerColor,
+                start = Offset(mx, centerY - secondaryHalfH),
+                end = Offset(mx, centerY + secondaryHalfH),
+                strokeWidth = tickStroke
+            )
+        }
+        val primaryHalfH = 5.4.dp.toPx()
+        for (mf in markerFractions) {
+            val mx = pad + mf.coerceIn(0f, 1f) * trackWidth
+            drawLine(
+                color = markerColor,
+                start = Offset(mx, centerY - primaryHalfH),
+                end = Offset(mx, centerY + primaryHalfH),
+                strokeWidth = tickStroke
+            )
+        }
         // Clean circular thumb with crisp halo
         drawCircle(
             color = palette.surface,

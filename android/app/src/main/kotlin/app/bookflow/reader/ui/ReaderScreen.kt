@@ -90,7 +90,9 @@ import app.bookflow.reader.data.LocalBookRecord
 import app.bookflow.reader.data.ReadingRulerStyle
 import app.bookflow.reader.data.StatusBarTapAction
 import app.bookflow.reader.data.computeBookLevelPages
+import app.bookflow.reader.data.computeChapterPercentExact
 import app.bookflow.reader.data.computeOverallPercentExact
+import app.bookflow.reader.data.computeScrubberMarkerFractions
 import app.bookflow.reader.data.parseHexColorInt
 import app.bookflow.reader.webview.SelectionBounds
 import kotlinx.coroutines.delay
@@ -197,7 +199,9 @@ fun ReaderScreen(
     onRunSearchWithOptions: ((query: String, caseSensitive: Boolean, wholeWord: Boolean, currentChapterOnly: Boolean) -> Unit)? = null,
     onClearRecentSearches: () -> Unit = {},
     onSetActiveSearchMatchIndex: (Int) -> Unit = {},
-    onJumpToSearchHit: ((chapterIndex: Int, fragmentId: String?, structuralPath: String, quoteExact: String) -> Unit)? = null
+    onJumpToSearchHit: ((chapterIndex: Int, fragmentId: String?, structuralPath: String, quoteExact: String) -> Unit)? = null,
+    bookmarkChapters: List<Int> = emptyList(),
+    editedChapters: List<Int> = emptyList()
 ) {
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -866,6 +870,12 @@ fun ReaderScreen(
                             }
                         }
                         if (chapterCount > 1) {
+                            val bookmarkMarkers = remember(bookmarkChapters, chapterCount) {
+                                computeScrubberMarkerFractions(bookmarkChapters, chapterCount)
+                            }
+                            val editMarkers = remember(editedChapters, chapterCount) {
+                                computeScrubberMarkerFractions(editedChapters, chapterCount)
+                            }
                             BfCompactSlider(
                                 value = currentChapterIndex.toFloat(),
                                 valueRange = 0f..(chapterCount - 1).toFloat(),
@@ -876,7 +886,11 @@ fun ReaderScreen(
                                     }
                                 },
                                 palette = palette,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                markerFractions = bookmarkMarkers,
+                                markerColor = palette.primary.copy(alpha = 0.85f),
+                                secondaryMarkerFractions = editMarkers,
+                                secondaryMarkerColor = Color(0xFFF59E0B).copy(alpha = 0.72f)
                             )
                         } else {
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -1380,8 +1394,15 @@ private fun MiniStatusBar(
     val overallPercentExact = remember(chapterIndex, chapterCount, currentPage, totalPages) {
         computeOverallPercentExact(chapterIndex, chapterCount, currentPage, totalPages)
     }
-    val progressText = remember(overallPercentExact) {
-        String.format(Locale.US, "%.1f%%", overallPercentExact)
+    val chapterPercentExact = remember(currentPage, totalPages) {
+        computeChapterPercentExact(currentPage, totalPages)
+    }
+    val progressText = remember(sb.showChapterProgress, overallPercentExact, chapterPercentExact) {
+        if (sb.showChapterProgress) {
+            String.format(Locale.US, "Ch %.0f%%", chapterPercentExact)
+        } else {
+            String.format(Locale.US, "%.1f%%", overallPercentExact)
+        }
     }
     val statusTextColor = footerColor.copy(alpha = 0.90f)
     val tabularStyle = remember { TextStyle(fontFeatureSettings = "tnum") }
@@ -1390,7 +1411,7 @@ private fun MiniStatusBar(
     val showCenterGroup = (sb.showChapterName && chapterTitle.isNotBlank()) ||
         sb.showChapterPages ||
         sb.showTotalPages
-    val showRightGroup = sb.showProgress
+    val showRightGroup = sb.showProgress || sb.showChapterProgress
 
     @Composable
     fun LeftSlot(modifier: Modifier = Modifier) {

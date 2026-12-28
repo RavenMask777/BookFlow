@@ -785,6 +785,7 @@ data class StatusBarConfig(
     val showBatteryTime: Boolean = true,
     val use12Hour: Boolean = true,
     val showProgress: Boolean = true,
+    val showChapterProgress: Boolean = false,
     val showChapterPages: Boolean = true,
     val showTotalPages: Boolean = false,
     val showChapterName: Boolean = true,
@@ -800,6 +801,7 @@ data class StatusBarConfig(
         .put("showBatteryTime", showBatteryTime)
         .put("use12Hour", use12Hour)
         .put("showProgress", showProgress)
+        .put("showChapterProgress", showChapterProgress)
         .put("showChapterPages", showChapterPages)
         .put("showTotalPages", showTotalPages)
         .put("showChapterName", showChapterName)
@@ -819,6 +821,7 @@ data class StatusBarConfig(
                 showBatteryTime = obj.optBoolean("showBatteryTime", true),
                 use12Hour = obj.optBoolean("use12Hour", true),
                 showProgress = obj.optBoolean("showProgress", true),
+                showChapterProgress = obj.optBoolean("showChapterProgress", false),
                 showChapterPages = obj.optBoolean("showChapterPages", true),
                 showTotalPages = obj.optBoolean("showTotalPages", false),
                 showChapterName = obj.optBoolean("showChapterName", true),

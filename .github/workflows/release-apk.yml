@@ -393,7 +393,11 @@ jobs:
               echo ""
               echo "---"
               echo ""
-              cat RELEASE_NOTES.md
+              if [[ -f "docs/DEV_NEXT.md" ]]; then
+                cat docs/DEV_NEXT.md
+              else
+                echo "Experimental pre-release build from \`main\`. Stable public release notes remain in \`RELEASE_NOTES.md\`."
+              fi
             } > "$BODY_FILE"
             echo "body_path=${BODY_FILE}" >> "$GITHUB_OUTPUT"
           else

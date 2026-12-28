@@ -82,6 +82,7 @@ import app.bookflow.core.book.GlossaryTransferEngine
 import app.bookflow.core.book.NotesExportFormat
 import app.bookflow.core.book.ReadingNotesExporter
 import app.bookflow.core.epub.EpubImageRef
+import app.bookflow.core.model.PageListEntry
 import app.bookflow.core.model.SpineItem
 import app.bookflow.core.model.TocEntry
 import app.bookflow.reader.data.AnnotationRecord
@@ -142,11 +143,13 @@ fun TocAndBookmarksDrawer(
     onGoToChapter: ((Int) -> Unit)? = null,
     onCopyNotes: ((annotations: List<AnnotationRecord>, bookmarks: List<BookmarkRecord>) -> Unit)? = null,
     onExportNotes: ((annotations: List<AnnotationRecord>, bookmarks: List<BookmarkRecord>, format: NotesExportFormat) -> Unit)? = null,
+    pageList: List<PageListEntry> = emptyList(),
     onDismiss: () -> Unit
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var reverseOrder by remember { mutableStateOf(false) }
     var showTocFilter by remember { mutableStateOf(false) }
+    var showPrintPages by remember { mutableStateOf(false) }
     var tocQuery by remember { mutableStateOf("") }
     var notesQuery by remember { mutableStateOf("") }
     var notesFilterMode by remember { mutableStateOf(AnnotationFilterMode.ALL) }
@@ -492,6 +495,75 @@ fun TocAndBookmarksDrawer(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                if (pageList.isNotEmpty()) {
+                                    item(key = "print-pages-header") {
+                                        Surface(
+                                            onClick = { showPrintPages = !showPrintPages },
+                                            color = palette.surfaceInput,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, palette.border),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Print Pages (${pageList.size})",
+                                                    color = palette.text,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = if (showPrintPages) "Hide" else "Show",
+                                                    color = palette.primary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (showPrintPages) {
+                                        itemsIndexed(
+                                            items = pageList,
+                                            key = { idx, pg -> "pg-${pg.label}-${pg.href}-$idx" }
+                                        ) { _, pg ->
+                                            Surface(
+                                                onClick = {
+                                                    onSelectTocHref(pg.href)
+                                                    onDismiss()
+                                                },
+                                                color = Color.Transparent,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "p. ${pg.label}",
+                                                        color = palette.text,
+                                                        fontSize = 12.sp
+                                                    )
+                                                    Text(
+                                                        text = "Jump",
+                                                        color = palette.textMuted,
+                                                        fontSize = 10.5.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 if (displayToc.isNotEmpty()) {
                                     itemsIndexed(
                                         items = filteredToc,

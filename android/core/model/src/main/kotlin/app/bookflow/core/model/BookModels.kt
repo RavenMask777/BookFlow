@@ -78,6 +78,11 @@ data class TocEntry(
     val level: Int = 0
 )
 
+data class PageListEntry(
+    val label: String,
+    val href: String
+)
+
 data class BookManifest(
     val bookId: String,
     val title: String,
@@ -92,7 +97,8 @@ data class BookManifest(
     val coverHref: String? = null,
     val description: String = "",
     val language: String = "en",
-    val pageProgressionDirection: String = "ltr"
+    val pageProgressionDirection: String = "ltr",
+    val pageList: List<PageListEntry> = emptyList()
 )
 
 enum class FontObfuscationAlgorithm {

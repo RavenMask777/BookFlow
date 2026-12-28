@@ -46,7 +46,7 @@ internal fun StatusBarLivePreviewCard(
     val previewTabular = remember { TextStyle(fontFeatureSettings = "tnum") }
     val showLeft = sb.showBatteryTime
     val showCenter = sb.showChapterName || sb.showChapterPages || sb.showTotalPages
-    val showRight = sb.showProgress
+    val showRight = sb.showProgress || sb.showChapterProgress
 
     @Composable
     fun PreviewLeft() {
@@ -127,7 +127,7 @@ internal fun StatusBarLivePreviewCard(
     fun PreviewRight() {
         if (showRight) {
             Text(
-                text = "14.0%",
+                text = if (sb.showChapterProgress) "Ch 25%" else "14.0%",
                 color = previewColor,
                 fontSize = sb.fontSizeSp.sp,
                 fontWeight = FontWeight.Medium,
@@ -219,6 +219,14 @@ internal fun StatusSettingsTab(
                 title = "Overall Book Progress (%)",
                 checked = sb.showProgress,
                 onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showProgress = it)), true, 0L) },
+                palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            SwitchSettingRow(
+                title = "Show Chapter Progress (%)",
+                subtitle = "Display current-chapter % (ideal for long webnovels) instead of whole-book %",
+                checked = sb.showChapterProgress,
+                onCheckedChange = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(showChapterProgress = it)), true, 0L) },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)

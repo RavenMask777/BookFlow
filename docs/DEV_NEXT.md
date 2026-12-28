@@ -1,60 +1,69 @@
-# BookFlow Dev Next (`v2.23.0-alpha.1` Experimental Batch)
+# BookFlow Pre-Release Notes (`v2.23.0-alpha` Series)
 
 This document tracks experimental work landing on `main` ahead of the next stable tag while the public stable showcase (`README.md`, `package.json`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts`) stays locked to **`v2.22.0` (`versionCode 22200`)** per `docs/RELEASING.md` and `scripts/check-version-sync.mjs --prerelease`.
 
 ## Guardrails
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
-- **UI identity preserved:** Only surgical additions to existing drawers and bookshelf sorting.
+- **UI identity preserved:** Only surgical additions to existing drawers, status bar, scrubber, and bookshelf sorting.
 - **JS byte budget untouched:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` remains untouched at `80,367 / 81,920` bytes pending the `D.8` JS split.
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
-## Landed in This Batch
+## Release Pipeline Fix
+
+- **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-alpha.2`
+
+### R6-10 — EPUB 3 & EPUB 2 `page-list` (Print Pages)
+- Added `PageListEntry` and defaulted `pageList` on `BookManifest` (`android/core/model/src/main/kotlin/app/bookflow/core/model/BookModels.kt`).
+- Added safe XML parsing in `EpubStreamingParser.kt` for EPUB 3 `<nav epub:type="page-list">` / `<nav role="doc-pagelist">` and EPUB 2 NCX `<pageList><pageTarget>` entries (reusing `ArchivePathGuard.normalize`).
+- Added a collapsible **Print Pages (N)** section at the top of the Contents tab (`BookDrawers.kt`) that stays hidden for books without a `page-list`.
+- Added unit tests in `android/core/epub/src/test/kotlin/app/bookflow/core/epub/EpubPageListTest.kt`.
+
+### R6-11 — Current-Chapter Progress % Toggle
+- Added `showChapterProgress` (default `false`) to `StatusBarConfig` with JSON persistence (`AppStateModels.kt`) and pure helper `computeChapterPercentExact` (`AppStateHelpers.kt`).
+- Added **Show Chapter Progress (%)** in **Settings → Status** with live preview (`SettingsStatusTab.kt`) and `Ch X%` readout in `MiniStatusBar` (`ReaderScreen.kt`).
+
+### R6-12 — Scrubber Bookmark & Edit Tick Marks
+- Added pure helper `computeScrubberMarkerFractions` (`AppStateHelpers.kt`) with deduplication, bounds filtering, and downsampling for long webnovels.
+- Extended `BfCompactSlider` (`UiTheme.kt`) with optional primary (bookmark) and secondary (edited chapter) vertical tick marks and wired `bookmarkChapters` / `editedChapters` from `ReaderHostRegions.kt` → `ReaderScreen.kt`.
+- Added unit tests in `android/app/src/test/kotlin/app/bookflow/reader/data/ReaderProgressAndMarkersTest.kt`.
+
+## Landed in `v2.23.0-alpha.1`
 
 ### R3-4 — `NaturalOrderComparator` (Bookshelf & Series Sorting)
-- Added `android/core/common/src/main/kotlin/app/bookflow/core/common/NaturalOrderComparator.kt` with overflow-safe arbitrary-length digit-run comparison, leading-zero tie-breaks, case-insensitive letters, and a `comparing(selector)` helper.
-- Added unit tests in `android/core/common/src/test/kotlin/app/bookflow/core/common/NaturalOrderComparatorTest.kt`.
-- Wired into `sortShelfBooks` (`RECENT`, `TITLE`, `AUTHOR`, `PROGRESS`, `SERIES`) and `buildSeriesGroups` in `android/app/src/main/kotlin/app/bookflow/reader/ui/BookshelfSupport.kt`.
+- Added `NaturalOrderComparator.kt` with two-pass strict weak ordering (overflow-safe magnitude comparison first, leading-zero length and code-unit tie-breaks second) and wired into `BookshelfSupport.kt`.
+- Unit tests in `NaturalOrderComparatorTest.kt`.
 
 ### R3-1 — `EpubStructuralValidator` (Post-Export On-Device Sanity Check)
-- Added `android/core/epub/src/main/kotlin/app/bookflow/core/epub/EpubStructuralValidator.kt` (reusing `ZipFile`, `ArchivePathGuard.normalize`, `ArchivePathGuard.readBoundedStream`, and XXE-hardened `DocumentBuilderFactory`).
-- Checks duplicate ZIP entries, `mimetype` presence/position/compression/value, `META-INF/container.xml`, rootfile path safety/existence, OPF XML well-formedness and `unique-identifier`, manifest `id`/`href`/duplicate/target integrity, spine `idref` resolution and non-empty spine, and EPUB 3 `nav` or EPUB 2 NCX presence.
-- Added unit tests in `android/core/epub/src/test/kotlin/app/bookflow/core/epub/EpubStructuralValidatorTest.kt`.
-- Wired into `handleExportModifiedEpubUri` in `android/app/src/main/kotlin/app/bookflow/reader/ReaderExportAndShareDelegate.kt` to validate `tempExport` before deleting it and append the validation summary line to status feedback.
+- Added pure-Kotlin `EpubStructuralValidator.kt` (duplicate ZIP entries, `mimetype`, `container.xml`, OPF metadata/manifest/spine, `nav`/NCX, XXE-hardened XML) and wired into `ReaderExportAndShareDelegate.kt`.
+- Unit tests in `EpubStructuralValidatorTest.kt`.
 
 ### R3-3 — `SessionExportLog` (In-Memory Export History)
-- Added pure-Kotlin bounded `android/app/src/main/kotlin/app/bookflow/reader/SessionExportLog.kt` tracking `MODIFIED_EPUB`, `BACKUP`, `IMAGES_ZIP`, `GLOSSARY`, and `NOTES` export outcomes (`DONE`, `FAILED`, `CANCELLED`), validation summaries, and retry candidates.
-- Added unit tests in `android/app/src/test/kotlin/app/bookflow/reader/SessionExportLogTest.kt`.
-- Attached `exportLog` and observable `exportLogRevision` to `ReaderUiState` (`ReaderStateHolders.kt`) and wired recording across all five SAF export handlers in `ReaderExportAndShareDelegate.kt`.
+- Added bounded in-memory `SessionExportLog.kt` attached to `ReaderUiState` and wired across all five SAF export handlers.
+- Unit tests in `SessionExportLogTest.kt`.
 
 ### R6-19 — Bookmark Sort Toggle (`Position` / `Date`)
-- Added `BookmarkSortMode` and pure helper `sortBookmarksForDrawer` in `android/app/src/main/kotlin/app/bookflow/reader/ui/BookDrawers.kt`.
-- Added a compact `Position` | `Date` toggle row inside the Marks tab when bookmarks are present.
-- Added unit tests in `android/app/src/test/kotlin/app/bookflow/reader/ui/BookmarkSortHelperTest.kt`.
+- Added `BookmarkSortMode`, `sortBookmarksForDrawer`, and compact toggle row inside the Marks tab (`BookDrawers.kt`).
+- Unit tests in `BookmarkSortHelperTest.kt`.
 
 ### R6-20 — Hardware Keyboard Reading Shortcuts
-- Extended `InputPriorityEngine.AndroidKeyCodes` and `mapHardwareKeyToAction` in `android/reader/controller/src/main/kotlin/app/bookflow/reader/controller/InputPriorityEngine.kt`:
-  - `J` → `NEXT_PAGE`, `K` → `PREV_PAGE`
-  - `]` → `NEXT_CHAPTER`, `[` → `PREV_CHAPTER`
-  - `T` → `TOC`, `B` → `BOOKMARK`, `O` → `OPTIONS`, `M` → `TOGGLE_MENU`
-- All new keys automatically respect `isOverlayOpen`, `hasModifierKey`, and key-repeat throttling in `ReaderContainer.dispatchKeyEvent`.
-- Added unit tests in `android/reader/controller/src/test/kotlin/app/bookflow/reader/controller/ControllerInputTest.kt`.
+- Extended `InputPriorityEngine.kt` with `J`/`K` (page), `[`/`]` (chapter), `T` (TOC), `B` (bookmark), `O` (options), and `M` (menu).
+- Unit tests in `ControllerInputTest.kt`.
 
 ## Already Implemented (Skipped to Avoid Duplication)
 
 - **R2-1 Saved Custom Themes:** `CustomThemePreset` (`AppStateModels.kt`) and save/delete UI (`SettingsThemesTab.kt`) already exist.
 - **R2-2 Footer-Corner Taps:** `StatusBarTapAction`, `tapLeftAction`, and `tapRightAction` (`AppStateModels.kt`, `SettingsGesturesTab.kt`, `ReaderScreen.kt`) already exist.
+- **R6-22 Scroll-Mode Horizontal Swipe Lock:** `ReaderContainer.onFling` and `ReaderSessionController` already disable horizontal page/chapter flips when `paginationMode == PaginationMode.VERTICAL_SCROLL`.
 
 ## Next Queue
 
-1. `R6-10` — EPUB `page-list` navigation support
-2. `R6-11` — Chapter progress bar refinement
-3. `R6-12` — Scrubber tick marks
-4. `R6-22` — Scroll-mode horizontal swipe lock
-5. `R3-2` — SAF auto-mirror backup folder
-6. `R3-5` — Headless smoke tests
-7. Post-`D.8` JS split — `R1` runtime-JS features
+1. `R3-2` — Mutex-guarded SAF backup auto-mirroring
+2. `R3-5` — Headless browser layout smoke tests
+3. `D.8` JS split — unlock `R1` runtime-JS features (`SpeakAs`, UTF-16 offset map, CSS Custom Highlight API), `R6-1` Table Popup Viewer, and `R6-2` Two-Tap Cross-Page Highlighting
 
 ## Verification Note
 
-In environments without JDK / Gradle / Android SDK, Kotlin compilation, JUnit execution, and APK assembly must be run via the `main` CI workflow (`android-ci.yml`) or a pre-release tag (`release-apk.yml`).
+In environments without JDK / Gradle / Android SDK, Kotlin compilation, JUnit execution, and APK assembly run via `android-ci.yml` (`main`) and `release-apk.yml` (pre-release tags or `workflow_dispatch`).

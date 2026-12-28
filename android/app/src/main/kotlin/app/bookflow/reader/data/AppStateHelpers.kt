@@ -194,6 +194,45 @@ fun computeOverallPercentExact(
     return overall.toFloat().coerceIn(0f, 100f)
 }
 
+/**
+ * Current-chapter reading progress percentage (0..100) for the optional chapter progress readout (R6-11).
+ */
+fun computeChapterPercentExact(
+    pageIndex: Int,
+    totalPagesInChapter: Int
+): Float {
+    val safePages = totalPagesInChapter.coerceAtLeast(1)
+    val fraction = (pageIndex.coerceIn(0, safePages - 1) + 1).toDouble() / safePages
+    return (fraction * 100.0).toFloat().coerceIn(0f, 100f)
+}
+
+/**
+ * Normalizes distinct chapter indices into sorted 0f..1f slider positions for scrubber tick marks (R6-12).
+ * Returns an empty list when [chapterCount] <= 1.
+ */
+fun computeScrubberMarkerFractions(
+    chapterIndices: Iterable<Int>,
+    chapterCount: Int,
+    maxMarkers: Int = 80
+): List<Float> {
+    if (chapterCount <= 1 || maxMarkers <= 0) return emptyList()
+    val denom = (chapterCount - 1).toFloat()
+    val uniqueSorted = chapterIndices
+        .asSequence()
+        .filter { it in 0 until chapterCount }
+        .distinct()
+        .sorted()
+        .toList()
+    val capped = if (uniqueSorted.size <= maxMarkers) {
+        uniqueSorted
+    } else {
+        // Evenly downsample so very long webnovels stay crisp and cheap to draw
+        val step = (uniqueSorted.size - 1).toFloat() / (maxMarkers - 1).coerceAtLeast(1)
+        List(maxMarkers) { i -> uniqueSorted[(i * step).roundToInt().coerceIn(0, uniqueSorted.lastIndex)] }.distinct()
+    }
+    return capped.map { (it / denom).coerceIn(0f, 1f) }
+}
+
 fun parseHexColorInt(hex: String, fallback: Int = 0xFF10141E.toInt()): Int {
     val clean = hex.trim().removePrefix("#")
     val expanded = when (clean.length) {
