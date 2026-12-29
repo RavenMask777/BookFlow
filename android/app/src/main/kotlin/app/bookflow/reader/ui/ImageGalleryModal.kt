@@ -101,6 +101,44 @@ private fun computeColorfulRatio(pixels: IntArray, width: Int, height: Int): Flo
     return if (total == 0) 0f else colorful.toFloat() / total.toFloat()
 }
 
+private fun isTextLikeLightBgPixels(pixels: IntArray, width: Int, height: Int): Boolean {
+    if (width < 4 || height < 4) return false
+    val stepX = max(1, width / 64)
+    val stepY = max(1, height / 64)
+    val padX = max(2, (width * 0.04f).toInt())
+    val padY = max(2, (height * 0.04f).toInt())
+    var bN = 0
+    var bW = 0
+    var midC = 0
+    var tot = 0
+    var y = 0
+    while (y < height) {
+        var x = 0
+        while (x < width) {
+            val c = pixels[y * width + x]
+            if (AndroidColor.alpha(c) >= 20) {
+                val r = AndroidColor.red(c)
+                val g = AndroidColor.green(c)
+                val b = AndroidColor.blue(c)
+                val maxC = max(r, max(g, b))
+                val minC = min(r, min(g, b))
+                val chroma = maxC - minC
+                val sat = if (maxC == 0) 0f else chroma.toFloat() / maxC.toFloat()
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                tot++
+                if (sat > 0.22f && luma > 45f && luma < 225f) midC++
+                if (x < padX || x >= width - padX || y < padY || y >= height - padY) {
+                    bN++
+                    if (luma >= 218f && (sat <= 0.16f || chroma <= 16)) bW++
+                }
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+    return bN > 0 && tot > 0 && (bW.toFloat() / bN) >= 0.78f && (midC.toFloat() / tot) < 0.35f
+}
+
 private fun readSoftwarePixels(source: ImageBitmap): Triple<IntArray, Int, Int> {
     val raw = source.asAndroidBitmap()
     val w = raw.width
@@ -157,18 +195,61 @@ private fun transformGalleryBitmap(
                 IntArray(pixels.size) { i ->
                     val c = pixels[i]
                     val a = AndroidColor.alpha(c)
-                    val r = AndroidColor.red(c)
-                    val g = AndroidColor.green(c)
-                    val b = AndroidColor.blue(c)
-                    val ir = 255 - (r * 0.9f).roundToInt()
-                    val ig = 255 - (g * 0.9f).roundToInt()
-                    val ib = 255 - (b * 0.9f).roundToInt()
-                    AndroidColor.argb(a, ir.coerceIn(0, 255), ig.coerceIn(0, 255), ib.coerceIn(0, 255))
+                    val ir = (((255f - AndroidColor.red(c)) - 127.5f) * 1.08f + 127.5f) * 0.90f
+                    val ig = (((255f - AndroidColor.green(c)) - 127.5f) * 1.08f + 127.5f) * 0.90f
+                    val ib = (((255f - AndroidColor.blue(c)) - 127.5f) * 1.08f + 127.5f) * 0.90f
+                    AndroidColor.argb(
+                        a,
+                        ir.roundToInt().coerceIn(0, 255),
+                        ig.roundToInt().coerceIn(0, 255),
+                        ib.roundToInt().coerceIn(0, 255)
+                    )
                 }
             }
         }
         ImageRenderMode.KNOCKOUT_EDGES -> {
             val isColor = computeColorfulRatio(pixels, w, h) >= 0.08f
+            if (!isColor && isTextLikeLightBgPixels(pixels, w, h)) {
+                IntArray(pixels.size) { p ->
+                    val c = pixels[p]
+                    val a = AndroidColor.alpha(c)
+                    if (a < 20) {
+                        0
+                    } else {
+                        var r = AndroidColor.red(c)
+                        var g = AndroidColor.green(c)
+                        var b = AndroidColor.blue(c)
+                        val maxC = max(r, max(g, b))
+                        val minC = min(r, min(g, b))
+                        val chroma = maxC - minC
+                        val distW = 255 - minC
+                        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                        val newA = when {
+                            distW <= 32 && chroma <= 24 -> 0
+                            distW < 92 && chroma < 36 -> (a * ((distW - 32) / 60f).coerceIn(0f, 1f)).roundToInt()
+                            else -> a
+                        }
+                        if (newA == 0) {
+                            0
+                        } else {
+                            if (isDarkTheme) {
+                                if (chroma < 28) {
+                                    val inkT = ((225f - luma) / 215f).coerceIn(0f, 1f)
+                                    val bright = (145f + inkT * 90f).roundToInt()
+                                    r = bright
+                                    g = (bright + 1).coerceAtMost(255)
+                                    b = (bright + 3).coerceAtMost(238)
+                                } else if (luma < 85f) {
+                                    r = (r * 1.24f + 16f).roundToInt().coerceAtMost(255)
+                                    g = (g * 1.24f).roundToInt().coerceAtMost(255)
+                                    b = (b * 1.24f).roundToInt().coerceAtMost(255)
+                                }
+                            }
+                            AndroidColor.argb(newA, r, g, b)
+                        }
+                    }
+                }
+            } else {
             val total = w * h
             val visited = BooleanArray(total)
             val stack = IntArray(total)
@@ -238,6 +319,7 @@ private fun transformGalleryBitmap(
                 out[p] = AndroidColor.argb(newA, r, g, b)
             }
             out
+            }
         }
     }
     return Bitmap.createBitmap(outPixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()

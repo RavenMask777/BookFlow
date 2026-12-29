@@ -547,8 +547,13 @@ internal fun ReaderChrome(
                     }.onFailure { err ->
                         readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
                     }
-                    container.transitionCoordinator.onCaptureTiming = { ms, startNs, endNs ->
-                        perfRecorder.recordCaptureMs(ms, startNs, endNs)
+                    container.transitionCoordinator.onCaptureTimingWithPath = { ms, startNs, endNs, usedPixelCopy ->
+                        val path = if (usedPixelCopy) {
+                            app.bookflow.core.common.CapturePath.PIXEL_COPY
+                        } else {
+                            app.bookflow.core.common.CapturePath.SOFTWARE
+                        }
+                        perfRecorder.recordCaptureMs(ms, startNs, endNs, path)
                     }
                     setActiveContainer(container)
                     uiRefs.container = container

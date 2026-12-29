@@ -7,6 +7,7 @@ import {
   computeWhiteDimCurve,
   floodFillBorderWhiteKnockout,
   getProcessedImageCacheStats,
+  knockoutTextLikeLightBgPixels,
   resolveEffectiveImageMode,
   setProcessedImageCacheEntry,
   shouldSkipImageSrc,
@@ -125,6 +126,48 @@ test('floodFillBorderWhiteKnockout removes edge white while preserving interior 
   // Interior white stays completely opaque!
   const interiorIdx = (4 * w + 4) * 4;
   assert.equal(out[interiorIdx + 3], 255);
+});
+
+test('knockoutTextLikeLightBgPixels clears enclosed letter counters while keeping red accents crisp', () => {
+  const w = 10;
+  const h = 10;
+  const buf = createSolidRgba(w, h, 254, 254, 254, 255);
+  // Closed black outline loop (simulating letter O/D/R counter)
+  for (let y = 2; y <= 7; y++) {
+    for (let x = 2; x <= 7; x++) {
+      if (x === 2 || x === 7 || y === 2 || y === 7) {
+        const idx = (y * w + x) * 4;
+        buf[idx] = 16;
+        buf[idx + 1] = 16;
+        buf[idx + 2] = 18;
+      }
+    }
+  }
+  // Red accent stroke inside bottom-right
+  const redIdx = (8 * w + 8) * 4;
+  buf[redIdx] = 210;
+  buf[redIdx + 1] = 28;
+  buf[redIdx + 2] = 32;
+  // Soft light-grey anti-alias fringe pixel (distW = 60, chroma = 0)
+  const fringeIdx = (1 * w + 2) * 4;
+  buf[fringeIdx] = 195;
+  buf[fringeIdx + 1] = 195;
+  buf[fringeIdx + 2] = 195;
+
+  const out = knockoutTextLikeLightBgPixels(buf, w, h, { targetDarkBg: true });
+  // Outer corner knocked out
+  assert.equal(out[3], 0);
+  // Enclosed counter (4,4) knocked out cleanly (no trapped grey dot!)
+  assert.equal(out[(4 * w + 4) * 4 + 3], 0);
+  // Black letter stroke lifted cleanly to legible soft off-white
+  const strokeIdx = (2 * w + 2) * 4;
+  assert.equal(out[strokeIdx + 3], 255);
+  assert.ok(out[strokeIdx] >= 220 && out[strokeIdx] <= 238);
+  // Neutral fringe feathers smoothly rather than becoming solid grey
+  assert.ok(out[fringeIdx + 3] > 0 && out[fringeIdx + 3] < 200);
+  // Red accent stroke keeps hue and stays opaque
+  assert.equal(out[redIdx + 3], 255);
+  assert.ok(out[redIdx] > out[redIdx + 1] + 120);
 });
 
 test('resolveEffectiveImageMode honors explicit mode and migrates legacy booleans', () => {

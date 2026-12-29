@@ -254,6 +254,69 @@ export function floodFillBorderWhiteKnockout(
   return out;
 }
 
+/**
+ * Luminance/chroma-to-alpha knockout for monochrome & accent text-like cards (BUG-IMG-1).
+ * Clears enclosed neutral-white counters (e.g. inside O/D/P/R/A/B) that border flood-fill
+ * cannot reach, feathers neutral anti-aliased fringes, and preserves saturated accent hues.
+ */
+export function knockoutTextLikeLightBgPixels(
+  src: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: { targetDarkBg: boolean }
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src.length);
+  const total = width * height;
+  if (width < 1 || height < 1 || src.length < total * 4) {
+    out.set(src);
+    return out;
+  }
+
+  for (let i = 0; i < total * 4; i += 4) {
+    const a = src[i + 3];
+    if (a < 20) continue;
+
+    let r = src[i];
+    let g = src[i + 1];
+    let b = src[i + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const chroma = maxC - minC;
+    const distW = 255 - minC;
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    let newA = a;
+    if (distW <= 32 && chroma <= 24) {
+      newA = 0;
+    } else if (distW < 92 && chroma < 36) {
+      const t = Math.min(1, Math.max(0, (distW - 32) / 60));
+      newA = Math.round(a * t);
+    }
+
+    if (newA === 0) continue;
+
+    if (options.targetDarkBg) {
+      if (chroma < 28) {
+        const inkT = Math.min(1, Math.max(0, (225 - luma) / 215));
+        const bright = Math.round(145 + inkT * 90);
+        r = bright;
+        g = bright + 1;
+        b = Math.min(238, bright + 3);
+      } else if (luma < 85) {
+        r = Math.min(255, Math.round(r * 1.24 + 16));
+        g = Math.min(255, Math.round(g * 1.24));
+        b = Math.min(255, Math.round(b * 1.24));
+      }
+    }
+
+    out[i] = r;
+    out[i + 1] = g;
+    out[i + 2] = b;
+    out[i + 3] = newA;
+  }
+  return out;
+}
+
 const MAX_CACHE_ENTRIES = 24;
 const MAX_CACHE_CHARS = 12 * 1024 * 1024;
 const processedImageCache = new Map<string, string>();
@@ -377,7 +440,10 @@ export async function processImageSrcForReader(
     if (!ctx) return { src, mode: 'original' };
     ctx.drawImage(img, 0, 0);
     const imgData = ctx.getImageData(0, 0, w, h);
-    imgData.data.set(floodFillBorderWhiteKnockout(imgData.data, w, h, { targetDarkBg: options.isDarkTheme, liftMonochromeInk: !isColor }));
+    const transformed = isColor
+      ? floodFillBorderWhiteKnockout(imgData.data, w, h, { targetDarkBg: options.isDarkTheme, liftMonochromeInk: false })
+      : knockoutTextLikeLightBgPixels(imgData.data, w, h, { targetDarkBg: options.isDarkTheme });
+    imgData.data.set(transformed);
     ctx.putImageData(imgData, 0, 0);
     const outUrl = await canvasToPreferredUrl(canvas);
     setProcessedImageCacheEntry(cacheKey, outUrl);

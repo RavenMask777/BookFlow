@@ -1079,8 +1079,8 @@ internal class ReaderSessionController(
         val useNativeHold = settingsDraft.prefs.paginationMode != PaginationMode.VERTICAL_SCROLL &&
             settingsDraft.prefs.transitionMode != PageTransitionMode.INSTANT &&
             container != null
-        val held = if (useNativeHold) {
-            container!!.beginChapterTransitionHold(settingsDraft.prefs.transitionMode, forward = forwardEnter)
+        val held = if (useNativeHold && container != null) {
+            container.beginChapterTransitionHold(settingsDraft.prefs.transitionMode, forward = forwardEnter)
         } else {
             false
         }

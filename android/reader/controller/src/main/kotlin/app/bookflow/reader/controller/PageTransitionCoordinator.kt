@@ -853,6 +853,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
 
     var onCaptureDurationMs: ((Double) -> Unit)? = null
     var onCaptureTiming: ((Double, Long, Long) -> Unit)? = null
+    var onCaptureTimingWithPath: ((Double, Long, Long, Boolean) -> Unit)? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snapshotPool = arrayOfNulls<Bitmap>(2)
     private val retiredBitmaps = ArrayList<Bitmap>(2)
@@ -1422,10 +1423,18 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                         destBmp.prepareToDraw()
                         lastCaptureMs = elapsedMs
                         onCaptureTiming?.invoke(elapsedMs, t0, t1)
+                        onCaptureTimingWithPath?.invoke(elapsedMs, t0, t1, true)
                         onCaptureDurationMs?.invoke(elapsedMs)
                         onCaptured(destBmp)
                     } else {
-                        onCaptured(captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = preferArgb8888))
+                        val fallback = captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = preferArgb8888)
+                        if (fallback !== destBmp && !isBitmapInUse(destBmp)) {
+                            for (i in snapshotPool.indices) {
+                                if (snapshotPool[i] === destBmp) snapshotPool[i] = null
+                            }
+                            if (!destBmp.isRecycled) destBmp.recycle()
+                        }
+                        onCaptured(fallback)
                     }
                 },
                 mainHandler
@@ -1437,6 +1446,12 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             }
             if (token == activeCaptureToken) {
                 activeCaptureToken += 1
+            }
+            if (!isBitmapInUse(destBmp)) {
+                for (i in snapshotPool.indices) {
+                    if (snapshotPool[i] === destBmp) snapshotPool[i] = null
+                }
+                if (!destBmp.isRecycled) destBmp.recycle()
             }
             false
         }
@@ -1475,6 +1490,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             val elapsedMs = (t1 - t0) / 1_000_000.0
             lastCaptureMs = elapsedMs
             onCaptureTiming?.invoke(elapsedMs, t0, t1)
+            onCaptureTimingWithPath?.invoke(elapsedMs, t0, t1, false)
             onCaptureDurationMs?.invoke(elapsedMs)
             bmp
         }.getOrNull()

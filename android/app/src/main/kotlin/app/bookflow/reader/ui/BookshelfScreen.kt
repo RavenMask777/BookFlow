@@ -1119,8 +1119,9 @@ fun BookCoverArt(
         }
     }
 
-    if (coverBitmap != null) {
-        Image(bitmap = coverBitmap!!, contentDescription = book.title, contentScale = ContentScale.Crop, modifier = modifier)
+    val loadedCover = coverBitmap
+    if (loadedCover != null) {
+        Image(bitmap = loadedCover, contentDescription = book.title, contentScale = ContentScale.Crop, modifier = modifier)
     } else {
         val coverGradients = listOf(
             Color(0xFF1E3A5F) to Color(0xFF0F172A),

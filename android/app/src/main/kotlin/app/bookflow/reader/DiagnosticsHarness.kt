@@ -230,14 +230,15 @@ object DiagnosticsHarness {
 
             if (abortedReason == null) {
                 val snap = perfRecorder.snapshot()
-                if (snap.lastChapterPrepareMs != null) {
+                val lastPrepareMs = snap.lastChapterPrepareMs
+                if (lastPrepareMs != null) {
                     scenarios += ScenarioMetric(
                         id = "chapter_prepare",
                         label = "Last chapter prepare",
                         iterations = 1,
-                        p50Ms = snap.lastChapterPrepareMs!!,
-                        p90Ms = snap.lastChapterPrepareMs!!,
-                        p99Ms = snap.lastChapterPrepareMs!!,
+                        p50Ms = lastPrepareMs,
+                        p90Ms = lastPrepareMs,
+                        p99Ms = lastPrepareMs,
                         extra = mapOf(
                             "sanitizeMs" to (snap.lastChapterSanitizeMs?.toString() ?: "n/a"),
                             "injectMs" to (snap.lastChapterInjectMs?.toString() ?: "n/a"),

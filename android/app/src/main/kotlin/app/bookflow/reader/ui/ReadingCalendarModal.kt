@@ -107,9 +107,10 @@ private fun CompactCoverThumbnail(
         }
     }
 
-    if (coverBitmap != null) {
+    val loadedCover = coverBitmap
+    if (loadedCover != null) {
         Image(
-            bitmap = coverBitmap!!,
+            bitmap = loadedCover,
             contentDescription = book.title,
             contentScale = ContentScale.Crop,
             modifier = modifier

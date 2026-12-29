@@ -70,9 +70,10 @@ internal fun requireSufficientFreeSpace(
     actionLabel: String,
     safetyBufferBytes: Long = MIN_STORAGE_SAFETY_BUFFER_BYTES
 ) {
+    val parentDir = targetDir.parentFile
     val probeDir = when {
         targetDir.exists() -> targetDir
-        targetDir.parentFile?.exists() == true -> targetDir.parentFile!!
+        parentDir?.exists() == true -> parentDir
         else -> {
             runCatching { targetDir.mkdirs() }
             targetDir
@@ -491,6 +492,16 @@ internal fun buildBenchmarkModeJsonObject(
     obj.put("lastMeasureMs", snap.lastMeasureMs ?: JSONObject.NULL)
     obj.put("lastLayoutCacheHit", snap.lastLayoutCacheHit ?: JSONObject.NULL)
     obj.put("lastChapterPrepareMs", snap.lastChapterPrepareMs ?: JSONObject.NULL)
+    obj.put(
+        "lastChapterPrepareKind",
+        when (snap.lastChapterCacheHit) {
+            true -> "warm_cache_hit"
+            false -> "cold_miss"
+            null -> JSONObject.NULL
+        }
+    )
+    obj.put("lastColdChapterPrepareMs", snap.lastColdChapterPrepareMs ?: JSONObject.NULL)
+    obj.put("lastWarmChapterPrepareMs", snap.lastWarmChapterPrepareMs ?: JSONObject.NULL)
     obj.put("lastCaptureMs", snap.lastCaptureMs ?: JSONObject.NULL)
     obj.put(
         "captureStats",
@@ -500,6 +511,9 @@ internal fun buildBenchmarkModeJsonObject(
             .put("p90Ms", snap.captureStats.p90Ms)
             .put("p99Ms", snap.captureStats.p99Ms)
             .put("maxMs", snap.captureStats.maxMs)
+            .put("pixelCopyCount", snap.captureStats.pixelCopyCount)
+            .put("softwareFallbackCount", snap.captureStats.softwareFallbackCount)
+            .put("lastCapturePath", snap.captureStats.lastCapturePath ?: JSONObject.NULL)
     )
     obj.put("javaHeapUsedMb", memory.javaHeapUsedMb)
     obj.put("javaHeapDeltaMb", preJavaHeapUsedMb?.let { memory.javaHeapUsedMb - it } ?: JSONObject.NULL)

@@ -242,6 +242,8 @@ class ReaderContainer(
         isFocusable = true
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_AFTER_DESCENDANTS
+        clipChildren = true
+        clipToPadding = true
         addView(incomingBackingView)
         addView(transitionOverlay)
     }
@@ -410,13 +412,14 @@ class ReaderContainer(
         val mode = listener.currentPaginationMode()
 
         // 2. Vertical Overscroll Pull-to-Load Chapter Navigation in VERTICAL_SCROLL mode
+        val pullWebView = attachedWebView
         if (mode == PaginationMode.VERTICAL_SCROLL &&
             !edgeActivated &&
             !listener.isOverlayOpen() &&
             !listener.isSelectionActive() &&
-            attachedWebView != null
+            pullWebView != null
         ) {
-            val wv = attachedWebView!!
+            val wv = pullWebView
             when (action) {
                 MotionEvent.ACTION_MOVE -> {
                     val atTop = !wv.canScrollVertically(-1)
@@ -454,13 +457,14 @@ class ReaderContainer(
         }
 
         // 3. Interactive Finger-Following Page Curl / Slide Drag in Paged Modes
+        val dragWebView = attachedWebView
         if (mode != PaginationMode.VERTICAL_SCROLL &&
             !edgeActivated &&
             !listener.isDragBlockedByOverlay() &&
             !listener.isSelectionActive() &&
-            attachedWebView != null
+            dragWebView != null
         ) {
-            val wv = attachedWebView!!
+            val wv = dragWebView
             if (action == MotionEvent.ACTION_MOVE) {
                 val dx = ev.x - downX
                 val dy = ev.y - downY

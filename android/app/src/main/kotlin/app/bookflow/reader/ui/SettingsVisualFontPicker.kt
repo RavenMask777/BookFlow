@@ -660,10 +660,11 @@ private fun ChooseFontSubScreen(
     var showMoreFonts by remember(target.familyKey) { mutableStateOf(false) }
 
     val previewCss = remember(draftFontId, showOriginalPreview, target.originalFontCss, prefs.customFonts, fontManifest) {
-        if (showOriginalPreview || draftFontId == null) {
+        val currentDraftId = draftFontId
+        if (showOriginalPreview || currentDraftId == null) {
             target.originalFontCss
         } else {
-            resolveFontFamilyCssForId(draftFontId!!, prefs.customFonts, fontManifest) ?: target.originalFontCss
+            resolveFontFamilyCssForId(currentDraftId, prefs.customFonts, fontManifest) ?: target.originalFontCss
         }
     }
 

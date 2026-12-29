@@ -119,8 +119,7 @@ object BookPipeline {
         paragraphOverrides: List<BlockOverride> = emptyList(),
         termRules: List<TermRule> = emptyList()
     ): EditedBookDocument {
-        val hasOverride = !sourceOverrideMarkup.isNullOrEmpty()
-        val effectiveMarkup = if (hasOverride) sourceOverrideMarkup!! else originalMarkup
+        val effectiveMarkup = if (!sourceOverrideMarkup.isNullOrEmpty()) sourceOverrideMarkup else originalMarkup
         val sourceDoc = BookDocumentParser.parse(
             rawMarkup = effectiveMarkup,
             chapterHref = chapterHref,
@@ -265,9 +264,10 @@ object BookPipeline {
                 lastEnd = matcher.end()
                 count++
             }
-            if (count == 0 || out == null) return text to 0
-            out!!.append(text, lastEnd, text.length)
-            return out!!.toString() to count
+            val result = out
+            if (count == 0 || result == null) return text to 0
+            result.append(text, lastEnd, text.length)
+            return result.toString() to count
         }
     }
 

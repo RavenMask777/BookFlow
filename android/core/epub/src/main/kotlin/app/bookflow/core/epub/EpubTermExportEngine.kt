@@ -96,9 +96,10 @@ object EpubTermExportEngine {
                 count++
             }
 
-            if (count == 0 || out == null) return text to 0
-            out!!.append(text, lastEnd, text.length)
-            return out!!.toString() to count
+            val result = out
+            if (count == 0 || result == null) return text to 0
+            result.append(text, lastEnd, text.length)
+            return result.toString() to count
         }
 
         /**

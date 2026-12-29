@@ -830,8 +830,9 @@ class ReaderWebViewOwner(
 
             val dir = if (safePath.contains('/')) safePath.substringBeforeLast('/') + "/" else ""
             val tInjectStart = System.nanoTime()
+            val resolvedStageAHtml = stageAHtml ?: return notFoundResponse()
             val prepared = XhtmlPreparedDocument.injectRuntimeEnvelope(
-                stageAHtml = stageAHtml!!,
+                stageAHtml = resolvedStageAHtml,
                 sessionId = activeSessionId,
                 nonce = activeNonce,
                 chapterBaseUrl = "${VirtualOriginConfig.ORIGIN}/book/$activeSessionId/$dir",

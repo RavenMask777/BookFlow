@@ -424,9 +424,10 @@ fun ReaderBackgroundTextureLayer(
                 }
             }
         }
-        if (bmp != null) {
+        val customBmp = bmp
+        if (customBmp != null) {
             Image(
-                bitmap = bmp!!,
+                bitmap = customBmp,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = blurMod.fillMaxSize().alpha(opacity)
@@ -444,14 +445,15 @@ fun ReaderBackgroundTextureLayer(
         }
     }
 
-    if (textureBmp != null) {
+    val activeTextureBmp = textureBmp
+    if (activeTextureBmp != null) {
         val effectiveAlpha = if (isDarkSurface) {
             (opacity * 1.15f).coerceIn(0.08f, 0.96f)
         } else {
             opacity.coerceIn(0.05f, 0.85f)
         }
         Image(
-            bitmap = textureBmp!!,
+            bitmap = activeTextureBmp,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier

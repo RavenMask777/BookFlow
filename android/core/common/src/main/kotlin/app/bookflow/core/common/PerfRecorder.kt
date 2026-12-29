@@ -2,12 +2,20 @@ package app.bookflow.core.common
 
 import kotlin.math.ceil
 
+enum class CapturePath(val wireId: String) {
+    PIXEL_COPY("pixel_copy"),
+    SOFTWARE("software")
+}
+
 data class CaptureLatencyStats(
     val sampleCount: Int = 0,
     val p50Ms: Double = 0.0,
     val p90Ms: Double = 0.0,
     val p99Ms: Double = 0.0,
-    val maxMs: Double = 0.0
+    val maxMs: Double = 0.0,
+    val pixelCopyCount: Int = 0,
+    val softwareFallbackCount: Int = 0,
+    val lastCapturePath: String? = null
 )
 
 data class FrameBreakdownStats(
@@ -48,7 +56,9 @@ data class FrameLatencySnapshot(
     val steadyStateP99Ms: Double = 0.0,
     val steadyStateMaxMs: Double = 0.0,
     val captureStats: CaptureLatencyStats = CaptureLatencyStats(),
-    val frameBreakdown: FrameBreakdownStats = FrameBreakdownStats()
+    val frameBreakdown: FrameBreakdownStats = FrameBreakdownStats(),
+    val lastColdChapterPrepareMs: Double? = null,
+    val lastWarmChapterPrepareMs: Double? = null
 )
 
 /**
@@ -91,11 +101,16 @@ class PerfRecorder(private val capacity: Int = 4096) {
     private var lastPageTurnMs: Double? = null
     private var lastMeasureMs: Double? = null
     private var lastChapterPrepareMs: Double? = null
+    private var lastColdChapterPrepareMs: Double? = null
+    private var lastWarmChapterPrepareMs: Double? = null
     private var lastChapterSanitizeMs: Double? = null
     private var lastChapterInjectMs: Double? = null
     private var lastChapterCacheHit: Boolean? = null
     private var lastLayoutCacheHit: Boolean? = null
     private var lastCaptureMs: Double? = null
+    private var pixelCopyCount: Int = 0
+    private var softwareFallbackCount: Int = 0
+    private var lastCapturePath: String? = null
     private var blockedRemoteCount: Int = 0
 
     @Volatile
@@ -181,10 +196,17 @@ class PerfRecorder(private val capacity: Int = 4096) {
         }
     }
 
-    fun recordCaptureMs(ms: Double, startNs: Long = 0L, endNs: Long = 0L) {
+    fun recordCaptureMs(ms: Double, startNs: Long = 0L, endNs: Long = 0L, path: CapturePath? = null) {
         if (!ms.isFinite() || ms < 0.0) return
         synchronized(lock) {
             lastCaptureMs = ms
+            if (path != null) {
+                lastCapturePath = path.wireId
+                when (path) {
+                    CapturePath.PIXEL_COPY -> pixelCopyCount += 1
+                    CapturePath.SOFTWARE -> softwareFallbackCount += 1
+                }
+            }
             captureTimesMs[captureCursor] = ms
             captureCursor = (captureCursor + 1) % captureCapacity
             if (captureCount < captureCapacity) captureCount += 1
@@ -225,6 +247,11 @@ class PerfRecorder(private val capacity: Int = 4096) {
         if (!totalMs.isFinite() || totalMs < 0.0) return
         synchronized(lock) {
             lastChapterPrepareMs = totalMs
+            if (cacheHit) {
+                lastWarmChapterPrepareMs = totalMs
+            } else {
+                lastColdChapterPrepareMs = totalMs
+            }
             lastChapterSanitizeMs = sanitizeMs.takeIf { it.isFinite() && it >= 0.0 }
             lastChapterInjectMs = injectMs.takeIf { it.isFinite() && it >= 0.0 }
             lastChapterCacheHit = cacheHit
@@ -257,6 +284,9 @@ class PerfRecorder(private val capacity: Int = 4096) {
             lastTouchDownNs = 0L
             lastPageTurnMs = null
             lastCaptureMs = null
+            pixelCopyCount = 0
+            softwareFallbackCount = 0
+            lastCapturePath = null
             revision += 1
         }
     }
@@ -276,11 +306,16 @@ class PerfRecorder(private val capacity: Int = 4096) {
             lastPageTurnMs = null
             lastMeasureMs = null
             lastChapterPrepareMs = null
+            lastColdChapterPrepareMs = null
+            lastWarmChapterPrepareMs = null
             lastChapterSanitizeMs = null
             lastChapterInjectMs = null
             lastChapterCacheHit = null
             lastLayoutCacheHit = null
             lastCaptureMs = null
+            pixelCopyCount = 0
+            softwareFallbackCount = 0
+            lastCapturePath = null
             revision += 1
         }
     }
@@ -306,7 +341,9 @@ class PerfRecorder(private val capacity: Int = 4096) {
                 lastChapterCacheHit = lastChapterCacheHit,
                 lastLayoutCacheHit = lastLayoutCacheHit,
                 lastCaptureMs = lastCaptureMs,
-                captureStats = captureStats
+                captureStats = captureStats,
+                lastColdChapterPrepareMs = lastColdChapterPrepareMs,
+                lastWarmChapterPrepareMs = lastWarmChapterPrepareMs
             )
         }
         val slice = frameTimesMs.copyOf(frameCount)
@@ -374,7 +411,9 @@ class PerfRecorder(private val capacity: Int = 4096) {
                 unknownDelayP50Ms = percentile(unkSlice, 0.50),
                 unknownDelayP99Ms = percentile(unkSlice, 0.99),
                 firstDrawCount = firstDrawCount
-            )
+            ),
+            lastColdChapterPrepareMs = lastColdChapterPrepareMs,
+            lastWarmChapterPrepareMs = lastWarmChapterPrepareMs
         )
     }
 
@@ -394,7 +433,10 @@ class PerfRecorder(private val capacity: Int = 4096) {
             p50Ms = percentile(sorted, 0.50),
             p90Ms = percentile(sorted, 0.90),
             p99Ms = percentile(sorted, 0.99),
-            maxMs = sorted.last()
+            maxMs = sorted.last(),
+            pixelCopyCount = pixelCopyCount,
+            softwareFallbackCount = softwareFallbackCount,
+            lastCapturePath = lastCapturePath
         )
     }
 

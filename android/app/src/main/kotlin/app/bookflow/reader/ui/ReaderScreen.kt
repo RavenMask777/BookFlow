@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -292,6 +293,7 @@ fun ReaderScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .clipToBounds()
                     .onSizeChanged { sz ->
                         if (sz.width > 0) readerBoxWidthPx = sz.width.toFloat()
                         if (sz.height > 0) readerBoxHeightPx = sz.height.toFloat()
@@ -300,11 +302,12 @@ fun ReaderScreen(
                 webViewContent()
 
                 // Pull-to-Load Previous / Next Chapter Pill in Vertical Mode
-                if (pullState.direction != null && pullState.progress > 0.04f) {
-                    val isPrev = pullState.direction == PullDirection.PREV
+                val pullDir = pullState.direction
+                if (pullDir != null && pullState.progress > 0.04f) {
+                    val isPrev = pullDir == PullDirection.PREV
                     val hasTarget = if (isPrev) currentChapterIndex > 0 else currentChapterIndex + 1 < chapterCount
                     PullToLoadIndicator(
-                        direction = pullState.direction!!,
+                        direction = pullDir,
                         progress = pullState.progress,
                         isReady = pullState.isReady && hasTarget,
                         hasTarget = hasTarget,

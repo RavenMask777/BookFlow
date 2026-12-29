@@ -6,12 +6,20 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** Core `reader_runtime.js` is **`62,544 / 65,536` bytes** (`2,992` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,249 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`62,598 / 65,536` bytes** (`2,938` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,964 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-alpha.8` (Visual QA Fixes, `BENCH-1b` Telemetry & `!!` Cleanup)
+
+- **`BUG-IMG-1` (`Knockout` enclosed letter counters):** Added `knockoutTextLikeLightBgPixels` in `android/reader/runtime-js/src/imageTransform.ts` (and matching Kotlin preview in `ImageGalleryModal.kt`) so non-color text-like images (`isTextLikeLightBg && !isColorIllustration`) clear enclosed neutral-white counters, feather neutral anti-alias fringes, and keep saturated red accents opaque while color LN illustrations continue using edge-seeded `floodFillBorderWhiteKnockout`. Added unit test in `imageTransform.test.ts` (`68/68` runtime JS tests green).
+- **`BUG-IMG-2` (`Mono Ink` OLED charcoal box):** Updated `img[data-bf-img="mono-dark"]` in `readerRuntime.ts` from `invert(0.9) hue-rotate(180deg)` to `invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)` so pure `#FFFFFF` and near-white JPEG noise map to `#000000` before `screen` blending; mirrored in `ImageGalleryModal.kt`.
+- **`BUG-READER-1` (Viewport clipping behind `MiniStatusBar`):** Floored `getExactViewport()` dimensions in `readerRuntime.ts`, added `.clipToBounds()` to the Compose reading viewport `Box` in `ReaderScreen.kt`, and explicitly enabled `clipChildren`/`clipToPadding` in `ReaderContainer.kt`.
+- **`BENCH-1b` (Capture-path & cold/warm prepare telemetry):** Added `CapturePath` (`pixel_copy` / `software`) counts and `lastCapturePath` plus separate `lastColdChapterPrepareMs` / `lastWarmChapterPrepareMs` / `lastChapterPrepareKind` metrics across `PerfRecorder.kt`, `PageTransitionCoordinator.kt`, `ReaderHostRegions.kt`, and `ReaderActivityHelpers.kt`.
+- **`UI-HYGIENE` (Zero `!!` in Kotlin `src/main`):** Removed all remaining non-null assertions across `ReaderScreen.kt`, `ReaderContainer.kt`, `ModalsAndDrawers.kt`, `UiTheme.kt`, `ReadingCalendarModal.kt`, `BookshelfScreen.kt`, `SettingsVisualFontPicker.kt`, `AppStateModels.kt`, `ReaderActivityHelpers.kt`, `ReaderSessionController.kt`, `ReaderWebViewOwner.kt`, `BookPipeline.kt`, and `EpubTermExportEngine.kt` (`21 -> 18 -> 0`).
 
 ## Landed in `v2.23.0-alpha.7` (Track BENCH-1 — Capture Pipeline & Offscreen FBO Reduction)
 
@@ -23,7 +31,10 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 - Split `CurlCanvasView` `bitmapPaint` into unfiltered `frontBitmapPaint = Paint(0)` for 1:1 unscaled front draws and `flapBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)` for the rotated reflected underside slice.
 - Added unit tests in `android/reader/controller/src/test/kotlin/app/bookflow/reader/controller/BenchCaptureHelpersTest.kt`.
 - Replaced the full-screen `Color(0x99000000)` dark benchmark scrim in `ReaderScreen.kt` with a transparent touch-blocking layer and compact bottom progress/Cancel bar so live page-turn animations stay visible and GPU load matches real reading.
-- Note: `canUseWindowPixelCopy()` still returns `false` while the benchmark Cancel bar sits over the bottom viewport (`!readerUiState.isBenchmarkRunning`), so benchmark runs exercise the software fallback (`prepareToDraw()` + zero-FBO + split paints) while clean reading turns exercise `PixelCopy`. Re-test on device to measure new p50/p99 and `graphicsPssMb`.
+- Note: `canUseWindowPixelCopy()` still returns `false` while the benchmark Cancel bar sits over the bottom viewport (`!readerUiState.isBenchmarkRunning`), so benchmark runs exercise the software fallback (`prepareToDraw()` + zero-FBO + split paints) while clean reading turns exercise `PixelCopy`.
+- **Verified `alpha.7` device results (`Xiaomi M2103K19I`, `16:12` @ 90 Hz vs `alpha.6` `14:05` @ 90 Hz):** `VERTICAL_SCROLL` p50 `16.0 -> 13.9 ms` / PSS `212.5 -> 181.3 MB` (`-31.2 MB`), `SLIDE` p50 `28.9 -> 16.4 ms` (`-43%`) / PSS `227.1 -> 197.2 MB` (`-29.9 MB`), `FADE` p50 `29.8 -> 17.7 ms` (`-40%`), `CURL` PSS `267.4 -> 250.1 MB` (`-17.3 MB`, p50 `26.8 ms`), `SHIFT` p99 `128.4 -> 97.3 ms`, `COVER` p99 `130.3 -> 102.5 ms`, `blockedRemoteRequests = 0`. Full table and cold-vs-warm `lastChapterPrepareMs` analysis in [`docs/ROADMAP.md`](ROADMAP.md).
+- **Early `alpha.8` hygiene (`BENCH-1b` prep):** Removed 3 `!!` non-null assertions in `DiagnosticsHarness.kt` (`21 -> 18` across `src/main`) and ensured `PageTransitionCoordinator.kt` recycles unused `ARGB_8888` `PixelCopy` buffers if capture fails or falls back to `captureBitmap(...)`.
+- **`alpha.7` device visual QA (`Xiaomi M2103K19I`, 18 screenshots):** `Knockout` cleanly cuts out color LN illustrations (`Ch 6`) and `Mono Ink` protects color art via fallback. Queued fixes from visual inspection (`BUG-IMG-1` enclosed letter counters, `BUG-IMG-2` `invert(0.9)` charcoal box, `BUG-READER-1` `MiniStatusBar`/top-edge line clipping, `BUG-IMG-3` dark-texture grey fallback frame, `UI-IMG-1` `Color Fallback Dimmer` label & borders) are tracked in [`docs/ROADMAP.md`](ROADMAP.md).
 
 ### N2-1 — Split `reader_runtime.js` Under `64 KiB` with Lazy CSP-Nonce Chunks
 - Split `android/reader/runtime-js/src/readerRuntime.ts` into a **`62,544`-byte** core bundle (`reader_runtime.js`, down `19,346` bytes from `81,890` B) plus two lazy IIFE chunks served by `ReaderWebViewOwner.kt` at `/_app/runtime/reader_images.js` (**`6,249` B**) and `/_app/runtime/reader_extras.js` (**`17,571` B**).

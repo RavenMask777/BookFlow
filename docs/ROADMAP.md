@@ -1,61 +1,150 @@
 # BookFlow Roadmap
 
-**Baseline version:** `2.22.0 (22200)` · **Pre-release queue:** `v2.23.0-alpha` (tracked in [`docs/DEV_NEXT.md`](DEV_NEXT.md)) · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains `Apache-2.0`) · **Last updated:** 29 December 2026
+**Baseline version:** `2.22.0 (22200)` · **Pre-release queue:** `v2.23.0-alpha.8` (`2230008`) → `v2.23.0` (`2230099`) (notes in [`docs/DEV_NEXT.md`](DEV_NEXT.md)) · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains `Apache-2.0`) · **Last updated:** 29 December 2026
+
+Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `159.0.8154.107`) · Stress corpus: `Childhood Friend of the Zenith` (1,254 spine items, 36.06 MB XHTML).
+
+---
 
 ## Guardrails
 
-1. Verify referenced files before patching.
-2. Zero network permissions, cloud sync, telemetry, or background media services (`node scripts/check-android-security.mjs`).
-3. Keep core `reader_runtime.js` under `65,536` bytes (`64 KiB`): currently **`62,544 / 65,536` bytes** (`2,992` B free), with lazy `reader_images.js` (`6,249` B) and `reader_extras.js` (`17,571` B) capped at `49,152` B each.
-4. Keep `org.json:json` in `testImplementation` only and preserve `OFL-1.1` and `Apache-2.0` (`<= v2.19.0`) notices.
-5. Run `node scripts/check-docs.mjs` after changing docs, module names, or release baselines.
+1. **Zero network, zero background services:** No `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, or `WAKE_LOCK` (`node scripts/check-android-security.mjs`).
+2. **Core JS ceiling (`64 KiB`):** Keep `android/reader/webview/src/main/assets/runtime/reader_runtime.js` `<= 65,536` bytes (`62,598` B today, `2,938` B free). Lazy chunks `reader_images.js` (`6,964` B) and `reader_extras.js` (`17,571` B) stay `<= 49,152` B each.
+3. **Showcase lock during pre-releases:** Keep `package.json`, `android/app/build.gradle.kts`, `README.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts` locked to stable `2.22.0 (22200)` until public promotion (`node scripts/check-version-sync.mjs --prerelease`).
+4. **Module & test hygiene:** Keep `org.json:json` in `testImplementation` only, avoid `material-icons-*`, preserve `OFL-1.1` / `Apache-2.0` (`<= v2.19.0`) notices, and run `node scripts/check-docs.mjs` after doc or module edits.
 
 ---
 
-## Phase Tracker
+## Live Codebase Audit (29 December 2026)
 
-| Phase | Name | Focus | Status | Completed In | Next Action |
-| :---: | :--- | :--- | :---: | :---: | :--- |
-| **0** | **Stabilization & License Switch** | `GPL-3.0-or-later` switch, `V219-1`–`V219-8`, `NEW-1`, `NEW-6`, `CSS-1`, `BENCH-AUTO-1`–`4`, `PERF-H1`–`H4`, `M1`–`M2` | Done | `2.20.0` | Closed |
-| **0.5** | **Transition & Mode-Switch Fixes** | `ANIM-1` (backward snapshot), `ANIM-2` (distinct `Slide`/`Cover`/`Shift`), `ANIM-3` (dark `Curl` flap), `MODE-1`, `NEW-7`, `NEW-2`, `V219-9`, `NEW-4` | Done | `2.21.1` | Closed |
-| **0.6** | **Stability, Perf & Drift Hardening** | Benchmark telemetry accuracy, zero-relayout transitions, ART `baseline-prof.txt` fixes, `proguard-rules.pro` tightening, `OfflineTtsController` guards, `check-version-sync.mjs` lock | Done | `2.22.0` | Run Phase 1 & Phase 2 device checks |
-| **1** | **Core Editing & Power Tools** | Consistency (`CON-1`–`7`), AI Share, Glossary Packs, Notes/TOC, Find & Replace, In-Book Search | Done | `2.14`–`2.22.0` | Keep verified on device |
-| **2** | **Performance Gate (Target: 9.0/10)** | Paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `BENCH-1` (`PixelCopy`, zero-FBO `FADE`/`SHIFT`, split curl paints, idle snapshot trim) | In progress | `alpha.7` (code) | Run `v2.23.0-alpha.7` device benchmark and compare against `alpha.6` (`4.5 ms` prep, `23.7 ms` Curl p50, `146.9–158.3 MB` gfx PSS) |
-| **3** | **UI Polish & Accessibility** | Theme/borderless Bookshelf & modal cleanup (`UI-DESIGN-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet/i18n polish (`UI-4`–`UI-6`) | In progress | `alpha.6` (partial) | Finish remaining modal border cleanup, 48 dp audit, `strings.xml` migration |
-| **4** | **Proof, Corpus & CI Hardening** | `04-multi-font-roles.epub`, `androidTest` CI, SHA-pinned Actions, EPUBCheck SHA-256, Gradle wrapper | Not started | — | Pin Action SHAs, hash EPUBCheck, commit `gradlew` |
-| **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`), split large `.kt` files (`D.6`) | Partial | `BookPipeline`, `D.8`, `D.1` (code) | Remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`) |
-| **6** | **Read Aloud, Typography & RTL (`E`)** | TTS fixes (done in code), `REN-1` RTL wiring (`NEW-5`), `TYP-4` (`preservePubTypography`), `TYP-5` `font-synthesis` | Partial | TTS | Wire `pageProgressionDirection` (`REN-1`) & `TYP-4` after `D.8` |
-| **7** | **Editing Power (`F`)** | Persistent Edit History (`NEW-3`), regex cleanup presets, pronunciation list, time left, private bug report, optional Edit Source | Not started | — | Start with Persistent Edit History (`NEW-3`) |
-| **8** | **Long Novels & Library (`G`)** | Updated book carry-over, character notes, cross-library search, metadata editor, auto backup, `strings.xml` i18n | Not started | — | Start after Phases 5–7 |
-| **9** | **Store Distribution (F-Droid & Play)** | Reproducible build check, F-Droid YAML (`GPL-3.0-or-later`), Play Store Data Safety | Not started | — | Gate behind Performance >= `9.0/10` and zero open bugs |
+| Metric | Current Value | Target |
+| :--- | :--- | :--- |
+| Kotlin `src/main` non-null assertions (`!!`) | **0** *(down from 21 -> 18 -> 0 across `src/main`)* | 0 unguarded in core paths |
+| Kotlin `src/main` `@Suppress` annotations | **31** | Audit & remove obsolete ones |
+| `empty_catch` / `TODO` / `FIXME` / `HACK` | **0 / 0** | Keep at 0 |
+| `ui/` `BorderStroke` calls | **289** across 23 files *(top: `ModalsAndDrawers.kt` 37, `EditingToolsDialogs.kt` 28, `BookDrawers.kt` 26)* | Tonal surfaces by default |
+| `ui/` sub-`12sp` / `13.5sp` text literals | **298** across 23 files *(top: `EditingToolsDialogs.kt` 46, `BookDrawers.kt` 36)* | `>= 12sp` labels, `>= 14sp` body |
+| GitHub Actions `uses:` pins | **0 / 22** SHA-pinned across 3 workflows | **22 / 22** SHA-pinned |
+| Kotlin unit test files | **38** | Growing with parity & TTS tests |
+| Runtime JS tests (`bun run runtime:test`) | **68 / 68** *(incl. `D.1` parity & `BUG-IMG-1` tests)* | Keep 100% green |
+| Runtime bundles (`reader_runtime` / `images` / `extras`) | **62,598 / 6,964 / 17,571 B** | Core `<= 65,536` B |
 
 ---
 
-## Active Pre-Release Work (`v2.23.0-alpha`)
+## Device Benchmark Baselines (`Xiaomi M2103K19I`)
 
-See [`docs/DEV_NEXT.md`](DEV_NEXT.md) for details of each alpha landing. Completed in code ahead of the next stable release:
+All runs: `Childhood Friend of the Zenith`, `epub-default`, `20 px`, `condense 80%`, `animationSpeed 320 ms`, `warmupTurnsDiscarded = 2`, **`blockedRemoteRequests = 0`**.
 
-- `alpha.1`–`alpha.2`: `NaturalOrderComparator`, `EpubStructuralValidator`, `SessionExportLog`, bookmark sort toggle, hardware keyboard shortcuts, EPUB `page-list`, chapter progress `%`, scrubber markers.
-- `alpha.3` (`N1-A`): Highlight-only white dimmer curve, color/monochrome classifier, safe border flood-fill knockout, 4-mode image selector with per-image gallery override.
-- `alpha.4`: Streaming low-heap Consistency & Find/Replace (`OOM-1`), About license card fix (`UI-ABOUT-1`), front-matter `MISSING_NAV_ENTRY` filter (`HEALTH-1`), direct Consistency & Health menu items (`UI-TOOLS-1`).
-- `alpha.5`: Unified `EpubStructuralValidator` EPUB 3 checks & severity sorting (`HEALTH-2`).
-- `alpha.6`: 2D perpendicular-bisector corner curl (`N1-B`), native theme/Bookshelf/modal polish (`UI-DESIGN-1`), idle snapshot pool trim (`BENCH-1` prep), and doc/CI alignment (`DOCS-1`).
-- `alpha.7`: Async GPU `PixelCopy` capture with software fallback + `prepareToDraw()`, zero-FBO `FADE`/`SHIFT`, split `CurlCanvasView` paints, transparent benchmark overlay (`BENCH-1`), `BenchCaptureHelpersTest`, `reader_runtime.js` split under `64 KiB` with lazy CSP-nonce chunks (`N2-1` / `D.8`), scoped TTS `SpeakAsRule` engine with highlight offset mapping (`N2-2`), and shared JS/Kotlin parity fixtures (`D.1`).
+| Mode | `v2.22.0` (`22:42`, 90 Hz) | `alpha.6` (`14:05`, 90 Hz) | `alpha.7` (`16:11`, 60 Hz) | `alpha.7` (`16:12`, 90 Hz) | `alpha.6 -> alpha.7` (90 Hz) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **VERTICAL_SCROLL** | 21.0 ms / 174.8 MB | 16.0 ms / 212.5 MB | 17.5 ms / 219.5 MB | **13.9 ms / 181.3 MB** | `-2.1 ms` p50, **`-31.2 MB` PSS** |
+| **INSTANT** | 24.6 ms / 226.4 MB | 21.8 ms / 240.7 MB | 23.5 ms / 261.7 MB | **19.2 ms / 224.7 MB** | `-2.6 ms` p50, `-16.0 MB` PSS |
+| **CURL** | 31.1 ms / 248.0 MB | 23.7 ms / 267.4 MB | 25.0 ms / 268.0 MB | 26.8 ms / **250.1 MB** | `+3.1 ms` p50, **`-17.3 MB` PSS** |
+| **COVER** | 37.7 ms / 216.2 MB | 37.9 ms / 227.4 MB | 31.1 ms / 219.0 MB | **35.5 ms / 218.6 MB** | `-2.4 ms` p50, p99 `130 -> 102 ms` |
+| **FADE** | 28.8 ms / 234.8 MB | 29.8 ms / 249.2 MB | 23.8 ms / 243.0 MB | **17.7 ms / 241.8 MB** | **`-12.1 ms` p50 (-40%)**, `-7.4 MB` |
+| **SHIFT** | 30.0 ms / 267.0 MB | 30.1 ms / 267.9 MB | 22.8 ms / 265.3 MB | **25.6 ms / 263.2 MB** | `-4.5 ms` p50, p99 `128 -> 97 ms` |
+| **SLIDE** | 28.8 ms / 225.6 MB | 28.9 ms / 227.1 MB | 22.1 ms / 210.3 MB | **16.4 ms / 197.2 MB** | **`-12.5 ms` p50 (-43%)**, **`-29.9 MB`** |
+
+*(Format: `frameP50Ms / totalPssMb`.)*
+
+### Root-Cause Analysis from `alpha.7` Telemetry
+1. **Zero-FBO & split paints worked immediately:** `VERTICAL_SCROLL` beat `16.67 ms` (`13.9 ms` p50), `SLIDE` hit `16.4 ms` (-43%), `FADE` hit `17.7 ms` (-40%), and Total PSS dropped **16–31 MB** across modes (`nativeHeapAllocatedMb` fell from `65.6–78.6 MB` back to `54.5–65.4 MB`).
+2. **Remaining p99 spikes are software capture (`WebView.draw()`):** `mainThreadP50Ms` is only `0.79–2.11 ms` and `syncP50Ms` is `0.09–0.19 ms`, while `captureStats.p50Ms` stayed `28.1–54.4 ms` (`max 65–70 ms`) because `canUseWindowPixelCopy()` returns `false` while `isBenchmarkRunning == true` (the bottom Cancel pill sits over the capture rect). `BENCH-1b` must measure true `PixelCopy` latency on device and recycle failed `PixelCopy` buffers.
+3. **`lastChapterPrepareMs` note (`44.9 ms` vs `4.5 ms`):** The `alpha.7` benchmark snapshot reported a single cold uncached Stage-A chapter prepare (`lastLayoutCacheHit: false`) captured before the run (repeated across all 7 modes because the suite stays on one chapter), whereas `alpha.6` opened on a warm cached chapter (`4.5 ms`). Track cold vs warm prepare separately in `BENCH-1b`.
 
 ---
 
-## Verification Checklists
+## `alpha.7` Device Visual & Image QA (`Xiaomi M2103K19I`, 18 Screenshots)
 
-### Device checks (carry-over from `v2.22.0` + `v2.23.0-alpha`)
-- [ ] Backward turns on Page 2+ in all 5 animated modes (`Curl`, `Slide`, `Cover`, `Shift`, `Fade`) capture real page text.
-- [ ] 2D corner curl responds to vertical drag anchor, reflects cleanly across the angled crease, and stays matte on OLED dark themes.
-- [ ] `Vertical <-> Paged` toggles cleanly at chapter start without clipping under the top bar or entering raw column pan.
-- [ ] Find & Replace preserves whitespace queries (`"  "` -> `" "`, `" ."` -> `"."`).
-- [ ] Run All-in-One Benchmark and compare capture latency, frame P50/P95, and graphics/idle PSS against `v2.22.0`.
-- [ ] Check `Ink & Amber` / `Warm Paper` defaults, optional Android 12+ wallpaper colors, simplified Bookshelf chrome, and `BookshelfSortSheet`.
+Tested on the OLED starry textured background across `Ch 6` (color anime LN illustration) and `Ch 64` (B&W + red text posters).
 
-### Remaining major deliverables (Phases 3–9)
-- **Phase 3:** Audit secondary modal files for remaining `BorderStroke` usage, busy indicators (`UI-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), TalkBack + `strings.xml` migration (`UI-6`).
-- **Phase 4:** Commit `gradlew`, add `04-multi-font-roles.epub`, add `androidTest` CI job, pin GitHub Action SHAs, SHA-256 verify EPUBCheck.
-- **Phase 5:** Remove JS edit/glossary engines (`D.2`), split large Kotlin files (`D.6`), bridge codegen (`D.7`). (`D.8` JS split `62,544 / 65,536` B and `D.1` shared parity fixtures done in code.)
-- **Phases 6–9:** RTL `pageProgressionDirection`, typography rules, persistent edit history, updated-book carry-over, reproducible build, F-Droid metadata.
+- **Verified working:**
+  - `Knockout` cuts out white borders cleanly on color LN illustrations (`Ch 6`) while keeping interior whites (shirt highlights, eyes, skin) and dark linework intact.
+  - `Mono Ink` auto-protects color illustrations (`Ch 6`) by falling back to `Dim White` instead of inverting artwork.
+  - Bottom `MiniStatusBar` (`43%`, clock, chapter title, `%`) is legible and well-spaced on the starry theme.
+
+| ID | Severity | Target | Finding & Fix Direction |
+| :--- | :---: | :---: | :--- |
+| **`BUG-IMG-1`** | High | `alpha.8` *(code on `main`)* | **`Knockout` traps opaque grey blobs inside enclosed letter counters on text-like images.** Fixed in code via `knockoutTextLikeLightBgPixels` (`imageTransform.ts`) and matching Kotlin preview (`ImageGalleryModal.kt`) for `isTextLikeLightBg && !isColorIllustration`: clears enclosed neutral-white counters, feathers neutral fringes, and keeps saturated red accents opaque while preserving `floodFillBorderWhiteKnockout` for color LN art. *Pending device re-check (`N1-5`).* |
+| **`BUG-IMG-2`** | High | `alpha.8` *(code on `main`)* | **`Mono Ink` leaves a visible charcoal rectangle on OLED black / starry themes.** Fixed in code: `readerRuntime.ts` now uses `filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)` (mapping `#FFFFFF` and near-white JPEG noise to `#000000` before `screen` blending), mirrored in `ImageGalleryModal.kt`. *Pending device re-check (`N1-5`).* |
+| **`BUG-READER-1`** | High | `alpha.8` *(code on `main`)* | **Bottom line clipped behind `MiniStatusBar` and top-edge sliced glyphs in `Ch 6`.** Fixed in code: floored `getExactViewport()` `vw`/`vh` (`readerRuntime.ts`), added `.clipToBounds()` on the reading viewport `Box` (`ReaderScreen.kt`), and explicitly enabled `clipChildren`/`clipToPadding` (`ReaderContainer.kt`). *Pending device re-check.* |
+| **`BUG-IMG-3`** | Medium | `alpha.9` | **`Dim White 60%` / `Mono Ink` protected fallback renders a flat grey `#C8C8C8` frame on dark starry themes.** Evaluate an optional smart auto-knockout toggle (or recommending `Knockout` for white-border color LN art), lower default dimmer ceiling when `hasBackgroundTexture` is active, or subtle rounded/feathered framing. |
+| **`UI-IMG-1`** | Low | `alpha.9` | **`Themes` tab image controls clarity & remaining borders.** `SettingsThemesTab.kt:528-534` shows `"Color Fallback Dimmer"` identically under both `Knockout` and `Mono Ink`; clarify the label (or scope it to fallback cases only) and fold the file's `11` `BorderStroke` calls (tab pills, `EPUB Default`, image chips, `Reset Theme Settings`) into `UI-DESIGN-2`. *(Note: violet accents in the device screenshot reflect the user's persisted `m3-violet-dark` preset; migration preserves user-chosen presets.)* |
+
+---
+
+## Completed Foundation (`v2.20.0` – `v2.23.0-alpha.7`)
+
+- **Stable foundation (`v2.20.0` – `v2.22.0`):** `GPL-3.0-or-later` switch, `V219-1`–`9`, `ANIM-1`–`3`, `MODE-1`, `NEW-1`/`2`/`4`/`6`/`7`, `CSS-1`, `BENCH-AUTO-1`–`4`, `PERF-H1`–`H4`, `M1`–`M2`, Consistency (`CON-1`–`7`), AI Share, Glossary Packs, Find & Replace, In-Book Search, `OfflineTtsController` guards, `proguard-rules.pro`, `baseline-prof.txt`, and `check-version-sync.mjs`.
+- **Skipped (already implemented):** `R2-1` / `N5-6` (saved custom palettes), `R2-2` / `N5-6` (footer-corner taps), `R6-22` (scroll-mode swipe lock).
+- **`v2.23.0-alpha.1` – `alpha.2`:** `R3-4` (`NaturalOrderComparator`), `R3-1` (`EpubStructuralValidator`), `R3-3` (`SessionExportLog`), `R6-19` (bookmark sort toggle), `R6-20` (keyboard shortcuts), `R6-10` (EPUB `page-list`), `R6-11` (chapter progress `%`), `R6-12` / `N5-7` (scrubber markers).
+- **`v2.23.0-alpha.3` (`N1-A`):** `N1-1`–`N1-4` (highlight-only white dimmer, color/mono classifier, border flood-fill knockout, 4-mode selector + per-image override). *(`N1-5` partial pass on `Xiaomi M2103K19I`: `Knockout` color LN cutout and `Mono Ink` color protection confirmed; text-poster & OLED checks gated on `BUG-IMG-1`, `BUG-IMG-2`, and Light/Sepia pass.)*
+- **`v2.23.0-alpha.4`:** `OOM-1` (streaming low-heap Consistency & Find/Replace), `UI-ABOUT-1` (license card overlap fix), `HEALTH-1` (front-matter filter), `UI-TOOLS-1` (direct menu entries).
+- **`v2.23.0-alpha.5`:** `HEALTH-2` (unified EPUB 3 validator, severity sorting).
+- **`v2.23.0-alpha.6`:** `N1-6`–`N1-10` (2D perpendicular-bisector corner curl, line-reflection matrix, crease-rotated shadows, matte OLED underside), `UI-DESIGN-1` (Ink & Amber / Warm Paper defaults, borderless shelf/theme/about cards, `BookshelfSortSheet`), `trimIdleSnapshotPool()`, and `DOCS-1` (`AGENTS.md`, `check-docs.mjs`).
+- **`v2.23.0-alpha.7` (code on `main`):**
+  - `BENCH-1`: Async GPU `PixelCopy` capture with software fallback + `prepareToDraw()`, zero-FBO `FADE`/`SHIFT`, split `CurlCanvasView` paints, transparent benchmark overlay, `BenchCaptureHelpersTest`.
+  - `N2-1` / `D.8`: Split `reader_runtime.js` from `81,890` B to **`62,544 / 65,536` B** (`64 KiB` CI ceiling) with lazy CSP-nonce `reader_images.js` (`6,249` B) and `reader_extras.js` (`17,571` B), updated security/bridge/CI checks.
+  - `N2-2`: Scoped pure-Kotlin TTS `SpeakAsRule` pronunciation engine with exact spoken-to-display highlight offset mapping (`OfflineTtsPronunciation.kt`, `OfflineTtsPronunciationTest.kt`).
+  - `D.1`: Shared JS/Kotlin parity fixtures under `schemas/parity/` (`white-dim-curve.json`, `glossary-and-edits.json`), verified by `parityFixtures.test.ts` and `ParityFixturesTest.kt`.
+- **`v2.23.0-alpha.8` (code on `main`, pending device verification):**
+  - `BUG-IMG-1` & `BUG-IMG-2`: Added `knockoutTextLikeLightBgPixels` for non-color text-like images (`imageTransform.ts` + `ImageGalleryModal.kt` + unit test) and updated `mono-dark` filter to `invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)` for true `#000000` OLED blending.
+  - `BUG-READER-1`: Floored `getExactViewport()` dimensions in `readerRuntime.ts`, added `.clipToBounds()` on the Compose reading viewport `Box`, and set `clipChildren`/`clipToPadding` in `ReaderContainer.kt`.
+  - `BENCH-1b`: Added `CapturePath` (`pixel_copy`/`software`) counters & `lastCapturePath` plus separate `lastColdChapterPrepareMs` / `lastWarmChapterPrepareMs` / `lastChapterPrepareKind` telemetry across `PerfRecorder.kt`, `PageTransitionCoordinator.kt`, `ReaderHostRegions.kt`, and `ReaderActivityHelpers.kt`.
+  - `UI-HYGIENE`: Removed all remaining **18** Kotlin `src/main` `!!` assertions (`21 -> 0`).
+
+---
+
+## `v2.23.0` Promotion Train (Monotonic `versionCode`)
+
+Formula from `.github/workflows/release-apk.yml`: `major*1_000_000 + minor*10_000 + patch*100 + stage` (`alpha.N` = `N`, `beta.N` = `30+N`, `rc.N` = `60+N`, stable = `99`).
+
+| Step | Tag (`versionCode`) | Primary Focus | Exit Gate |
+| :---: | :--- | :--- | :--- |
+| **1** | `v2.23.0-alpha.8` (`2230008`) | **Code on `main`:** `BENCH-1b` (failed `PixelCopy` recycle + capture-path/cold-warm prepare telemetry), `BUG-IMG-1`, `BUG-IMG-2`, `BUG-READER-1`, `UI-HYGIENE` (`0` `!!` in `src/main`). **Device gates:** `MEM-1` (verify `alpha.7` PSS savings across repeated turns) & `N1-5` (4-image OLED + Light/Sepia re-check). | Clean `PixelCopy` p50/p99 measured on device; no PSS leak trend; zero trapped letter counters or charcoal `mono-dark` boxes; `Ch 6` lines unclipped; `N1-5` passed. |
+| **2** | `v2.23.0-alpha.9` (`2230009`) | **UI-DESIGN-2** & **UI-1–UI-6** (reduce remaining `289` `BorderStroke` & `298` sub-12sp/13.5sp literals across `EditingToolsDialogs.kt`, `ModalsAndDrawers.kt`, `BookDrawers.kt`, `SettingsThemesTab.kt`; 48 dp targets; 200% font scale; `strings.xml` groundwork), **`BUG-IMG-3`**, **`UI-IMG-1`** (dark-texture fallback framing + `"Color Fallback Dimmer"` clarity), **R3-2** (SAF backup mutex), **@Suppress** audit (`31` remaining). | Clean `lintDebug`, 200% font-scale pass, zero unguarded `!!` in core paths (`0` across `src/main`). |
+| **3** | `v2.23.0-beta.1` (`2230031`) | **Feature freeze.** Commit `gradlew`, SHA-pin all **22** GitHub Action `uses:` across 3 workflows, pin EPUBCheck `5.4.0` + SHA-256 check, add `04-multi-font-roles.epub` corpus fixture, `R3-5` headless smoke, review `baseline-prof.txt` / `profileinstaller`, initial `androidTest` CI, R8 release parity. | All CI jobs, 38+ JVM tests, JS tests, and R8 smoke checks green. |
+| **4** | `v2.23.0-beta.2` (`2230032`) | 48–72 hr `Xiaomi M2103K19I` soak (338–1,464 ch EPUBs), round-trip export validated by EPUBCheck `5.4.0`, archive `BENCHMARKS_v2.23.0.md`. | Zero open P0/P1 bugs, zero OOMs/data loss, `blockedRemoteRequests = 0`. |
+| **5** | `v2.23.0-rc.1` (`2230061`) | Clean in-place upgrade dry run over `v2.22.0 (22200)`, `apksigner`/permission check, staged `README.md`/screenshots (`rc.2` `2230062` only if blocker found). | Upgrade preserves all data/migrations; zero open blockers. |
+| **6** | **`v2.23.0` (`2230099`)** | Sync all stable version sources (`check-version-sync.mjs`), update `docs/ROADMAP.md` baseline to `2.23.0`, tag `v2.23.0` (`make_latest: true`), deploy Pages, reset `DEV_NEXT.md` for `v2.24.0-alpha.1`. | Live APK checksum verified, fresh + upgrade install tested. |
+
+---
+
+## Post-`v2.23.0` Tracks
+
+### `v2.24.0` — Architecture (`D`), TTS Precision (`N2`), Typography & RTL (`E`)
+- **Architecture:** `D.2` remove duplicate JS edit/glossary engines (gated on `D.1`), `D.3` stable block IDs, `D.6` split large Kotlin files (`ReaderSessionController.kt`, `ReaderHostRegions.kt`, `AppStateModels.kt`, `ModalsAndDrawers.kt`), `D.7` bridge contract codegen. *(Done in code: `D.8`, `D.1`.)*
+- **TTS Precision:** `N2-3` UTF-16 offset map hardening *(core mapping done in `N2-2`)*, `N2-4` CSS Custom Highlight API (`CSS.highlights`), `N2-5` WPM word-pacing fallback + paged Follow pill.
+- **RTL & Typography:** `REN-1` / `NEW-5` wire `BookManifest.pageProgressionDirection` end-to-end, `TYP-4` (`preservePubTypography`), `TYP-5` (`font-synthesis`).
+
+### `v2.25.0` — Editing Power, Lore & Safe AI Round-Trips (`N3`, `N4`, `F`)
+- `N3-1` Spoiler-safe Lore / Character Codex & inline X-Ray (`firstSeenChapter <= currentChapter`).
+- `N3-2` Updated-book carry-over (re-import paragraph diffing).
+- `N3-3` / `NEW-3` Persistent append-only edit history & selective rollback.
+- `N3-4` Regex cleanup presets with dry-run diff preview & ReDoS guard.
+- `N3-5` Cross-library instant search (`SQLite FTS5`).
+- `N4-1` LitRPG / system-panel non-speech cue classifier for TTS.
+- `N4-2` Hash-checked AI verification packs (`chapterContentHash` + stale-hash rejection + grouped diff preview).
+- `N4-3` Offline dialogue & speaker hints.
+- Phase 7 extras: pronunciation rule persistence/editor UI for `N2-2`, time-left estimates, private bug report, optional Edit Source.
+
+### `v2.26.0` — Power-Reader, Library & Localization (`N5`, `G`)
+- `N5-1` Interactive pinch-zoom table popup viewer.
+- `N5-2` Two-tap cross-page highlighting.
+- `N5-3` Offline StarDict / `dictd` dictionary lookup + Anki CSV vocab export.
+- `N5-4` W3C Web Annotation JSON-LD export/import.
+- `N5-5` Parallel Read (synced split-screen for tablets/foldables).
+- Full `strings.xml` i18n, metadata editor, auto local backup.
+
+### On-Demand R&D (`N6`) & Distribution (`DIST`)
+- `N6-1` CJK vertical text (`vertical-rl`), `N6-2` read-only EPUB 3 Media Overlays (SMIL), `N6-3` bundled TeX/Liang hyphenation dictionaries, `N6-4` local converters (Markdown, RTF, DOCX, MOBI/AZW3, CBZ).
+- `DIST-1`–`DIST-3`: Reproducible build verification, F-Droid YAML (`GPL-3.0-or-later`), Play Store Data Safety sheet *(gated behind stable `v2.23.0+` and zero open P0/P1 bugs)*.
+
+---
+
+## Explicitly Out of Scope
+
+- Cloud/network sync, OPDS catalogs, WebDAV, online translation/AI APIs, or any `INTERNET` permission.
+- MP3/M4B audiobook studio or background media services (`FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `WAKE_LOCK`).
+- Readium LCP DRM or proprietary store lock-in.
+- Cloning external reader UI chrome.

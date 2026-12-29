@@ -646,8 +646,9 @@ fun buildFontRoleOverridesJson(
     for (role in inventory.roles) {
         val mapping = if (role.isDecorative) null else byKey[role.familyKey]
         val action = if (role.isDecorative) FontRoleAction.KEEP else (mapping?.action ?: FontRoleAction.KEEP)
-        val replacementCss = if (!role.isDecorative && action == FontRoleAction.REPLACE && !mapping?.replacementFontId.isNullOrBlank()) {
-            resolveFontFamilyCssForId(mapping!!.replacementFontId!!, customFonts, fontManifest).orEmpty()
+        val replacementId = mapping?.replacementFontId
+        val replacementCss = if (!role.isDecorative && action == FontRoleAction.REPLACE && !replacementId.isNullOrBlank()) {
+            resolveFontFamilyCssForId(replacementId, customFonts, fontManifest).orEmpty()
         } else {
             ""
         }

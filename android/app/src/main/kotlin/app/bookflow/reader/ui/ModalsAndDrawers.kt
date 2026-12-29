@@ -897,8 +897,8 @@ fun FontLicensesDialog(
     val ctx = LocalContext.current
     var selectedFamily by remember { mutableStateOf<BundledFontFamily?>(null) }
 
-    if (selectedFamily != null) {
-        val fam = selectedFamily!!
+    val fam = selectedFamily
+    if (fam != null) {
         val text = remember(fam.id) { BundledFontCatalog.readLicenseText(ctx, fam) }
         AlertDialog(
             onDismissRequest = { selectedFamily = null },
