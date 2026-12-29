@@ -702,6 +702,14 @@ class ReaderWebViewOwner(
                     "runtime/reader_runtime.js",
                     "application/javascript"
                 )
+                encodedPath == "/_app/runtime/reader_images.js" -> serveAppAsset(
+                    "runtime/reader_images.js",
+                    "application/javascript"
+                )
+                encodedPath == "/_app/runtime/reader_extras.js" -> serveAppAsset(
+                    "runtime/reader_extras.js",
+                    "application/javascript"
+                )
                 encodedPath.startsWith("/_app/fonts/") -> {
                     val fontFile = encodedPath.removePrefix("/_app/fonts/")
                     if (fontFile.contains("..") || fontFile.contains('/')) {

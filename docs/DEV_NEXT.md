@@ -6,7 +6,7 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,890 / 81,920` bytes** (`30` bytes headroom pending the `N2-1` / `D.8` JS split).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`62,544 / 65,536` bytes** (`2,992` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,249 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
@@ -22,7 +22,16 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 - Removed offscreen alpha FBO layers on `FADE` and `SHIFT` by keeping `incomingView.alpha = 1f` and calling `snapshotImageView.forceHasOverlappingRendering(false)`.
 - Split `CurlCanvasView` `bitmapPaint` into unfiltered `frontBitmapPaint = Paint(0)` for 1:1 unscaled front draws and `flapBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)` for the rotated reflected underside slice.
 - Added unit tests in `android/reader/controller/src/test/kotlin/app/bookflow/reader/controller/BenchCaptureHelpersTest.kt`.
-- Note: `v2.23.0-alpha` 7-mode benchmark uses a full-screen `Color(0x99000000)` touch-blocking overlay, so benchmark runs exercise the software fallback (`prepareToDraw()` + zero-FBO + split paints) while clean reading turns exercise `PixelCopy`. Re-test on device to measure new p50/p99 and `graphicsPssMb`.
+- Replaced the full-screen `Color(0x99000000)` dark benchmark scrim in `ReaderScreen.kt` with a transparent touch-blocking layer and compact bottom progress/Cancel bar so live page-turn animations stay visible and GPU load matches real reading.
+- Note: `canUseWindowPixelCopy()` still returns `false` while the benchmark Cancel bar sits over the bottom viewport (`!readerUiState.isBenchmarkRunning`), so benchmark runs exercise the software fallback (`prepareToDraw()` + zero-FBO + split paints) while clean reading turns exercise `PixelCopy`. Re-test on device to measure new p50/p99 and `graphicsPssMb`.
+
+### N2-1 — Split `reader_runtime.js` Under `64 KiB` with Lazy CSP-Nonce Chunks
+- Split `android/reader/runtime-js/src/readerRuntime.ts` into a **`62,544`-byte** core bundle (`reader_runtime.js`, down `19,346` bytes from `81,890` B) plus two lazy IIFE chunks served by `ReaderWebViewOwner.kt` at `/_app/runtime/reader_images.js` (**`6,249` B**) and `/_app/runtime/reader_extras.js` (**`17,571` B**).
+- `runtimeImages.ts` holds `computeWhiteDimCurve`, `resolveEffectiveImageMode`, and `processInlineImagesInContainer`, loaded only when inline images need non-original rendering.
+- `runtimeExtras.ts` holds glossary rules, paragraph edits, annotations, bionic/first-word transforms, TTS highlight, drop-cap DOM/CSS overrides, and per-role font override CSS (`#bf-extras-style`).
+- Added CSP-nonce-preserving `loadRuntimeChunk(...)` (propagating `currentScript.nonce` → `script[src]` nonce → `<meta>` CSP regex fallback) with `appliedStyleEpoch` guards so no `unsafe-eval` or CSP policy loosening is required.
+- Lowered the CI core budget in `android/reader/runtime-js/build.mjs` and `.github/workflows/android-ci.yml` from `81,920` B (`80 KiB`) to **`65,536` B (`64 KiB`)**, added `49,152` B (`48 KiB`) caps per lazy chunk, and updated `scripts/check-android-security.mjs` and CI diff checks to inspect all `.js` bundles under `android/reader/webview/src/main/assets/runtime/`.
+- Removed unused `OutlinedButton` import and added missing `PaddingValues`/`TextButton` imports in `ReaderScreen.kt`.
 
 ## Landed in `v2.23.0-alpha.6` (Track N1-B, UI-DESIGN-1, BENCH-1 Prep, DOCS-1)
 

@@ -5,10 +5,16 @@ import path from 'node:path';
 const root = process.cwd();
 const ktPath = path.join(root, 'android/reader/webview/src/main/kotlin/app/bookflow/reader/webview/ReaderWebViewOwner.kt');
 const tsPath = path.join(root, 'android/reader/runtime-js/src/readerRuntime.ts');
+const tsEmitPaths = [
+  tsPath,
+  path.join(root, 'android/reader/runtime-js/src/runtimeImages.ts'),
+  path.join(root, 'android/reader/runtime-js/src/runtimeExtras.ts'),
+];
 const schemaPath = path.join(root, 'schemas/bridge-contract.schema.json');
 
 const kt = fs.readFileSync(ktPath, 'utf8');
 const ts = fs.readFileSync(tsPath, 'utf8');
+const tsAllEmit = tsEmitPaths.map((p) => fs.readFileSync(p, 'utf8')).join('\n');
 const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
 
 function extractMatches(src, regex) {
@@ -20,7 +26,7 @@ function extractMatches(src, regex) {
 }
 
 // 1. JS -> Kotlin events: sendToKotlin('type', ...) <-> when (type) { "type" -> ... }
-const jsEmitted = extractMatches(ts, /sendToKotlin\(\s*['"]([a-zA-Z0-9_]+)['"]/g);
+const jsEmitted = extractMatches(tsAllEmit, /sendToKotlin\(\s*['"]([a-zA-Z0-9_]+)['"]/g);
 const whenStart = kt.indexOf('when (type)');
 if (whenStart < 0) {
   console.error('[FAIL] Could not locate when (type) dispatcher in ReaderWebViewOwner.kt');

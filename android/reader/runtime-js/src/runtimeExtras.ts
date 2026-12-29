@@ -1,0 +1,681 @@
+import {
+  buildDropCapCssRules,
+  buildFontRoleOverrideCss,
+  compileGlossaryMatcher,
+  findMatchingParagraphEdit,
+  isDropCapSpanCandidate,
+  isFirstWordToken,
+  normalizeDropCapMode,
+  normalizeParagraphDraftText,
+  normalizeParagraphMatchKey,
+  splitBionicToken,
+  splitTextWithCompiledGlossary,
+  type RuntimeGlossaryRule,
+  type RuntimeParagraphEdit,
+} from './textReplace';
+
+export interface ParaOrigRecord {
+  origHtml: string;
+  origText: string;
+  elementPath: string;
+}
+
+export interface AnnotationEntryLike {
+  id: string;
+  quoteExact: string;
+  colorHex: string;
+  style?: string;
+  note?: string;
+}
+
+export interface ExtrasDomHelpers {
+  unwrapSpans: (root: HTMLElement, attrName: string) => void;
+  collectTextNodes: (root: HTMLElement, skipSelector: string) => Text[];
+  collectLeafParagraphBlocks: (wrapper: HTMLElement) => HTMLElement[];
+  extractParagraphText: (root: Element, useGlossaryOrig: boolean) => string;
+  buildElementPath: (node: Node | null) => string;
+}
+
+export interface TtsHighlightPayload {
+  active?: boolean;
+  elementId?: string;
+  elementPath?: string;
+  text?: string;
+  wordStart?: number;
+  wordEnd?: number;
+  followScroll?: boolean;
+}
+
+export interface TtsHighlightState {
+  activeParaEl: Element | null;
+  activeAncEls: Element[];
+}
+
+export interface TtsHighlightContext {
+  wrapper: HTMLElement;
+  state: TtsHighlightState;
+  unwrapSpans: (root: HTMLElement, attrName: string) => void;
+  findFragmentTargetElement: (rawFrag: string) => Element | null;
+  resolveElementByPath: (path: string) => Element | null;
+  getExactViewport: () => { vw: number; vh: number };
+  getStableElementRect: (el: Element) => DOMRect;
+  clampPageIndex: (page: number, totalPages: number) => number;
+  goToPage: (page: number) => void;
+  sendToKotlin: (type: string, payload: Record<string, unknown>) => void;
+  getMode: () => string;
+  getCurrentPage: () => number;
+  getPageCount: () => number;
+  getLastMarginT: () => number;
+  getLastMarginB: () => number;
+  setLastVerticalProgrammaticY: (y: number) => void;
+}
+
+export interface BfExtrasApi {
+  applyGlossaryRules: (wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) => void;
+  restoreEditedParagraphs: (wrapper: HTMLElement, map: WeakMap<HTMLElement, ParaOrigRecord>) => void;
+  applyParagraphEdits: (
+    wrapper: HTMLElement,
+    rawJson: string | undefined,
+    map: WeakMap<HTMLElement, ParaOrigRecord>,
+    h: ExtrasDomHelpers
+  ) => void;
+  applyAnnotations: (wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) => void;
+  applyReadingTransformations: (
+    wrapper: HTMLElement,
+    bionicReading: boolean,
+    highlightFirstWord: boolean,
+    h: ExtrasDomHelpers
+  ) => void;
+  clearTtsHighlight: (
+    wrapper: HTMLElement,
+    state: TtsHighlightState,
+    unwrapSpans: (root: HTMLElement, attrName: string) => void,
+    keepDim?: boolean
+  ) => void;
+  applyTtsHighlight: (p: TtsHighlightPayload, ctx: TtsHighlightContext) => void;
+  applyDropCapOverrides: (wrapper: HTMLElement, rawDropCapMode: string | undefined) => string;
+  buildFontRoleOverrideCss: (
+    rawJson: string | undefined,
+    isEpubDefaultFont: boolean
+  ) => string;
+}
+
+function applyGlossaryRules(wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) {
+  h.unwrapSpans(wrapper, 'data-bf-glossary');
+  if (!rawJson || rawJson === '[]') return;
+  let rules: RuntimeGlossaryRule[] = [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) rules = parsed;
+  } catch {
+    return;
+  }
+  const compiled = compileGlossaryMatcher(rules);
+  if (compiled.length === 0) return;
+
+  const textNodes = h.collectTextNodes(wrapper, 'script, style, pre, code, [data-bf-glossary], [data-bf-ann]');
+  for (const tn of textNodes) {
+    const val = tn.nodeValue || '';
+    const segments = splitTextWithCompiledGlossary(val, compiled);
+    if (segments.length === 1 && segments[0].ruleId === null) continue;
+
+    const parent = tn.parentNode;
+    if (!parent) continue;
+    const frag = document.createDocumentFragment();
+    for (const seg of segments) {
+      if (seg.ruleId === null) {
+        if (seg.text) frag.appendChild(document.createTextNode(seg.text));
+      } else {
+        const span = document.createElement('span');
+        span.setAttribute('data-bf-glossary', seg.ruleId);
+        span.setAttribute('data-bf-orig', seg.originalText ?? '');
+        span.className = 'bf-glossary-term';
+        span.textContent = seg.text;
+        frag.appendChild(span);
+      }
+    }
+    parent.replaceChild(frag, tn);
+  }
+}
+
+function restoreEditedParagraphs(wrapper: HTMLElement, paraOrigHtmlMap: WeakMap<HTMLElement, ParaOrigRecord>) {
+  const edited = wrapper.querySelectorAll('[data-bf-para-edit]');
+  edited.forEach((node) => {
+    const el = node as HTMLElement;
+    const saved = paraOrigHtmlMap.get(el);
+    if (saved) {
+      el.innerHTML = saved.origHtml;
+    }
+    el.removeAttribute('data-bf-para-edit');
+    el.classList.remove('bf-para-edited');
+  });
+}
+
+function applyParagraphEdits(
+  wrapper: HTMLElement,
+  rawJson: string | undefined,
+  paraOrigHtmlMap: WeakMap<HTMLElement, ParaOrigRecord>,
+  h: ExtrasDomHelpers
+) {
+  restoreEditedParagraphs(wrapper, paraOrigHtmlMap);
+  if (!rawJson || rawJson === '[]') return;
+  let edits: RuntimeParagraphEdit[] = [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) edits = parsed;
+  } catch {
+    return;
+  }
+  const activeEdits = edits.filter((e) => Boolean(e && e.enabled !== false && e.originalText));
+  if (activeEdits.length === 0) return;
+
+  const blocks = h.collectLeafParagraphBlocks(wrapper);
+  const consumedIds = new Set<string>();
+  const seenOccurrences = new Map<string, number>();
+  for (const block of blocks) {
+    let cached = paraOrigHtmlMap.get(block);
+    if (!cached) {
+      cached = {
+        origHtml: block.innerHTML,
+        origText: h.extractParagraphText(block, true),
+        elementPath: h.buildElementPath(block),
+      };
+      if (!cached.origText) continue;
+      paraOrigHtmlMap.set(block, cached);
+    }
+    const normKey = normalizeParagraphMatchKey(cached.origText);
+    const occIdx = seenOccurrences.get(normKey) ?? 0;
+    seenOccurrences.set(normKey, occIdx + 1);
+    const match = findMatchingParagraphEdit(activeEdits, cached.elementPath, cached.origText, consumedIds, occIdx);
+    if (!match) continue;
+    consumedIds.add(match.id);
+
+    const nextText = normalizeParagraphDraftText(match.editedText);
+    const origText = cached.origText;
+    let p = 0;
+    const mLen = Math.min(origText.length, nextText.length);
+    while (p < mLen && origText[p] === nextText[p]) p++;
+    let oEnd = origText.length;
+    let nEnd = nextText.length;
+    while (oEnd > p && nEnd > p && origText[oEnd - 1] === nextText[nEnd - 1]) {
+      oEnd--;
+      nEnd--;
+    }
+    const repl = nextText.slice(p, nEnd);
+    const nodes: Text[] = [];
+    const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    let t: Node | null;
+    while ((t = tw.nextNode())) nodes.push(t as Text);
+    if (nodes.length > 0 && block.querySelector('em,i,strong,b,a,img,sup,sub,span')) {
+      let off = 0;
+      let placed = false;
+      for (const tn of nodes) {
+        const val = tn.nodeValue || '';
+        const s = off;
+        const e = off + val.length;
+        off = e;
+        if (e < p || (s > oEnd && oEnd >= p)) continue;
+        if (e === p && p < oEnd) continue;
+        const cutS = Math.max(0, p - s);
+        const cutE = Math.min(val.length, oEnd - s);
+        tn.nodeValue = val.slice(0, cutS) + (placed ? '' : repl) + val.slice(cutE);
+        placed = true;
+      }
+      if (!placed) nodes[nodes.length - 1].nodeValue = (nodes[nodes.length - 1].nodeValue || '') + repl;
+    } else {
+      const frag = document.createDocumentFragment();
+      nextText.split('\n').forEach((line, idx) => {
+        if (idx > 0) frag.appendChild(document.createElement('br'));
+        if (line.length > 0) frag.appendChild(document.createTextNode(line));
+      });
+      block.textContent = '';
+      block.appendChild(frag);
+    }
+    block.setAttribute('data-bf-para-edit', match.id);
+    block.classList.add('bf-para-edited');
+  }
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return `rgba(250, 204, 21, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function applyAnnotations(wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) {
+  h.unwrapSpans(wrapper, 'data-bf-ann');
+  if (!rawJson || rawJson === '[]') return;
+  let items: AnnotationEntryLike[] = [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) items = parsed;
+  } catch {
+    return;
+  }
+  if (items.length === 0) return;
+
+  const nodes = h.collectTextNodes(wrapper, 'script, style, [data-bf-ann]');
+  if (nodes.length === 0) return;
+
+  for (const ann of items) {
+    const targetQuote = (ann.quoteExact || '').trim();
+    if (!targetQuote) continue;
+    for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
+      const tn = nodes[nIdx];
+      const text = tn.nodeValue || '';
+      const idx = text.indexOf(targetQuote);
+      if (idx === -1) continue;
+      const parent = tn.parentNode;
+      if (!parent) break;
+      const frag = document.createDocumentFragment();
+      const beforeText = idx > 0 ? document.createTextNode(text.slice(0, idx)) : null;
+      if (beforeText) frag.appendChild(beforeText);
+      const span = document.createElement('span');
+      span.setAttribute('data-bf-ann', ann.id);
+      span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
+      if (ann.style === 'underline') {
+        span.style.borderBottom = `2px solid ${ann.colorHex || '#F59E0B'}`;
+        span.style.paddingBottom = '1px';
+      } else if (ann.style === 'strike') {
+        span.style.textDecoration = 'line-through';
+        span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+        span.style.textDecorationThickness = '2px';
+      } else if (ann.style === 'wavy') {
+        span.style.textDecoration = 'underline wavy';
+        span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+      } else {
+        span.style.backgroundColor = hexToRgba(ann.colorHex || '#FACC15', 0.34);
+        span.style.borderRadius = '3px';
+        span.style.padding = '0 1px';
+      }
+      if (ann.note && ann.note.trim().length > 0) {
+        span.setAttribute('data-bf-has-note', '1');
+      }
+      span.textContent = text.slice(idx, idx + targetQuote.length);
+      frag.appendChild(span);
+      const afterText =
+        idx + targetQuote.length < text.length
+          ? document.createTextNode(text.slice(idx + targetQuote.length))
+          : null;
+      if (afterText) frag.appendChild(afterText);
+      parent.replaceChild(frag, tn);
+
+      const replacementNodes: Text[] = [];
+      if (beforeText && beforeText.nodeValue && beforeText.nodeValue.trim().length > 0) {
+        replacementNodes.push(beforeText);
+      }
+      if (afterText && afterText.nodeValue && afterText.nodeValue.trim().length > 0) {
+        replacementNodes.push(afterText);
+      }
+      nodes.splice(nIdx, 1, ...replacementNodes);
+      break;
+    }
+  }
+}
+
+function applyReadingTransformations(
+  wrapper: HTMLElement,
+  bionicReading: boolean,
+  highlightFirstWord: boolean,
+  h: ExtrasDomHelpers
+) {
+  h.unwrapSpans(wrapper, 'data-bf-bionic');
+  h.unwrapSpans(wrapper, 'data-bf-firstword');
+  if (!bionicReading && !highlightFirstWord) return;
+
+  const blocks = wrapper.querySelectorAll('p, li, blockquote, dd, td');
+  blocks.forEach((block) => {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    let cur = walker.nextNode();
+    while (cur) {
+      const pEl = cur.parentElement;
+      if (pEl && cur.nodeValue && cur.nodeValue.trim() && !pEl.closest('pre, code, script, style, a[role="doc-noteref"]')) {
+        nodes.push(cur as Text);
+      }
+      cur = walker.nextNode();
+    }
+    let didFirstWord = false;
+    for (const tn of nodes) {
+      const raw = tn.nodeValue || '';
+      const parent = tn.parentNode;
+      if (!parent) continue;
+
+      const tokens = raw.split(/(\s+)/);
+      const frag = document.createDocumentFragment();
+      let touched = false;
+
+      for (const tok of tokens) {
+        if (!tok || /^\s+$/.test(tok)) {
+          frag.appendChild(document.createTextNode(tok));
+          continue;
+        }
+        if (!didFirstWord && highlightFirstWord && isFirstWordToken(tok)) {
+          didFirstWord = true;
+          touched = true;
+          const fw = document.createElement('span');
+          fw.setAttribute('data-bf-firstword', '1');
+          fw.style.fontWeight = '700';
+          fw.style.color = 'var(--bf-link)';
+          fw.textContent = tok;
+          frag.appendChild(fw);
+          continue;
+        }
+        const bionicParts = bionicReading ? splitBionicToken(tok) : null;
+        if (bionicParts) {
+          touched = true;
+          if (bionicParts.lead) frag.appendChild(document.createTextNode(bionicParts.lead));
+          const b = document.createElement('span');
+          b.setAttribute('data-bf-bionic', '1');
+          b.style.fontWeight = '700';
+          b.textContent = bionicParts.bold;
+          frag.appendChild(b);
+          frag.appendChild(document.createTextNode(bionicParts.rest));
+          continue;
+        }
+        frag.appendChild(document.createTextNode(tok));
+      }
+
+      if (touched) {
+        parent.replaceChild(frag, tn);
+      }
+    }
+  });
+}
+
+function clearTtsHighlight(
+  wrapper: HTMLElement,
+  state: TtsHighlightState,
+  unwrapSpans: (root: HTMLElement, attrName: string) => void,
+  keepDim = false
+) {
+  if (state.activeParaEl) {
+    unwrapSpans(state.activeParaEl as HTMLElement, 'data-bf-tts-seg');
+    state.activeParaEl.normalize();
+    state.activeParaEl.classList.remove('bf-tts-para');
+    state.activeParaEl = null;
+  } else {
+    unwrapSpans(wrapper, 'data-bf-tts-seg');
+  }
+  for (let i = 0; i < state.activeAncEls.length; i++) state.activeAncEls[i].classList.remove('bf-tts-anc');
+  state.activeAncEls = [];
+  if (!keepDim) wrapper.classList.remove('bf-tts-active');
+}
+
+function wrapRangeText(node: Text, from: number, to: number, kind: 'l' | 'r'): HTMLSpanElement | null {
+  if (to <= from) return null;
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  const span = document.createElement('span');
+  span.setAttribute('data-bf-tts-seg', kind);
+  try {
+    range.surroundContents(span);
+    return span;
+  } catch {
+    return null;
+  }
+}
+
+function paintTtsProgressInBlock(block: Element, text: string, wordStart: number, wordEnd: number): Element | null {
+  const nodes: Array<{ node: Text; start: number; end: number }> = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  let cur = walker.nextNode() as Text | null;
+  let totalLen = 0;
+  while (cur) {
+    const pEl = cur.parentElement;
+    const val = cur.nodeValue || '';
+    if (val.length > 0 && pEl && !pEl.closest('script,style,rt,rp,a[role="doc-noteref"],sup[epub\\:type~="noteref"]')) {
+      nodes.push({ node: cur, start: totalLen, end: totalLen + val.length });
+      totalLen += val.length;
+    }
+    cur = walker.nextNode() as Text | null;
+  }
+  if (nodes.length === 0) return null;
+
+  let litEnd = 0;
+  if (text && wordStart >= 0 && wordEnd > wordStart) {
+    const word = text.slice(wordStart, wordEnd).trim();
+    let matchedEnd = -1;
+    if (word) {
+      let occ = 0;
+      let at = 0;
+      while (at < wordStart) {
+        const hit = text.indexOf(word, at);
+        if (hit < 0 || hit >= wordStart) break;
+        occ++;
+        at = hit + Math.max(1, word.length);
+      }
+      let seen = 0;
+      let fallbackEnd = -1;
+      for (let i = 0; i < nodes.length && matchedEnd < 0; i++) {
+        const val = nodes[i].node.nodeValue || '';
+        let pos = 0;
+        while (pos < val.length) {
+          const hit = val.indexOf(word, pos);
+          if (hit < 0) break;
+          const absEnd = nodes[i].start + hit + word.length;
+          if (fallbackEnd < 0) fallbackEnd = absEnd;
+          if (seen === occ) {
+            matchedEnd = absEnd;
+            break;
+          }
+          seen++;
+          pos = hit + Math.max(1, word.length);
+        }
+      }
+      if (matchedEnd < 0) matchedEnd = fallbackEnd;
+    }
+    litEnd = matchedEnd >= 0 ? matchedEnd : Math.round((wordEnd / Math.max(1, text.length)) * totalLen);
+  }
+
+  let focusSpan: Element | null = null;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const { node, start, end } = nodes[i];
+    const len = end - start;
+    if (litEnd <= start) {
+      const s = wrapRangeText(node, 0, len, 'r');
+      if (litEnd <= 0 && !focusSpan && s) focusSpan = s;
+    } else if (litEnd >= end) {
+      const s = wrapRangeText(node, 0, len, 'l');
+      if (!focusSpan && s) focusSpan = s;
+    } else {
+      const cut = litEnd - start;
+      wrapRangeText(node, cut, len, 'r');
+      const lit = wrapRangeText(node, 0, cut, 'l');
+      if (lit) focusSpan = lit;
+    }
+  }
+  return focusSpan;
+}
+
+function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
+  if (!p.active) {
+    clearTtsHighlight(ctx.wrapper, ctx.state, ctx.unwrapSpans, false);
+    return;
+  }
+  clearTtsHighlight(ctx.wrapper, ctx.state, ctx.unwrapSpans, true);
+  let targetEl: Element | null =
+    (p.elementId ? ctx.findFragmentTargetElement(p.elementId) : null) ||
+    (p.elementPath && p.elementPath !== 'root' ? ctx.resolveElementByPath(p.elementPath) : null);
+  if (!targetEl && p.text) {
+    const needle = p.text.replace(/\s+/g, ' ').trim().slice(0, 48).toLowerCase();
+    if (needle.length >= 6) {
+      const blocks = ctx.wrapper.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th');
+      for (let i = 0; i < blocks.length; i++) {
+        const t = (blocks[i].textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (t.includes(needle)) {
+          targetEl = blocks[i];
+          break;
+        }
+      }
+    }
+  }
+  if (!targetEl) {
+    ctx.wrapper.classList.remove('bf-tts-active');
+    return;
+  }
+  ctx.wrapper.classList.add('bf-tts-active');
+  targetEl.classList.add('bf-tts-para');
+  ctx.state.activeParaEl = targetEl;
+  let anc = targetEl.parentElement;
+  while (anc && anc !== ctx.wrapper) {
+    anc.classList.add('bf-tts-anc');
+    ctx.state.activeAncEls.push(anc);
+    anc = anc.parentElement;
+  }
+
+  const ws = Number(p.wordStart ?? -1);
+  const we = Number(p.wordEnd ?? -1);
+  const focusEl = paintTtsProgressInBlock(targetEl, p.text || '', ws, we) || targetEl;
+  const { vw, vh } = ctx.getExactViewport();
+  const pickActiveLineRect = (el: Element): DOMRect => {
+    const rects = el.getClientRects();
+    for (let i = rects.length - 1; i >= 0; i--) {
+      if (rects[i].height > 0 && rects[i].width > 0) return rects[i];
+    }
+    return ctx.getStableElementRect(el);
+  };
+  let rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : ctx.getStableElementRect(targetEl);
+  if (p.followScroll !== false && vh > 0 && vw > 0) {
+    if (ctx.getMode() === 'VERTICAL_SCROLL') {
+      const targetCenter = vh * 0.42;
+      const curCenter = rect.top + rect.height * 0.5;
+      if (
+        Math.abs(curCenter - targetCenter) > 32 ||
+        rect.top < ctx.getLastMarginT() + 12 ||
+        rect.bottom > vh - ctx.getLastMarginB() - 92
+      ) {
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - vh);
+        const curY = window.scrollY || 0;
+        const nextY = Math.max(0, Math.min(maxScroll, curY + curCenter - targetCenter));
+        ctx.setLastVerticalProgrammaticY(nextY);
+        window.scrollTo({ top: nextY, left: 0, behavior: 'smooth' });
+        const shiftedTop = rect.top - (nextY - curY);
+        ctx.sendToKotlin('ttsAnchorRect', {
+          top: Math.max(0, Math.min(1, shiftedTop / vh)),
+          bottom: Math.max(0, Math.min(1, (shiftedTop + rect.height) / vh)),
+        });
+        return;
+      }
+    } else {
+      const absLeft = Math.max(0, rect.left + (window.scrollX || 0));
+      const targetPage = ctx.clampPageIndex(Math.floor((absLeft + 4) / vw), ctx.getPageCount());
+      if (targetPage !== ctx.getCurrentPage()) {
+        ctx.goToPage(targetPage);
+        rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : ctx.getStableElementRect(targetEl);
+      }
+    }
+  }
+  if (vh > 0) {
+    ctx.sendToKotlin('ttsAnchorRect', {
+      top: Math.max(0, Math.min(1, rect.top / vh)),
+      bottom: Math.max(0, Math.min(1, rect.bottom / vh)),
+    });
+  }
+}
+
+function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | undefined): string {
+  const dropCapMode = normalizeDropCapMode(rawDropCapMode);
+  const dropCapCss = buildDropCapCssRules(dropCapMode);
+  wrapper.querySelectorAll('[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
+  wrapper.querySelectorAll('[data-bf-dc-span]').forEach((el) => el.removeAttribute('data-bf-dc-span'));
+  if (!dropCapCss) return '';
+
+  const flSels: string[] = [];
+  const collectFl = (rules: CSSRuleList | null | undefined) => {
+    if (!rules) return;
+    for (let j = 0; j < rules.length; j++) {
+      const r = rules[j];
+      const nested = (r as CSSGroupingRule).cssRules;
+      if (nested) {
+        collectFl(nested);
+        continue;
+      }
+      const st = (r as CSSStyleRule).selectorText;
+      if (!st || !/first-letter/i.test(st)) continue;
+      st.split(',').forEach((part) => {
+        if (!/first-letter/i.test(part)) return;
+        const cleaned = part.replace(/::?first-letter/gi, '').trim();
+        if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
+      });
+    }
+  };
+  try {
+    for (let i = 0; i < document.styleSheets.length; i++) {
+      const sheet = document.styleSheets[i];
+      if (((sheet.ownerNode as Element | null)?.id || '').startsWith('bf-')) continue;
+      collectFl(sheet.cssRules);
+    }
+  } catch {
+    // Cross-origin or unreadable sheet: ignore safely.
+  }
+  if (flSels.length > 0) {
+    try {
+      wrapper.querySelectorAll(flSels.join(',')).forEach((el) => {
+        if (el.tagName === 'P') el.setAttribute('data-bf-dropcap', '1');
+      });
+    } catch {
+      // Malformed selector in publisher CSS: skip safely.
+    }
+  }
+  const dcInlineTags = new Set(['SPAN', 'B', 'STRONG', 'I', 'EM', 'FONT']);
+  wrapper.querySelectorAll('p').forEach((pEl) => {
+    if (/drop[-_]?cap|first[-_]?letter|initial[-_]?cap|lettrine/i.test(String(pEl.className || ''))) {
+      pEl.setAttribute('data-bf-dropcap', '1');
+    }
+    const firstEl = pEl.firstElementChild as HTMLElement | null;
+    if (!firstEl || !dcInlineTags.has(firstEl.tagName)) return;
+    const before = firstEl.previousSibling;
+    if (before && (before.textContent || '').trim().length > 0) return;
+    let fFloat = '';
+    let fPx = 0;
+    let pPx = 0;
+    try {
+      const csF = getComputedStyle(firstEl);
+      fFloat = csF.float || '';
+      fPx = parseFloat(csF.fontSize || '0') || 0;
+      pPx = parseFloat(getComputedStyle(pEl).fontSize || '0') || 0;
+    } catch {
+      // ignore
+    }
+    if (isDropCapSpanCandidate(firstEl.textContent || '', String(firstEl.className || ''), fFloat, fPx, pPx)) {
+      firstEl.setAttribute('data-bf-dc-span', '1');
+      pEl.setAttribute('data-bf-dropcap', '1');
+    }
+  });
+  return dropCapCss;
+}
+
+function buildFontRoleOverrideCssFromJson(
+  rawJson: string | undefined,
+  isEpubDefaultFont: boolean
+): string {
+  if (!rawJson || rawJson === '[]') return '';
+  try {
+    const parsedRoles = JSON.parse(rawJson);
+    if (!Array.isArray(parsedRoles)) return '';
+    const bodyFallback =
+      typeof parsedRoles[0]?.bodyFontFamilyCss === 'string'
+        ? parsedRoles[0].bodyFontFamilyCss
+        : '';
+    return buildFontRoleOverrideCss(parsedRoles, isEpubDefaultFont, bodyFallback);
+  } catch {
+    return '';
+  }
+}
+
+(window as unknown as { __bfExtras?: BfExtrasApi }).__bfExtras = {
+  applyGlossaryRules,
+  restoreEditedParagraphs,
+  applyParagraphEdits,
+  applyAnnotations,
+  applyReadingTransformations,
+  clearTtsHighlight,
+  applyTtsHighlight,
+  applyDropCapOverrides,
+  buildFontRoleOverrideCss: buildFontRoleOverrideCssFromJson,
+};

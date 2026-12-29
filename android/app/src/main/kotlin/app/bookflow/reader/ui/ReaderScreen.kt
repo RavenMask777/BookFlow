@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -43,9 +44,9 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1027,12 +1028,12 @@ fun ReaderScreen(
             )
         }
 
-        // BENCH-AUTO-2: Touch-blocking overlay during 7-mode all-in-one benchmark suite
+        // BENCH-AUTO-2: Transparent touch-blocking layer + compact bottom status bar during 7-mode benchmark
+        // (no full-screen dim scrim inflating GPU overdraw or obscuring live page-turn animations).
         if (benchmarkProgressTotal > 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x99000000))
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -1040,53 +1041,50 @@ fun ReaderScreen(
                             }
                         }
                     },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.BottomCenter
             ) {
                 Surface(
-                    color = palette.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                    shadowElevation = 12.dp,
+                    color = palette.surface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .padding(horizontal = 28.dp)
-                        .widthIn(max = 340.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .widthIn(max = 380.dp)
                         .fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "Benchmark in progress — do not touch screen",
-                            color = palette.text,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Step $benchmarkProgressStep / $benchmarkProgressTotal · $benchmarkProgressLabel",
-                            color = palette.textMuted,
-                            fontSize = 11.5.sp,
-                            textAlign = TextAlign.Center
-                        )
-                        LinearProgressIndicator(
-                            progress = {
-                                (benchmarkProgressStep.toFloat() / benchmarkProgressTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            },
-                            color = palette.primary,
-                            trackColor = palette.surfaceInput,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                        )
-                        OutlinedButton(
-                            onClick = onCancelBenchmark,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.border)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("Cancel", color = palette.text, fontSize = 12.sp)
+                            Text(
+                                text = "Benchmark $benchmarkProgressStep/$benchmarkProgressTotal · $benchmarkProgressLabel",
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            LinearProgressIndicator(
+                                progress = {
+                                    (benchmarkProgressStep.toFloat() / benchmarkProgressTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                },
+                                color = palette.primary,
+                                trackColor = palette.surfaceInput,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                            )
+                        }
+                        TextButton(
+                            onClick = onCancelBenchmark,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Cancel", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

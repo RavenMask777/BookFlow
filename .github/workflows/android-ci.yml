@@ -70,11 +70,11 @@ jobs:
           bun run lint
           bun x tsx --test android/reader/runtime-js/src/*.test.ts
           node android/reader/runtime-js/build.mjs
-          git diff --exit-code android/reader/webview/src/main/assets/runtime/reader_runtime.js
+          git diff --exit-code android/reader/webview/src/main/assets/runtime
           RUNTIME_BYTES=$(stat -c '%s' android/reader/webview/src/main/assets/runtime/reader_runtime.js)
-          echo "reader_runtime.js size: ${RUNTIME_BYTES} bytes (target: 65536 bytes / 64 KiB, hard limit: 81920 bytes / 80 KiB)"
-          if (( RUNTIME_BYTES > 81920 )); then
-            echo "::error::reader_runtime.js (${RUNTIME_BYTES} bytes) exceeds 80 KiB (81920 bytes) hard limit."
+          echo "reader_runtime.js size: ${RUNTIME_BYTES} bytes (limit: 65536 bytes / 64 KiB)"
+          if (( RUNTIME_BYTES > 65536 )); then
+            echo "::error::reader_runtime.js (${RUNTIME_BYTES} bytes) exceeds 64 KiB (65536 bytes) limit."
             exit 1
           fi
 

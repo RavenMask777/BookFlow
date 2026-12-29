@@ -3,20 +3,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve('android/reader/runtime-js');
-const entry = path.join(root, 'src/readerRuntime.ts');
-const outFile = path.resolve('android/reader/webview/src/main/assets/runtime/reader_runtime.js');
+const outDir = path.resolve('android/reader/webview/src/main/assets/runtime');
+fs.mkdirSync(outDir, { recursive: true });
 
-fs.mkdirSync(path.dirname(outFile), { recursive: true });
+const CORE_LIMIT_BYTES = 65536; // 64 KiB target/limit after N2-1 split
+const CHUNK_LIMIT_BYTES = 49152; // 48 KiB guard per optional chunk
 
-await build({
-  entryPoints: [entry],
-  outfile: outFile,
-  bundle: true,
-  minify: true,
-  format: 'iife',
-  target: ['chrome100', 'es2020'],
-  legalComments: 'none',
-});
+const bundles = [
+  { entry: 'src/readerRuntime.ts', out: 'reader_runtime.js', limit: CORE_LIMIT_BYTES },
+  { entry: 'src/runtimeImages.ts', out: 'reader_images.js', limit: CHUNK_LIMIT_BYTES },
+  { entry: 'src/runtimeExtras.ts', out: 'reader_extras.js', limit: CHUNK_LIMIT_BYTES },
+];
 
-const bytes = fs.statSync(outFile).size;
-console.log(`Built ${path.relative(process.cwd(), outFile)} (${bytes} bytes)`);
+for (const bundle of bundles) {
+  const outFile = path.join(outDir, bundle.out);
+  await build({
+    entryPoints: [path.join(root, bundle.entry)],
+    outfile: outFile,
+    bundle: true,
+    minify: true,
+    format: 'iife',
+    target: ['chrome100', 'es2020'],
+    legalComments: 'none',
+  });
+  const bytes = fs.statSync(outFile).size;
+  console.log(`Built ${path.relative(process.cwd(), outFile)} (${bytes} / ${bundle.limit} bytes)`);
+  if (bytes > bundle.limit) {
+    console.error(`[ERROR] ${bundle.out} (${bytes} bytes) exceeds ${bundle.limit} byte limit.`);
+    process.exit(1);
+  }
+}

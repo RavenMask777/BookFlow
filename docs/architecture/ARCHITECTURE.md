@@ -15,7 +15,7 @@ flowchart TD
     MODEL[":core:model (BookManifest, DurableAnchor, BookProfile, Settings)"]
     COMMON[":core:common (AppDispatchers, PerfRecorder, NaturalOrderComparator, Diagnostics)"]
     MIG[":migration (Legacy v1.6 Migration)"]
-    JS["runtime-js (TypeScript -> reader_runtime.js <= 80 KiB)"]
+    JS["runtime-js (TypeScript -> reader_runtime.js <= 64 KiB + lazy chunks)"]
 
     APP --> CTRL
     APP --> WV
@@ -47,7 +47,7 @@ flowchart TD
 
 2. **Single Transition Loop & Paged Layout**
    - `PageTransitionCoordinator` runs a single `Choreographer.FrameCallback` loop drawing outgoing snapshots in one hardware-accelerated pass directly to the window surface. Idle memory retains at most one warm snapshot bitmap slot via `trimIdleSnapshotPool()`.
-   - `VERTICAL_SCROLL` is the continuous reading path; CSS multi-column pagination with leaf-block anchor preservation is the single paged engine. Keeping one paged engine avoids divergent anchor/selection behavior and keeps `reader_runtime.js` within its **81,920-byte (80 KiB)** CI ceiling (currently `81,890 / 81,920` bytes pending the module split).
+   - `VERTICAL_SCROLL` is the continuous reading path; CSS multi-column pagination with leaf-block anchor preservation is the single paged engine. Keeping one paged engine avoids divergent anchor/selection behavior and keeps core `reader_runtime.js` within its **65,536-byte (64 KiB)** CI ceiling (`62,544 / 65,536` bytes), with optional CSP-nonce lazy chunks `reader_images.js` (`6,249 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
 
 3. **Non-Destructive Editing & Per-Book Profiles**
    - Glossary rules and paragraph rewrites never mutate the original EPUB on disk. Changes are applied at render time and exported only to a user-chosen SAF copy after a preview dialog.

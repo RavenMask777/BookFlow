@@ -64,13 +64,17 @@ const compileSdk = compileMatch ? Number(compileMatch[1]) : 0;
 check('targetSdk >= 35', targetSdk >= 35, `got ${targetSdk}`);
 check('compileSdk >= 35', compileSdk >= 35, `got ${compileSdk}`);
 
-// 4. Verify runtime JS bundle contains no fetch/XMLHttpRequest/WebSocket/sendBeacon calls
-const runtimeJsPath = path.join(root, 'android/reader/webview/src/main/assets/runtime/reader_runtime.js');
-const runtimeJs = fs.readFileSync(runtimeJsPath, 'utf8');
-check(
-  'reader_runtime.js has zero network APIs',
-  !/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/.test(runtimeJs)
-);
+// 4. Verify all runtime JS bundles contain no fetch/XMLHttpRequest/WebSocket/sendBeacon calls
+const runtimeDir = path.join(root, 'android/reader/webview/src/main/assets/runtime');
+const runtimeFiles = fs.readdirSync(runtimeDir).filter((f) => f.endsWith('.js')).sort();
+check('runtime directory contains reader_runtime.js', runtimeFiles.includes('reader_runtime.js'));
+for (const rf of runtimeFiles) {
+  const runtimeJs = fs.readFileSync(path.join(runtimeDir, rf), 'utf8');
+  check(
+    `${rf} has zero network APIs`,
+    !/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\s*\(/.test(runtimeJs)
+  );
+}
 
 if (failures.length > 0) {
   console.error(`\nSecurity gate failed (${failures.length} issue(s)).`);
