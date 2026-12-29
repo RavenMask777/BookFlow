@@ -39,6 +39,7 @@ import app.bookflow.reader.data.LibraryRepository
 import app.bookflow.reader.data.LocalBookRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -79,6 +80,8 @@ internal class ReaderExportAndShareDelegate(
     private val onReapplyDecorations: () -> Unit = {}
 ) {
 
+    private val backupMutex = Mutex()
+
     private fun recordExportLog(
         kind: ExportLogKind,
         status: ExportLogStatus,
@@ -106,63 +109,77 @@ internal class ReaderExportAndShareDelegate(
             recordExportLog(ExportLogKind.BACKUP, ExportLogStatus.CANCELLED, scopeLabel, "Picker cancelled")
             return
         }
+        if (!backupMutex.tryLock()) {
+            recordExportLog(ExportLogKind.BACKUP, ExportLogStatus.CANCELLED, scopeLabel, "Backup already in progress")
+            Toast.makeText(context, "Backup already in progress", Toast.LENGTH_SHORT).show()
+            return
+        }
         scope.launch {
-            runCatching {
-                val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
-                val exportBookmarks = if (scopedIds.isNullOrEmpty()) readerUiState.bookmarks else readerUiState.bookmarks.filter { it.bookId in scopedIds }
-                val exportAnnotations = if (scopedIds.isNullOrEmpty()) readerUiState.annotations else readerUiState.annotations.filter { it.bookId in scopedIds }
-                val exportEdits = if (scopedIds.isNullOrEmpty()) readerUiState.paragraphEdits else readerUiState.paragraphEdits.filter { it.bookId in scopedIds }
-                val json = withContext(dispatchers.io) {
-                    repository.exportBackupJson(
-                        exportBooks,
-                        exportBookmarks,
-                        settingsDraft.prefs,
-                        exportAnnotations,
-                        readerUiState.glossary,
-                        exportEdits
+            try {
+                runCatching {
+                    val exportBooks = if (scopedIds.isNullOrEmpty()) libraryState.books else libraryState.books.filter { it.id in scopedIds }
+                    val exportBookmarks = if (scopedIds.isNullOrEmpty()) readerUiState.bookmarks else readerUiState.bookmarks.filter { it.bookId in scopedIds }
+                    val exportAnnotations = if (scopedIds.isNullOrEmpty()) readerUiState.annotations else readerUiState.annotations.filter { it.bookId in scopedIds }
+                    val exportEdits = if (scopedIds.isNullOrEmpty()) readerUiState.paragraphEdits else readerUiState.paragraphEdits.filter { it.bookId in scopedIds }
+                    val json = withContext(dispatchers.io) {
+                        repository.exportBackupJson(
+                            exportBooks,
+                            exportBookmarks,
+                            settingsDraft.prefs,
+                            exportAnnotations,
+                            readerUiState.glossary,
+                            exportEdits
+                        )
+                    }
+                    val jsonBytes = json.toByteArray(Charsets.UTF_8)
+                    withContext(dispatchers.io) {
+                        requireSufficientFreeSpace(
+                            targetDir = repository.booksDir,
+                            requiredBytes = jsonBytes.size.toLong(),
+                            actionLabel = "export backup",
+                            safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES
+                        )
+                        writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
+                            out.write(jsonBytes)
+                        }
+                    }
+                    val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
+                    recordExportLog(
+                        ExportLogKind.BACKUP,
+                        ExportLogStatus.DONE,
+                        scopeLabel,
+                        "${exportBooks.size} ${if (exportBooks.size == 1) "book" else "books"}"
                     )
-                }
-                val jsonBytes = json.toByteArray(Charsets.UTF_8)
-                withContext(dispatchers.io) {
-                    requireSufficientFreeSpace(
-                        targetDir = repository.booksDir,
-                        requiredBytes = jsonBytes.size.toLong(),
-                        actionLabel = "export backup",
-                        safetyBufferBytes = MIN_BACKUP_STORAGE_BUFFER_BYTES
+                    Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    recordExportLog(
+                        ExportLogKind.BACKUP,
+                        ExportLogStatus.FAILED,
+                        scopeLabel,
+                        err.message ?: err.javaClass.simpleName
                     )
-                    writeSafOutputStream(context, uri, "Unable to write backup file") { out ->
-                        out.write(jsonBytes)
+                    if (err is InsufficientStorageException) {
+                        readerUiState.statusMessage = err.message
+                        Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                    } else {
+                        readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
                     }
                 }
-                val label = if (scopedIds.isNullOrEmpty()) "Backup exported" else "Exported ${exportBooks.size} selected"
-                recordExportLog(
-                    ExportLogKind.BACKUP,
-                    ExportLogStatus.DONE,
-                    scopeLabel,
-                    "${exportBooks.size} ${if (exportBooks.size == 1) "book" else "books"}"
-                )
-                Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
-            }.onFailure { err ->
-                recordExportLog(
-                    ExportLogKind.BACKUP,
-                    ExportLogStatus.FAILED,
-                    scopeLabel,
-                    err.message ?: err.javaClass.simpleName
-                )
-                if (err is InsufficientStorageException) {
-                    readerUiState.statusMessage = err.message
-                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
-                } else {
-                    readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
-                }
+            } finally {
+                backupMutex.unlock()
             }
         }
     }
 
     fun handleImportBackupUri(uri: Uri?) {
         if (uri == null) return
+        if (!backupMutex.tryLock()) {
+            Toast.makeText(context, "Backup already in progress", Toast.LENGTH_SHORT).show()
+            return
+        }
         scope.launch {
-            runCatching {
+            try {
+                runCatching {
                 val raw = withContext(dispatchers.io) {
                     val declaredLen = queryUriDeclaredSizeBytes(context, uri)
                     if (declaredLen > MAX_BACKUP_IMPORT_BYTES) {
@@ -213,13 +230,16 @@ internal class ReaderExportAndShareDelegate(
                     "Backup restored cleanly"
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-            }.onFailure { err ->
-                if (err is InsufficientStorageException) {
-                    readerUiState.statusMessage = err.message
-                    Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
-                } else {
-                    readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                }.onFailure { err ->
+                    if (err is InsufficientStorageException) {
+                        readerUiState.statusMessage = err.message
+                        Toast.makeText(context, err.message, Toast.LENGTH_LONG).show()
+                    } else {
+                        readerUiState.fatalErrorText = err.stackTraceToString().take(1800)
+                    }
                 }
+            } finally {
+                backupMutex.unlock()
             }
         }
     }

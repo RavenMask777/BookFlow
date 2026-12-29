@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -388,7 +387,6 @@ fun ImageGalleryModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 700.dp)
         ) {
             val activeIdx = selectedIndex
@@ -405,7 +403,7 @@ fun ImageGalleryModal(
                             Text(
                                 "$bookTitle · ${effectiveRefs.size} extracted visual assets",
                                 color = palette.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -420,7 +418,7 @@ fun ImageGalleryModal(
                                 ) {
                                     BfImportIcon(tint = palette.onPrimary, size = 14.dp)
                                     Spacer(modifier = Modifier.width(5.dp))
-                                    Text("Export All", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Export All", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
@@ -462,7 +460,6 @@ fun ImageGalleryModal(
                                             onClick = { selectedIndex = globalIdx },
                                             color = palette.surfaceCard,
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, palette.border),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -485,7 +482,7 @@ fun ImageGalleryModal(
                                                     Text(
                                                         caption,
                                                         color = palette.text,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 12.sp,
                                                         fontWeight = FontWeight.Medium,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -512,7 +509,7 @@ fun ImageGalleryModal(
                                                     Text(
                                                         "Go to chapter",
                                                         color = palette.primary,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         modifier = Modifier.clickable {
                                                             onDismiss()
@@ -531,7 +528,7 @@ fun ImageGalleryModal(
                                     Text(
                                         "Not in the text",
                                         color = palette.textMuted,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
                                     )
@@ -550,7 +547,6 @@ fun ImageGalleryModal(
                                                 onClick = { selectedIndex = globalIdx },
                                                 color = palette.surfaceCard,
                                                 shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, palette.border),
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -573,7 +569,7 @@ fun ImageGalleryModal(
                                                         Text(
                                                             fileName,
                                                             color = palette.textMuted,
-                                                            fontSize = 10.sp,
+                                                            fontSize = 12.sp,
                                                             fontWeight = FontWeight.Medium,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis,
@@ -612,30 +608,30 @@ fun ImageGalleryModal(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OutlinedButton(
+                                Button(
                                     onClick = { if (clampedPage > 0) page = clampedPage - 1 },
                                     enabled = clampedPage > 0,
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     BfChevronLeftIcon(tint = palette.text, size = 14.dp)
-                                    Text("Prev", color = palette.text, fontSize = 11.sp)
+                                    Text("Prev", color = palette.text, fontSize = 12.sp)
                                 }
                                 Text(
                                     "Page ${clampedPage + 1} / $totalPages",
                                     color = palette.textMuted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 14.dp)
                                 )
-                                OutlinedButton(
+                                Button(
                                     onClick = { if (clampedPage + 1 < totalPages) page = clampedPage + 1 },
                                     enabled = clampedPage + 1 < totalPages,
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
-                                    Text("Next", color = palette.text, fontSize = 11.sp)
+                                    Text("Next", color = palette.text, fontSize = 12.sp)
                                     BfChevronRightIcon(tint = palette.text, size = 14.dp)
                                 }
                             }
@@ -704,8 +700,7 @@ fun ImageGalleryModal(
                                     selectedIndex = null
                                 },
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(8.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -713,7 +708,7 @@ fun ImageGalleryModal(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     BfGridIcon(tint = palette.text, size = 14.dp)
-                                    Text("Grid", color = palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Grid", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Text(
@@ -753,7 +748,7 @@ fun ImageGalleryModal(
                                 assetState.value == null -> Text("Loading image...", color = palette.textMuted, fontSize = 12.sp)
                                 isSvg -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("SVG Vector Graphic", color = palette.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text("Tap Save or Share to export lossless SVG", color = palette.textMuted, fontSize = 11.sp)
+                                    Text("Tap Save or Share to export lossless SVG", color = palette.textMuted, fontSize = 12.sp)
                                 }
                                 renderedBmp != null -> Image(
                                     bitmap = renderedBmp,
@@ -777,14 +772,14 @@ fun ImageGalleryModal(
                                         onClick = { perImageModeOverrides = perImageModeOverrides + (path to mode) },
                                         color = if (selected) palette.primarySoft else palette.surfaceCard,
                                         shape = RoundedCornerShape(palette.buttonRadius),
-                                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
                                     ) {
                                         Text(
                                             text = mode.label,
                                             color = if (selected) palette.primary else palette.textMuted,
-                                            fontSize = 10.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
                                     }
                                 }
@@ -806,13 +801,13 @@ fun ImageGalleryModal(
                                 Text(
                                     locationLabel,
                                     color = if (chapterIdx != null) palette.primary else palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(fileName, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(fileName, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val dimStr = when {
                                 isSvg -> "Vector SVG"
                                 dims.first > 0 && dims.second > 0 -> "${dims.first} × ${dims.second} px"
@@ -822,22 +817,22 @@ fun ImageGalleryModal(
                             Text(
                                 "$dimStr · $sizeStr · $path",
                                 color = palette.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (chapterIdx != null && onGoToChapter != null) {
-                                OutlinedButton(
+                                Button(
                                     onClick = {
                                         onDismiss()
                                         onGoToChapter(chapterIdx)
                                     },
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.primaryBorder),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.primarySoft, contentColor = palette.primary),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                                     modifier = Modifier.padding(top = 4.dp)
                                 ) {
-                                    Text("Go to chapter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Go to chapter", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -847,26 +842,26 @@ fun ImageGalleryModal(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
+                            Button(
                                 onClick = { if (activeIdx > 0) selectedIndex = activeIdx - 1 },
                                 enabled = activeIdx > 0,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 BfChevronLeftIcon(tint = palette.text, size = 15.dp)
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = { if (bytes != null && bytes.isNotEmpty()) onShareImage(fileName, bytes) },
                                 enabled = bytes != null && bytes.isNotEmpty(),
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                             ) {
                                 BfShareIcon(tint = palette.text, size = 14.dp)
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Share", color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text("Share", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                             Button(
                                 onClick = { if (bytes != null && bytes.isNotEmpty()) onSaveImage(fileName, bytes) },
@@ -878,13 +873,13 @@ fun ImageGalleryModal(
                             ) {
                                 BfImportIcon(tint = palette.onPrimary, size = 14.dp)
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Save", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = { if (activeIdx + 1 < effectiveRefs.size) selectedIndex = activeIdx + 1 },
                                 enabled = activeIdx + 1 < effectiveRefs.size,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                             ) {
                                 BfChevronRightIcon(tint = palette.text, size = 15.dp)

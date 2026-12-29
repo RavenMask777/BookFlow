@@ -897,15 +897,15 @@ fun FontLicensesDialog(
     val ctx = LocalContext.current
     var selectedFamily by remember { mutableStateOf<BundledFontFamily?>(null) }
 
-    val fam = selectedFamily
-    if (fam != null) {
-        val text = remember(fam.id) { BundledFontCatalog.readLicenseText(ctx, fam) }
+    val activeFam = selectedFamily
+    if (activeFam != null) {
+        val text = remember(activeFam.id) { BundledFontCatalog.readLicenseText(ctx, activeFam) }
         AlertDialog(
             onDismissRequest = { selectedFamily = null },
             containerColor = palette.surface,
             titleContentColor = palette.text,
             textContentColor = palette.textMuted,
-            title = { Text("${fam.familyName} (${fam.licenseId})") },
+            title = { Text("${activeFam.familyName} (${activeFam.licenseId})") },
             text = {
                 Text(
                     text = text,

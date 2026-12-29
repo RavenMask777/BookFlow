@@ -302,7 +302,6 @@ fun BookToolsModal(
     epubFile: File? = null
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val scope = rememberCoroutineScope()
 
     val activeTermRules = remember(bookId, glossaryRules) {
         glossaryRules
@@ -532,9 +531,6 @@ fun BookToolsModal(
             }
         }
     }
-    // Keep coroutine scope referenced cleanly if expanded
-    @Suppress("UNUSED_EXPRESSION")
-    scope
 }
 
 @Composable

@@ -6,12 +6,20 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** Core `reader_runtime.js` is **`62,598 / 65,536` bytes** (`2,938` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,964 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`62,636 / 65,536` bytes** (`2,900` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,964 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-alpha.9` (`UI-IMG-1`, `BUG-IMG-3`, `R3-2`, `@Suppress` Audit & Gallery/Themes Polish)
+
+- **`UI-IMG-1` (`SettingsThemesTab.kt`):** Replaced the shared `"Color Fallback Dimmer"` label with mode-specific labels (`"White Dimmer Strength"`, `"Non-White / Photo Fallback Dimmer"`, `"Color Illustration Dimmer"`), updated `KNOCKOUT_EDGES`/`MONO_INK` descriptions to match `alpha.8`, replaced unselected `BorderStroke` outlines/buttons with tonal surfaces, and raised sub-`12sp` labels to `12sp`.
+- **`BUG-IMG-3` (`readerRuntime.ts`):** Added soft `border-radius:6px` framing to `img[data-bf-img="dim"]` only when `hasTexture && isDarkTheme` so protected color fallback rectangles blend more cleanly over dark starry backgrounds (`reader_runtime.js` `62,636 / 65,536` B). Transparent cutouts keep `border-radius:0!important` and `Original` remains untouched.
+- **`UI-DESIGN-2` (`ImageGalleryModal.kt` & `SettingsThemesTab.kt`):** Replaced `OutlinedButton` chrome and redundant `BorderStroke` outlines on unselected cards/chips/controls with tonal buttons and surfaces (`BorderStroke` `289 -> 274` across `ui/`), and bumped sub-`12sp` labels (`288 -> 260`).
+- **`R3-2` (`ReaderExportAndShareDelegate.kt`):** Added `backupMutex = Mutex()` with non-blocking `tryLock()` / `finally { unlock() }` around both `handleExportBackupUri` and `handleImportBackupUri` to prevent overlapping SAF backup reads/writes.
+- **`@Suppress` audit (`33 -> 21`):** Replaced untyped `listOf(...)` hydration bundles in `ReaderSessionController.kt` with private `StartupHydrationBundle` and `MigratedHydrationBundle` data classes (eliminating 11 `@Suppress("UNCHECKED_CAST")`), removed unused `rememberCoroutineScope()` and `@Suppress("UNUSED_EXPRESSION")` in `EditingToolsDialogs.kt`, and renamed `fam` to `activeFam` in `ModalsAndDrawers.kt` (`FontLicensesDialog`) to eliminate parameter shadowing. Remaining 21 annotations are Android SDK/API-level compatibility suppressions plus 1 `UNUSED_PARAMETER` on `PullToLoadIndicator`.
 
 ## Landed in `v2.23.0-alpha.8` (Visual QA Fixes, `BENCH-1b` Telemetry & `!!` Cleanup)
 
@@ -192,9 +200,9 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 ## Next Queue
 
-1. `R3-2` — Mutex-guarded SAF backup auto-mirroring
+1. `UI-DESIGN-2` — Finish remaining `BorderStroke` / sub-`12sp` passes (`ModalsAndDrawers.kt`, `EditingToolsDialogs.kt`, `BookDrawers.kt`)
 2. `R3-5` — Headless browser layout smoke tests
-3. `D.8` JS split — unlock `R1` runtime-JS features (`SpeakAs`, UTF-16 offset map, CSS Custom Highlight API), `R6-1` Table Popup Viewer, and `R6-2` Two-Tap Cross-Page Highlighting
+3. `alpha.8` / `alpha.9` device re-checks (`MEM-1`, `N1-5`, `BUG-IMG-1/2/3`, `BUG-READER-1`, `UI-IMG-1`) before `beta.1` freeze
 
 ## Verification Note
 

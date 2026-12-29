@@ -2341,6 +2341,30 @@ internal class ReaderSessionController(
 
     fun jumpToFootnoteSource() = selectionActions.jumpToFootnoteSource()
 
+    private data class StartupHydrationBundle(
+        val crashText: String?,
+        val crashedBookId: String?,
+        val fontManifest: List<BundledFontFamily>,
+        val prefs: AppReaderPrefs,
+        val customFontsCss: String,
+        val books: List<LocalBookRecord>,
+        val bookmarks: List<BookmarkRecord>,
+        val annotations: List<AnnotationRecord>,
+        val glossary: List<GlossaryRuleRecord>,
+        val preMigrationPhase: MigrationPhase,
+        val paragraphEdits: List<ParagraphEditRecord>
+    )
+
+    private data class MigratedHydrationBundle(
+        val prefs: AppReaderPrefs,
+        val customFontsCss: String,
+        val books: List<LocalBookRecord>,
+        val bookmarks: List<BookmarkRecord>,
+        val annotations: List<AnnotationRecord>,
+        val glossary: List<GlossaryRuleRecord>,
+        val paragraphEdits: List<ParagraphEditRecord>
+    )
+
     suspend fun hydrateInitialState(
         explicitBookId: String?,
         openLibraryOnly: Boolean,
@@ -2364,41 +2388,35 @@ internal class ReaderSessionController(
                     .also { runCatching { pendingFile.delete() } }
             } else null
             val loadedPrefs = repository.loadPrefs()
-            listOf(
-                crashText,
-                crashedId,
-                BundledFontCatalog.loadManifestFromAssets(context),
-                loadedPrefs,
-                buildCustomFontsCss(loadedPrefs.customFonts),
-                repository.loadBooks(),
-                repository.loadBookmarks(),
-                repository.loadAnnotations(),
-                repository.loadGlossary(),
-                migrator.currentState().phase,
-                repository.loadParagraphEdits()
+            StartupHydrationBundle(
+                crashText = crashText,
+                crashedBookId = crashedId,
+                fontManifest = BundledFontCatalog.loadManifestFromAssets(context),
+                prefs = loadedPrefs,
+                customFontsCss = buildCustomFontsCss(loadedPrefs.customFonts),
+                books = repository.loadBooks(),
+                bookmarks = repository.loadBookmarks(),
+                annotations = repository.loadAnnotations(),
+                glossary = repository.loadGlossary(),
+                preMigrationPhase = migrator.currentState().phase,
+                paragraphEdits = repository.loadParagraphEdits()
             )
         }
 
-        val crashText = initialBundle[0] as String?
-        val crashedBookId = initialBundle[1] as String?
-        @Suppress("UNCHECKED_CAST")
-        libraryState.fontManifest = initialBundle[2] as List<BundledFontFamily>
-        val hydratedPrefs = initialBundle[3] as AppReaderPrefs
+        val crashText = initialBundle.crashText
+        val crashedBookId = initialBundle.crashedBookId
+        libraryState.fontManifest = initialBundle.fontManifest
+        val hydratedPrefs = initialBundle.prefs
         uiRefs.cachedCustomFontsList = hydratedPrefs.customFonts
-        uiRefs.cachedCustomFontsCss = initialBundle[4] as String
+        uiRefs.cachedCustomFontsCss = initialBundle.customFontsCss
         settingsDraft.prefs = hydratedPrefs
-        @Suppress("UNCHECKED_CAST")
-        var resolvedBooks = initialBundle[5] as List<LocalBookRecord>
+        var resolvedBooks = initialBundle.books
         libraryState.books = resolvedBooks
-        @Suppress("UNCHECKED_CAST")
-        readerUiState.bookmarks = initialBundle[6] as List<BookmarkRecord>
-        @Suppress("UNCHECKED_CAST")
-        readerUiState.annotations = initialBundle[7] as List<AnnotationRecord>
-        @Suppress("UNCHECKED_CAST")
-        readerUiState.glossary = initialBundle[8] as List<GlossaryRuleRecord>
-        val preMigPhase = initialBundle[9] as MigrationPhase
-        @Suppress("UNCHECKED_CAST")
-        readerUiState.paragraphEdits = initialBundle[10] as List<ParagraphEditRecord>
+        readerUiState.bookmarks = initialBundle.bookmarks
+        readerUiState.annotations = initialBundle.annotations
+        readerUiState.glossary = initialBundle.glossary
+        val preMigPhase = initialBundle.preMigrationPhase
+        readerUiState.paragraphEdits = initialBundle.paragraphEdits
         if (crashText != null) readerUiState.fatalErrorText = crashText
 
         if (preMigPhase != MigrationPhase.COMMITTED && preMigPhase != MigrationPhase.NO_LEGACY_DATA) {
@@ -2406,31 +2424,26 @@ internal class ReaderSessionController(
             if (migrationState?.phase == MigrationPhase.COMMITTED) {
                 val migratedBundle = withContext(dispatchers.io) {
                     val migPrefs = repository.loadPrefs()
-                    listOf(
-                        migPrefs,
-                        buildCustomFontsCss(migPrefs.customFonts),
-                        repository.loadBooks(),
-                        repository.loadBookmarks(),
-                        repository.loadAnnotations(),
-                        repository.loadGlossary(),
-                        repository.loadParagraphEdits()
+                    MigratedHydrationBundle(
+                        prefs = migPrefs,
+                        customFontsCss = buildCustomFontsCss(migPrefs.customFonts),
+                        books = repository.loadBooks(),
+                        bookmarks = repository.loadBookmarks(),
+                        annotations = repository.loadAnnotations(),
+                        glossary = repository.loadGlossary(),
+                        paragraphEdits = repository.loadParagraphEdits()
                     )
                 }
-                val migPrefs = migratedBundle[0] as AppReaderPrefs
+                val migPrefs = migratedBundle.prefs
                 uiRefs.cachedCustomFontsList = migPrefs.customFonts
-                uiRefs.cachedCustomFontsCss = migratedBundle[1] as String
+                uiRefs.cachedCustomFontsCss = migratedBundle.customFontsCss
                 settingsDraft.prefs = migPrefs
-                @Suppress("UNCHECKED_CAST")
-                resolvedBooks = migratedBundle[2] as List<LocalBookRecord>
+                resolvedBooks = migratedBundle.books
                 libraryState.books = resolvedBooks
-                @Suppress("UNCHECKED_CAST")
-                readerUiState.bookmarks = migratedBundle[3] as List<BookmarkRecord>
-                @Suppress("UNCHECKED_CAST")
-                readerUiState.annotations = migratedBundle[4] as List<AnnotationRecord>
-                @Suppress("UNCHECKED_CAST")
-                readerUiState.glossary = migratedBundle[5] as List<GlossaryRuleRecord>
-                @Suppress("UNCHECKED_CAST")
-                readerUiState.paragraphEdits = migratedBundle[6] as List<ParagraphEditRecord>
+                readerUiState.bookmarks = migratedBundle.bookmarks
+                readerUiState.annotations = migratedBundle.annotations
+                readerUiState.glossary = migratedBundle.glossary
+                readerUiState.paragraphEdits = migratedBundle.paragraphEdits
             }
         }
 

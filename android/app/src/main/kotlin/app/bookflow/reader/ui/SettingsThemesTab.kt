@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -147,7 +146,7 @@ internal fun ThemeSettingsTab(
         onUpdatePrefs = onUpdatePrefs
     )
 
-    OutlinedButton(
+    Button(
         onClick = {
             onUpdatePrefs(
                 prefs.copy(
@@ -171,12 +170,12 @@ internal fun ThemeSettingsTab(
             )
         },
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.textMuted),
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Theme Settings", color = palette.textMuted, fontSize = 11.5.sp)
+        Text("Reset Theme Settings", color = palette.textMuted, fontSize = 12.sp)
     }
 }
 
@@ -217,10 +216,7 @@ private fun ThemePresetsSection(
                         },
                         color = Color(parseHexColorInt(theme.bgColor)),
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) palette.primary else Color(parseHexColorInt(theme.borderColor))
-                        ),
+                        border = if (selected) BorderStroke(2.dp, palette.primary) else null,
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
@@ -229,8 +225,8 @@ private fun ThemePresetsSection(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column {
-                                Text(theme.name, color = Color(parseHexColorInt(theme.textColor)), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                Text(if (theme.isDark) "Night" else "Paper", color = Color(parseHexColorInt(theme.footerColor)), fontSize = 9.5.sp)
+                                Text(theme.name, color = Color(parseHexColorInt(theme.textColor)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(if (theme.isDark) "Night" else "Paper", color = Color(parseHexColorInt(theme.footerColor)), fontSize = 12.sp)
                             }
                             if (selected) {
                                 BfCheckIcon(tint = palette.primary, size = 14.dp)
@@ -253,15 +249,14 @@ private fun ThemePresetsSection(
         Surface(
             onClick = { showSavePresetPrompt = !showSavePresetPrompt },
             color = palette.primarySoft,
-            shape = RoundedCornerShape(palette.pillRadius),
-            border = BorderStroke(1.dp, palette.primaryBorder)
+            shape = RoundedCornerShape(palette.pillRadius)
         ) {
             Text(
                 "+ Save Current",
                 color = palette.primary,
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
     }
@@ -276,7 +271,6 @@ private fun ThemePresetsSection(
                 Surface(
                     color = palette.surfaceInput,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.weight(1f).height(36.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
@@ -322,7 +316,7 @@ private fun ThemePresetsSection(
                     shape = RoundedCornerShape(8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary)
                 ) {
-                    Text("Save", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Save", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -349,7 +343,7 @@ private fun ThemePresetsSection(
                     },
                     color = Color(parseHexColorInt(ct.bgColor)),
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) palette.primary else palette.border),
+                    border = if (selected) BorderStroke(2.dp, palette.primary) else null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -414,12 +408,12 @@ private fun ThemeTextureSection(
                         },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
                     ) {
                         Text(
                             tex.label,
                             color = if (selected) palette.primary else palette.text,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
@@ -429,15 +423,15 @@ private fun ThemeTextureSection(
 
             if (prefs.backgroundTexture != BackgroundTexturePreset.NONE) {
                 if (prefs.backgroundTexture == BackgroundTexturePreset.CUSTOM) {
-                    OutlinedButton(
+                    Button(
                         onClick = onPickCustomTextureClick,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primarySoft, contentColor = palette.primary),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         BfImageIcon(tint = palette.primary, size = 15.dp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pick Background Image", color = palette.primary, fontSize = 11.sp)
+                        Text("Pick Background Image", color = palette.primary, fontSize = 12.sp)
                     }
                 }
                 StepperSliderRow(
@@ -486,11 +480,11 @@ private fun ThemeTextureSection(
                         when (prefs.imageRenderMode) {
                             ImageRenderMode.ORIGINAL -> "Show embedded artwork untouched."
                             ImageRenderMode.DIM_WHITE -> "Recommended: lowers bright white glare while preserving colors and shadows."
-                            ImageRenderMode.KNOCKOUT_EDGES -> "Removes only border-connected white edges; keeps eyes, shirts, and dark ink intact."
-                            ImageRenderMode.MONO_INK -> "Blends B&W diagrams on dark themes; auto-protects color illustrations with dimming."
+                            ImageRenderMode.KNOCKOUT_EDGES -> "Removes white edges on art and clears enclosed white inside B&W text cards; protects eyes and colored details."
+                            ImageRenderMode.MONO_INK -> "True-black screen blend for B&W diagrams on dark themes; protects color illustrations with gentle dimming."
                         },
                         color = palette.textMuted,
-                        fontSize = 10.5.sp
+                        fontSize = 12.sp
                     )
                 }
                 Row(
@@ -513,12 +507,12 @@ private fun ThemeTextureSection(
                             },
                             color = if (active) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (active) palette.primaryBorder else palette.border)
+                            border = if (active) BorderStroke(1.dp, palette.primaryBorder) else null
                         ) {
                             Text(
                                 text = if (mode == ImageRenderMode.DIM_WHITE) "${mode.label} ★" else mode.label,
                                 color = if (active) palette.primary else palette.text,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
@@ -527,10 +521,11 @@ private fun ThemeTextureSection(
                 }
                 if (prefs.imageRenderMode != ImageRenderMode.ORIGINAL) {
                     StepperSliderRow(
-                        label = if (prefs.imageRenderMode == ImageRenderMode.DIM_WHITE) {
-                            "White Dimmer Strength"
-                        } else {
-                            "Color Fallback Dimmer"
+                        label = when (prefs.imageRenderMode) {
+                            ImageRenderMode.DIM_WHITE -> "White Dimmer Strength"
+                            ImageRenderMode.KNOCKOUT_EDGES -> "Non-White / Photo Fallback Dimmer"
+                            ImageRenderMode.MONO_INK -> "Color Illustration Dimmer"
+                            ImageRenderMode.ORIGINAL -> "White Dimmer Strength"
                         },
                         valueText = "${prefs.imageWhiteDimPercent.coerceIn(0, 60)}%",
                         value = prefs.imageWhiteDimPercent.coerceIn(0, 60).toFloat(),
@@ -586,11 +581,10 @@ private fun ThemeColorSlotButton(
             Surface(
                 onClick = onOpenPicker,
                 color = palette.surfaceInput,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -600,8 +594,8 @@ private fun ThemeColorSlotButton(
                             .clip(CircleShape)
                             .background(Color(parseHexColorInt(hexValue)))
                     )
-                    Text(hexValue, color = palette.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                    Text("Pick", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(hexValue, color = palette.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text("Pick", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

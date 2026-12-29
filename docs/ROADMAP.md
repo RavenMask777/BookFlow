@@ -1,6 +1,6 @@
 # BookFlow Roadmap
 
-**Baseline version:** `2.22.0 (22200)` · **Pre-release queue:** `v2.23.0-alpha.8` (`2230008`) → `v2.23.0` (`2230099`) (notes in [`docs/DEV_NEXT.md`](DEV_NEXT.md)) · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains `Apache-2.0`) · **Last updated:** 29 December 2026
+**Baseline version:** `2.22.0 (22200)` · **Pre-release queue:** `v2.23.0-alpha.9` (`2230009`) → `v2.23.0` (`2230099`) (notes in [`docs/DEV_NEXT.md`](DEV_NEXT.md)) · **License:** `GPL-3.0-or-later` (`<= v2.19.0` remains `Apache-2.0`) · **Last updated:** 29 December 2026
 
 Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `159.0.8154.107`) · Stress corpus: `Childhood Friend of the Zenith` (1,254 spine items, 36.06 MB XHTML).
 
@@ -9,7 +9,7 @@ Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `15
 ## Guardrails
 
 1. **Zero network, zero background services:** No `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, or `WAKE_LOCK` (`node scripts/check-android-security.mjs`).
-2. **Core JS ceiling (`64 KiB`):** Keep `android/reader/webview/src/main/assets/runtime/reader_runtime.js` `<= 65,536` bytes (`62,598` B today, `2,938` B free). Lazy chunks `reader_images.js` (`6,964` B) and `reader_extras.js` (`17,571` B) stay `<= 49,152` B each.
+2. **Core JS ceiling (`64 KiB`):** Keep `android/reader/webview/src/main/assets/runtime/reader_runtime.js` `<= 65,536` bytes (`62,636` B today, `2,900` B free). Lazy chunks `reader_images.js` (`6,964` B) and `reader_extras.js` (`17,571` B) stay `<= 49,152` B each.
 3. **Showcase lock during pre-releases:** Keep `package.json`, `android/app/build.gradle.kts`, `README.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts` locked to stable `2.22.0 (22200)` until public promotion (`node scripts/check-version-sync.mjs --prerelease`).
 4. **Module & test hygiene:** Keep `org.json:json` in `testImplementation` only, avoid `material-icons-*`, preserve `OFL-1.1` / `Apache-2.0` (`<= v2.19.0`) notices, and run `node scripts/check-docs.mjs` after doc or module edits.
 
@@ -20,14 +20,14 @@ Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `15
 | Metric | Current Value | Target |
 | :--- | :--- | :--- |
 | Kotlin `src/main` non-null assertions (`!!`) | **0** *(down from 21 -> 18 -> 0 across `src/main`)* | 0 unguarded in core paths |
-| Kotlin `src/main` `@Suppress` annotations | **31** | Audit & remove obsolete ones |
+| Kotlin `src/main` `@Suppress` / `@SuppressLint` | **21** *(19 `@Suppress` + 2 `@SuppressLint`, down from 33)* | Keep only SDK/API-level suppressions |
 | `empty_catch` / `TODO` / `FIXME` / `HACK` | **0 / 0** | Keep at 0 |
-| `ui/` `BorderStroke` calls | **289** across 23 files *(top: `ModalsAndDrawers.kt` 37, `EditingToolsDialogs.kt` 28, `BookDrawers.kt` 26)* | Tonal surfaces by default |
-| `ui/` sub-`12sp` / `13.5sp` text literals | **298** across 23 files *(top: `EditingToolsDialogs.kt` 46, `BookDrawers.kt` 36)* | `>= 12sp` labels, `>= 14sp` body |
+| `ui/` `BorderStroke` calls | **274** *(down from 289; `SettingsThemesTab.kt` & `ImageGalleryModal.kt` cleaned)* | Tonal surfaces by default |
+| `ui/` sub-`12sp` text literals | **260** *(down from 288; `9–11.5sp` literals)* | `>= 12sp` labels, `>= 14sp` body |
 | GitHub Actions `uses:` pins | **0 / 22** SHA-pinned across 3 workflows | **22 / 22** SHA-pinned |
 | Kotlin unit test files | **38** | Growing with parity & TTS tests |
 | Runtime JS tests (`bun run runtime:test`) | **68 / 68** *(incl. `D.1` parity & `BUG-IMG-1` tests)* | Keep 100% green |
-| Runtime bundles (`reader_runtime` / `images` / `extras`) | **62,598 / 6,964 / 17,571 B** | Core `<= 65,536` B |
+| Runtime bundles (`reader_runtime` / `images` / `extras`) | **62,636 / 6,964 / 17,571 B** | Core `<= 65,536` B |
 
 ---
 
@@ -68,8 +68,8 @@ Tested on the OLED starry textured background across `Ch 6` (color anime LN illu
 | **`BUG-IMG-1`** | High | `alpha.8` *(code on `main`)* | **`Knockout` traps opaque grey blobs inside enclosed letter counters on text-like images.** Fixed in code via `knockoutTextLikeLightBgPixels` (`imageTransform.ts`) and matching Kotlin preview (`ImageGalleryModal.kt`) for `isTextLikeLightBg && !isColorIllustration`: clears enclosed neutral-white counters, feathers neutral fringes, and keeps saturated red accents opaque while preserving `floodFillBorderWhiteKnockout` for color LN art. *Pending device re-check (`N1-5`).* |
 | **`BUG-IMG-2`** | High | `alpha.8` *(code on `main`)* | **`Mono Ink` leaves a visible charcoal rectangle on OLED black / starry themes.** Fixed in code: `readerRuntime.ts` now uses `filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)` (mapping `#FFFFFF` and near-white JPEG noise to `#000000` before `screen` blending), mirrored in `ImageGalleryModal.kt`. *Pending device re-check (`N1-5`).* |
 | **`BUG-READER-1`** | High | `alpha.8` *(code on `main`)* | **Bottom line clipped behind `MiniStatusBar` and top-edge sliced glyphs in `Ch 6`.** Fixed in code: floored `getExactViewport()` `vw`/`vh` (`readerRuntime.ts`), added `.clipToBounds()` on the reading viewport `Box` (`ReaderScreen.kt`), and explicitly enabled `clipChildren`/`clipToPadding` (`ReaderContainer.kt`). *Pending device re-check.* |
-| **`BUG-IMG-3`** | Medium | `alpha.9` | **`Dim White 60%` / `Mono Ink` protected fallback renders a flat grey `#C8C8C8` frame on dark starry themes.** Evaluate an optional smart auto-knockout toggle (or recommending `Knockout` for white-border color LN art), lower default dimmer ceiling when `hasBackgroundTexture` is active, or subtle rounded/feathered framing. |
-| **`UI-IMG-1`** | Low | `alpha.9` | **`Themes` tab image controls clarity & remaining borders.** `SettingsThemesTab.kt:528-534` shows `"Color Fallback Dimmer"` identically under both `Knockout` and `Mono Ink`; clarify the label (or scope it to fallback cases only) and fold the file's `11` `BorderStroke` calls (tab pills, `EPUB Default`, image chips, `Reset Theme Settings`) into `UI-DESIGN-2`. *(Note: violet accents in the device screenshot reflect the user's persisted `m3-violet-dark` preset; migration preserves user-chosen presets.)* |
+| **`BUG-IMG-3`** | Medium | `alpha.9` *(code on `main`)* | **`Dim White 60%` / `Mono Ink` protected fallback renders a flat grey frame on dark starry themes.** Added subtle `border-radius:6px` framing on `img[data-bf-img="dim"]` only when `hasTexture && isDarkTheme` in `readerRuntime.ts` (keeps `data-bf-processed="transparent"` at `border-radius:0!important` and `Original` untouched). *Pending device re-check.* |
+| **`UI-IMG-1`** | Low | `alpha.9` *(code on `main`)* | **`Themes` tab image controls clarity & remaining borders.** Replaced identical `"Color Fallback Dimmer"` with mode-specific labels (`"White Dimmer Strength"`, `"Non-White / Photo Fallback Dimmer"`, `"Color Illustration Dimmer"`), updated `KNOCKOUT_EDGES`/`MONO_INK` descriptions for `alpha.8`, moved unselected chips/buttons/input to tonal surfaces, and raised sub-`12sp` labels to `12sp`. *(Note: violet accents in the device screenshot reflect the user's persisted `m3-violet-dark` preset; migration preserves user-chosen presets.)* |
 
 ---
 
@@ -92,6 +92,11 @@ Tested on the OLED starry textured background across `Ch 6` (color anime LN illu
   - `BUG-READER-1`: Floored `getExactViewport()` dimensions in `readerRuntime.ts`, added `.clipToBounds()` on the Compose reading viewport `Box`, and set `clipChildren`/`clipToPadding` in `ReaderContainer.kt`.
   - `BENCH-1b`: Added `CapturePath` (`pixel_copy`/`software`) counters & `lastCapturePath` plus separate `lastColdChapterPrepareMs` / `lastWarmChapterPrepareMs` / `lastChapterPrepareKind` telemetry across `PerfRecorder.kt`, `PageTransitionCoordinator.kt`, `ReaderHostRegions.kt`, and `ReaderActivityHelpers.kt`.
   - `UI-HYGIENE`: Removed all remaining **18** Kotlin `src/main` `!!` assertions (`21 -> 0`).
+- **`v2.23.0-alpha.9` (code on `main`, pending device verification):**
+  - `UI-IMG-1` & `BUG-IMG-3`: Clarified `SettingsThemesTab.kt` mode-specific dimmer labels and `alpha.8` descriptions, moved unselected controls to tonal surfaces, raised labels to `>= 12sp`, and added `border-radius:6px` framing for `img[data-bf-img="dim"]` when `hasTexture && isDarkTheme` (`readerRuntime.ts`).
+  - `UI-DESIGN-2` (partial pass): Cleaned `SettingsThemesTab.kt` and `ImageGalleryModal.kt` (`BorderStroke` `289 -> 274`, sub-`12sp` `288 -> 260`). Remaining top files (`ModalsAndDrawers.kt`, `EditingToolsDialogs.kt`, `BookDrawers.kt`) stay queued before beta freeze.
+  - `R3-2`: Added non-blocking `Mutex` (`backupMutex.tryLock()`) around SAF backup export and import in `ReaderExportAndShareDelegate.kt`.
+  - `@Suppress` audit (`33 -> 21`): Replaced untyped `listOf(...)` hydration bundles in `ReaderSessionController.kt` with `StartupHydrationBundle` / `MigratedHydrationBundle` (removing 11 `@Suppress("UNCHECKED_CAST")`), removed obsolete `@Suppress("UNUSED_EXPRESSION")` + unused `rememberCoroutineScope()` in `EditingToolsDialogs.kt`, and fixed `fam` shadowing in `ModalsAndDrawers.kt`.
 
 ---
 
@@ -102,7 +107,7 @@ Formula from `.github/workflows/release-apk.yml`: `major*1_000_000 + minor*10_00
 | Step | Tag (`versionCode`) | Primary Focus | Exit Gate |
 | :---: | :--- | :--- | :--- |
 | **1** | `v2.23.0-alpha.8` (`2230008`) | **Code on `main`:** `BENCH-1b` (failed `PixelCopy` recycle + capture-path/cold-warm prepare telemetry), `BUG-IMG-1`, `BUG-IMG-2`, `BUG-READER-1`, `UI-HYGIENE` (`0` `!!` in `src/main`). **Device gates:** `MEM-1` (verify `alpha.7` PSS savings across repeated turns) & `N1-5` (4-image OLED + Light/Sepia re-check). | Clean `PixelCopy` p50/p99 measured on device; no PSS leak trend; zero trapped letter counters or charcoal `mono-dark` boxes; `Ch 6` lines unclipped; `N1-5` passed. |
-| **2** | `v2.23.0-alpha.9` (`2230009`) | **UI-DESIGN-2** & **UI-1–UI-6** (reduce remaining `289` `BorderStroke` & `298` sub-12sp/13.5sp literals across `EditingToolsDialogs.kt`, `ModalsAndDrawers.kt`, `BookDrawers.kt`, `SettingsThemesTab.kt`; 48 dp targets; 200% font scale; `strings.xml` groundwork), **`BUG-IMG-3`**, **`UI-IMG-1`** (dark-texture fallback framing + `"Color Fallback Dimmer"` clarity), **R3-2** (SAF backup mutex), **@Suppress** audit (`31` remaining). | Clean `lintDebug`, 200% font-scale pass, zero unguarded `!!` in core paths (`0` across `src/main`). |
+| **2** | `v2.23.0-alpha.9` (`2230009`) | **Landed in code:** **`UI-IMG-1`**, **`BUG-IMG-3`**, **`R3-2`** (SAF backup mutex), **`@Suppress` audit** (`33 -> 21`), and **`UI-DESIGN-2`** pass on `SettingsThemesTab.kt` & `ImageGalleryModal.kt` (`BorderStroke` `289 -> 274`, sub-`12sp` `288 -> 260`). **Remaining before beta:** `UI-DESIGN-2` / `UI-1–UI-6` pass on `ModalsAndDrawers.kt`, `EditingToolsDialogs.kt`, `BookDrawers.kt`, 48 dp targets, 200% font scale, `strings.xml` groundwork. | Clean `lintDebug`, 200% font-scale pass, `0` `!!` across `src/main`, device re-check of `BUG-IMG-3` & `UI-IMG-1`. |
 | **3** | `v2.23.0-beta.1` (`2230031`) | **Feature freeze.** Commit `gradlew`, SHA-pin all **22** GitHub Action `uses:` across 3 workflows, pin EPUBCheck `5.4.0` + SHA-256 check, add `04-multi-font-roles.epub` corpus fixture, `R3-5` headless smoke, review `baseline-prof.txt` / `profileinstaller`, initial `androidTest` CI, R8 release parity. | All CI jobs, 38+ JVM tests, JS tests, and R8 smoke checks green. |
 | **4** | `v2.23.0-beta.2` (`2230032`) | 48–72 hr `Xiaomi M2103K19I` soak (338–1,464 ch EPUBs), round-trip export validated by EPUBCheck `5.4.0`, archive `BENCHMARKS_v2.23.0.md`. | Zero open P0/P1 bugs, zero OOMs/data loss, `blockedRemoteRequests = 0`. |
 | **5** | `v2.23.0-rc.1` (`2230061`) | Clean in-place upgrade dry run over `v2.22.0 (22200)`, `apksigner`/permission check, staged `README.md`/screenshots (`rc.2` `2230062` only if blocker found). | Upgrade preserves all data/migrations; zero open blockers. |
