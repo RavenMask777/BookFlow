@@ -119,7 +119,8 @@ object BookPipeline {
         paragraphOverrides: List<BlockOverride> = emptyList(),
         termRules: List<TermRule> = emptyList()
     ): EditedBookDocument {
-        val effectiveMarkup = if (!sourceOverrideMarkup.isNullOrEmpty()) sourceOverrideMarkup else originalMarkup
+        val hasOverride = !sourceOverrideMarkup.isNullOrEmpty()
+        val effectiveMarkup = sourceOverrideMarkup.takeIf { !it.isNullOrEmpty() } ?: originalMarkup
         val sourceDoc = BookDocumentParser.parse(
             rawMarkup = effectiveMarkup,
             chapterHref = chapterHref,
