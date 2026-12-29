@@ -18,7 +18,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import app.bookflow.core.model.PageTransitionMode
-import kotlin.math.max
 import kotlin.math.min
 
 internal fun clampAnimationSpeedMs(durationMs: Long): Long = durationMs.coerceIn(150L, 1200L)
@@ -74,6 +73,9 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
     private var paperBgColor: Int = Color.WHITE
     private var opaqueBackingColor: Int? = null
     private var lastShadowForward: Boolean? = null
+    private var curlAnchorYRatio: Float = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO
+    private var curlDragDeltaX: Float = Float.NaN
+    private var curlDragDeltaY: Float = 0f
 
     private val shadowForwardDrawable = GradientDrawable(
         GradientDrawable.Orientation.LEFT_RIGHT,
@@ -143,13 +145,19 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         touchYRatio: Float,
         paperColor: Int,
         backingColor: Int? = null,
-        incomingView: View? = null
+        incomingView: View? = null,
+        dragDeltaX: Float = Float.NaN,
+        dragDeltaY: Float = 0f,
+        anchorYRatio: Float = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO
     ) {
         snapshot = bitmap
         mode = transitionMode
         forward = isForward
         progress = turnProgress.coerceIn(0f, 1f)
         fingerYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
+        curlAnchorYRatio = anchorYRatio.coerceIn(0f, 1f)
+        curlDragDeltaX = dragDeltaX
+        curlDragDeltaY = dragDeltaY
         paperBgColor = paperColor
         if (opaqueBackingColor != backingColor) {
             opaqueBackingColor = backingColor
@@ -175,7 +183,15 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
 
         if (transitionMode == PageTransitionMode.CURL) {
             hideHardwareLayers()
-            curlCanvasView.render(validBmp, isForward, progress, fingerYRatio, paperColor)
+            curlCanvasView.render(
+                bitmap = validBmp,
+                isForward = isForward,
+                turnProgress = progress,
+                anchorRatio = curlAnchorYRatio,
+                deltaX = curlDragDeltaX,
+                deltaY = curlDragDeltaY,
+                paperColor = paperColor
+            )
             return
         }
 
@@ -520,9 +536,13 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         private var snapshot: Bitmap? = null
         private var forward: Boolean = true
         private var progress: Float = 0f
-        private var fingerYRatio: Float = 0.5f
+        private var anchorYRatio: Float = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO
+        private var dragDeltaX: Float = Float.NaN
+        private var dragDeltaY: Float = 0f
         private var paperBgColor: Int = Color.WHITE
 
+        private val curlBuffer = Curl2DBuffer()
+        private val reflectValues = FloatArray(9)
         private val frontPath = Path()
         private val revPath = Path()
         private val flapPath = Path()
@@ -539,19 +559,18 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         private val flapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
+            strokeWidth = 1f
         }
 
-        private val shadowForwardShader = LinearGradient(
+        // Tight crease contact shadow fading perpendicularly (+n̂) onto the revealed page
+        private val contactShadowShader = LinearGradient(
             0f, 0f, 1f, 0f,
-            intArrayOf(Color.BLACK, Color.TRANSPARENT),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        private val shadowBackwardShader = LinearGradient(
-            0f, 0f, 1f, 0f,
-            intArrayOf(Color.TRANSPARENT, Color.BLACK),
-            null,
+            intArrayOf(
+                Color.argb(255, 0, 0, 0),
+                Color.argb(118, 0, 0, 0),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.26f, 1f),
             Shader.TileMode.CLAMP
         )
         private val shaderMatrix = Matrix()
@@ -568,13 +587,17 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             bitmap: Bitmap,
             isForward: Boolean,
             turnProgress: Float,
-            touchYRatio: Float,
+            anchorRatio: Float,
+            deltaX: Float,
+            deltaY: Float,
             paperColor: Int
         ) {
             snapshot = bitmap
             forward = isForward
             progress = turnProgress
-            fingerYRatio = touchYRatio
+            anchorYRatio = anchorRatio
+            dragDeltaX = deltaX
+            dragDeltaY = deltaY
             paperBgColor = paperColor
             if (visibility != VISIBLE) {
                 visibility = VISIBLE
@@ -585,6 +608,9 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         fun clear() {
             snapshot = null
             progress = 0f
+            dragDeltaX = Float.NaN
+            dragDeltaY = 0f
+            curlBuffer.reset()
             visibility = GONE
         }
 
@@ -596,52 +622,71 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             val g = Color.green(color)
             val b = Color.blue(color)
             if (PageCurlMath.isDarkPaperColor(color)) {
+                // N1-9: Matte OLED charcoal underside (#141417 -> #28282E -> #202025 -> #141417)
                 cachedIsDarkPaper = true
-                cachedDarkCrease = Color.rgb(18, 18, 22)
-                cachedBaseTone = Color.rgb(36, 36, 43)
-                cachedHighlight = Color.rgb(58, 58, 68)
+                cachedDarkCrease = Color.rgb(0x14, 0x14, 0x17)
+                cachedBaseTone = Color.rgb(0x20, 0x20, 0x25)
+                cachedHighlight = Color.rgb(0x28, 0x28, 0x2E)
             } else {
                 cachedIsDarkPaper = false
-                cachedDarkCrease = Color.rgb((r * 0.72f).toInt(), (g * 0.72f).toInt(), (b * 0.72f).toInt())
+                cachedDarkCrease = Color.rgb((r * 0.76f).toInt(), (g * 0.76f).toInt(), (b * 0.76f).toInt())
                 cachedHighlight = Color.rgb(
-                    min(255, (r * 0.92f + 30).toInt()),
-                    min(255, (g * 0.92f + 30).toInt()),
-                    min(255, (b * 0.92f + 30).toInt())
+                    min(255, (r * 0.94f + 22).toInt()),
+                    min(255, (g * 0.94f + 22).toInt()),
+                    min(255, (b * 0.94f + 22).toInt())
                 )
-                cachedBaseTone = Color.rgb((r * 0.88f).toInt(), (g * 0.88f).toInt(), (b * 0.88f).toInt())
+                cachedBaseTone = Color.rgb((r * 0.90f).toInt(), (g * 0.90f).toInt(), (b * 0.90f).toInt())
             }
         }
 
-        private fun applyHorizontalShadowGradient(startX: Float, endX: Float, isForward: Boolean, alpha: Int) {
-            val span = (endX - startX).coerceAtLeast(1f)
-            val shader = if (isForward) shadowForwardShader else shadowBackwardShader
-            shaderMatrix.setScale(span, 1f)
-            shaderMatrix.postTranslate(startX, 0f)
-            shader.setLocalMatrix(shaderMatrix)
-            shadowPaint.shader = shader
+        private fun fillPolygonPath(path: Path, xs: FloatArray, ys: FloatArray, count: Int) {
+            path.reset()
+            if (count < 3) return
+            path.moveTo(xs[0], ys[0])
+            for (i in 1 until count) {
+                path.lineTo(xs[i], ys[i])
+            }
+            path.close()
+        }
+
+        private fun applyRotatedShadowGradient(
+            midX: Float,
+            midY: Float,
+            angleDeg: Float,
+            castSpan: Float,
+            alpha: Int
+        ) {
+            shaderMatrix.setScale(castSpan.coerceAtLeast(2f), 1f)
+            shaderMatrix.postRotate(angleDeg)
+            shaderMatrix.postTranslate(midX, midY)
+            contactShadowShader.setLocalMatrix(shaderMatrix)
+            shadowPaint.shader = contactShadowShader
             shadowPaint.alpha = alpha.coerceIn(0, 255)
         }
 
-        private fun applyFlapGradient(startX: Float, span: Float, paperColor: Int, isForward: Boolean) {
+        private fun applyRotatedFlapGradient(
+            midX: Float,
+            midY: Float,
+            angleDeg: Float,
+            flapSpan: Float,
+            paperColor: Int
+        ) {
             ensurePaperShades(paperColor)
-            val key = (paperColor.toLong() shl 1) or (if (isForward) 1L else 0L)
+            val key = paperColor.toLong()
             var shader = cachedFlapShader
             if (shader == null || cachedFlapShaderKey != key) {
+                // Stop 0 sits directly on the crease line; stop 1 sits at the outer curled edge (-n̂).
                 flapColors[0] = cachedDarkCrease
-                if (isForward) {
-                    flapColors[1] = cachedHighlight
-                    flapColors[2] = cachedBaseTone
-                } else {
-                    flapColors[1] = cachedBaseTone
-                    flapColors[2] = cachedHighlight
-                }
+                flapColors[1] = cachedHighlight
+                flapColors[2] = cachedBaseTone
                 flapColors[3] = cachedDarkCrease
                 shader = LinearGradient(0f, 0f, 1f, 0f, flapColors, flapStops, Shader.TileMode.CLAMP)
                 cachedFlapShader = shader
                 cachedFlapShaderKey = key
             }
-            shaderMatrix.setScale(span.coerceAtLeast(2f), 1f)
-            shaderMatrix.postTranslate(startX, 0f)
+            shaderMatrix.setScale(flapSpan.coerceAtLeast(2f), 1f)
+            shaderMatrix.postRotate(angleDeg + 180f)
+            shaderMatrix.postTranslate(midX, midY)
             shader.setLocalMatrix(shaderMatrix)
             flapPaint.shader = shader
             flapPaint.alpha = 255
@@ -654,105 +699,85 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 1f || h <= 1f) return
-            val p = progress
 
-            val geom = PageCurlMath.computePageCurlGeometry(forward = forward, rawProgress = p, fingerYRatio = fingerYRatio)
-            val topFoldX = geom.topFoldFraction * w
-            val bottomFoldX = geom.bottomFoldFraction * w
-            val outerTopX = geom.flapOuterTopFraction * w
-            val outerBottomX = geom.flapOuterBottomFraction * w
+            ensurePaperShades(paperBgColor)
 
-            // 1. Outgoing front page clipped at the angled curl crease line
-            frontPath.reset()
-            if (forward) {
-                frontPath.moveTo(0f, 0f)
-                frontPath.lineTo(topFoldX, 0f)
-                frontPath.lineTo(bottomFoldX, h)
-                frontPath.lineTo(0f, h)
-            } else {
-                frontPath.moveTo(topFoldX, 0f)
-                frontPath.lineTo(w, 0f)
-                frontPath.lineTo(w, h)
-                frontPath.lineTo(bottomFoldX, h)
-            }
-            frontPath.close()
+            PageCurlMath.computeCornerCurl2D(
+                width = w,
+                height = h,
+                forward = forward,
+                rawProgress = progress,
+                anchorY = anchorYRatio * h,
+                dragDeltaX = dragDeltaX,
+                dragDeltaY = dragDeltaY,
+                out = curlBuffer
+            )
 
-            canvas.save()
-            canvas.clipPath(frontPath)
-            bitmapPaint.alpha = 255
-            canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
-            canvas.restore()
-
-            // 2. Ambient drop shadow cast onto underlying revealed page
-            val shadowAlpha = (geom.shadowOpacity * 92f).toInt().coerceIn(0, 120)
-            if (shadowAlpha > 0) {
-                val foldMidX = (topFoldX + bottomFoldX) * 0.5f
-                val castWidth = (w * 0.14f).coerceIn(24f, 76f)
-                val gradStartX = if (forward) foldMidX else foldMidX - castWidth
-                val gradEndX = if (forward) foldMidX + castWidth else foldMidX
-                applyHorizontalShadowGradient(gradStartX, gradEndX, forward, shadowAlpha)
-                canvas.save()
-                revPath.reset()
-                if (forward) {
-                    revPath.moveTo(topFoldX, 0f)
-                    revPath.lineTo(w, 0f)
-                    revPath.lineTo(w, h)
-                    revPath.lineTo(bottomFoldX, h)
-                } else {
-                    revPath.moveTo(0f, 0f)
-                    revPath.lineTo(topFoldX, 0f)
-                    revPath.lineTo(bottomFoldX, h)
-                    revPath.lineTo(0f, h)
+            if (!curlBuffer.active) {
+                if (curlBuffer.flatCount >= 4) {
+                    bitmapPaint.alpha = 255
+                    canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
                 }
-                revPath.close()
-                canvas.clipPath(revPath)
-                canvas.drawRect(min(gradStartX, gradEndX), 0f, max(gradStartX, gradEndX), h, shadowPaint)
+                return
+            }
+
+            // 1. Outgoing front page clipped against the crease half-plane (P - M) · n̂ <= 0
+            if (curlBuffer.flatCount >= 3) {
+                fillPolygonPath(frontPath, curlBuffer.flatX, curlBuffer.flatY, curlBuffer.flatCount)
+                canvas.save()
+                canvas.clipPath(frontPath)
+                bitmapPaint.alpha = 255
+                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
                 canvas.restore()
             }
 
-            // 3. Cylindrical curled back-of-page paper flap
-            if (geom.flapWidthFraction > 0.005f) {
-                flapPath.reset()
-                if (forward) {
-                    flapPath.moveTo(outerTopX, 0f)
-                    flapPath.lineTo(topFoldX, 0f)
-                    flapPath.lineTo(bottomFoldX, h)
-                    flapPath.lineTo(outerBottomX, h)
-                } else {
-                    flapPath.moveTo(topFoldX, 0f)
-                    flapPath.lineTo(outerTopX, 0f)
-                    flapPath.lineTo(outerBottomX, h)
-                    flapPath.lineTo(bottomFoldX, h)
-                }
-                flapPath.close()
+            // 2. Rotated tight crease contact shadow cast onto revealed page (P - M) · n̂ >= 0
+            val shadowBase = if (cachedIsDarkPaper) 172f else 128f
+            val shadowAlpha = (curlBuffer.shadowOpacity * shadowBase).toInt().coerceIn(0, 180)
+            if (shadowAlpha > 0 && curlBuffer.revealedCount >= 3) {
+                fillPolygonPath(revPath, curlBuffer.revealedX, curlBuffer.revealedY, curlBuffer.revealedCount)
+                val castSpan = (w * 0.14f).coerceIn(24f, 80f)
+                applyRotatedShadowGradient(
+                    midX = curlBuffer.midX,
+                    midY = curlBuffer.midY,
+                    angleDeg = curlBuffer.shadowAngleDeg,
+                    castSpan = castSpan,
+                    alpha = shadowAlpha
+                )
+                canvas.drawPath(revPath, shadowPaint)
+            }
 
-                val flapStartX = min(outerTopX, min(topFoldX, min(outerBottomX, bottomFoldX)))
-                val flapEndX = max(outerTopX, max(topFoldX, max(outerBottomX, bottomFoldX)))
-                val span = (flapEndX - flapStartX).coerceAtLeast(2f)
+            // 3. Reflected curled underside paper flap (zero-alloc Sutherland-Hodgman polygon)
+            if (curlBuffer.flapCount >= 3 && curlBuffer.flapSpanPx > 1f) {
+                fillPolygonPath(flapPath, curlBuffer.flapX, curlBuffer.flapY, curlBuffer.flapCount)
 
-                applyFlapGradient(flapStartX, span, paperBgColor, forward)
+                // Matte underside gradient rotated perpendicular to the angled crease
+                applyRotatedFlapGradient(
+                    midX = curlBuffer.midX,
+                    midY = curlBuffer.midY,
+                    angleDeg = curlBuffer.shadowAngleDeg,
+                    flapSpan = curlBuffer.flapSpanPx,
+                    paperColor = paperBgColor
+                )
                 canvas.drawPath(flapPath, flapPaint)
 
-                // Mirrored low-alpha slice of the outgoing page so the curled flap reads like real paper
-                val foldMidX = (topFoldX + bottomFoldX) * 0.5f
-                flapMirrorMatrix.setScale(-1f, 1f)
-                flapMirrorMatrix.postTranslate(2f * foldMidX, 0f)
+                // N1-7: True 2D line-reflection matrix across crease (P - M) · n̂ = 0
+                curlBuffer.writeReflectMatrixValues(reflectValues)
+                flapMirrorMatrix.setValues(reflectValues)
                 canvas.save()
                 canvas.clipPath(flapPath)
-                bitmapPaint.alpha = if (cachedIsDarkPaper) 44 else 32
+                // N1-9: Subtle underside bleed-through (26 on OLED dark, 30 on light paper)
+                bitmapPaint.alpha = if (cachedIsDarkPaper) 26 else 30
                 canvas.drawBitmap(bmp, flapMirrorMatrix, bitmapPaint)
                 canvas.restore()
 
+                // N1-9: Subtle hairline edge only (max alpha 24 on dark OLED — no lavender seam glow)
                 seamPaint.color = if (cachedIsDarkPaper) {
-                    Color.argb((75 * geom.shadowOpacity).toInt().coerceIn(0, 95), 220, 220, 235)
+                    Color.argb((24f * curlBuffer.shadowOpacity).toInt().coerceIn(0, 24), 208, 208, 220)
                 } else {
-                    Color.argb((65 * geom.shadowOpacity).toInt().coerceIn(0, 90), 0, 0, 0)
+                    Color.argb((42f * curlBuffer.shadowOpacity).toInt().coerceIn(0, 42), 0, 0, 0)
                 }
-                canvas.drawLine(outerTopX, 0f, outerBottomX, h, seamPaint)
-                if (cachedIsDarkPaper) {
-                    seamPaint.color = Color.argb((52 * geom.shadowOpacity).toInt().coerceIn(0, 72), 205, 205, 225)
-                    canvas.drawLine(topFoldX, 0f, bottomFoldX, h, seamPaint)
-                }
+                canvas.drawPath(flapPath, seamPaint)
             }
         }
     }
@@ -795,6 +820,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     private var dragForward = true
     private var dragProgress = 0f
     private var dragYRatio = 0.5f
+    private var dragAnchorYRatio = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO
+    private var dragDeltaX = 0f
+    private var dragDeltaY = 0f
+    private var dragViewportWidth = 1
     private var dragPaperColor = Color.WHITE
     private var dragCommitAction: (() -> Unit)? = null
     private var dragRevertAction: (() -> Unit)? = null
@@ -808,6 +837,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     private var pendingChapterForward = true
     private var pendingChapterFromProgress = 0f
     private var pendingChapterYRatio = 0.5f
+    private var pendingChapterAnchorYRatio = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO
+    private var pendingChapterFromDeltaX = Float.NaN
+    private var pendingChapterFromDeltaY = 0f
+    private var pendingChapterTargetDeltaX = Float.NaN
     private var pendingChapterPaperColor = Color.WHITE
     private var pendingChapterDurationMs = 320L
     private var pendingChapterSmoothInOut = true
@@ -851,7 +884,8 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             return
         }
 
-        val yRatio = if (mode == PageTransitionMode.CURL) 0.72f else 0.5f
+        // N1-10: Seed tap turns with lower-corner anchor (0.85 * h) for a natural peel arc
+        val anchorRatio = if (mode == PageTransitionMode.CURL) PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO else 0.5f
         runProgressAnimator(
             bmp = captured,
             mode = mode,
@@ -859,11 +893,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             fromProgress = 0f,
             toProgress = 1f,
             durationMs = safeDuration,
-            touchYRatio = yRatio,
+            touchYRatio = anchorRatio,
             paperBgColor = paperBgColor,
             backingColor = null,
             smoothInOut = true,
             incomingView = contentView,
+            anchorYRatio = anchorRatio,
+            fromDeltaX = Float.NaN,
+            fromDeltaY = 0f,
+            toDeltaX = Float.NaN,
             onEnd = {
                 overlayView.clear()
                 onTransitionComplete()
@@ -887,14 +925,18 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             return false
         }
         val captured = captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = hasBackgroundTexture) ?: return false
-        val yRatio = if (mode == PageTransitionMode.CURL) 0.72f else 0.5f
+        val anchorRatio = if (mode == PageTransitionMode.CURL) PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO else 0.5f
         pendingChapterActive = true
         pendingChapterBitmap = captured
         pendingChapterIncomingView = contentView
         pendingChapterMode = mode
         pendingChapterForward = forward
         pendingChapterFromProgress = 0f
-        pendingChapterYRatio = yRatio
+        pendingChapterYRatio = anchorRatio
+        pendingChapterAnchorYRatio = anchorRatio
+        pendingChapterFromDeltaX = Float.NaN
+        pendingChapterFromDeltaY = 0f
+        pendingChapterTargetDeltaX = Float.NaN
         pendingChapterPaperColor = paperBgColor
         pendingChapterDurationMs = clampAnimationSpeedMs(durationMs)
         pendingChapterSmoothInOut = true
@@ -905,10 +947,13 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             transitionMode = mode,
             isForward = forward,
             turnProgress = 0f,
-            touchYRatio = yRatio,
+            touchYRatio = anchorRatio,
             paperColor = paperBgColor,
             backingColor = paperBgColor,
-            incomingView = contentView
+            incomingView = contentView,
+            dragDeltaX = Float.NaN,
+            dragDeltaY = 0f,
+            anchorYRatio = anchorRatio
         )
         schedulePendingChapterTimeout()
         return true
@@ -925,6 +970,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val fromProgress = pendingChapterFromProgress
         val dur = pendingChapterDurationMs
         val yRatio = pendingChapterYRatio
+        val anchorRatio = pendingChapterAnchorYRatio
+        val fromDx = pendingChapterFromDeltaX
+        val fromDy = pendingChapterFromDeltaY
+        val toDx = pendingChapterTargetDeltaX
         val paper = pendingChapterPaperColor
         val smooth = pendingChapterSmoothInOut
         val complete = pendingChapterComplete
@@ -950,6 +999,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             backingColor = null,
             smoothInOut = smooth,
             incomingView = incoming,
+            anchorYRatio = anchorRatio,
+            fromDeltaX = fromDx,
+            fromDeltaY = fromDy,
+            toDeltaX = toDx,
             onEnd = {
                 overlayView.clear()
                 complete?.invoke()
@@ -965,6 +1018,9 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         paperBgColor: Int,
         isCrossChapter: Boolean = false,
         hasBackgroundTexture: Boolean = false,
+        initialDeltaX: Float = 0f,
+        initialDeltaY: Float = 0f,
+        downY: Float = Float.NaN,
         commitNewPage: () -> Unit,
         revertOldPage: () -> Unit,
         onCommitComplete: () -> Unit
@@ -980,6 +1036,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             commitNewPage()
         }
 
+        val resolvedTouchY = if (downY.isNaN()) touchYRatio * h.toFloat() else downY
+        val anchorY = PageCurlMath.resolveCurlAnchorY(
+            touchY = resolvedTouchY,
+            height = h.toFloat(),
+            deltaY = initialDeltaY,
+            isTapTurn = false
+        )
+        val anchorRatio = (anchorY / h.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
         dragActive = true
         dragIsCrossChapter = isCrossChapter
         dragBitmap = captured
@@ -988,6 +1053,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         dragForward = forward
         dragProgress = 0.01f
         dragYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
+        dragAnchorYRatio = anchorRatio
+        dragDeltaX = initialDeltaX
+        dragDeltaY = initialDeltaY
+        dragViewportWidth = w
         dragPaperColor = paperBgColor
         dragCommitAction = if (isCrossChapter) commitNewPage else null
         dragRevertAction = revertOldPage
@@ -1001,17 +1070,28 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             touchYRatio = dragYRatio,
             paperColor = paperBgColor,
             backingColor = if (isCrossChapter) paperBgColor else null,
-            incomingView = contentView
+            incomingView = contentView,
+            dragDeltaX = dragDeltaX,
+            dragDeltaY = dragDeltaY,
+            anchorYRatio = dragAnchorYRatio
         )
         return true
     }
 
-    fun updateInteractiveDrag(deltaX: Float, touchYRatio: Float, viewportWidth: Int) {
+    fun updateInteractiveDrag(
+        deltaX: Float,
+        touchYRatio: Float,
+        viewportWidth: Int,
+        deltaY: Float = 0f
+    ) {
         if (!dragActive) return
         val w = viewportWidth.coerceAtLeast(1).toFloat()
         val raw = if (dragForward) (-deltaX / w) else (deltaX / w)
         dragProgress = raw.coerceIn(0f, 0.98f)
         dragYRatio = touchYRatio.coerceIn(0.05f, 0.95f)
+        dragDeltaX = deltaX
+        dragDeltaY = deltaY
+        dragViewportWidth = viewportWidth.coerceAtLeast(1)
         overlayView.updateFrame(
             bitmap = dragBitmap,
             transitionMode = dragMode,
@@ -1020,7 +1100,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             touchYRatio = dragYRatio,
             paperColor = dragPaperColor,
             backingColor = if (dragIsCrossChapter) dragPaperColor else null,
-            incomingView = dragIncomingView
+            incomingView = dragIncomingView,
+            dragDeltaX = dragDeltaX,
+            dragDeltaY = dragDeltaY,
+            anchorYRatio = dragAnchorYRatio
         )
     }
 
@@ -1032,6 +1115,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val forward = dragForward
         val p = dragProgress
         val yRatio = dragYRatio
+        val anchorRatio = dragAnchorYRatio
+        val releaseDx = dragDeltaX
+        val releaseDy = dragDeltaY
+        val vpWidth = dragViewportWidth.coerceAtLeast(1).toFloat()
         val paper = dragPaperColor
         val crossChapter = dragIsCrossChapter
         val commitAction = dragCommitAction
@@ -1049,6 +1136,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         val commit = PageCurlMath.shouldCommitPageTurn(p, velocityPxPerMs, forward)
         val remaining = if (commit) (1f - p) else p
         val dur = computeDragFinishDurationMs(remaining, animationSpeedMs)
+        val targetDx = if (commit) (if (forward) -vpWidth else vpWidth) else 0f
 
         if (crossChapter && commit) {
             if (bmp == null || bmp.isRecycled) {
@@ -1064,6 +1152,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             pendingChapterForward = forward
             pendingChapterFromProgress = p
             pendingChapterYRatio = yRatio
+            pendingChapterAnchorYRatio = anchorRatio
+            pendingChapterFromDeltaX = releaseDx
+            pendingChapterFromDeltaY = releaseDy
+            pendingChapterTargetDeltaX = targetDx
             pendingChapterPaperColor = paper
             pendingChapterDurationMs = dur
             pendingChapterSmoothInOut = false
@@ -1077,7 +1169,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 touchYRatio = yRatio,
                 paperColor = paper,
                 backingColor = paper,
-                incomingView = incoming
+                incomingView = incoming,
+                dragDeltaX = releaseDx,
+                dragDeltaY = releaseDy,
+                anchorYRatio = anchorRatio
             )
             schedulePendingChapterTimeout()
             commitAction?.invoke()
@@ -1102,6 +1197,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             backingColor = if (crossChapter) paper else null,
             smoothInOut = false,
             incomingView = incoming,
+            anchorYRatio = anchorRatio,
+            fromDeltaX = releaseDx,
+            fromDeltaY = releaseDy,
+            toDeltaX = targetDx,
             onEnd = {
                 overlayView.clear()
                 if (commit) complete?.invoke() else if (!crossChapter) revert?.invoke()
@@ -1137,6 +1236,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         backingColor: Int?,
         smoothInOut: Boolean,
         incomingView: View? = null,
+        anchorYRatio: Float = PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO,
+        fromDeltaX: Float = Float.NaN,
+        fromDeltaY: Float = 0f,
+        toDeltaX: Float = Float.NaN,
         onEnd: () -> Unit
     ) {
         val choreographer = Choreographer.getInstance()
@@ -1144,8 +1247,22 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         activeFrameCallback = null
         activeAnimationBitmap = bmp
 
+        val interpolateDrag = !fromDeltaX.isNaN() && !toDeltaX.isNaN()
+
         // Draw initial frame immediately so the outgoing sheet covers the new page before next vsync
-        overlayView.updateFrame(bmp, mode, forward, fromProgress, touchYRatio, paperBgColor, backingColor, incomingView)
+        overlayView.updateFrame(
+            bitmap = bmp,
+            transitionMode = mode,
+            isForward = forward,
+            turnProgress = fromProgress,
+            touchYRatio = touchYRatio,
+            paperColor = paperBgColor,
+            backingColor = backingColor,
+            incomingView = incomingView,
+            dragDeltaX = if (interpolateDrag) fromDeltaX else Float.NaN,
+            dragDeltaY = if (interpolateDrag) fromDeltaY else 0f,
+            anchorYRatio = anchorYRatio
+        )
 
         var startNanos = -1L
         val callback = object : Choreographer.FrameCallback {
@@ -1165,7 +1282,21 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 } else {
                     val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
                     val cur = fromProgress + (toProgress - fromProgress) * eased
-                    overlayView.updateFrame(bmp, mode, forward, cur, touchYRatio, paperBgColor, backingColor, incomingView)
+                    val curDx = if (interpolateDrag) fromDeltaX + (toDeltaX - fromDeltaX) * eased else Float.NaN
+                    val curDy = if (interpolateDrag) fromDeltaY * (1f - eased) else 0f
+                    overlayView.updateFrame(
+                        bitmap = bmp,
+                        transitionMode = mode,
+                        isForward = forward,
+                        turnProgress = cur,
+                        touchYRatio = touchYRatio,
+                        paperColor = paperBgColor,
+                        backingColor = backingColor,
+                        incomingView = incomingView,
+                        dragDeltaX = curDx,
+                        dragDeltaY = curDy,
+                        anchorYRatio = anchorYRatio
+                    )
                     choreographer.postFrameCallback(this)
                 }
             }

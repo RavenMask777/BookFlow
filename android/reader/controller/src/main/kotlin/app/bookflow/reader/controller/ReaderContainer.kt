@@ -477,6 +477,9 @@ class ReaderContainer(
                             paperBgColor = listener.currentReaderBgColorInt(),
                             isCrossChapter = isCrossChapter,
                             hasBackgroundTexture = listener.currentHasBackgroundTexture(),
+                            initialDeltaX = dx,
+                            initialDeltaY = dy,
+                            downY = downY,
                             commitNewPage = { listener.commitPageForDrag(forward) },
                             revertOldPage = { listener.revertPageForDrag(forward) },
                             onCommitComplete = { perfRecorder.markPageTurnVisible() }
@@ -508,7 +511,8 @@ class ReaderContainer(
                     transitionCoordinator.updateInteractiveDrag(
                         deltaX = dx,
                         touchYRatio = ev.y / height.coerceAtLeast(1).toFloat(),
-                        viewportWidth = width
+                        viewportWidth = width,
+                        deltaY = dy
                     )
                     return true
                 }

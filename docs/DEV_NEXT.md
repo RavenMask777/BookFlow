@@ -13,6 +13,26 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
 
+## Landed in `v2.23.0-alpha.6` (Track N1-B — 2D Corner-Curl Page-Turn Overhaul)
+
+### N1-6 — 2D Perpendicular-Bisector Corner Fold & Spine Clamping
+- Added reusable zero-allocation `Curl2DBuffer`, `resolveCurlAnchorY(...)`, `clipRectAgainstCrease(...)`, and `computeCornerCurl2D(...)` in `PageCurlMath.kt` while keeping the legacy `computePageCurlGeometry(...)` API intact for backward compatibility.
+- Forwarded full 2D drag coordinates (`initialDeltaX`, `initialDeltaY`, `downY`, and continuous `deltaY`) from `ReaderContainer.kt` through `PageTransitionCoordinator.kt` and `TransitionOverlayView.updateFrame(...)`, with physical spine-radius clamping against both spine endpoints and zero-allocation Sutherland-Hodgman clipping (`<= 5` vertices).
+
+### N1-7 — True 2D Line-Reflection Mirror Matrix
+- Replaced the horizontal-only `setScale(-1f, 1f)` flip inside `CurlCanvasView` (`PageTransitionCoordinator.kt`) with an exact 2D line-reflection `Matrix` across `(P - M) · n̂ = 0` (`reflectM0..reflectM5`) so reflected text and illustrations meet their uncurled halves right on the angled seam.
+
+### N1-8 — Crease-Rotated Contact Shadows & Flap Shading
+- Replaced horizontal `shadowForwardShader`/`shadowBackwardShader` gradients with a unified crease-rotated `contactShadowShader` aligned perpendicular to the crease (`atan2(ny, nx)`), casting a tight contact shadow over the revealed page plus a rotated underside depth gradient spanning the folded flap.
+
+### N1-9 — Matte OLED Paper Underside & Seam Cleanup
+- Deepened dark-theme flap underside shades to matte charcoal (`#141417` → `#28282E` → `#202025` → `#141417`), reduced reflected bleed-through alpha from `44` to `26` on OLED dark (`30` on light paper), and replaced bright lavender-white borders with a subtle hairline (`strokeWidth = 1f`, dark alpha `<= 24`).
+
+### N1-10 — Natural Tap-Turn Corner Arc & Verification
+- Seeded tap turns, chapter-hold turns, and mid-band short horizontal drags with `anchorY = 0.85 * height` and smooth drag-release interpolation back to `0` (revert) or `1` (commit) with zero per-frame allocations in `CurlCanvasView.onDraw(...)`.
+- Added unit tests in `android/reader/controller/src/test/kotlin/app/bookflow/reader/controller/PageCurl2DMathTest.kt`.
+- Deferred next: **BENCH-1** (capture latency / graphics PSS across `CURL`/`COVER`/`FADE`/`SHIFT`/`SLIDE`), on-device 60/90 Hz curl frame-time check, and Track **N2** (`reader_runtime.js` split below `64 KiB` + scoped TTS `SpeakAsRule`).
+
 ## Landed in `v2.23.0-alpha.5` (HEALTH-2 — Unified EPUB 3 Validator & Health Report)
 
 ### HEALTH-2 — Unified `EpubStructuralValidator` & EPUB 3 Error Detection
