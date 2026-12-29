@@ -43,6 +43,7 @@ interface ReaderControllerListener {
     fun currentAnimationSpeedMs(): Int = 320
     fun currentReaderBgColorInt(): Int = Color.WHITE
     fun currentHasBackgroundTexture(): Boolean = false
+    fun canUseWindowPixelCopy(): Boolean = false
     fun currentBrightness(): Float
     fun currentFontSizePx(): Int
     fun isLeftEdgeBrightnessEnabled(): Boolean = true
@@ -279,6 +280,7 @@ class ReaderContainer(
             durationMs = listener.currentAnimationSpeedMs().toLong(),
             paperBgColor = listener.currentReaderBgColorInt(),
             hasBackgroundTexture = listener.currentHasBackgroundTexture(),
+            allowPixelCopy = listener.canUseWindowPixelCopy(),
             commitNewPage = commitNewPage,
             onTransitionComplete = {
                 perfRecorder.markPageTurnVisible()

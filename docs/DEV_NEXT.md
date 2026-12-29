@@ -13,7 +13,18 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
 
-## Landed in `v2.23.0-alpha.6` (Track N1-B, UI-DESIGN-1, BENCH-1, DOCS-1)
+## Landed in `v2.23.0-alpha.7` (Track BENCH-1 — Capture Pipeline & Offscreen FBO Reduction)
+
+### BENCH-1 — Async GPU `PixelCopy`, Zero-FBO `FADE`/`SHIFT`, and Split `CurlCanvasView` Paints
+- `alpha.6` benchmark (`Xiaomi M2103K19I`, `Childhood Friend of the Zenith`) confirmed chapter prep improved **~15x** (`67.0–69.2 ms` -> `4.5 ms`), `VERTICAL_SCROLL` reached `16.0 ms` p50 at 90 Hz, and `CURL` dropped from `31.1 ms` to `23.7 ms` p50 at 90 Hz. Remaining stalls traced to synchronous `WebView.draw()` software captures (`27.6–58.0 ms` p50, `69.8–85.2 ms` max), `alpha < 1f` offscreen FBO layers on `FADE`/`SHIFT`, and unfiltered/filtered double bitmap sampling in `CurlCanvasView`.
+- Added async GPU `PixelCopy.request(window, ...)` capture for clean tap turns in `PageTransitionCoordinator.kt` with window-rect clipping (`computePixelCopySourceRect`), monotonic `activeCaptureToken` cancellation, race-free `pendingCaptureBitmap` lifetime tracking, and automatic fallback to software `WebView.draw()` + `prepareToDraw()`.
+- Wired `canUseWindowPixelCopy()` in `ReaderContainer.kt` / `ReaderSessionController.kt` so `PixelCopy` only runs when no chrome, modal overlay, benchmark scrim, reading ruler, pull indicator, or bluelight filter overlaps the viewport.
+- Removed offscreen alpha FBO layers on `FADE` and `SHIFT` by keeping `incomingView.alpha = 1f` and calling `snapshotImageView.forceHasOverlappingRendering(false)`.
+- Split `CurlCanvasView` `bitmapPaint` into unfiltered `frontBitmapPaint = Paint(0)` for 1:1 unscaled front draws and `flapBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)` for the rotated reflected underside slice.
+- Added unit tests in `android/reader/controller/src/test/kotlin/app/bookflow/reader/controller/BenchCaptureHelpersTest.kt`.
+- Note: `v2.23.0-alpha` 7-mode benchmark uses a full-screen `Color(0x99000000)` touch-blocking overlay, so benchmark runs exercise the software fallback (`prepareToDraw()` + zero-FBO + split paints) while clean reading turns exercise `PixelCopy`. Re-test on device to measure new p50/p99 and `graphicsPssMb`.
+
+## Landed in `v2.23.0-alpha.6` (Track N1-B, UI-DESIGN-1, BENCH-1 Prep, DOCS-1)
 
 ### UI-DESIGN-1 — Native Android Polish & Default Palette Refresh
 - Added `ink-amber-dark` (`#D9A05B` on neutral charcoal `#121210`) and `warm-paper-light` (`#8C4A1C` on `#F5F1E8`) at the top of `MATERIAL_UI_PRESETS` (10 presets, balanced 5x2 grid) and switched the default preset to `ink-amber-dark` (`m3-violet-dark` remains optional) in `AppStateModels.kt` and `UiAndLibraryModelTest.kt`.
@@ -22,9 +33,8 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 - Switched `SectionLabelText` to sentence case (`12sp`, `FontWeight.SemiBold`, `0sp` tracking), removed `Modifier.scale(0.80f)` on `AppToggleSwitch`, and raised cramped `10.5–11.5sp` / `13.5sp` text in `LibraryAndInfoModals.kt` and `BookshelfScreen.kt` to `12sp` / `14sp`.
 - Simplified `BookshelfScreen.kt` chrome: borderless header icons, circular `+` import button (`BfPlusIcon` / `BfSortIcon` in `IconsAndBrand.kt`), single filter/sort row opening `BookshelfSortSheet`, removed the `%` cover badge pill, tightened `BookOverflowMenu` padding, and shortened the FAB label to `Resume`.
 
-### BENCH-1 — Idle Snapshot Pool Trim
+### BENCH-1 (Prep) — Idle Snapshot Pool Trim
 - Added `trimIdleSnapshotPool()` in `PageTransitionCoordinator.kt` and called it on animation completion and `cancel()` so idle memory retains at most one warm snapshot bitmap slot instead of two.
-- Remaining: capture-latency and frame-pacing comparison on device (`v2.23.0-alpha` vs `v2.22.0`).
 
 ### DOCS-1 — Doc-to-Code Alignment & Automated CI Guard
 - Added repo-root `AGENTS.md` with module names, zero-network boundaries, UI/doc tone guidelines, and local verification commands.

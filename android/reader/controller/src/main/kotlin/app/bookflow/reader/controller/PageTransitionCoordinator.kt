@@ -1,6 +1,8 @@
 package app.bookflow.reader.controller
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,13 +10,17 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.FrameLayout
 import android.widget.ImageView
 import app.bookflow.core.model.PageTransitionMode
@@ -49,6 +55,48 @@ internal fun computeDragFinishDurationMs(
     val base = clampAnimationSpeedMs(animationSpeedMs)
     val scaled = (remainingFraction.coerceIn(0f, 1f) * base).toLong()
     return scaled.coerceIn(120L, base)
+}
+
+internal data class PixelCopyBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+}
+
+/**
+ * Computes a window-clipped source rectangle for PixelCopy, returning null when the
+ * view lies outside the window or collapses below 2x2 px.
+ */
+internal fun computePixelCopySourceRect(
+    viewLeftInWindow: Int,
+    viewTopInWindow: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+    windowWidth: Int,
+    windowHeight: Int
+): PixelCopyBounds? {
+    if (viewWidth < 2 || viewHeight < 2 || windowWidth < 2 || windowHeight < 2) return null
+    val left = viewLeftInWindow.coerceIn(0, windowWidth)
+    val top = viewTopInWindow.coerceIn(0, windowHeight)
+    val right = (viewLeftInWindow + viewWidth).coerceIn(0, windowWidth)
+    val bottom = (viewTopInWindow + viewHeight).coerceIn(0, windowHeight)
+    if (right - left < 2 || bottom - top < 2) return null
+    return PixelCopyBounds(left, top, right, bottom)
+}
+
+private fun resolveActivityWindow(context: Context?): Window? {
+    var current = context
+    var hops = 0
+    while (current != null && hops < 12) {
+        if (current is Activity) return current.window
+        current = (current as? ContextWrapper)?.baseContext
+        hops += 1
+    }
+    return null
 }
 
 /**
@@ -103,6 +151,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         scaleType = ImageView.ScaleType.FIT_XY
+        // BENCH-1: Single flat bitmap — modulate alpha in the texture shader without an offscreen FBO.
+        forceHasOverlappingRendering(false)
         translationZ = 0f
         visibility = GONE
     }
@@ -224,7 +274,7 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                 snapshotImageView.scaleY = 1f
                 snapshotImageView.pivotX = w * 0.5f
                 snapshotImageView.pivotY = h * 0.5f
-                snapshotImageView.alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                snapshotImageView.alpha = (1f - p).coerceIn(0f, 1f)
 
                 incomingView?.let { iv ->
                     iv.pivotX = w * 0.5f
@@ -232,7 +282,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     iv.translationX = 0f
                     iv.scaleX = 1f
                     iv.scaleY = 1f
-                    iv.alpha = if (isHeldBack) 1f else (0.35f + 0.65f * p).coerceIn(0f, 1f)
+                    // BENCH-1: Keep WebView opaque so HWUI skips a full-screen offscreen alpha FBO layer.
+                    iv.alpha = 1f
                     applyIncomingBackground(iv, Color.TRANSPARENT)
                 }
             }
@@ -370,7 +421,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                     iv.scaleX = inScale
                     iv.scaleY = inScale
                     iv.translationX = inTx
-                    iv.alpha = if (isHeldBack) 1f else (0.78f + 0.22f * p).coerceIn(0f, 1f)
+                    // BENCH-1: Keep WebView opaque so SHIFT depth parallax avoids an extra offscreen alpha FBO.
+                    iv.alpha = 1f
                     applyIncomingBackground(iv, Color.TRANSPARENT)
                 }
 
@@ -554,7 +606,9 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
         private var cachedHighlight: Int = Color.WHITE
         private var cachedBaseTone: Int = Color.LTGRAY
 
-        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        // BENCH-1: Unfiltered 1:1 front draw avoids bilinear texture sampling; keep filtering for rotated flap.
+        private val frontBitmapPaint = Paint(0)
+        private val flapBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val flapPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val seamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -715,8 +769,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
 
             if (!curlBuffer.active) {
                 if (curlBuffer.flatCount >= 4) {
-                    bitmapPaint.alpha = 255
-                    canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                    frontBitmapPaint.alpha = 255
+                    canvas.drawBitmap(bmp, 0f, 0f, frontBitmapPaint)
                 }
                 return
             }
@@ -726,8 +780,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                 fillPolygonPath(frontPath, curlBuffer.flatX, curlBuffer.flatY, curlBuffer.flatCount)
                 canvas.save()
                 canvas.clipPath(frontPath)
-                bitmapPaint.alpha = 255
-                canvas.drawBitmap(bmp, 0f, 0f, bitmapPaint)
+                frontBitmapPaint.alpha = 255
+                canvas.drawBitmap(bmp, 0f, 0f, frontBitmapPaint)
                 canvas.restore()
             }
 
@@ -767,8 +821,8 @@ class TransitionOverlayView(context: Context) : FrameLayout(context) {
                 canvas.save()
                 canvas.clipPath(flapPath)
                 // N1-9: Subtle underside bleed-through (26 on OLED dark, 30 on light paper)
-                bitmapPaint.alpha = if (cachedIsDarkPaper) 26 else 30
-                canvas.drawBitmap(bmp, flapMirrorMatrix, bitmapPaint)
+                flapBitmapPaint.alpha = if (cachedIsDarkPaper) 26 else 30
+                canvas.drawBitmap(bmp, flapMirrorMatrix, flapBitmapPaint)
                 canvas.restore()
 
                 // N1-9: Subtle hairline edge only (max alpha 24 on dark OLED — no lavender seam glow)
@@ -804,6 +858,10 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     private val retiredBitmaps = ArrayList<Bitmap>(2)
     private var nextSnapshotSlot = 0
     private val captureCanvas = Canvas()
+    private val captureLocationInWindow = IntArray(2)
+    private val captureSrcRect = Rect()
+    private var activeCaptureToken: Long = 0L
+    private var pendingCaptureBitmap: Bitmap? = null
     private var activeAnimationBitmap: Bitmap? = null
     private var activeFrameCallback: Choreographer.FrameCallback? = null
 
@@ -863,6 +921,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         durationMs: Long = 320L,
         paperBgColor: Int = Color.WHITE,
         hasBackgroundTexture: Boolean = false,
+        allowPixelCopy: Boolean = false,
         commitNewPage: () -> Unit,
         onTransitionComplete: () -> Unit
     ) {
@@ -876,37 +935,42 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             return
         }
 
-        val captured = captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = hasBackgroundTexture)
-        commitNewPage()
+        val startAnimator: (Bitmap?) -> Unit = { captured ->
+            commitNewPage()
+            if (captured == null) {
+                onTransitionComplete()
+            } else {
+                // N1-10: Seed tap turns with lower-corner anchor (0.85 * h) for a natural peel arc
+                val anchorRatio = if (mode == PageTransitionMode.CURL) PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO else 0.5f
+                runProgressAnimator(
+                    bmp = captured,
+                    mode = mode,
+                    forward = forward,
+                    fromProgress = 0f,
+                    toProgress = 1f,
+                    durationMs = safeDuration,
+                    touchYRatio = anchorRatio,
+                    paperBgColor = paperBgColor,
+                    backingColor = null,
+                    smoothInOut = true,
+                    incomingView = contentView,
+                    anchorYRatio = anchorRatio,
+                    fromDeltaX = Float.NaN,
+                    fromDeltaY = 0f,
+                    toDeltaX = Float.NaN,
+                    onEnd = {
+                        overlayView.clear()
+                        onTransitionComplete()
+                    }
+                )
+            }
+        }
 
-        if (captured == null) {
-            onTransitionComplete()
+        if (allowPixelCopy && tryCaptureWithPixelCopy(contentView, w, h, paperBgColor, hasBackgroundTexture, startAnimator)) {
             return
         }
 
-        // N1-10: Seed tap turns with lower-corner anchor (0.85 * h) for a natural peel arc
-        val anchorRatio = if (mode == PageTransitionMode.CURL) PageCurlMath.DEFAULT_CORNER_ANCHOR_RATIO else 0.5f
-        runProgressAnimator(
-            bmp = captured,
-            mode = mode,
-            forward = forward,
-            fromProgress = 0f,
-            toProgress = 1f,
-            durationMs = safeDuration,
-            touchYRatio = anchorRatio,
-            paperBgColor = paperBgColor,
-            backingColor = null,
-            smoothInOut = true,
-            incomingView = contentView,
-            anchorYRatio = anchorRatio,
-            fromDeltaX = Float.NaN,
-            fromDeltaY = 0f,
-            toDeltaX = Float.NaN,
-            onEnd = {
-                overlayView.clear()
-                onTransitionComplete()
-            }
-        )
+        startAnimator(captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = hasBackgroundTexture))
     }
 
     fun captureAndHoldForChapterTransition(
@@ -1306,6 +1370,78 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         choreographer.postFrameCallback(callback)
     }
 
+    private fun tryCaptureWithPixelCopy(
+        contentView: View,
+        w: Int,
+        h: Int,
+        paperBgColor: Int,
+        preferArgb8888: Boolean,
+        onCaptured: (Bitmap?) -> Unit
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (!contentView.isAttachedToWindow || overlayView.visibility == View.VISIBLE) return false
+        val window = resolveActivityWindow(contentView.context) ?: return false
+        val decor = window.decorView
+        contentView.getLocationInWindow(captureLocationInWindow)
+        val bounds = computePixelCopySourceRect(
+            viewLeftInWindow = captureLocationInWindow[0],
+            viewTopInWindow = captureLocationInWindow[1],
+            viewWidth = w,
+            viewHeight = h,
+            windowWidth = decor.width,
+            windowHeight = decor.height
+        ) ?: return false
+        // PixelCopy only supports exact view-aligned dimensions when unclipped inside the window.
+        if (bounds.width != w || bounds.height != h) return false
+
+        captureSrcRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
+        val token = ++activeCaptureToken
+        val t0 = System.nanoTime()
+        val destBmp = runCatching {
+            acquireBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }.getOrNull() ?: return false
+        pendingCaptureBitmap = destBmp
+
+        return runCatching {
+            PixelCopy.request(
+                window,
+                captureSrcRect,
+                destBmp,
+                { copyResult ->
+                    if (pendingCaptureBitmap === destBmp) {
+                        pendingCaptureBitmap = null
+                    }
+                    if (token != activeCaptureToken) {
+                        recycleRetiredBitmaps()
+                        trimIdleSnapshotPool()
+                        return@request
+                    }
+                    val t1 = System.nanoTime()
+                    val elapsedMs = (t1 - t0) / 1_000_000.0
+                    if (copyResult == PixelCopy.SUCCESS && !destBmp.isRecycled) {
+                        destBmp.prepareToDraw()
+                        lastCaptureMs = elapsedMs
+                        onCaptureTiming?.invoke(elapsedMs, t0, t1)
+                        onCaptureDurationMs?.invoke(elapsedMs)
+                        onCaptured(destBmp)
+                    } else {
+                        onCaptured(captureBitmap(contentView, w, h, paperBgColor, preferArgb8888 = preferArgb8888))
+                    }
+                },
+                mainHandler
+            )
+            true
+        }.getOrElse {
+            if (pendingCaptureBitmap === destBmp) {
+                pendingCaptureBitmap = null
+            }
+            if (token == activeCaptureToken) {
+                activeCaptureToken += 1
+            }
+            false
+        }
+    }
+
     private fun captureBitmap(
         contentView: View,
         w: Int,
@@ -1333,6 +1469,8 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                 captureCanvas.restoreToCount(saveCount)
                 captureCanvas.setBitmap(null)
             }
+            // BENCH-1: Start async GPU texture upload before frame 0 sync.
+            bmp.prepareToDraw()
             val t1 = System.nanoTime()
             val elapsedMs = (t1 - t0) / 1_000_000.0
             lastCaptureMs = elapsedMs
@@ -1342,7 +1480,12 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         }.getOrNull()
 
     private fun isBitmapInUse(bmp: Bitmap?): Boolean =
-        bmp != null && (bmp === dragBitmap || bmp === pendingChapterBitmap || bmp === activeAnimationBitmap)
+        bmp != null && (
+            bmp === dragBitmap ||
+                bmp === pendingChapterBitmap ||
+                bmp === activeAnimationBitmap ||
+                bmp === pendingCaptureBitmap
+            )
 
     private fun recycleRetiredBitmaps() {
         if (retiredBitmaps.isEmpty()) return
@@ -1410,6 +1553,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     }
 
     fun cancel() {
+        activeCaptureToken += 1
         clearPendingTimeout()
         activeFrameCallback?.let {
             Choreographer.getInstance().removeFrameCallback(it)
@@ -1447,14 +1591,22 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         activeAnimationBitmap = null
         captureCanvas.setBitmap(null)
         recycleRetiredBitmaps()
-        for (i in retiredBitmaps.indices) {
-            val bmp = retiredBitmaps[i]
+        val iter = retiredBitmaps.iterator()
+        while (iter.hasNext()) {
+            val bmp = iter.next()
+            if (bmp === pendingCaptureBitmap) continue
             if (!bmp.isRecycled) bmp.recycle()
+            iter.remove()
         }
-        retiredBitmaps.clear()
         for (i in snapshotPool.indices) {
             val bmp = snapshotPool[i]
-            if (bmp != null && !bmp.isRecycled) bmp.recycle()
+            if (bmp != null) {
+                if (bmp === pendingCaptureBitmap) {
+                    if (!retiredBitmaps.any { it === bmp }) retiredBitmaps.add(bmp)
+                } else if (!bmp.isRecycled) {
+                    bmp.recycle()
+                }
+            }
             snapshotPool[i] = null
         }
         nextSnapshotSlot = 0

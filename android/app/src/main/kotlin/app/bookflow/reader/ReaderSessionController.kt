@@ -622,6 +622,14 @@ internal class AppReaderControllerListener(
     override fun currentAnimationSpeedMs(): Int = settingsDraft.prefs.animationSpeedMs
     override fun currentReaderBgColorInt(): Int = parseHexColorInt(settingsDraft.prefs.effectiveBgHex())
     override fun currentHasBackgroundTexture(): Boolean = settingsDraft.prefs.backgroundTexture.wireId != "none"
+    override fun canUseWindowPixelCopy(): Boolean =
+        !isOverlayOpen() &&
+            !readerUiState.isBenchmarkRunning &&
+            !readerUiState.chromeVisible &&
+            !settingsDraft.prefs.readingRuler &&
+            settingsDraft.prefs.bluelightFilter == 0 &&
+            !settingsDraft.prefs.developerBenchmarkMode &&
+            readerUiState.pullState.direction == null
     override fun currentBrightness(): Float =
         if (settingsDraft.prefs.brightnessFraction < 0f) {
             readSystemBrightnessFraction(context)

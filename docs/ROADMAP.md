@@ -20,7 +20,7 @@
 | **0.5** | **Transition & Mode-Switch Fixes** | `ANIM-1` (backward snapshot), `ANIM-2` (distinct `Slide`/`Cover`/`Shift`), `ANIM-3` (dark `Curl` flap), `MODE-1`, `NEW-7`, `NEW-2`, `V219-9`, `NEW-4` | Done | `2.21.1` | Closed |
 | **0.6** | **Stability, Perf & Drift Hardening** | Benchmark telemetry accuracy, zero-relayout transitions, ART `baseline-prof.txt` fixes, `proguard-rules.pro` tightening, `OfflineTtsController` guards, `check-version-sync.mjs` lock | Done | `2.22.0` | Run Phase 1 & Phase 2 device checks |
 | **1** | **Core Editing & Power Tools** | Consistency (`CON-1`–`7`), AI Share, Glossary Packs, Notes/TOC, Find & Replace, In-Book Search | Done | `2.14`–`2.22.0` | Keep verified on device |
-| **2** | **Performance Gate (Target: 9.0/10)** | Paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, idle snapshot trim (`BENCH-1`) | In progress | `alpha.6` (code) | Capture `v2.23.0-alpha` device benchmark and compare against `v2.22.0` |
+| **2** | **Performance Gate (Target: 9.0/10)** | Paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `BENCH-1` (`PixelCopy`, zero-FBO `FADE`/`SHIFT`, split curl paints, idle snapshot trim) | In progress | `alpha.7` (code) | Run `v2.23.0-alpha.7` device benchmark and compare against `alpha.6` (`4.5 ms` prep, `23.7 ms` Curl p50, `146.9–158.3 MB` gfx PSS) |
 | **3** | **UI Polish & Accessibility** | Theme/borderless Bookshelf & modal cleanup (`UI-DESIGN-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet/i18n polish (`UI-4`–`UI-6`) | In progress | `alpha.6` (partial) | Finish remaining modal border cleanup, 48 dp audit, `strings.xml` migration |
 | **4** | **Proof, Corpus & CI Hardening** | `04-multi-font-roles.epub`, `androidTest` CI, SHA-pinned Actions, EPUBCheck SHA-256, Gradle wrapper | Not started | — | Pin Action SHAs, hash EPUBCheck, commit `gradlew` |
 | **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`), split large `.kt` files (`D.6`) | Partial | `BookPipeline` | Run `D.8` first to free `reader_runtime.js` headroom |
@@ -39,7 +39,8 @@ See [`docs/DEV_NEXT.md`](DEV_NEXT.md) for details of each alpha landing. Complet
 - `alpha.3` (`N1-A`): Highlight-only white dimmer curve, color/monochrome classifier, safe border flood-fill knockout, 4-mode image selector with per-image gallery override.
 - `alpha.4`: Streaming low-heap Consistency & Find/Replace (`OOM-1`), About license card fix (`UI-ABOUT-1`), front-matter `MISSING_NAV_ENTRY` filter (`HEALTH-1`), direct Consistency & Health menu items (`UI-TOOLS-1`).
 - `alpha.5`: Unified `EpubStructuralValidator` EPUB 3 checks & severity sorting (`HEALTH-2`).
-- `alpha.6`: 2D perpendicular-bisector corner curl (`N1-B`), native theme/Bookshelf/modal polish (`UI-DESIGN-1`), idle snapshot pool trim (`BENCH-1`), and doc/CI alignment (`DOCS-1`).
+- `alpha.6`: 2D perpendicular-bisector corner curl (`N1-B`), native theme/Bookshelf/modal polish (`UI-DESIGN-1`), idle snapshot pool trim (`BENCH-1` prep), and doc/CI alignment (`DOCS-1`).
+- `alpha.7`: Async GPU `PixelCopy` capture with software fallback + `prepareToDraw()`, zero-FBO `FADE`/`SHIFT`, split `CurlCanvasView` paints, and `BenchCaptureHelpersTest` (`BENCH-1`).
 
 ---
 
