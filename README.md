@@ -6,7 +6,7 @@
 
 **Read it. Fix it. Keep it.**
 
-BookFlow is a **zero-network, offline-first EPUB / TXT / FB2 reader for Android** built for readers who want full control over both **the prose** and **the page**. Edit recurring names or typos live with **Edit Term**, rewrite clunky translations with **Whole-Paragraph Editing**, catch drifting proper names with the **Consistency Analyzer**, share **Glossary Packs**, send chapters to external AI apps with **Share Chapter to AI**, listen with **Offline Read Aloud (TTS)**, and **export a clean edited EPUB copy** while your original file stays untouched.
+BookFlow is an **offline EPUB, TXT, and FB2 reader for Android** with non-destructive on-device editing. Fix recurring names with **Edit Term**, rewrite paragraphs with **Whole-Paragraph Editing**, detect drifting spellings with the **Consistency Analyzer**, import/export **Glossary Packs**, share chapters to external AI apps with **Share Chapter**, listen with **Offline Read Aloud (TTS)**, and export an edited `.epub` copy without touching the original file.
 
 [![Version](https://img.shields.io/badge/version-v2.22.0-8b5cf6?style=flat-square)](#download-stable-vs-pre-release)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-14b8a6?style=flat-square)](LICENSE)
@@ -14,7 +14,7 @@ BookFlow is a **zero-network, offline-first EPUB / TXT / FB2 reader for Android*
 [![Privacy](https://img.shields.io/badge/privacy-Zero%20Network%20Permissions-334155?style=flat-square)](#private-by-design)
 [![Channel](https://img.shields.io/badge/releases-Stable%20%2B%20Pre--releases-0ea5e9?style=flat-square)](docs/RELEASING.md)
 
-[Live Site & Interactive Demo](https://ravenmask777.github.io/BookFlow/) · [Why BookFlow?](#why-bookflow) · [Editing & AI Workflow](#flagship-editing--ai-workflow) · [Feature Highlights](#feature-highlights) · [UI Setting Panels](#ui-setting-panels--options) · [Download APK](#download-stable-vs-pre-release) · [Releasing](docs/RELEASING.md)
+[Live Site & Demo](https://ravenmask777.github.io/BookFlow/) · [Why BookFlow?](#why-bookflow) · [Editing & AI Workflow](#flagship-editing--ai-workflow) · [Feature Highlights](#feature-highlights) · [UI Setting Panels](#ui-setting-panels--options) · [Download APK](#download-stable-vs-pre-release) · [Releasing](docs/RELEASING.md)
 
 </div>
 
@@ -22,23 +22,23 @@ BookFlow is a **zero-network, offline-first EPUB / TXT / FB2 reader for Android*
 
 ## Why BookFlow?
 
-Most mobile EPUB readers treat books as read-only files and add cloud accounts, analytics, or network permissions. BookFlow combines full EPUB fidelity with non-destructive on-device editing and strict offline privacy.
+Most mobile EPUB readers treat books as read-only files and request network permissions. BookFlow keeps EPUB rendering accurate, runs offline with no `INTERNET` permission, and supports non-destructive editing on-device.
 
 | Capability | **BookFlow** | Typical Android EPUB Readers |
 | :--- | :--- | :--- |
-| **Live In-Book EPUB Editing** | Edit terms & whole paragraphs directly over the page with untouched originals & one-tap undo/reset | Rarely supported (read-only) |
+| **Live In-Book EPUB Editing** | Edit terms & whole paragraphs directly over the page with untouched originals & undo/reset | Rarely supported (read-only) |
 | **Book-Wide Find & Replace** | Whitespace-preserving queries, Keep Case, Delete mode, live Before/After preview & batch Undo | Unavailable or desktop-only |
 | **Non-Destructive EPUB Export** | Round-trip standalone `.epub` copy preserving styles, fonts, covers, NCX/NAV & artwork | Requires unpacking ZIP on PC |
-| **Consistency Analyzer** | Unicode-aware proper-name drift detector across long webnovels with one-tap fix preview | Not built in |
+| **Consistency Analyzer** | Unicode-aware proper-name drift detector across long webnovels with previewed fixes | Not built in |
 | **Portable Glossary Packs** | Import/export JSON, CSV & TSV glossary packs with search, filters & conflict merge | Not built in |
-| **Offline AI Share Workflow** | Exports `.txt` / `.html` chapter (with edits) to installed AI apps — zero built-in API keys or network calls | Either absent or cloud-tied |
-| **Network Permissions** | **Zero** (`INTERNET` omitted from manifest, strict nonce CSP sandbox) | Often include sync, ads, or trackers |
+| **Offline AI Share Workflow** | Exports `.txt` / `.html` chapter (with edits) to installed AI apps; no built-in API keys or network calls | Either absent or cloud-tied |
+| **Network Permissions** | **None** (`INTERNET` omitted from manifest, per-load nonce CSP sandbox) | Often include sync, ads, or trackers |
 
 ---
 
 ## Flagship Editing & AI Workflow
 
-BookFlow's signature tools work right from the reading selection bar and export straight back into a portable `.epub`.
+These tools open directly from the reading selection bar and export back to a standalone `.epub` copy.
 
 <table>
   <tr>
@@ -79,7 +79,7 @@ BookFlow's signature tools work right from the reading selection bar and export 
 
 ### Webnovel & EPUB Power Tools
 
-Real-device `v2.22.0` captures on 338- to 1,464-chapter EPUBs — zero cloud APIs, zero PC tools required.
+Device captures from `v2.22.0` on 338- to 1,464-chapter EPUBs. Everything runs locally on Android.
 
 <table>
   <tr>
@@ -267,7 +267,7 @@ BookFlow pairs a **sandboxed Android System WebView (Chromium/Blink)** reading e
 
 ## Private by design
 
-No `INTERNET` permission. No accounts, analytics, or trackers. Your books, reading calendar, highlights, study notes, edited paragraphs, and glossary rules stay strictly on your device — with portable local `.json` backups and atomic `.bak` recovery.
+No `INTERNET` permission, accounts, analytics, or trackers. Books, reading history, highlights, notes, edited paragraphs, and glossary rules stay on your device, with portable `.json` backups and atomic `.bak` recovery.
 
 ---
 

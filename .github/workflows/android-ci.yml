@@ -7,7 +7,10 @@ on:
       - main
     paths:
       - 'android/**'
+      - 'docs/**'
       - 'README.md'
+      - 'TECH_STACK.md'
+      - 'AGENTS.md'
       - 'CHANGELOG.md'
       - 'RELEASE_NOTES.md'
       - 'package.json'
@@ -18,7 +21,10 @@ on:
       - main
     paths:
       - 'android/**'
+      - 'docs/**'
       - 'README.md'
+      - 'TECH_STACK.md'
+      - 'AGENTS.md'
       - 'CHANGELOG.md'
       - 'RELEASE_NOTES.md'
       - 'package.json'
@@ -49,10 +55,11 @@ jobs:
       - name: Verify version sync across Gradle, package.json, docs & git tag floor
         run: node scripts/check-version-sync.mjs --allow-ahead
 
-      - name: Verify Kotlin <-> JS bridge contract & Android security gate
+      - name: Verify bridge contract, Android security & docs
         run: |
           node scripts/check-bridge-contract.mjs
           node scripts/check-android-security.mjs
+          node scripts/check-docs.mjs
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

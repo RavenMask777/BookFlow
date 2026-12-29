@@ -1,5 +1,6 @@
 package app.bookflow.reader.ui
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -197,7 +198,7 @@ fun AppThemeModal(
                     }
 
                     // 3 UI Styles
-                    SectionLabelText("UI Style & Corner Geometry", palette)
+                    SectionLabelText("Corner style", palette)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -208,7 +209,7 @@ fun AppThemeModal(
                                 onClick = { onUpdateConfig(config.copy(style = style)) },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Column(
@@ -218,24 +219,38 @@ fun AppThemeModal(
                                     Text(
                                         style.label,
                                         color = if (selected) palette.primary else palette.text,
-                                        fontSize = 12.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         style.description,
                                         color = palette.textMuted,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 13.sp
+                                        lineHeight = 14.sp
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 8 Material UI Palettes
-                    SectionLabelText("Material Palettes (8)", palette)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        OpaqueSectionCard(palette = palette) {
+                            SwitchSettingRow(
+                                title = "Use wallpaper colors",
+                                subtitle = "Follow Android Dynamic Color for app chrome",
+                                checked = config.useDynamicColor,
+                                onCheckedChange = { enabled ->
+                                    onUpdateConfig(config.copy(useDynamicColor = enabled))
+                                },
+                                palette = palette
+                            )
+                        }
+                    }
+
+                    // Color palettes (balanced 2-column grid)
+                    SectionLabelText("Color palettes", palette)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MATERIAL_UI_PRESETS.chunked(2).forEach { pair ->
                             Row(
@@ -243,19 +258,20 @@ fun AppThemeModal(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 pair.forEach { preset ->
-                                    val selected = config.presetId == preset.id
+                                    val selected = !config.useDynamicColor && config.presetId == preset.id
                                     Surface(
                                         onClick = {
                                             onUpdateConfig(
                                                 config.copy(
                                                     presetId = preset.id,
-                                                    colors = preset.colors
+                                                    colors = preset.colors,
+                                                    useDynamicColor = false
                                                 )
                                             )
                                         },
                                         color = if (selected) palette.primarySoft else palette.surfaceCard,
                                         shape = RoundedCornerShape(palette.buttonRadius),
-                                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Row(
@@ -264,8 +280,8 @@ fun AppThemeModal(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                                Text(preset.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(preset.subtitle, color = palette.textMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(preset.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(preset.subtitle, color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.primary))))

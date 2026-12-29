@@ -1279,6 +1279,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
                     activeAnimationBitmap = null
                     onEnd()
                     recycleRetiredBitmaps()
+                    trimIdleSnapshotPool()
                 } else {
                     val eased = computeTransitionEasedFraction(elapsedMs, durationMs, smoothInOut)
                     val cur = fromProgress + (toProgress - fromProgress) * eased
@@ -1355,6 +1356,30 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         }
     }
 
+    /**
+     * Releases secondary unused snapshot slots once no transition is active (BENCH-1),
+     * keeping at most one warm buffer to avoid per-turn allocation churn while cutting
+     * idle graphics PSS in half on 4 GB devices.
+     */
+    private fun trimIdleSnapshotPool() {
+        if (isTransitionActive) return
+        var keptOne = false
+        for (i in snapshotPool.indices) {
+            val bmp = snapshotPool[i] ?: continue
+            if (isBitmapInUse(bmp)) {
+                keptOne = true
+                continue
+            }
+            if (!keptOne && !bmp.isRecycled) {
+                keptOne = true
+            } else {
+                if (!bmp.isRecycled) bmp.recycle()
+                snapshotPool[i] = null
+            }
+        }
+        nextSnapshotSlot = 0
+    }
+
     private fun acquireBitmap(w: Int, h: Int, config: Bitmap.Config): Bitmap {
         recycleRetiredBitmaps()
         for (offset in snapshotPool.indices) {
@@ -1410,6 +1435,7 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
         }
         overlayView.clear()
         recycleRetiredBitmaps()
+        trimIdleSnapshotPool()
     }
 
     fun releaseMemory() {

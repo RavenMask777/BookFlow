@@ -481,7 +481,7 @@ class PrototypeActivity : ComponentActivity() {
         }
 
         val uiPalette by remember(settingsDraft) {
-            derivedStateOf { resolveUiPalette(settingsDraft.prefs.uiTheme) }
+            derivedStateOf { resolveUiPalette(settingsDraft.prefs.uiTheme, this@PrototypeActivity) }
         }
         val inReader by remember(readerUiState) {
             derivedStateOf { readerUiState.activeBook != null }

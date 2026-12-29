@@ -397,21 +397,20 @@ fun AboutBookFlowModal(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Surface(
-                                color = palette.surfaceCard,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                color = palette.surfaceInput,
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                    AppLogoMark(modifier = Modifier.size(32.dp), tint = palette.primary)
+                                    AppLogoMark(modifier = Modifier.size(30.dp), tint = palette.primary)
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("Version ${BuildConfig.VERSION_NAME} · Native Android Reader", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("v${BuildConfig.VERSION_NAME}", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Text(
-                                    "Strictly offline-first EPUB reader with zero network permissions.",
+                                    "Offline EPUB reader. No internet permission.",
                                     color = palette.textMuted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     lineHeight = 16.sp
                                 )
                             }
@@ -431,15 +430,15 @@ fun AboutBookFlowModal(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text(
-                                    text = "Offline Bundled Fonts ($fontCount OFL-1.1)",
+                                    text = "Bundled fonts ($fontCount, OFL-1.1)",
                                     color = palette.text,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Inspect bundled fonts, weights & licenses",
+                                    text = "View bundled fonts, weights, and licenses",
                                     color = palette.textMuted,
-                                    fontSize = 11.sp
+                                    fontSize = 12.sp
                                 )
                             }
                             HorizontalDivider(color = palette.border)
@@ -450,16 +449,16 @@ fun AboutBookFlowModal(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "App License: GPL-3.0-or-later",
+                                    text = "License: GPL-3.0-or-later",
                                     color = palette.text,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Effective v2.20.0+. Releases v2.19.0 and earlier remain irrevocably under Apache-2.0.",
+                                    text = "Applies to v2.20.0+. Releases v2.19.0 and earlier remain under Apache-2.0.",
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
                                 )
                             }
                         }
@@ -550,17 +549,17 @@ fun AboutBookFlowModal(
                             }
                             if (lowMemoryExitCount > 0) {
                                 Text(
-                                    text = "Last session ended: reclaimed by the system (low memory) · $lowMemoryExitCount recorded",
+                                    text = "Low-memory exits recorded: $lowMemoryExitCount",
                                     color = palette.textMuted,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
                                 )
                             }
                             Text(
                                 text = DiagnosticReportWriter.PRIVACY_NOTICE,
                                 color = palette.textMuted,
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
                             )
                         }
                     }

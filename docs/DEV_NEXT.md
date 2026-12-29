@@ -5,15 +5,31 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 ## Guardrails
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
-- **UI identity preserved:** Only surgical additions to existing drawers, status bar, scrubber, and bookshelf sorting.
-- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,890 / 81,920` bytes** (`30` bytes headroom pending the `N2-1` JS split).
+- **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
+- **JS byte budget respected:** `android/reader/webview/src/main/assets/runtime/reader_runtime.js` is **`81,890 / 81,920` bytes** (`30` bytes headroom pending the `N2-1` / `D.8` JS split).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
 
-## Landed in `v2.23.0-alpha.6` (Track N1-B — 2D Corner-Curl Page-Turn Overhaul)
+## Landed in `v2.23.0-alpha.6` (Track N1-B, UI-DESIGN-1, BENCH-1, DOCS-1)
+
+### UI-DESIGN-1 — Native Android Polish & Default Palette Refresh
+- Added `ink-amber-dark` (`#D9A05B` on neutral charcoal `#121210`) and `warm-paper-light` (`#8C4A1C` on `#F5F1E8`) at the top of `MATERIAL_UI_PRESETS` (10 presets, balanced 5x2 grid) and switched the default preset to `ink-amber-dark` (`m3-violet-dark` remains optional) in `AppStateModels.kt` and `UiAndLibraryModelTest.kt`.
+- Defaulted `UiThemeConfig.style` to `UiStyleMode.TONAL` and added persisted `useDynamicColor` for optional Android 12+ wallpaper colors in `UiTheme.kt`, `PrototypeActivity.kt`, and `AppThemeAndInfoModals.kt`.
+- Removed default `BorderStroke` outlines from `OpaqueSectionCard` (wrapping content in a `Column`), `SmallStepButton`, unselected theme preset/style cards, Bookshelf search/filter chips, and unselected book cards/rows. Secondary modal/tab files still contain `BorderStroke` calls for a follow-up pass.
+- Switched `SectionLabelText` to sentence case (`12sp`, `FontWeight.SemiBold`, `0sp` tracking), removed `Modifier.scale(0.80f)` on `AppToggleSwitch`, and raised cramped `10.5–11.5sp` / `13.5sp` text in `LibraryAndInfoModals.kt` and `BookshelfScreen.kt` to `12sp` / `14sp`.
+- Simplified `BookshelfScreen.kt` chrome: borderless header icons, circular `+` import button (`BfPlusIcon` / `BfSortIcon` in `IconsAndBrand.kt`), single filter/sort row opening `BookshelfSortSheet`, removed the `%` cover badge pill, tightened `BookOverflowMenu` padding, and shortened the FAB label to `Resume`.
+
+### BENCH-1 — Idle Snapshot Pool Trim
+- Added `trimIdleSnapshotPool()` in `PageTransitionCoordinator.kt` and called it on animation completion and `cancel()` so idle memory retains at most one warm snapshot bitmap slot instead of two.
+- Remaining: capture-latency and frame-pacing comparison on device (`v2.23.0-alpha` vs `v2.22.0`).
+
+### DOCS-1 — Doc-to-Code Alignment & Automated CI Guard
+- Added repo-root `AGENTS.md` with module names, zero-network boundaries, UI/doc tone guidelines, and local verification commands.
+- Added `scripts/check-docs.mjs` and wired it into `.github/workflows/android-ci.yml` (plus `docs/**`, `TECH_STACK.md`, and `AGENTS.md` path triggers) to verify backticked Gradle module names against `android/settings.gradle.kts`, check relative Markdown links, and check `docs/ROADMAP.md` baseline against `android/app/build.gradle.kts`.
+- Fixed `docs/architecture/ARCHITECTURE.md` (`BookProfileStore` is in `:app`, not a nonexistent `reader:data` module), removed stale file/line counts in `TECH_STACK.md` and `ARCHITECTURE.md`, synced `docs/ROADMAP.md` to baseline `2.22.0 (22200)` with `81,890 / 81,920` JS bytes and plain text statuses, and tightened `README.md` intro copy while preserving all `v2.22.0` / `22200` locks.
 
 ### N1-6 — 2D Perpendicular-Bisector Corner Fold & Spine Clamping
 - Added reusable zero-allocation `Curl2DBuffer`, `resolveCurlAnchorY(...)`, `clipRectAgainstCrease(...)`, and `computeCornerCurl2D(...)` in `PageCurlMath.kt` while keeping the legacy `computePageCurlGeometry(...)` API intact for backward compatibility.

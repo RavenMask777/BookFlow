@@ -1,6 +1,7 @@
 package app.bookflow.reader.ui
 
-import androidx.compose.foundation.BorderStroke
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +22,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -29,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,20 +78,30 @@ data class ResolvedUiPalette(
     val pillRadius: Dp
 )
 
-fun resolveUiPalette(config: UiThemeConfig): ResolvedUiPalette {
+fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedUiPalette {
     val c = config.colors
     val isLight = config.isLight
-    val primary = Color(parseHexColorInt(c.primary))
-    val onPrimary = Color(parseHexColorInt(c.onPrimary))
-    val background = Color(parseHexColorInt(c.background))
-    val surface = Color(parseHexColorInt(c.surface))
-    val surfaceCard = Color(parseHexColorInt(c.surfaceCard))
+    val dynamicScheme = if (
+        config.useDynamicColor && context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
+        if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
+    } else null
+
+    val primary = dynamicScheme?.primary ?: Color(parseHexColorInt(c.primary))
+    val onPrimary = dynamicScheme?.onPrimary ?: Color(parseHexColorInt(c.onPrimary))
+    val background = dynamicScheme?.background ?: Color(parseHexColorInt(c.background))
+    val surface = dynamicScheme?.surfaceContainer ?: Color(parseHexColorInt(c.surface))
+    val surfaceCard = dynamicScheme?.surfaceContainerHigh ?: Color(parseHexColorInt(c.surfaceCard))
+    val text = dynamicScheme?.onSurface ?: Color(parseHexColorInt(c.text))
+    val textMuted = dynamicScheme?.onSurfaceVariant ?: Color(parseHexColorInt(c.textMuted))
+    val border = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
     val inputHex = if (isLight) mixHex(c.surfaceCard, c.background, 0.45f)
     else mixHex(c.surface, c.background, 0.45f)
+    val surfaceInput = dynamicScheme?.surfaceContainerHighest ?: Color(parseHexColorInt(inputHex))
 
     val cardRadius = when (config.style) {
         UiStyleMode.MATERIAL_YOU -> 16.dp
-        UiStyleMode.TONAL -> 13.dp
+        UiStyleMode.TONAL -> 12.dp
         UiStyleMode.CRISP -> 8.dp
     }
     val buttonRadius = when (config.style) {
@@ -99,21 +111,21 @@ fun resolveUiPalette(config: UiThemeConfig): ResolvedUiPalette {
     }
     val pillRadius = when (config.style) {
         UiStyleMode.MATERIAL_YOU -> 999.dp
-        UiStyleMode.TONAL -> 11.dp
+        UiStyleMode.TONAL -> 10.dp
         UiStyleMode.CRISP -> 6.dp
     }
     return ResolvedUiPalette(
         primary = primary,
         onPrimary = onPrimary,
-        primarySoft = primary.copy(alpha = if (isLight) 0.14f else 0.17f),
-        primaryBorder = primary.copy(alpha = if (isLight) 0.48f else 0.65f),
+        primarySoft = primary.copy(alpha = if (isLight) 0.14f else 0.16f),
+        primaryBorder = primary.copy(alpha = if (isLight) 0.45f else 0.55f),
         background = background,
         surface = surface,
         surfaceCard = surfaceCard,
-        surfaceInput = Color(parseHexColorInt(inputHex)),
-        text = Color(parseHexColorInt(c.text)),
-        textMuted = Color(parseHexColorInt(c.textMuted)),
-        border = Color(parseHexColorInt(c.border)),
+        surfaceInput = surfaceInput,
+        text = text,
+        textMuted = textMuted,
+        border = border,
         isLight = isLight,
         style = config.style,
         cardRadius = cardRadius,
@@ -131,7 +143,6 @@ fun AppToggleSwitch(
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = Modifier.scale(0.80f),
         colors = SwitchDefaults.colors(
             checkedThumbColor = palette.onPrimary,
             checkedTrackColor = palette.primary,
@@ -151,21 +162,22 @@ fun OpaqueSectionCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = palette.surfaceCard,
-        shape = RoundedCornerShape(palette.cardRadius),
-        border = BorderStroke(1.dp, palette.border)
+        shape = RoundedCornerShape(palette.cardRadius)
     ) {
-        content()
+        Column(modifier = Modifier.fillMaxWidth()) {
+            content()
+        }
     }
 }
 
 @Composable
 fun SectionLabelText(text: String, palette: ResolvedUiPalette) {
     Text(
-        text = text.uppercase(),
+        text = text,
         color = palette.textMuted,
-        fontSize = 10.5.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.7.sp
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.sp
     )
 }
 
@@ -181,15 +193,15 @@ fun SwitchSettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
                 color = palette.text,
-                fontSize = 12.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -198,10 +210,10 @@ fun SwitchSettingRow(
                 Text(
                     text = subtitle,
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 14.sp
+                    lineHeight = 16.sp
                 )
             }
         }
@@ -328,7 +340,7 @@ fun StepperSliderRow(
             Text(
                 text = label,
                 color = palette.text,
-                fontSize = 12.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -342,7 +354,7 @@ fun StepperSliderRow(
                 Text(
                     text = valueText,
                     color = palette.primary,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.width(56.dp),
@@ -369,11 +381,10 @@ fun SmallStepButton(
     Surface(
         onClick = onClick,
         color = palette.surfaceInput,
-        shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border)
+        shape = RoundedCornerShape(palette.buttonRadius)
     ) {
         Box(
-            modifier = Modifier.width(28.dp).height(24.dp),
+            modifier = Modifier.width(30.dp).height(26.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(

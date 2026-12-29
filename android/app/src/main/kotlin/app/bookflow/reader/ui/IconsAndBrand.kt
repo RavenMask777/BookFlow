@@ -528,4 +528,17 @@ fun BfHeadphonesIcon(tint: Color, size: Dp = 18.dp) = VectorGlyph(size, tint) { 
     )
 }
 
+@Composable
+fun BfPlusIcon(tint: Color, size: Dp = 20.dp) = VectorGlyph(size, tint) { u, s ->
+    drawLine(tint, Offset(12f * u, 5f * u), Offset(12f * u, 19f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(5f * u, 12f * u), Offset(19f * u, 12f * u), s.width, StrokeCap.Round)
+}
+
+@Composable
+fun BfSortIcon(tint: Color, size: Dp = 18.dp) = VectorGlyph(size, tint) { u, s ->
+    drawLine(tint, Offset(4f * u, 7f * u), Offset(20f * u, 7f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(7f * u, 12f * u), Offset(17f * u, 12f * u), s.width, StrokeCap.Round)
+    drawLine(tint, Offset(10f * u, 17f * u), Offset(14f * u, 17f * u), s.width, StrokeCap.Round)
+}
+
 

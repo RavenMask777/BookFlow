@@ -77,6 +77,38 @@ data class MaterialUiPreset(
 
 val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
     MaterialUiPreset(
+        id = "ink-amber-dark",
+        name = "Ink & Amber",
+        subtitle = "Neutral charcoal & muted amber",
+        isLight = false,
+        colors = UiColors(
+            primary = "#D9A05B",
+            onPrimary = "#1C1409",
+            background = "#121210",
+            surface = "#191916",
+            surfaceCard = "#22221E",
+            text = "#EAE6DF",
+            textMuted = "#A39D94",
+            border = "#33322C"
+        )
+    ),
+    MaterialUiPreset(
+        id = "warm-paper-light",
+        name = "Warm Paper",
+        subtitle = "Soft cream & sepia ink",
+        isLight = true,
+        colors = UiColors(
+            primary = "#8C4A1C",
+            onPrimary = "#FFFFFF",
+            background = "#F5F1E8",
+            surface = "#FCF9F2",
+            surfaceCard = "#ECE5D7",
+            text = "#231F1A",
+            textMuted = "#6B6257",
+            border = "#DBD2C2"
+        )
+    ),
+    MaterialUiPreset(
         id = "m3-ocean-dark",
         name = "Material Ocean",
         subtitle = "Deep slate & sky cyan",
@@ -207,12 +239,13 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
 )
 
 val DEFAULT_UI_THEME_PRESET: MaterialUiPreset =
-    MATERIAL_UI_PRESETS.first { it.id == "m3-violet-dark" }
+    MATERIAL_UI_PRESETS.first { it.id == "ink-amber-dark" }
 
 data class UiThemeConfig(
     val presetId: String = DEFAULT_UI_THEME_PRESET.id,
-    val style: UiStyleMode = UiStyleMode.MATERIAL_YOU,
-    val colors: UiColors = DEFAULT_UI_THEME_PRESET.colors
+    val style: UiStyleMode = UiStyleMode.TONAL,
+    val colors: UiColors = DEFAULT_UI_THEME_PRESET.colors,
+    val useDynamicColor: Boolean = false
 ) {
     val isLight: Boolean get() = isLightHexColor(colors.background)
 
@@ -220,6 +253,7 @@ data class UiThemeConfig(
         .put("presetId", presetId)
         .put("style", style.wireId)
         .put("colors", colors.toJson())
+        .put("useDynamicColor", useDynamicColor)
 
     companion object {
         fun fromJson(obj: JSONObject?): UiThemeConfig {
@@ -232,7 +266,8 @@ data class UiThemeConfig(
             return UiThemeConfig(
                 presetId = presetId,
                 style = style,
-                colors = UiColors.fromJson(obj.optJSONObject("colors"), baseColors)
+                colors = UiColors.fromJson(obj.optJSONObject("colors"), baseColors),
+                useDynamicColor = obj.optBoolean("useDynamicColor", false)
             )
         }
     }
