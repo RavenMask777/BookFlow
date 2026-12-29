@@ -33,6 +33,16 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 - Lowered the CI core budget in `android/reader/runtime-js/build.mjs` and `.github/workflows/android-ci.yml` from `81,920` B (`80 KiB`) to **`65,536` B (`64 KiB`)**, added `49,152` B (`48 KiB`) caps per lazy chunk, and updated `scripts/check-android-security.mjs` and CI diff checks to inspect all `.js` bundles under `android/reader/webview/src/main/assets/runtime/`.
 - Removed unused `OutlinedButton` import and added missing `PaddingValues`/`TextButton` imports in `ReaderScreen.kt`.
 
+### N2-2 — Scoped Offline TTS Pronunciation Engine (`SpeakAsRule`)
+- Added pure-Kotlin `OfflineTtsPronunciation.kt` (`SpeakAsRuleScope` `GLOBAL`/`BOOK`, `SpeakAsRule`, `SpokenSegmentMapping`, `SpokenTextTransform`, `TtsPronunciationEngine`) using literal longest-match-first single-pass scanning (no regex backtracking) with book SHA-256 scoping (book rules win ties over global rules).
+- Added exact `mapSpokenRangeToDisplay(spokenStart, spokenEnd)` projection so Android `UtteranceProgressListener.onRangeStart` word highlights stay locked onto the displayed paragraph even when rules expand or shorten text (e.g. `"Dr."` -> `"Doctor"`, `"Saint Petersburg"` -> `"SPB"`).
+- Wired optional `pronunciationRules` / `bookSha256` parameters into `OfflineTtsQueue.extractChapterForSpeech(...)` (filtering rules once per chapter) and `OfflineTtsController.kt` (sending `meta.spokenText ?: displayText` to `TextToSpeech.speak(...)` while mapping highlight offsets back to displayed prose). Display text, anchors, and exported EPUBs remain unchanged.
+- Added unit tests in `android/app/src/test/kotlin/app/bookflow/reader/OfflineTtsPronunciationTest.kt`. Persistence/editor UI for pronunciation rules remains queued for Phase 7.
+
+### D.1 — Shared JS/Kotlin Parity Fixtures (`schemas/parity/`)
+- Added `schemas/parity/white-dim-curve.json` (17-point SVG exposure curve vs. 256-entry LUT across `-5..100%`) and `schemas/parity/glossary-and-edits.json` (longest-match, Unicode word boundaries, disabled/no-op rules, CJK, single-pass non-chained replacement, and whitespace key normalization).
+- Added TS runner `android/reader/runtime-js/src/parityFixtures.test.ts` (passing in `bun run runtime:test`, `67/67`) and Kotlin JUnit runner `android/app/src/test/kotlin/app/bookflow/reader/ParityFixturesTest.kt`.
+
 ## Landed in `v2.23.0-alpha.6` (Track N1-B, UI-DESIGN-1, BENCH-1 Prep, DOCS-1)
 
 ### UI-DESIGN-1 — Native Android Polish & Default Palette Refresh

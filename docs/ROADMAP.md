@@ -23,7 +23,7 @@
 | **2** | **Performance Gate (Target: 9.0/10)** | Paged turns `< 16.67 ms` P50 (60 Hz) / `< 11.1 ms` (90 Hz), PSS/heap telemetry, `BENCH-1` (`PixelCopy`, zero-FBO `FADE`/`SHIFT`, split curl paints, idle snapshot trim) | In progress | `alpha.7` (code) | Run `v2.23.0-alpha.7` device benchmark and compare against `alpha.6` (`4.5 ms` prep, `23.7 ms` Curl p50, `146.9–158.3 MB` gfx PSS) |
 | **3** | **UI Polish & Accessibility** | Theme/borderless Bookshelf & modal cleanup (`UI-DESIGN-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), sheet/i18n polish (`UI-4`–`UI-6`) | In progress | `alpha.6` (partial) | Finish remaining modal border cleanup, 48 dp audit, `strings.xml` migration |
 | **4** | **Proof, Corpus & CI Hardening** | `04-multi-font-roles.epub`, `androidTest` CI, SHA-pinned Actions, EPUBCheck SHA-256, Gradle wrapper | Not started | — | Pin Action SHAs, hash EPUBCheck, commit `gradlew` |
-| **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`), split large `.kt` files (`D.6`) | Partial | `BookPipeline`, `D.8` (code) | Parity tests (`D.1`), remove JS edit/glossary engines (`D.2`) |
+| **5** | **Architecture Foundation (`D`)** | Split JS (`D.8`), parity tests (`D.1`), remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`), split large `.kt` files (`D.6`) | Partial | `BookPipeline`, `D.8`, `D.1` (code) | Remove JS edit/glossary engines (`D.2`), stable block IDs (`D.3`) |
 | **6** | **Read Aloud, Typography & RTL (`E`)** | TTS fixes (done in code), `REN-1` RTL wiring (`NEW-5`), `TYP-4` (`preservePubTypography`), `TYP-5` `font-synthesis` | Partial | TTS | Wire `pageProgressionDirection` (`REN-1`) & `TYP-4` after `D.8` |
 | **7** | **Editing Power (`F`)** | Persistent Edit History (`NEW-3`), regex cleanup presets, pronunciation list, time left, private bug report, optional Edit Source | Not started | — | Start with Persistent Edit History (`NEW-3`) |
 | **8** | **Long Novels & Library (`G`)** | Updated book carry-over, character notes, cross-library search, metadata editor, auto backup, `strings.xml` i18n | Not started | — | Start after Phases 5–7 |
@@ -40,7 +40,7 @@ See [`docs/DEV_NEXT.md`](DEV_NEXT.md) for details of each alpha landing. Complet
 - `alpha.4`: Streaming low-heap Consistency & Find/Replace (`OOM-1`), About license card fix (`UI-ABOUT-1`), front-matter `MISSING_NAV_ENTRY` filter (`HEALTH-1`), direct Consistency & Health menu items (`UI-TOOLS-1`).
 - `alpha.5`: Unified `EpubStructuralValidator` EPUB 3 checks & severity sorting (`HEALTH-2`).
 - `alpha.6`: 2D perpendicular-bisector corner curl (`N1-B`), native theme/Bookshelf/modal polish (`UI-DESIGN-1`), idle snapshot pool trim (`BENCH-1` prep), and doc/CI alignment (`DOCS-1`).
-- `alpha.7`: Async GPU `PixelCopy` capture with software fallback + `prepareToDraw()`, zero-FBO `FADE`/`SHIFT`, split `CurlCanvasView` paints, transparent benchmark overlay (`BENCH-1`), `BenchCaptureHelpersTest`, and `reader_runtime.js` split under `64 KiB` with lazy CSP-nonce chunks (`N2-1` / `D.8`).
+- `alpha.7`: Async GPU `PixelCopy` capture with software fallback + `prepareToDraw()`, zero-FBO `FADE`/`SHIFT`, split `CurlCanvasView` paints, transparent benchmark overlay (`BENCH-1`), `BenchCaptureHelpersTest`, `reader_runtime.js` split under `64 KiB` with lazy CSP-nonce chunks (`N2-1` / `D.8`), scoped TTS `SpeakAsRule` engine with highlight offset mapping (`N2-2`), and shared JS/Kotlin parity fixtures (`D.1`).
 
 ---
 
@@ -57,5 +57,5 @@ See [`docs/DEV_NEXT.md`](DEV_NEXT.md) for details of each alpha landing. Complet
 ### Remaining major deliverables (Phases 3–9)
 - **Phase 3:** Audit secondary modal files for remaining `BorderStroke` usage, busy indicators (`UI-1`), 48 dp targets (`UI-2`), 200% font scale (`UI-3`), TalkBack + `strings.xml` migration (`UI-6`).
 - **Phase 4:** Commit `gradlew`, add `04-multi-font-roles.epub`, add `androidTest` CI job, pin GitHub Action SHAs, SHA-256 verify EPUBCheck.
-- **Phase 5:** JS/Kotlin parity tests (`D.1`), remove JS edit/glossary engines (`D.2`), split large Kotlin files (`D.6`), bridge codegen (`D.7`). (`D.8` JS split done in code: `62,544 / 65,536` B core.)
+- **Phase 5:** Remove JS edit/glossary engines (`D.2`), split large Kotlin files (`D.6`), bridge codegen (`D.7`). (`D.8` JS split `62,544 / 65,536` B and `D.1` shared parity fixtures done in code.)
 - **Phases 6–9:** RTL `pageProgressionDirection`, typography rules, persistent edit history, updated-book carry-over, reproducible build, F-Droid metadata.

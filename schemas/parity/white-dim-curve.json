@@ -1,0 +1,14 @@
+{
+  "description": "Shared JS/Kotlin parity vectors for highlight-only white dimmer curves (imageTransform.ts <-> BookModels.kt).",
+  "steps": 16,
+  "maxLutDelta": 1,
+  "cases": [
+    { "dimPercent": -5, "expectedCeiling": 1.0, "expectedLut255": 255 },
+    { "dimPercent": 0, "expectedCeiling": 1.0, "expectedLut255": 255 },
+    { "dimPercent": 15, "expectedCeiling": 0.91, "expectedLut255": 232 },
+    { "dimPercent": 35, "expectedCeiling": 0.79, "expectedLut255": 201 },
+    { "dimPercent": 50, "expectedCeiling": 0.7, "expectedLut255": 179 },
+    { "dimPercent": 60, "expectedCeiling": 0.64, "expectedLut255": 163 },
+    { "dimPercent": 100, "expectedCeiling": 0.64, "expectedLut255": 163 }
+  ]
+}

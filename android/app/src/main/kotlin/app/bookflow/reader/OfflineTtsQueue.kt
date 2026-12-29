@@ -71,7 +71,9 @@ object OfflineTtsQueue {
 
     data class SpokenUtteranceMeta(
         val elementId: String?,
-        val structuralPath: String
+        val structuralPath: String,
+        val spokenText: String? = null,
+        val pronunciationSegments: List<SpokenSegmentMapping> = emptyList()
     )
 
     data class SpokenChapterResult(
@@ -107,7 +109,9 @@ object OfflineTtsQueue {
         anchorElementId: String? = null,
         anchorElementPath: String? = null,
         anchorQuoteExact: String? = null,
-        anchorChapterProgress: Double = 0.0
+        anchorChapterProgress: Double = 0.0,
+        pronunciationRules: List<SpeakAsRule> = emptyList(),
+        bookSha256: String? = null
     ): SpokenChapterResult {
         if (xhtml.isBlank()) {
             return SpokenChapterResult(
@@ -126,30 +130,46 @@ object OfflineTtsQueue {
         val out = mutableListOf<String>()
         val metaOut = mutableListOf<SpokenUtteranceMeta>()
         val anchors = mutableListOf<EmittedBlockAnchor>()
+        val applicablePronunciation = TtsPronunciationEngine.filterApplicable(pronunciationRules, bookSha256)
         for (block in editedDoc.extractSpokenParagraphs()) {
             val cleaned = block.text.trim()
             if (cleaned.isEmpty()) continue
             val firstChunkIndex = out.size
             val sourceBlock = editedDoc.source.findBlockById(block.blockId)
-            val meta = SpokenUtteranceMeta(
+            val baseMeta = SpokenUtteranceMeta(
                 elementId = sourceBlock?.elementId,
                 structuralPath = block.structuralPath
             )
             anchors.add(
                 EmittedBlockAnchor(
-                    elementId = meta.elementId,
-                    structuralPath = meta.structuralPath,
+                    elementId = baseMeta.elementId,
+                    structuralPath = baseMeta.structuralPath,
                     normalizedText = normalizeAnchorText(cleaned),
                     firstChunkIndex = firstChunkIndex
                 )
             )
-            if (cleaned.length <= MAX_UTTERANCE_CHARS) {
-                out.add(cleaned)
-                metaOut.add(meta)
+            val chunks = if (cleaned.length <= MAX_UTTERANCE_CHARS) {
+                listOf(cleaned)
             } else {
-                val chunks = splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS)
-                out.addAll(chunks)
-                repeat(chunks.size) { metaOut.add(meta) }
+                splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS)
+            }
+            for (chunk in chunks) {
+                out.add(chunk)
+                if (applicablePronunciation.isEmpty()) {
+                    metaOut.add(baseMeta)
+                } else {
+                    val transform = TtsPronunciationEngine.apply(chunk, applicablePronunciation, bookSha256)
+                    if (transform.segments.isEmpty()) {
+                        metaOut.add(baseMeta)
+                    } else {
+                        metaOut.add(
+                            baseMeta.copy(
+                                spokenText = transform.spokenText,
+                                pronunciationSegments = transform.segments
+                            )
+                        )
+                    }
+                }
             }
         }
         val lang = editedDoc.source.language?.trim()?.takeIf { it.isNotEmpty() }

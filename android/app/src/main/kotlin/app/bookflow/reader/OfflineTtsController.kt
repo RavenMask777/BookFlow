@@ -434,7 +434,8 @@ internal class OfflineTtsController(
 
     private fun speakCurrentParagraph() {
         val engine = tts ?: return
-        val text = paragraphs.getOrNull(currentParagraphIndex) ?: return
+        val displayText = paragraphs.getOrNull(currentParagraphIndex) ?: return
+        val spokenText = utteranceMeta.getOrNull(currentParagraphIndex)?.spokenText ?: displayText
         if (!requestAudioFocus()) {
             pauseInternal(fromFocusLoss = false)
             onStatusMessage("Audio focus unavailable")
@@ -446,20 +447,31 @@ internal class OfflineTtsController(
         val utteranceId = "bf-tts-${currentParagraphIndex}-${UUID.randomUUID()}"
         currentUtteranceId = utteranceId
         emitHighlight(wordStart = -1, wordEnd = -1)
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
 
     private fun emitHighlight(wordStart: Int, wordEnd: Int) {
         val text = paragraphs.getOrNull(currentParagraphIndex) ?: return
         val meta = utteranceMeta.getOrNull(currentParagraphIndex)
             ?: OfflineTtsQueue.SpokenUtteranceMeta(null, "root")
+        val (mappedStart, mappedEnd) = if (
+            wordStart >= 0 && wordEnd > wordStart && meta.pronunciationSegments.isNotEmpty()
+        ) {
+            SpokenTextTransform(
+                displayText = text,
+                spokenText = meta.spokenText ?: text,
+                segments = meta.pronunciationSegments
+            ).mapSpokenRangeToDisplay(wordStart, wordEnd)
+        } else {
+            wordStart to wordEnd
+        }
         onSpeechHighlight(
             SpeechHighlightUpdate(
                 elementId = meta.elementId,
                 structuralPath = meta.structuralPath,
                 text = text,
-                wordStart = wordStart,
-                wordEnd = wordEnd
+                wordStart = mappedStart,
+                wordEnd = mappedEnd
             )
         )
     }

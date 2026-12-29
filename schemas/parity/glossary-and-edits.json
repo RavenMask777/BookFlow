@@ -1,0 +1,53 @@
+{
+  "description": "Shared JS/Kotlin parity vectors for glossary replacement and paragraph match normalization (textReplace.ts <-> BookPipeline.kt).",
+  "glossaryCases": [
+    {
+      "name": "longest_match_first_and_non_overlapping",
+      "input": "The Elder Wand chose the Elder mage and the elder apprentice.",
+      "rules": [
+        { "id": "r1", "original": "Elder", "replacement": "Ancient", "wholeWord": true, "caseSensitive": false, "enabled": true },
+        { "id": "r2", "original": "Elder Wand", "replacement": "First Staff", "wholeWord": true, "caseSensitive": true, "enabled": true }
+      ],
+      "expected": "The First Staff chose the Ancient mage and the Ancient apprentice."
+    },
+    {
+      "name": "whole_word_unicode_and_case_sensitive",
+      "input": "Kaelen met Kaelen's twin kaelen and Kaelenwood.",
+      "rules": [
+        { "id": "r1", "original": "Kaelen", "replacement": "Caelan", "wholeWord": true, "caseSensitive": true, "enabled": true }
+      ],
+      "expected": "Caelan met Caelan's twin kaelen and Kaelenwood."
+    },
+    {
+      "name": "disabled_and_noop_rules_ignored",
+      "input": "Keep Alpha and Beta unchanged.",
+      "rules": [
+        { "id": "r1", "original": "Alpha", "replacement": "Omega", "wholeWord": true, "caseSensitive": false, "enabled": false },
+        { "id": "r2", "original": "Beta", "replacement": "Beta", "wholeWord": true, "caseSensitive": false, "enabled": true }
+      ],
+      "expected": "Keep Alpha and Beta unchanged."
+    },
+    {
+      "name": "cjk_and_punctuation_tokens",
+      "input": "魔導書 opened 魔導書室 without breaking。",
+      "rules": [
+        { "id": "r1", "original": "魔導書", "replacement": "Grimoire", "wholeWord": false, "caseSensitive": true, "enabled": true }
+      ],
+      "expected": "Grimoire opened Grimoire室 without breaking。"
+    },
+    {
+      "name": "chained_replacement_is_single_pass",
+      "input": "Alice greeted Bob.",
+      "rules": [
+        { "id": "r1", "original": "Alice", "replacement": "Bob", "wholeWord": true, "caseSensitive": true, "enabled": true },
+        { "id": "r2", "original": "Bob", "replacement": "Carol", "wholeWord": true, "caseSensitive": true, "enabled": true }
+      ],
+      "expected": "Bob greeted Carol."
+    }
+  ],
+  "normalizeKeyCases": [
+    { "input": "  Hello\t\tworld\n\nagain  ", "expected": "Hello world again" },
+    { "input": "Non\u00A0breaking\u00A0\u00A0space", "expected": "Non breaking space" },
+    { "input": "   ", "expected": "" }
+  ]
+}
