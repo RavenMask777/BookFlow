@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -147,9 +146,9 @@ internal fun SeriesSectionHeader(
         Text(
             text = group.title.uppercase(Locale.ROOT),
             color = if (group.isStandalone) palette.textMuted else palette.primary,
-            fontSize = 10.5.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.6.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -157,7 +156,7 @@ internal fun SeriesSectionHeader(
         Text(
             text = "${group.books.size} ${if (group.books.size == 1) "book" else "books"}",
             color = palette.textMuted,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium
         )
     }
@@ -177,7 +176,6 @@ internal fun BookshelfBatchBar(
     Surface(
         color = palette.primarySoft,
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.primaryBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -195,11 +193,10 @@ internal fun BookshelfBatchBar(
                     onClick = onExitSelection,
                     color = palette.surfaceCard,
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.semantics { contentDescription = "Exit selection mode" }
                 ) {
-                    Box(modifier = Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-                        BfCloseIcon(tint = palette.text, size = 13.dp)
+                    Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                        BfCloseIcon(tint = palette.text, size = 14.dp)
                     }
                 }
                 Text(
@@ -216,27 +213,25 @@ internal fun BookshelfBatchBar(
                 Surface(
                     onClick = onSelectAllToggle,
                     color = palette.surfaceCard,
-                    shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(1.dp, palette.border)
+                    shape = RoundedCornerShape(palette.buttonRadius)
                 ) {
                     Text(
                         text = if (allSelected) "None" else "All",
                         color = palette.text,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
                 Surface(
                     onClick = { if (selectedCount > 0) onExportSelected() },
                     color = if (selectedCount > 0) palette.primary else palette.surfaceCard,
-                    shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(1.dp, if (selectedCount > 0) palette.primary else palette.border)
+                    shape = RoundedCornerShape(palette.buttonRadius)
                 ) {
                     Text(
                         text = "Export",
                         color = if (selectedCount > 0) palette.onPrimary else palette.textMuted,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
@@ -244,13 +239,12 @@ internal fun BookshelfBatchBar(
                 Surface(
                     onClick = { if (selectedCount > 0) onRemoveSelected() },
                     color = if (selectedCount > 0) Color(0x28EF4444) else palette.surfaceCard,
-                    shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(1.dp, if (selectedCount > 0) Color(0x88EF4444) else palette.border)
+                    shape = RoundedCornerShape(palette.buttonRadius)
                 ) {
                     Text(
                         text = "Remove",
                         color = if (selectedCount > 0) Color(0xFFF87171) else palette.textMuted,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
@@ -308,8 +302,7 @@ internal fun BookshelfDrawer(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
-                ) {},
-            border = BorderStroke(1.dp, palette.border)
+                ) {}
         ) {
             Column(
                 modifier = Modifier
@@ -354,7 +347,7 @@ internal fun BookshelfDrawer(
                                 Text(
                                     text = "${counts[shelf] ?: 0}",
                                     color = if (selected) palette.primary else palette.textMuted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -443,10 +436,10 @@ internal fun BookshelfDrawer(
                     ) {
                         Text("EPUB", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = { onDismiss(); onImportBackupClick() },
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Backup", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -486,8 +479,7 @@ private fun DrawerHeader(palette: ResolvedUiPalette, onDismiss: () -> Unit) {
         ) {
             Surface(
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(10.dp)
             ) {
                 Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                     AppLogoMark(modifier = Modifier.size(24.dp), tint = palette.primary)
@@ -495,7 +487,7 @@ private fun DrawerHeader(palette: ResolvedUiPalette, onDismiss: () -> Unit) {
             }
             Column {
                 Text("BookFlow", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("v${BuildConfig.VERSION_NAME} Native Reader", color = palette.textMuted, fontSize = 11.sp)
+                Text("v${BuildConfig.VERSION_NAME} Native Reader", color = palette.textMuted, fontSize = 12.sp)
             }
         }
         Surface(
@@ -523,13 +515,13 @@ private fun DrawerSortChip(
         onClick = onClick,
         color = if (selected) palette.primarySoft else palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
         modifier = modifier
     ) {
         Text(
             text = order.label,
             color = if (selected) palette.primary else palette.textMuted,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -551,7 +543,6 @@ private fun DrawerNavCard(
         onClick = onClick,
         color = palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -566,8 +557,8 @@ private fun DrawerNavCard(
             ) {
                 icon()
                 Column {
-                    Text(title, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(subtitle, color = palette.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(subtitle, color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             trailing?.invoke()
@@ -585,8 +576,7 @@ internal fun BatchRemoveConfirmDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = palette.surface,
-            shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border)
+            shape = RoundedCornerShape(palette.cardRadius)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -605,10 +595,10 @@ internal fun BatchRemoveConfirmDialog(
                     lineHeight = 18.sp
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel", color = palette.text)
@@ -639,7 +629,6 @@ internal fun QuickHelpDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 560.dp)
@@ -689,8 +678,8 @@ internal fun QuickHelpDialog(
 private fun HelpEntry(title: String, body: String, palette: ResolvedUiPalette) {
     OpaqueSectionCard(palette = palette) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(body, color = palette.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
+            Text(title, color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(body, color = palette.textMuted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
