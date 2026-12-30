@@ -17,10 +17,10 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **`UI-IMG-1` (`SettingsThemesTab.kt`):** Replaced the shared `"Color Fallback Dimmer"` label with mode-specific labels (`"White Dimmer Strength"`, `"Non-White / Photo Fallback Dimmer"`, `"Color Illustration Dimmer"`), updated `KNOCKOUT_EDGES`/`MONO_INK` descriptions to match `alpha.8`, replaced unselected `BorderStroke` outlines/buttons with tonal surfaces, and raised sub-`12sp` labels to `12sp`.
 - **`BUG-IMG-3` (`readerRuntime.ts`):** Added soft `border-radius:6px` framing to `img[data-bf-img="dim"]` only when `hasTexture && isDarkTheme` so protected color fallback rectangles blend more cleanly over dark starry backgrounds (`reader_runtime.js` `62,636 / 65,536` B). Transparent cutouts keep `border-radius:0!important` and `Original` remains untouched.
-- **`UI-DESIGN-2` (`ImageGalleryModal.kt`, `SettingsThemesTab.kt`, `BookshelfScreen.kt` & `BookshelfSupport.kt`):** Replaced `OutlinedButton` chrome and redundant `BorderStroke` outlines on unselected cards/chips/drawer/dialogs with tonal buttons and surfaces (`BorderStroke` `289 -> 259` across `ui/`), and bumped sub-`12sp` labels (`288 -> 248`).
+- **`UI-DESIGN-2` (`ImageGalleryModal.kt`, `SettingsThemesTab.kt`, `BookshelfScreen.kt`, `BookshelfSupport.kt`, `BookDrawers.kt`, `EditingToolsDialogs.kt` & `ModalsAndDrawers.kt`):** Replaced `OutlinedButton` chrome and redundant `BorderStroke` outlines on shells/cards/inputs/unselected chips with tonal buttons and surfaces (`BorderStroke` `289 -> 175` across `ui/`), and raised sub-`12sp` `fontSize` literals (`288 -> 148`, leaving `0` `OutlinedButton` and `0` sub-`12sp` in all 7 cleaned files).
 - **`UI-SHELF-1` (`BookshelfScreen.kt`, from 5-screenshot device review):** Added a solid `WindowInsets.navigationBars` backdrop strip so 3-button Android nav no longer overlaps book titles/authors, removed floating heart/overflow circles from book covers (moving the overflow button to the card footer and the favorite indicator inline beside the author), equalized grid card heights (`minLines = 2`), hid `0%` progress tracks, softened the top bar (no divider, balanced icon sizing), rounded the search bar (`22.dp`) and `Resume` FAB (`16.dp`, `6.dp` elevation), used `CircleShape` filter pills, and merged Grid/List into one toggle button.
 - **`R3-2` (`ReaderExportAndShareDelegate.kt`):** Added `backupMutex = Mutex()` with non-blocking `tryLock()` / `finally { unlock() }` around both `handleExportBackupUri` and `handleImportBackupUri` to prevent overlapping SAF backup reads/writes.
-- **`@Suppress` audit (`33 -> 21`):** Replaced untyped `listOf(...)` hydration bundles in `ReaderSessionController.kt` with private `StartupHydrationBundle` and `MigratedHydrationBundle` data classes (eliminating 11 `@Suppress("UNCHECKED_CAST")`), removed unused `rememberCoroutineScope()` and `@Suppress("UNUSED_EXPRESSION")` in `EditingToolsDialogs.kt`, and renamed `fam` to `activeFam` in `ModalsAndDrawers.kt` (`FontLicensesDialog`) to eliminate parameter shadowing. Remaining 21 annotations are Android SDK/API-level compatibility suppressions plus 1 `UNUSED_PARAMETER` on `PullToLoadIndicator`.
+- **`@Suppress` audit (`33 -> 23` incl. `:migration`):** Replaced untyped `listOf(...)` hydration bundles in `ReaderSessionController.kt` with private `StartupHydrationBundle` and `MigratedHydrationBundle` data classes (eliminating 11 `@Suppress("UNCHECKED_CAST")`), removed unused `rememberCoroutineScope()` and `@Suppress("UNUSED_EXPRESSION")` in `EditingToolsDialogs.kt`, and renamed `fam` to `activeFam` in `ModalsAndDrawers.kt` (`FontLicensesDialog`) to eliminate parameter shadowing. Remaining 23 annotations across `src/main` (18 `@Suppress` + 5 `@SuppressLint`) are Android SDK/API-level compatibility suppressions plus 1 `UNUSED_PARAMETER` on `PullToLoadIndicator`.
 
 ## Landed in `v2.23.0-alpha.8` (Visual QA Fixes, `BENCH-1b` Telemetry & `!!` Cleanup)
 
@@ -201,9 +201,9 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 ## Next Queue
 
-1. `UI-DESIGN-2` — Finish remaining `BorderStroke` / sub-`12sp` passes (`ModalsAndDrawers.kt`, `EditingToolsDialogs.kt`, `BookDrawers.kt`)
+1. `UI-DESIGN-2` — Remaining secondary `ui/` files (`AppThemeAndInfoModals.kt`, `SettingsVisualFontPicker.kt`, `SettingsVisualTab.kt`, `SettingsFocusTab.kt`, `SettingsGesturesTab.kt`, `ReaderScreen.kt`, `ReaderSearchPanel.kt`, `NotesAndTocToolbar.kt`)
 2. `R3-5` — Headless browser layout smoke tests
-3. `alpha.8` / `alpha.9` device re-checks (`MEM-1`, `N1-5`, `BUG-IMG-1/2/3`, `BUG-READER-1`, `UI-IMG-1`) before `beta.1` freeze
+3. `alpha.8` / `alpha.9` device re-checks (`MEM-1`, `N1-5`, `BUG-IMG-1/2/3`, `BUG-READER-1`, `UI-IMG-1`, `UI-SHELF-1`) before `beta.1` freeze
 
 ## Verification Note
 

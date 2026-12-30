@@ -34,7 +34,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,7 +101,6 @@ fun ExportChangeReportDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 580.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -110,7 +108,6 @@ fun ExportChangeReportDialog(
                 Surface(
                     color = palette.primarySoft,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, palette.primaryBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -130,7 +127,6 @@ fun ExportChangeReportDialog(
                             Surface(
                                 color = palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -151,7 +147,7 @@ fun ExportChangeReportDialog(
                                         if (ch.termReplacements > 0) add("${ch.termReplacements} terms")
                                         if (ch.paragraphRewrites > 0) add("${ch.paragraphRewrites} para")
                                     }.joinToString(" · ")
-                                    Text(stats, color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(stats, color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -160,16 +156,19 @@ fun ExportChangeReportDialog(
                 Text(
                     text = "Creates a new EPUB copy. Your original file remains untouched.",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp
+                    fontSize = 12.sp
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
+                        Text("Cancel", fontSize = 12.sp)
                     }
                     Button(
                         onClick = onConfirmExport,
@@ -206,28 +205,26 @@ fun EditProvenanceDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isGlossary) "Glossary Rule Provenance" else "Paragraph Edit Provenance",
                     color = palette.primary,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 if (scopeLabel.isNotBlank()) {
-                    Text(scopeLabel, color = palette.textMuted, fontSize = 11.sp)
+                    Text(scopeLabel, color = palette.textMuted, fontSize = 12.sp)
                 }
                 Surface(
                     color = palette.surfaceCard,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Original: $originalText", color = palette.textMuted, fontSize = 11.5.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Text("Original: $originalText", color = palette.textMuted, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         HorizontalDivider(color = palette.border)
                         Text("Shown: $currentText", color = palette.text, fontSize = 12.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     }
@@ -243,31 +240,40 @@ fun EditProvenanceDialog(
                     }
                 }
                 if (onDisable != null) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDisable,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = Color(0xFFF87171)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (isGlossary) "Disable Rule" else "Revert to Original", color = Color(0xFFF87171), fontSize = 12.sp)
+                        Text(if (isGlossary) "Disable Rule" else "Revert to Original", fontSize = 12.sp)
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onOpenAllEdits,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.text
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("All Edits", color = palette.text, fontSize = 11.5.sp)
+                        Text("All Edits", fontSize = 12.sp)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Close", color = palette.textMuted, fontSize = 11.5.sp)
+                        Text("Close", fontSize = 12.sp)
                     }
                 }
             }
@@ -331,7 +337,6 @@ fun BookToolsModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = 680.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -342,7 +347,7 @@ fun BookToolsModal(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Book Editing Tools", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("Offline consistency, find & replace, and EPUB health", color = palette.textMuted, fontSize = 10.5.sp)
+                        Text("Offline consistency, find & replace, and EPUB health", color = palette.textMuted, fontSize = 12.sp)
                     }
                     Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
                         Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
@@ -360,13 +365,13 @@ fun BookToolsModal(
                             onClick = { activeTab = idx },
                             color = if (selected) palette.primarySoft else palette.surfaceCard,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = label,
                                 color = if (selected) palette.primary else palette.textMuted,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -596,12 +601,15 @@ private fun ConsistencyCheckerTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(scanError, color = Color(0xFFF87171), fontSize = 12.sp)
-            OutlinedButton(
+            Button(
                 onClick = onCancelScan,
                 shape = RoundedCornerShape(palette.buttonRadius),
-                border = BorderStroke(1.dp, palette.border)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.surfaceCard,
+                    contentColor = palette.text
+                )
             ) {
-                Text("Close", color = palette.text, fontSize = 11.5.sp)
+                Text("Close", fontSize = 12.sp)
             }
         }
         return
@@ -629,7 +637,7 @@ private fun ConsistencyCheckerTab(
                 Text(
                     text = "Cancel",
                     color = palette.primary,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { onCancelScan() }
                 )
@@ -656,7 +664,6 @@ private fun ConsistencyCheckerTab(
         Surface(
             color = palette.primarySoft,
             shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, palette.primaryBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -667,7 +674,7 @@ private fun ConsistencyCheckerTab(
                 Text(
                     text = "Fixed \"${recent.fromTerm}\" → \"${recent.toTerm}\"",
                     color = palette.text,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -676,7 +683,7 @@ private fun ConsistencyCheckerTab(
                 Text(
                     text = "Undo",
                     color = palette.primary,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable {
                         onUndoFix(recent.ruleId, recent.previousRule)
@@ -696,7 +703,7 @@ private fun ConsistencyCheckerTab(
         Text(
             text = "$likelyCount Likely" + if (possibleCount > 0) " · $possibleCount Possible" else "",
             color = palette.textMuted,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -706,7 +713,7 @@ private fun ConsistencyCheckerTab(
                 Text(
                     text = "Reset ${dismissedPairs.size} dismissed",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.clickable { onResetDismissedPairs() }
                 )
             }
@@ -715,12 +722,12 @@ private fun ConsistencyCheckerTab(
                     onClick = { showPossible = !showPossible },
                     color = if (showPossible) palette.primarySoft else palette.surfaceCard,
                     shape = RoundedCornerShape(7.dp),
-                    border = BorderStroke(1.dp, if (showPossible) palette.primaryBorder else palette.border)
+                    border = if (showPossible) BorderStroke(1.dp, palette.primaryBorder) else null
                 ) {
                     Text(
                         text = if (showPossible) "Hide Possible" else "Show Possible ($possibleCount)",
                         color = if (showPossible) palette.primary else palette.textMuted,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -753,7 +760,6 @@ private fun ConsistencyCheckerTab(
             Surface(
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -771,13 +777,12 @@ private fun ConsistencyCheckerTab(
                         val isLikely = cluster.confidence == ConsistencyConfidence.LIKELY
                         Surface(
                             color = if (isLikely) palette.primarySoft else palette.surfaceInput,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, if (isLikely) palette.primaryBorder else palette.border)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = cluster.confidence.label,
                                 color = if (isLikely) palette.primary else palette.textMuted,
-                                fontSize = 9.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -798,7 +803,7 @@ private fun ConsistencyCheckerTab(
                                     Text(
                                         text = "${variant.term} (${variant.count}×) → ${cluster.canonicalTerm}",
                                         color = palette.text,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
                                     )
                                     val meta = buildString {
@@ -808,7 +813,7 @@ private fun ConsistencyCheckerTab(
                                     Text(
                                         text = meta,
                                         color = palette.textMuted,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -817,7 +822,7 @@ private fun ConsistencyCheckerTab(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
+                                    Button(
                                         onClick = {
                                             val pairKey = EpubEditingMoatEngine.normalizeConsistencyPairKey(
                                                 cluster.canonicalTerm,
@@ -826,10 +831,13 @@ private fun ConsistencyCheckerTab(
                                             onDismissPair(pairKey)
                                         },
                                         shape = RoundedCornerShape(7.dp),
-                                        border = BorderStroke(1.dp, palette.border),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.surfaceInput,
+                                            contentColor = palette.textMuted
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
-                                        Text("Not the same", color = palette.textMuted, fontSize = 10.sp)
+                                        Text("Not the same", fontSize = 12.sp)
                                     }
                                     Button(
                                         onClick = {
@@ -853,7 +861,7 @@ private fun ConsistencyCheckerTab(
                                         ),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text("Fix", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Fix", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -924,7 +932,6 @@ private fun BookWideFindReplaceTab(
             Surface(
                 color = palette.primarySoft,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, palette.primaryBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -939,7 +946,7 @@ private fun BookWideFindReplaceTab(
                             deleted = snap.deleted
                         ),
                         color = palette.text,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
@@ -947,7 +954,7 @@ private fun BookWideFindReplaceTab(
                         Text(
                             text = "Undo",
                             color = palette.primary,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.clickable {
                                 onUndoLastBatch(snap)
@@ -972,7 +979,6 @@ private fun BookWideFindReplaceTab(
             Surface(
                 color = palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.weight(1f).height(38.dp)
             ) {
                 Row(
@@ -981,7 +987,7 @@ private fun BookWideFindReplaceTab(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Text("Find across book…", color = palette.textMuted, fontSize = 11.5.sp)
+                        if (query.isEmpty()) Text("Find across book…", color = palette.textMuted, fontSize = 12.sp)
                         BasicTextField(
                             value = query,
                             onValueChange = { query = it },
@@ -1012,14 +1018,14 @@ private fun BookWideFindReplaceTab(
             Surface(
                 color = if (deleteMode) Color(0x18F87171) else palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, if (deleteMode) Color(0x88F87171) else palette.border),
+                border = if (deleteMode) BorderStroke(1.dp, Color(0x88F87171)) else null,
                 modifier = Modifier.weight(1f).height(38.dp)
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
                     if (deleteMode) {
-                        Text("Matches will be deleted", color = Color(0xFFF87171), fontSize = 11.sp)
+                        Text("Matches will be deleted", color = Color(0xFFF87171), fontSize = 12.sp)
                     } else {
-                        if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 11.5.sp)
+                        if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 12.sp)
                         BasicTextField(
                             value = replacement,
                             onValueChange = { replacement = it },
@@ -1045,12 +1051,12 @@ private fun BookWideFindReplaceTab(
                     onClick = { wholeWord = !wholeWord },
                     color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
+                    border = if (wholeWord) BorderStroke(1.dp, palette.primaryBorder) else null
                 ) {
                     Text(
                         if (wholeWord) "Whole Word" else "Substring",
                         color = if (wholeWord) palette.primary else palette.textMuted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
@@ -1058,12 +1064,12 @@ private fun BookWideFindReplaceTab(
                     onClick = { caseSensitive = !caseSensitive },
                     color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
+                    border = if (caseSensitive) BorderStroke(1.dp, palette.primaryBorder) else null
                 ) {
                     Text(
                         "Match Case",
                         color = if (caseSensitive) palette.primary else palette.textMuted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
@@ -1072,12 +1078,12 @@ private fun BookWideFindReplaceTab(
                         onClick = { preserveCase = !preserveCase },
                         color = if (preserveCase) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, if (preserveCase) palette.primaryBorder else palette.border)
+                        border = if (preserveCase) BorderStroke(1.dp, palette.primaryBorder) else null
                     ) {
                         Text(
                             "Keep Case",
                             color = if (preserveCase) palette.primary else palette.textMuted,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
                     }
@@ -1086,12 +1092,12 @@ private fun BookWideFindReplaceTab(
                     onClick = { deleteMode = !deleteMode },
                     color = if (deleteMode) Color(0x26F87171) else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, if (deleteMode) Color(0x88F87171) else palette.border)
+                    border = if (deleteMode) BorderStroke(1.dp, Color(0x88F87171)) else null
                 ) {
                     Text(
                         "Delete",
                         color = if (deleteMode) Color(0xFFF87171) else palette.textMuted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
@@ -1243,7 +1249,7 @@ private fun BookWideFindReplaceTab(
                 colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.onPrimary),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Text(if (isSearching) "Stop" else "Find", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (isSearching) "Stop" else "Find", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -1252,7 +1258,7 @@ private fun BookWideFindReplaceTab(
                 Text(
                     text = "Searching chapters… ($searchDone / $totalSpine)",
                     color = palette.textMuted,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
                 LinearProgressIndicator(
                     progress = {
@@ -1277,12 +1283,12 @@ private fun BookWideFindReplaceTab(
                     Text(
                         "${checkedIds.size}/${rows.size} selected · $totalSelectedOccurrences ${if (totalSelectedOccurrences == 1) "hit" else "hits"}",
                         color = palette.textMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                     Text(
                         text = if (checkedIds.size == rows.size) "Deselect All" else "Select All",
                         color = palette.primary,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
                             checkedIds = if (checkedIds.size == rows.size) emptySet() else rows.map { it.match.matchId }.toSet()
@@ -1311,7 +1317,7 @@ private fun BookWideFindReplaceTab(
                         Surface(
                             color = palette.surfaceCard,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (isChecked) palette.primaryBorder else palette.border),
+                            border = if (isChecked) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1336,7 +1342,7 @@ private fun BookWideFindReplaceTab(
                                         Text(
                                             m.chapterTitle,
                                             color = palette.primary,
-                                            fontSize = 10.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1346,7 +1352,7 @@ private fun BookWideFindReplaceTab(
                                             Text(
                                                 "${row.occurrenceCount}×",
                                                 color = palette.textMuted,
-                                                fontSize = 10.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
@@ -1355,7 +1361,7 @@ private fun BookWideFindReplaceTab(
                                         Text(
                                             text = preview.beforeSnippet,
                                             color = palette.textMuted,
-                                            fontSize = 10.5.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             textDecoration = if (deleteMode) TextDecoration.LineThrough else TextDecoration.None
@@ -1363,7 +1369,7 @@ private fun BookWideFindReplaceTab(
                                         Text(
                                             text = preview.afterSnippet,
                                             color = if (deleteMode) Color(0xFFF87171) else palette.text,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -1372,7 +1378,7 @@ private fun BookWideFindReplaceTab(
                                         Text(
                                             m.previewSnippet,
                                             color = palette.text,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1445,7 +1451,7 @@ private fun BookHealthReportTab(
                 Text(
                     text = "Cancel",
                     color = palette.primary,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { onCancel() }
                 )
@@ -1479,7 +1485,7 @@ private fun BookHealthReportTab(
     Text(
         "$summaryParts across ${report.scannedChapters} chapters & ${report.scannedImages} images.",
         color = palette.textMuted,
-        fontSize = 11.sp
+        fontSize = 12.sp
     )
     LazyColumn(
         modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
@@ -1487,10 +1493,10 @@ private fun BookHealthReportTab(
     ) {
         items(report.issues, key = { it.id }) { issue ->
             val canJump = issue.targetChapterIndex != null || issue.targetImagePath != null
-            val borderColor = when (issue.severity) {
-                HealthIssueSeverity.ERROR -> Color(0xAAF87171)
-                HealthIssueSeverity.WARNING -> Color(0x88F59E0B)
-                HealthIssueSeverity.INFO -> palette.border
+            val borderStroke = when (issue.severity) {
+                HealthIssueSeverity.ERROR -> BorderStroke(1.dp, Color(0xAAF87171))
+                HealthIssueSeverity.WARNING -> BorderStroke(1.dp, Color(0x88F59E0B))
+                HealthIssueSeverity.INFO -> null
             }
             val titleColor = when (issue.severity) {
                 HealthIssueSeverity.ERROR -> Color(0xFFF87171)
@@ -1505,7 +1511,7 @@ private fun BookHealthReportTab(
             Surface(
                 color = palette.surfaceCard,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, borderColor),
+                border = borderStroke,
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (canJump) Modifier.clickable { onJumpToIssue(issue) } else Modifier)
@@ -1519,16 +1525,16 @@ private fun BookHealthReportTab(
                         Text(
                             text = "$severityTag${issue.kind.label} · ${issue.title}",
                             color = titleColor,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(issue.detail, color = palette.textMuted, fontSize = 10.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(issue.detail, color = palette.textMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (canJump) {
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Open", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Open", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1636,7 +1642,7 @@ internal fun SpellCheckSuggestionPanel(
         Text(
             text = "No spelling or repeated-word issues found.",
             color = palette.textMuted,
-            fontSize = 10.5.sp
+            fontSize = 12.sp
         )
         return
     }
@@ -1648,13 +1654,12 @@ internal fun SpellCheckSuggestionPanel(
             Surface(
                 onClick = { onApplySuggestion(sug) },
                 color = palette.primarySoft,
-                shape = RoundedCornerShape(7.dp),
-                border = BorderStroke(1.dp, palette.primaryBorder)
+                shape = RoundedCornerShape(7.dp)
             ) {
                 Text(
                     text = "${sug.original} → ${sug.suggestion}",
                     color = palette.primary,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

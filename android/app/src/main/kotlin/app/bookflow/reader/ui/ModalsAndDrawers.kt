@@ -34,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,7 +117,6 @@ fun HsvColorPickerDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -232,8 +230,7 @@ fun HsvColorPickerDialog(
                     Text("Hex Code", color = palette.textMuted, fontSize = 12.sp)
                     Surface(
                         color = palette.surfaceInput,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         BasicTextField(
                             value = hexDraft,
@@ -256,13 +253,16 @@ fun HsvColorPickerDialog(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel", color = palette.textMuted)
+                        Text("Cancel")
                     }
                     Button(
                         onClick = { onApplyHex(currentHex) },
@@ -298,7 +298,6 @@ fun NoteEditorDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -339,10 +338,10 @@ fun NoteEditorDialog(
                             onClick = { style = st },
                             color = if (sel) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (sel) palette.primaryBorder else palette.border),
+                            border = if (sel) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(st.label, color = if (sel) palette.primary else palette.textMuted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                            Text(st.label, color = if (sel) palette.primary else palette.textMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
                 }
@@ -350,7 +349,6 @@ fun NoteEditorDialog(
                 Surface(
                     color = palette.surfaceInput,
                     shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp, max = 140.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(10.dp)) {
@@ -369,21 +367,27 @@ fun NoteEditorDialog(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onDelete != null) {
-                        OutlinedButton(
+                        Button(
                             onClick = onDelete,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.5f))
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0x1FF87171),
+                                contentColor = Color(0xFFF87171)
+                            )
                         ) {
-                            Text("Delete", color = Color(0xFFF87171), fontSize = 12.sp)
+                            Text("Delete", fontSize = 12.sp)
                         }
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
+                        Text("Cancel", fontSize = 12.sp)
                     }
                     Button(
                         onClick = { onSave(colorHex, style, noteText.trim()) },
@@ -421,7 +425,6 @@ fun QuoteShareModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -456,21 +459,24 @@ fun QuoteShareModal(
                         HorizontalDivider(color = cardAcc.copy(alpha = 0.3f))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(bookTitle, color = cardAcc, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("$author · $chapterTitle", color = cardFg.copy(alpha = 0.72f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$author · $chapterTitle", color = cardFg.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onSaveQuoteCard,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.text
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
                         BfImageIcon(tint = palette.text, size = 15.dp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save Card PNG", color = palette.text, fontSize = 12.sp)
+                        Text("Save Card PNG", fontSize = 12.sp)
                     }
                     Button(
                         onClick = onShareText,
@@ -501,7 +507,6 @@ fun NotePopupModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.90f)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -531,7 +536,7 @@ fun NotePopupModal(
                             Text(
                                 text = "${annotation.chapterTitle} · p.${annotation.pageIndex + 1}",
                                 color = palette.textMuted,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -565,7 +570,6 @@ fun NotePopupModal(
                     Surface(
                         color = palette.surfaceInput,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 200.dp)
@@ -589,20 +593,26 @@ fun NotePopupModal(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDelete,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.5f))
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0x1FF87171),
+                            contentColor = Color(0xFFF87171)
+                        )
                     ) {
-                        Text("Delete", color = Color(0xFFF87171), fontSize = 12.sp)
+                        Text("Delete", fontSize = 12.sp)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Close", color = palette.textMuted, fontSize = 12.sp)
+                        Text("Close", fontSize = 12.sp)
                     }
                     Button(
                         onClick = onEdit,
@@ -829,7 +839,6 @@ fun DictionaryLookupDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.90f)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -866,21 +875,27 @@ fun DictionaryLookupDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Find All Occurrences in Book", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onAddGlossary,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.text
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Replace Term via Glossary", color = palette.text, fontSize = 12.sp)
+                        Text("Replace Term via Glossary", fontSize = 12.sp)
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onLaunchExternal,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primarySoft,
+                            contentColor = palette.primary
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Send to $preferredAppLabel", color = palette.primary, fontSize = 12.sp)
+                        Text("Send to $preferredAppLabel", fontSize = 12.sp)
                     }
                 }
             }
@@ -909,7 +924,7 @@ fun FontLicensesDialog(
             text = {
                 Text(
                     text = text,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())
                 )
             },
@@ -942,9 +957,9 @@ fun FontLicensesDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(fam.familyName, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text("${fam.category} · ${fam.sourcePackage}", color = palette.textMuted, fontSize = 11.sp)
+                            Text("${fam.category} · ${fam.sourcePackage}", color = palette.textMuted, fontSize = 12.sp)
                         }
-                        Text("OFL-1.1", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("OFL-1.1", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     HorizontalDivider(color = palette.border)
                 }
@@ -1050,7 +1065,7 @@ fun ErrorDetailDialog(
                 if (showDetails) {
                     Text(
                         text = details,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
                     )
@@ -1196,7 +1211,6 @@ fun ShareTextSheetDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 640.dp)
@@ -1246,13 +1260,13 @@ fun ShareTextSheetDialog(
                                 onClick = { mode = tabMode },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     text = label,
                                     color = if (selected) palette.primary else palette.textMuted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
@@ -1275,7 +1289,6 @@ fun ShareTextSheetDialog(
                         Surface(
                             color = palette.surfaceCard,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, palette.border),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -1333,21 +1346,24 @@ fun ShareTextSheetDialog(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("System Share", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = onOpenQuoteCard,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, palette.border),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.surfaceCard,
+                                    contentColor = palette.text
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 BfImageIcon(tint = palette.text, size = 14.dp)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Quote Card", color = palette.text, fontSize = 12.sp)
+                                Text("Quote Card", fontSize = 12.sp)
                             }
                         }
 
                         if (!targetsLoaded) {
-                            Text("Finding installed apps…", color = palette.textMuted, fontSize = 11.5.sp)
+                            Text("Finding installed apps…", color = palette.textMuted, fontSize = 12.sp)
                         }
 
                         if (aiTargets.isNotEmpty()) {
@@ -1483,16 +1499,18 @@ fun ShareTextSheetDialog(
                                 }
                             }
                             if (onCopyChapterWithPrompt != null) {
-                                OutlinedButton(
+                                Button(
                                     onClick = { onCopyChapterWithPrompt(activeFormat, promptPreset, customPrompt) },
                                     shape = RoundedCornerShape(palette.buttonRadius),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.surfaceCard,
+                                        contentColor = palette.text
+                                    ),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
                                         if (promptPreset != AiSharePromptPreset.NONE) "Copy + Prompt" else "Copy Chapter",
-                                        color = palette.text,
                                         fontSize = 12.sp,
                                         maxLines = 1
                                     )
@@ -1501,7 +1519,7 @@ fun ShareTextSheetDialog(
                         }
 
                         if (!fileTargetsLoaded) {
-                            Text("Finding apps that accept .${activeFormat.extension} files…", color = palette.textMuted, fontSize = 11.5.sp)
+                            Text("Finding apps that accept .${activeFormat.extension} files…", color = palette.textMuted, fontSize = 12.sp)
                         }
 
                         if (fileAiTargets.isNotEmpty() && (onLaunchFileTarget != null || onLaunchFileTargetWithPrompt != null)) {
@@ -1594,7 +1612,6 @@ fun ParagraphEditorDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 660.dp)
@@ -1621,7 +1638,7 @@ fun ParagraphEditorDialog(
                         Text(
                             "$bookTitle · $chapterTitle",
                             color = palette.textMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1637,7 +1654,6 @@ fun ParagraphEditorDialog(
                 Surface(
                     color = palette.surfaceCard,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1646,20 +1662,19 @@ fun ParagraphEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("ORIGINAL PARAGRAPH (UNTOUCHED)", color = palette.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("ORIGINAL PARAGRAPH (UNTOUCHED)", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Surface(
                                 onClick = {
                                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("BookFlow Original Paragraph", originalText))
                                 },
                                 color = palette.surfaceInput,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     "Copy Original",
                                     color = palette.primary,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
@@ -1686,7 +1701,7 @@ fun ParagraphEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("MODIFIED TEXT", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Text("MODIFIED TEXT", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             onClick = {
@@ -1698,13 +1713,12 @@ fun ParagraphEditorDialog(
                                 }
                             },
                             color = palette.primarySoft,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, palette.primaryBorder)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 "Paste",
                                 color = palette.primary,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
@@ -1718,13 +1732,12 @@ fun ParagraphEditorDialog(
                                 }
                             },
                             color = palette.surfaceCard,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 "Spell Check",
                                 color = palette.primary,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
@@ -1736,13 +1749,12 @@ fun ParagraphEditorDialog(
                                 spellChecked = false
                             },
                             color = palette.surfaceCard,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 "Reset",
                                 color = palette.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
@@ -1801,21 +1813,27 @@ fun ParagraphEditorDialog(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onDelete != null) {
-                        OutlinedButton(
+                        Button(
                             onClick = onDelete,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.55f))
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0x1FF87171),
+                                contentColor = Color(0xFFF87171)
+                            )
                         ) {
-                            Text("Revert", color = Color(0xFFF87171), fontSize = 12.sp)
+                            Text("Revert", fontSize = 12.sp)
                         }
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceCard,
+                            contentColor = palette.textMuted
+                        ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Cancel", color = palette.textMuted, fontSize = 12.sp)
+                        Text("Cancel", fontSize = 12.sp)
                     }
                     Button(
                         onClick = { onSave(draftText.trim()) },
@@ -1883,7 +1901,7 @@ private fun ShareAppTargetRow(
             Text(
                 text = subtitle,
                 color = palette.textMuted,
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

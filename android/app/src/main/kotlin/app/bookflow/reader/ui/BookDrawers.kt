@@ -44,7 +44,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -269,7 +268,6 @@ fun TocAndBookmarksDrawer(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(topEnd = palette.cardRadius, bottomEnd = palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.86f)
@@ -353,7 +351,7 @@ fun TocAndBookmarksDrawer(
                         Text(
                             chapterProgressLabel,
                             color = palette.textMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -370,10 +368,7 @@ fun TocAndBookmarksDrawer(
                                 },
                                 color = if (showTocFilter || tocQuery.isNotBlank()) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (showTocFilter || tocQuery.isNotBlank()) palette.primaryBorder else palette.border
-                                )
+                                border = if (showTocFilter || tocQuery.isNotBlank()) BorderStroke(1.dp, palette.primaryBorder) else null
                             ) {
                                 Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                                     BfSearchIcon(
@@ -386,7 +381,7 @@ fun TocAndBookmarksDrawer(
                                 onClick = { reverseOrder = !reverseOrder },
                                 color = if (reverseOrder) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (reverseOrder) palette.primaryBorder else palette.border)
+                                border = if (reverseOrder) BorderStroke(1.dp, palette.primaryBorder) else null
                             ) {
                                 Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                                     BfSwapVertIcon(
@@ -427,13 +422,13 @@ fun TocAndBookmarksDrawer(
                             onClick = { activeTab = tabIdx },
                             color = if (selected) palette.primarySoft else palette.surfaceCard,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 label,
                                 color = if (selected) palette.primary else palette.textMuted,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -478,13 +473,16 @@ fun TocAndBookmarksDrawer(
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center
                                     )
-                                    OutlinedButton(
+                                    Button(
                                         onClick = { tocQuery = "" },
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.border),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.primarySoft,
+                                            contentColor = palette.primary
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
-                                        Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Clear Filter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -501,7 +499,6 @@ fun TocAndBookmarksDrawer(
                                             onClick = { showPrintPages = !showPrintPages },
                                             color = palette.surfaceInput,
                                             shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.dp, palette.border),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(bottom = 4.dp)
@@ -516,13 +513,13 @@ fun TocAndBookmarksDrawer(
                                                 Text(
                                                     text = "Print Pages (${pageList.size})",
                                                     color = palette.text,
-                                                    fontSize = 11.5.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
                                                     text = if (showPrintPages) "Hide" else "Show",
                                                     color = palette.primary,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )
                                             }
@@ -557,7 +554,7 @@ fun TocAndBookmarksDrawer(
                                                     Text(
                                                         text = "Jump",
                                                         color = palette.textMuted,
-                                                        fontSize = 10.5.sp
+                                                        fontSize = 12.sp
                                                     )
                                                 }
                                             }
@@ -656,7 +653,7 @@ fun TocAndBookmarksDrawer(
                                 Text(
                                     text = "Sort",
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -666,15 +663,12 @@ fun TocAndBookmarksDrawer(
                                             onClick = { bookmarkSortMode = mode },
                                             color = if (selected) palette.primarySoft else palette.surfaceCard,
                                             shape = RoundedCornerShape(palette.buttonRadius),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (selected) palette.primary else palette.border
-                                            )
+                                            border = if (selected) BorderStroke(1.dp, palette.primary) else null
                                         ) {
                                             Text(
                                                 text = mode.label,
                                                 color = if (selected) palette.primary else palette.textMuted,
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
@@ -696,7 +690,6 @@ fun TocAndBookmarksDrawer(
                                         },
                                         color = palette.surfaceCard,
                                         shape = RoundedCornerShape(palette.buttonRadius),
-                                        border = BorderStroke(1.dp, palette.border),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -708,14 +701,14 @@ fun TocAndBookmarksDrawer(
                                                 Text(
                                                     "${bm.chapterTitle} · Page ${bm.pageIndex + 1}",
                                                     color = palette.primary,
-                                                    fontSize = 11.5.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 if (bm.snippet.isNotBlank()) {
                                                     Text(
                                                         bm.snippet,
                                                         color = palette.textMuted,
-                                                        fontSize = 11.sp,
+                                                        fontSize = 12.sp,
                                                         maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
@@ -793,17 +786,20 @@ fun TocAndBookmarksDrawer(
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center
                                     )
-                                    OutlinedButton(
+                                    Button(
                                         onClick = {
                                             notesQuery = ""
                                             notesFilterMode = AnnotationFilterMode.ALL
                                             notesColorFilter = null
                                         },
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.border),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.primarySoft,
+                                            contentColor = palette.primary
+                                        ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                     ) {
-                                        Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Clear Filter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -821,7 +817,6 @@ fun TocAndBookmarksDrawer(
                                         },
                                         color = palette.surfaceCard,
                                         shape = RoundedCornerShape(palette.buttonRadius),
-                                        border = BorderStroke(1.dp, palette.border),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(
@@ -847,7 +842,7 @@ fun TocAndBookmarksDrawer(
                                                     Text(
                                                         "${ann.chapterTitle} · ${ann.style.label}",
                                                         color = palette.primary,
-                                                        fontSize = 11.sp,
+                                                        fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -877,7 +872,7 @@ fun TocAndBookmarksDrawer(
                                             Text(
                                                 "\"${ann.quoteExact}\"",
                                                 color = palette.text,
-                                                fontSize = 11.5.sp,
+                                                fontSize = 12.sp,
                                                 maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -890,7 +885,7 @@ fun TocAndBookmarksDrawer(
                                                     Text(
                                                         ann.note,
                                                         color = palette.textMuted,
-                                                        fontSize = 11.sp,
+                                                        fontSize = 12.sp,
                                                         modifier = Modifier.padding(7.dp)
                                                     )
                                                 }
@@ -954,7 +949,7 @@ fun TocAndBookmarksDrawer(
                                     Text(
                                         "${effectiveRefs.size} illustrations & assets",
                                         color = palette.textMuted,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     )
                                     Surface(
                                         onClick = {
@@ -962,13 +957,12 @@ fun TocAndBookmarksDrawer(
                                             onOpenImageGallery(-1)
                                         },
                                         color = palette.primarySoft,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.primaryBorder)
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
                                             "Open Gallery",
                                             color = palette.primary,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
@@ -1002,7 +996,6 @@ fun TocAndBookmarksDrawer(
                                                     },
                                                     color = palette.surfaceCard,
                                                     shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, palette.border),
                                                     modifier = Modifier.weight(1f)
                                                 ) {
                                                     Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1020,7 +1013,7 @@ fun TocAndBookmarksDrawer(
                                                         Text(
                                                             caption,
                                                             color = if (chapterIdx != null) palette.text else palette.textMuted,
-                                                            fontSize = 10.sp,
+                                                            fontSize = 12.sp,
                                                             fontWeight = if (chapterIdx != null) FontWeight.Medium else FontWeight.Normal,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
@@ -1029,7 +1022,7 @@ fun TocAndBookmarksDrawer(
                                                             Text(
                                                                 "Go to chapter",
                                                                 color = palette.primary,
-                                                                fontSize = 9.5.sp,
+                                                                fontSize = 12.sp,
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 modifier = Modifier.clickable {
                                                                     onDismiss()
@@ -1048,7 +1041,7 @@ fun TocAndBookmarksDrawer(
                                             Text(
                                                 "Not in the text",
                                                 color = palette.textMuted,
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
                                             )
@@ -1070,7 +1063,6 @@ fun TocAndBookmarksDrawer(
                                                         },
                                                         color = palette.surfaceCard,
                                                         shape = RoundedCornerShape(10.dp),
-                                                        border = BorderStroke(1.dp, palette.border),
                                                         modifier = Modifier.weight(1f)
                                                     ) {
                                                         Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1088,7 +1080,7 @@ fun TocAndBookmarksDrawer(
                                                             Text(
                                                                 ref.path.substringAfterLast('/'),
                                                                 color = palette.textMuted,
-                                                                fontSize = 10.sp,
+                                                                fontSize = 12.sp,
                                                                 maxLines = 1,
                                                                 overflow = TextOverflow.Ellipsis
                                                             )
@@ -1163,7 +1155,7 @@ internal fun EpubLazyThumbnail(
             modifier = modifier
         )
         else -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text("Loading", color = Color.Gray, fontSize = 10.sp)
+            Text("Loading", color = Color.Gray, fontSize = 12.sp)
         }
     }
 }
@@ -1225,7 +1217,6 @@ fun GlossaryDrawer(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1236,7 +1227,7 @@ fun GlossaryDrawer(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Term & Paragraph Edits", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("Non-destructive edits across chapters, search & EPUB export", color = palette.textMuted, fontSize = 10.5.sp)
+                        Text("Non-destructive edits across chapters, search & EPUB export", color = palette.textMuted, fontSize = 12.sp)
                     }
                     Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
                         Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
@@ -1261,7 +1252,7 @@ fun GlossaryDrawer(
                                 onClick = { activeTab = idx },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -1291,13 +1282,12 @@ fun GlossaryDrawer(
                                     },
                                     color = palette.surfaceInput,
                                     shape = RoundedCornerShape(7.dp),
-                                    border = BorderStroke(1.dp, palette.border),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
                                         text = label,
                                         color = palette.primary,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
@@ -1318,11 +1308,10 @@ fun GlossaryDrawer(
                                     Surface(
                                         color = palette.surfaceInput,
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.border),
                                         modifier = Modifier.weight(1f).height(38.dp)
                                     ) {
                                         Box(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                                            if (origDraft.isEmpty()) Text("Original term...", color = palette.textMuted, fontSize = 11.5.sp)
+                                            if (origDraft.isEmpty()) Text("Original term...", color = palette.textMuted, fontSize = 12.sp)
                                             BasicTextField(
                                                 value = origDraft,
                                                 onValueChange = { origDraft = it },
@@ -1336,11 +1325,10 @@ fun GlossaryDrawer(
                                     Surface(
                                         color = palette.surfaceInput,
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.border),
                                         modifier = Modifier.weight(1f).height(38.dp)
                                     ) {
                                         Box(modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                                            if (replDraft.isEmpty()) Text("Replace with...", color = palette.textMuted, fontSize = 11.5.sp)
+                                            if (replDraft.isEmpty()) Text("Replace with...", color = palette.textMuted, fontSize = 12.sp)
                                             BasicTextField(
                                                 value = replDraft,
                                                 onValueChange = { replDraft = it },
@@ -1365,12 +1353,12 @@ fun GlossaryDrawer(
                                             onClick = { wholeWord = !wholeWord },
                                             color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
                                             shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(1.dp, if (wholeWord) palette.primaryBorder else palette.border)
+                                            border = if (wholeWord) BorderStroke(1.dp, palette.primaryBorder) else null
                                         ) {
                                             Text(
                                                 if (wholeWord) "Whole Word" else "Substring",
                                                 color = if (wholeWord) palette.primary else palette.textMuted,
-                                                fontSize = 10.sp,
+                                                fontSize = 12.sp,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                             )
                                         }
@@ -1378,12 +1366,12 @@ fun GlossaryDrawer(
                                             onClick = { caseSensitive = !caseSensitive },
                                             color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
                                             shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(1.dp, if (caseSensitive) palette.primaryBorder else palette.border)
+                                            border = if (caseSensitive) BorderStroke(1.dp, palette.primaryBorder) else null
                                         ) {
                                             Text(
                                                 "Match Case",
                                                 color = if (caseSensitive) palette.primary else palette.textMuted,
-                                                fontSize = 10.sp,
+                                                fontSize = 12.sp,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                             )
                                         }
@@ -1392,12 +1380,12 @@ fun GlossaryDrawer(
                                                 onClick = { isGlobal = !isGlobal },
                                                 color = if (isGlobal) palette.primarySoft else palette.surfaceInput,
                                                 shape = RoundedCornerShape(6.dp),
-                                                border = BorderStroke(1.dp, if (isGlobal) palette.primaryBorder else palette.border)
+                                                border = if (isGlobal) BorderStroke(1.dp, palette.primaryBorder) else null
                                             ) {
                                                 Text(
                                                     if (isGlobal) "All Books" else "This Book",
                                                     color = if (isGlobal) palette.primary else palette.textMuted,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 12.sp,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                                 )
                                             }
@@ -1406,7 +1394,7 @@ fun GlossaryDrawer(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (editingRuleId != null) {
-                                            OutlinedButton(
+                                            Button(
                                                 onClick = {
                                                     editingRuleId = null
                                                     origDraft = ""
@@ -1416,10 +1404,13 @@ fun GlossaryDrawer(
                                                     isGlobal = bookId == null
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
-                                                border = BorderStroke(1.dp, palette.border),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = palette.surfaceInput,
+                                                    contentColor = palette.textMuted
+                                                ),
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                             ) {
-                                                Text("Cancel", color = palette.textMuted, fontSize = 10.5.sp)
+                                                Text("Cancel", fontSize = 12.sp)
                                             }
                                         }
                                         Button(
@@ -1456,7 +1447,7 @@ fun GlossaryDrawer(
                                         ) {
                                             Text(
                                                 if (editingRuleId != null) "Save" else "+ Add",
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
@@ -1506,16 +1497,19 @@ fun GlossaryDrawer(
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center
                                 )
-                                OutlinedButton(
+                                Button(
                                     onClick = {
                                         filterQuery = ""
                                         filterMode = GlossaryFilterMode.ALL
                                     },
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primarySoft,
+                                        contentColor = palette.primary
+                                    ),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Text("Clear Filter", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Clear Filter", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         } else {
@@ -1528,7 +1522,7 @@ fun GlossaryDrawer(
                                     Surface(
                                         color = if (isBeingEdited) palette.primarySoft else palette.surfaceCard,
                                         shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, if (isBeingEdited) palette.primaryBorder else palette.border),
+                                        border = if (isBeingEdited) BorderStroke(1.dp, palette.primaryBorder) else null,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -1548,7 +1542,7 @@ fun GlossaryDrawer(
                                                         (if (rule.wholeWord) " · Whole Word" else " · Substring") +
                                                         (if (rule.caseSensitive) " · Case-Sensitive" else ""),
                                                     color = palette.textMuted,
-                                                    fontSize = 10.sp
+                                                    fontSize = 12.sp
                                                 )
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1603,7 +1597,6 @@ fun GlossaryDrawer(
                                     Surface(
                                         color = palette.surfaceCard,
                                         shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, palette.border),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(
@@ -1618,7 +1611,7 @@ fun GlossaryDrawer(
                                                 Text(
                                                     text = "${edit.chapterTitle} (#${edit.chapterIndex + 1})",
                                                     color = palette.primary,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -1653,7 +1646,7 @@ fun GlossaryDrawer(
                                             Text(
                                                 text = "Original: ${edit.originalText}",
                                                 color = palette.textMuted,
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -1681,7 +1674,7 @@ fun GlossaryDrawer(
                             Text(
                                 "Creates a modified EPUB copy. Original stays untouched.",
                                 color = palette.textMuted,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Button(
@@ -1696,7 +1689,7 @@ fun GlossaryDrawer(
                             ) {
                                 BfUploadIcon(tint = palette.onPrimary, size = 14.dp)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Export EPUB Copy", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Export EPUB Copy", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
