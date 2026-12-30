@@ -526,12 +526,12 @@ fun BookInfoModal(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Personal Rating", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 for (star in 1..5) {
                                     val active = star <= book.rating
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(40.dp)
                                             .clickable { onSetRating(if (book.rating == star) 0 else star) },
                                         contentAlignment = Alignment.Center
                                     ) {

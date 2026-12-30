@@ -297,12 +297,12 @@ fun CustomFontsModal(
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(32.dp)
+                                                .size(48.dp)
                                                 .clip(CircleShape)
                                                 .clickable { onDeleteCustomFont(cf.id) },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            BfTrashIcon(tint = Color(0xFFF87171), size = 15.dp)
+                                            BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
                                         }
                                     }
                                 }

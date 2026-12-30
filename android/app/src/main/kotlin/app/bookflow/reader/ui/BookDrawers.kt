@@ -1545,11 +1545,11 @@ fun GlossaryDrawer(
                                                     fontSize = 12.sp
                                                 )
                                             }
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                                 AppToggleSwitch(checked = rule.enabled, onCheckedChange = { onToggleRule(rule.id) }, palette = palette)
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(28.dp)
+                                                        .size(48.dp)
                                                         .clip(CircleShape)
                                                         .clickable {
                                                             editingRuleId = rule.id
@@ -1561,16 +1561,16 @@ fun GlossaryDrawer(
                                                         },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    BfNoteIcon(tint = palette.textMuted, size = 14.dp)
+                                                    BfNoteIcon(tint = palette.textMuted, size = 16.dp)
                                                 }
                                                 Box(
-                                                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable {
+                                                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable {
                                                         if (editingRuleId == rule.id) editingRuleId = null
                                                         onDeleteRule(rule.id)
                                                     },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                                                    BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
                                                 }
                                             }
                                         }

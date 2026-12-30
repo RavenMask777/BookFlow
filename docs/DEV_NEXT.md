@@ -1,4 +1,4 @@
-# BookFlow Pre-Release Notes (`v2.23.0-alpha` Series)
+# BookFlow Pre-Release Notes (`v2.23.0-beta` Series)
 
 This document tracks experimental work landing on `main` ahead of the next stable tag while the public stable showcase (`README.md`, `package.json`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts`) stays locked to **`v2.22.0` (`versionCode 22200`)** per `docs/RELEASING.md` and `scripts/check-version-sync.mjs --prerelease`.
 
@@ -6,12 +6,20 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** Core `reader_runtime.js` is **`62,636 / 65,536` bytes** (`2,900` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,964 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`62,659 / 65,536` bytes** (`2,877` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`6,964 / 49,152` bytes) and `reader_extras.js` (`17,571 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-beta.1` (Feature Freeze, CI Hardening & Touch-Target Pass)
+
+- **GitHub Actions supply-chain pinning (22/22 `uses:`):** Pinned all 11 unique actions across `.github/workflows/android-ci.yml`, `deploy-pages.yml`, and `release-apk.yml` to immutable 40-character commit SHAs (`actions/checkout` `v6.1.0`, `actions/setup-node` `v6.5.0`, `oven-sh/setup-bun` `v2.2.0`, `actions/setup-java` `v5.5.0`, `android-actions/setup-android` `v4.0.4`, `gradle/actions/setup-gradle` `v5.0.2`, `actions/upload-artifact` `v7.0.2`, `actions/configure-pages` `v5.0.0`, `actions/upload-pages-artifact` `v4.0.0`, `actions/deploy-pages` `v5.0.1`, `softprops/action-gh-release` `v3.1.1`).
+- **EPUBCheck `5.4.0` + SHA-256 verification (`android-ci.yml`):** Upgraded from unverified `5.3.0` to `5.4.0` and enforced `sha256sum -c` (`33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c`) before extracting.
+- **Gradle distribution checksum (`android/gradle/wrapper/gradle-wrapper.properties`):** Added `distributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6` for `gradle-8.11.1-bin.zip`.
+- **Touch-target pass:** Raised sub-`40dp` icon/close/delete targets across `BookDrawers.kt` (`28 -> 48.dp`), `BookshelfScreen.kt` (`36 -> 48.dp`), `LibraryAndInfoModals.kt` (`32 -> 48.dp`), `SettingsThemesTab.kt` (`24 -> 48.dp`), `AppThemeAndInfoModals.kt` rating stars (`28 -> 40.dp`), `EditingToolsDialogs.kt` (`20 -> 36.dp`), `GlossaryToolbarSection.kt` (`20 -> 36.dp`), `ReaderSearchPanel.kt` (`24 -> 36.dp`), and `NotesAndTocToolbar.kt` (`20 -> 34.dp`).
+- **`strings.xml` groundwork (`android/app/src/main/res/values/strings.xml`):** Seeded shared action, tab, bookshelf, and common string resources without altering existing Compose call sites.
 
 ## Landed in `v2.23.0-alpha.9` (`UI-IMG-1`, `BUG-IMG-3`, `R3-2`, `@Suppress` Audit & Gallery/Themes Polish)
 
@@ -205,8 +213,9 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 ## Next Queue
 
-1. `alpha.8` / `alpha.9` device re-checks (`MEM-1`, `N1-5`, `BUG-IMG-1/2/3`, `BUG-READER-1`, `BUG-TTS-1`, `UI-IMG-1`, `UI-SHELF-1`, and `UI-DESIGN-2` 200% font scale pass) plus 48 dp touch-target and `strings.xml` groundwork
-2. `beta.1` CI hardening: commit `gradlew`, SHA-pin all 22 GitHub Action `uses:` across 3 workflows, pin EPUBCheck `5.4.0` with SHA-256 verification (requires live upstream hashes), and enable initial `androidTest` CI
+1. Verify `v2.23.0-beta.1` (`2230031`) in GitHub Actions (`android-ci.yml` EPUBCheck `5.4.0` + unit tests + `lintDebug` + debug APK; `release-apk.yml` signed R8 release APK via tag or `workflow_dispatch`)
+2. Complete `Xiaomi M2103K19I` beta soak & device re-checks (`MEM-1`, `N1-5`, `BUG-IMG-1/2/3`, `BUG-READER-1`, `BUG-TTS-1`, `UI-IMG-1`, `UI-SHELF-1`, 200% font scale pass)
+3. Commit `gradlew` + `gradle-wrapper.jar` from a local Gradle environment and add initial `androidTest` CI job ahead of `beta.2` / `rc.1`
 
 ## Verification Note
 

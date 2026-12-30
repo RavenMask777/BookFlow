@@ -81,12 +81,12 @@ internal fun TocFilterBar(
                 if (query.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable { onQueryChange("") },
                         contentAlignment = Alignment.Center
                     ) {
-                        BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                        BfCloseIcon(tint = palette.textMuted, size = 13.dp)
                     }
                 }
             }
@@ -162,12 +162,12 @@ internal fun AnnotationsToolbarSection(
                     if (query.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .clickable { onQueryChange("") },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                            BfCloseIcon(tint = palette.textMuted, size = 13.dp)
                         }
                     }
                 }

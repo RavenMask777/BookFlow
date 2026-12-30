@@ -963,12 +963,12 @@ private fun BookWideFindReplaceTab(
                         )
                         Box(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .clickable { lastUndoSnapshot = null },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                            BfCloseIcon(tint = palette.textMuted, size = 13.dp)
                         }
                     }
                 }
@@ -979,7 +979,7 @@ private fun BookWideFindReplaceTab(
             Surface(
                 color = palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.weight(1f).height(38.dp)
+                modifier = Modifier.weight(1f).height(40.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -1000,7 +1000,7 @@ private fun BookWideFindReplaceTab(
                     if (query.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .clickable {
                                     query = ""
@@ -1010,7 +1010,7 @@ private fun BookWideFindReplaceTab(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfCloseIcon(tint = palette.textMuted, size = 11.dp)
+                            BfCloseIcon(tint = palette.textMuted, size = 13.dp)
                         }
                     }
                 }

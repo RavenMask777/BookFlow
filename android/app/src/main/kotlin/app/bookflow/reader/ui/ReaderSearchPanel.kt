@@ -210,14 +210,14 @@ internal fun ReaderSearchPanel(
                     if (searchQuery.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(36.dp)
                                 .clickable {
                                     onSearchQueryChange("")
                                     onClearSearch()
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfCloseIcon(tint = palette.textMuted, size = 13.dp)
+                            BfCloseIcon(tint = palette.textMuted, size = 14.dp)
                         }
                     }
                 }

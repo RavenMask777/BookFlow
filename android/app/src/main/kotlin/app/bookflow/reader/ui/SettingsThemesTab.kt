@@ -347,21 +347,21 @@ private fun ThemePresetsSection(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(start = 12.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(ct.name, color = Color(parseHexColorInt(ct.textColor)), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable {
                                     onUpdatePrefs(prefs.copy(customThemes = prefs.customThemes.filterNot { it.id == ct.id }), false, 0L)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                            BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
                         }
                     }
                 }
