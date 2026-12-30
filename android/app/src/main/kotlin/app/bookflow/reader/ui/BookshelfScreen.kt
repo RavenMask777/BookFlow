@@ -187,9 +187,6 @@ fun BookshelfScreen(
             .fillMaxSize()
             .background(palette.background)
     ) {
-        if (palette.isGlass) {
-            GlassAmbientBackdrop(palette = palette)
-        }
         if (prefs.applyBgToLibrary) {
             ReaderBackgroundTextureLayer(
                 prefs = prefs,
@@ -200,11 +197,7 @@ fun BookshelfScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Seamless Header
             Surface(
-                color = when {
-                    palette.isGlass -> palette.background.copy(alpha = 0.70f)
-                    prefs.applyBgToLibrary -> palette.background.copy(alpha = 0.88f)
-                    else -> palette.background
-                },
+                color = if (prefs.applyBgToLibrary) palette.background.copy(alpha = 0.90f) else palette.background,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(

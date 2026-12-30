@@ -23,7 +23,6 @@ enum class UiStyleMode(val wireId: String, val label: String, val description: S
     MATERIAL_YOU("material-you", "Material You", "Expressive rounded corners & soft elevation"),
     TONAL("tonal", "Tonal M3", "Balanced surfaces with gentle tonal depth"),
     CRISP("crisp", "Crisp Compact", "Sharp geometry & tight hairline dividers"),
-    GLASS("glass", "Glass UI", "Frosted blur & luminous rim"),
     AMOLED_FLOAT("amoled-float", "AMOLED Float", "Pitch black ground & floating panels");
 
     companion object {
@@ -84,14 +83,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Neutral charcoal & muted amber",
         isLight = false,
         colors = UiColors(
-            primary = "#D9A05B",
-            onPrimary = "#1C1409",
-            background = "#121210",
-            surface = "#191916",
-            surfaceCard = "#22221E",
-            text = "#EAE6DF",
-            textMuted = "#A39D94",
-            border = "#33322C"
+            primary = "#E3AA64",
+            onPrimary = "#1C1306",
+            background = "#0F0F0D",
+            surface = "#181815",
+            surfaceCard = "#262621",
+            text = "#F2EEE7",
+            textMuted = "#B8B1A6",
+            border = "#3E3D35"
         )
     ),
     MaterialUiPreset(
@@ -100,14 +99,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Soft cream & sepia ink",
         isLight = true,
         colors = UiColors(
-            primary = "#8C4A1C",
+            primary = "#854316",
             onPrimary = "#FFFFFF",
-            background = "#F5F1E8",
-            surface = "#FCF9F2",
-            surfaceCard = "#ECE5D7",
-            text = "#231F1A",
-            textMuted = "#6B6257",
-            border = "#DBD2C2"
+            background = "#E8E1D3",
+            surface = "#F3EEE4",
+            surfaceCard = "#FFFDF8",
+            text = "#1F1A14",
+            textMuted = "#564D42",
+            border = "#C9BEA9"
         )
     ),
     MaterialUiPreset(
@@ -116,14 +115,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Deep slate & sky cyan",
         isLight = false,
         colors = UiColors(
-            primary = "#38BDF8",
-            onPrimary = "#06131F",
-            background = "#0B0C10",
-            surface = "#14171F",
-            surfaceCard = "#181C26",
-            text = "#F1F5F9",
-            textMuted = "#94A3B8",
-            border = "#262B38"
+            primary = "#4CC9FF",
+            onPrimary = "#041624",
+            background = "#090B10",
+            surface = "#121620",
+            surfaceCard = "#1E2534",
+            text = "#F4F7FB",
+            textMuted = "#AEB9CB",
+            border = "#343F54"
         )
     ),
     MaterialUiPreset(
@@ -132,14 +131,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Material You lavender",
         isLight = false,
         colors = UiColors(
-            primary = "#D0BCFF",
-            onPrimary = "#381E72",
-            background = "#141218",
-            surface = "#1D1B20",
-            surfaceCard = "#27242D",
-            text = "#E6E0E9",
-            textMuted = "#B8B0C2",
-            border = "#3C3845"
+            primary = "#D6C4FF",
+            onPrimary = "#321669",
+            background = "#100E14",
+            surface = "#1A1721",
+            surfaceCard = "#282433",
+            text = "#EFEAF3",
+            textMuted = "#BEB5CA",
+            border = "#443D54"
         )
     ),
     MaterialUiPreset(
@@ -148,14 +147,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Forest tonal green",
         isLight = false,
         colors = UiColors(
-            primary = "#9DD696",
-            onPrimary = "#0E3810",
-            background = "#101410",
-            surface = "#171D17",
-            surfaceCard = "#202820",
-            text = "#E4ECE2",
-            textMuted = "#9EB39B",
-            border = "#303C2F"
+            primary = "#A4DC9D",
+            onPrimary = "#0B330D",
+            background = "#0D120D",
+            surface = "#151D15",
+            surfaceCard = "#222E22",
+            text = "#ECF3EA",
+            textMuted = "#AABFA7",
+            border = "#394B38"
         )
     ),
     MaterialUiPreset(
@@ -164,14 +163,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Warm espresso & coral",
         isLight = false,
         colors = UiColors(
-            primary = "#FFB59D",
-            onPrimary = "#561F0D",
-            background = "#181210",
-            surface = "#221A17",
-            surfaceCard = "#2D231F",
-            text = "#F3E4DE",
-            textMuted = "#C5ACA2",
-            border = "#433530"
+            primary = "#FFBC9E",
+            onPrimary = "#4F1A09",
+            background = "#120D0B",
+            surface = "#1D1613",
+            surfaceCard = "#2E231E",
+            text = "#F7EAE4",
+            textMuted = "#CDB4AA",
+            border = "#4B3A33"
         )
     ),
     MaterialUiPreset(
@@ -180,14 +179,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Velvet plum & sakura",
         isLight = false,
         colors = UiColors(
-            primary = "#F7B2D9",
-            onPrimary = "#56163B",
-            background = "#171115",
-            surface = "#21191E",
-            surfaceCard = "#2C2228",
-            text = "#F4E4EE",
-            textMuted = "#C8AEBD",
-            border = "#42323C"
+            primary = "#FBB8DD",
+            onPrimary = "#4F1236",
+            background = "#120D10",
+            surface = "#1D151A",
+            surfaceCard = "#2E222A",
+            text = "#F7E9F2",
+            textMuted = "#CEB5C4",
+            border = "#4A3844"
         )
     ),
     MaterialUiPreset(
@@ -196,14 +195,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Crisp white & indigo",
         isLight = true,
         colors = UiColors(
-            primary = "#4F46E5",
+            primary = "#4338CA",
             onPrimary = "#FFFFFF",
-            background = "#F4F6FB",
-            surface = "#FFFFFF",
-            surfaceCard = "#ECEFF7",
-            text = "#161822",
-            textMuted = "#5A6174",
-            border = "#D5DCE9"
+            background = "#E6EAF3",
+            surface = "#F1F4FA",
+            surfaceCard = "#FFFFFF",
+            text = "#131622",
+            textMuted = "#4B5368",
+            border = "#C2CBE0"
         )
     ),
     MaterialUiPreset(
@@ -212,14 +211,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "Clean teal & soft sage",
         isLight = true,
         colors = UiColors(
-            primary = "#0F766E",
+            primary = "#0D6E66",
             onPrimary = "#FFFFFF",
-            background = "#F2F7F5",
-            surface = "#FFFFFF",
-            surfaceCard = "#E5EFEA",
-            text = "#13221E",
-            textMuted = "#4C665F",
-            border = "#C7DBD3"
+            background = "#E2ECE8",
+            surface = "#EFF5F2",
+            surfaceCard = "#FFFFFF",
+            text = "#11201C",
+            textMuted = "#415A53",
+            border = "#B6CEC5"
         )
     ),
     MaterialUiPreset(
@@ -228,14 +227,14 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
         subtitle = "M3 cream & sienna",
         isLight = true,
         colors = UiColors(
-            primary = "#9A4522",
+            primary = "#8E3E1C",
             onPrimary = "#FFFFFF",
-            background = "#FAF5EE",
-            surface = "#FFFDF9",
-            surfaceCard = "#F2E8DC",
-            text = "#271C15",
-            textMuted = "#6D5C50",
-            border = "#E1D2C2"
+            background = "#ECE3D7",
+            surface = "#F6F0E8",
+            surfaceCard = "#FFFDF9",
+            text = "#211711",
+            textMuted = "#58483D",
+            border = "#CFC1AF"
         )
     )
 )

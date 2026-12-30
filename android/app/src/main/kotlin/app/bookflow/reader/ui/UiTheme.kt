@@ -36,10 +36,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -83,14 +81,12 @@ data class ResolvedUiPalette(
     val controlElevation: Dp = 1.dp,
     val cardBorder: BorderStroke? = null,
     val controlBorder: BorderStroke? = null,
-    val isGlass: Boolean = false,
     val isAmoledFloat: Boolean = false
 )
 
 fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedUiPalette {
     val c = config.colors
     val isAmoledFloat = config.style == UiStyleMode.AMOLED_FLOAT
-    val isGlass = config.style == UiStyleMode.GLASS
     val isLight = if (isAmoledFloat) false else config.isLight
     val dynamicScheme = if (
         config.useDynamicColor && context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -106,8 +102,9 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
     val baseText = dynamicScheme?.onSurface ?: Color(parseHexColorInt(c.text))
     val baseTextMuted = dynamicScheme?.onSurfaceVariant ?: Color(parseHexColorInt(c.textMuted))
     val baseBorder = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
-    val inputHex = if (isLight) mixHex(c.surfaceCard, c.background, 0.45f)
-    else mixHex(c.surface, c.background, 0.45f)
+    // Keep interactive wells/buttons clearly distinct from cards (recessed on light, raised on dark).
+    val inputHex = if (isLight) mixHex(c.surfaceCard, c.border, 0.52f)
+    else mixHex(c.surfaceCard, c.text, 0.08f)
     val baseSurfaceInput = dynamicScheme?.surfaceContainerHighest ?: Color(parseHexColorInt(inputHex))
 
     val background: Color
@@ -118,125 +115,90 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
     val textMuted: Color
     val border: Color
 
-    when {
-        isAmoledFloat -> {
-            // Pure pitch-black OLED ground with distinctly stepped floating dark panels
-            background = Color(0xFF000000)
-            surface = Color(0xFF101014)
-            surfaceCard = Color(0xFF18181F)
-            surfaceInput = Color(0xFF22222B)
-            text = Color(0xFFF3F4F6)
-            textMuted = Color(0xFFA1A1AA)
-            border = Color(0xFF2E2E3A)
-        }
-        isGlass -> {
-            // Frosted macOS-style translucent glass surfaces with crisp luminous rims
-            background = baseBackground
-            surface = if (isLight) {
-                lerp(baseSurface, Color.White, 0.35f).copy(alpha = 0.80f)
-            } else {
-                lerp(baseSurface, Color.White, 0.05f).copy(alpha = 0.76f)
-            }
-            surfaceCard = if (isLight) {
-                Color.White.copy(alpha = 0.62f)
-            } else {
-                lerp(baseSurfaceCard, Color.White, 0.08f).copy(alpha = 0.60f)
-            }
-            surfaceInput = if (isLight) {
-                Color.White.copy(alpha = 0.48f)
-            } else {
-                Color.White.copy(alpha = 0.10f)
-            }
-            text = baseText
-            textMuted = baseTextMuted
-            border = if (isLight) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)
-        }
-        else -> {
-            background = baseBackground
-            surface = baseSurface
-            surfaceCard = baseSurfaceCard
-            surfaceInput = baseSurfaceInput
-            text = baseText
-            textMuted = baseTextMuted
-            border = baseBorder
-        }
+    if (isAmoledFloat) {
+        // Pure pitch-black OLED ground with distinctly stepped floating dark panels
+        background = Color(0xFF000000)
+        surface = Color(0xFF101015)
+        surfaceCard = Color(0xFF1D1D26)
+        surfaceInput = Color(0xFF282834)
+        text = Color(0xFFF5F6FA)
+        textMuted = Color(0xFFB4B4C2)
+        border = Color(0xFF3A3A4A)
+    } else {
+        background = baseBackground
+        surface = baseSurface
+        surfaceCard = baseSurfaceCard
+        surfaceInput = baseSurfaceInput
+        text = baseText
+        textMuted = baseTextMuted
+        border = baseBorder
     }
 
     val cardRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 16.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.AMOLED_FLOAT -> 16.dp
         UiStyleMode.TONAL -> 12.dp
         UiStyleMode.CRISP -> 8.dp
     }
     val buttonRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 12.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.AMOLED_FLOAT -> 12.dp
         UiStyleMode.TONAL -> 10.dp
         UiStyleMode.CRISP -> 6.dp
     }
     val pillRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 999.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.AMOLED_FLOAT -> 999.dp
         UiStyleMode.TONAL -> 10.dp
         UiStyleMode.CRISP -> 6.dp
     }
     val cardElevation = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> 2.dp
+        UiStyleMode.MATERIAL_YOU -> 3.dp
         UiStyleMode.TONAL -> 2.dp
         UiStyleMode.CRISP -> 1.dp
-        UiStyleMode.GLASS -> 4.dp
         UiStyleMode.AMOLED_FLOAT -> 6.dp
     }
     val controlElevation = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> 1.dp
+        UiStyleMode.MATERIAL_YOU -> 1.5.dp
         UiStyleMode.TONAL -> 1.dp
         UiStyleMode.CRISP -> 0.5.dp
-        UiStyleMode.GLASS -> 2.dp
         UiStyleMode.AMOLED_FLOAT -> 3.dp
     }
-    val cardBorder: BorderStroke? = when (config.style) {
+    val cardBorder: BorderStroke = when (config.style) {
         UiStyleMode.MATERIAL_YOU -> BorderStroke(
-            0.5.dp,
-            if (isLight) border.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f)
+            0.75.dp,
+            if (isLight) border.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
         )
         UiStyleMode.TONAL -> BorderStroke(
-            0.5.dp,
-            if (isLight) border.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.05f)
+            0.75.dp,
+            if (isLight) border.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f)
         )
         UiStyleMode.CRISP -> BorderStroke(
-            0.75.dp,
-            border.copy(alpha = if (isLight) 0.72f else 0.62f)
-        )
-        UiStyleMode.GLASS -> BorderStroke(
-            0.75.dp,
-            if (isLight) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.16f)
+            1.dp,
+            border.copy(alpha = if (isLight) 0.90f else 0.85f)
         )
         UiStyleMode.AMOLED_FLOAT -> BorderStroke(
             0.75.dp,
-            Color.White.copy(alpha = 0.11f)
+            Color.White.copy(alpha = 0.14f)
         )
     }
-    val controlBorder: BorderStroke? = when (config.style) {
+    val controlBorder: BorderStroke = when (config.style) {
         UiStyleMode.MATERIAL_YOU, UiStyleMode.TONAL -> if (isLight) {
-            BorderStroke(0.5.dp, border.copy(alpha = 0.35f))
+            BorderStroke(0.5.dp, border.copy(alpha = 0.60f))
         } else {
-            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.05f))
+            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
         }
         UiStyleMode.CRISP -> BorderStroke(
-            0.5.dp,
-            border.copy(alpha = if (isLight) 0.55f else 0.45f)
-        )
-        UiStyleMode.GLASS -> BorderStroke(
-            0.5.dp,
-            if (isLight) Color.White.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.13f)
+            0.75.dp,
+            border.copy(alpha = if (isLight) 0.78f else 0.72f)
         )
         UiStyleMode.AMOLED_FLOAT -> BorderStroke(
             0.5.dp,
-            Color.White.copy(alpha = 0.09f)
+            Color.White.copy(alpha = 0.12f)
         )
     }
     return ResolvedUiPalette(
         primary = primary,
         onPrimary = onPrimary,
-        primarySoft = primary.copy(alpha = if (isLight) 0.16f else 0.18f),
-        primaryBorder = primary.copy(alpha = if (isLight) 0.45f else 0.55f),
+        primarySoft = primary.copy(alpha = if (isLight) 0.14f else 0.20f),
+        primaryBorder = primary.copy(alpha = if (isLight) 0.52f else 0.60f),
         background = background,
         surface = surface,
         surfaceCard = surfaceCard,
@@ -253,66 +215,8 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
         controlElevation = controlElevation,
         cardBorder = cardBorder,
         controlBorder = controlBorder,
-        isGlass = isGlass,
         isAmoledFloat = isAmoledFloat
     )
-}
-
-/**
- * Soft blurred ambient gradient layer placed behind translucent Glass UI panels
- * so frosted cards show depth and macOS-style vibrancy without blurring foreground text.
- */
-@Composable
-fun GlassAmbientBackdrop(
-    palette: ResolvedUiPalette,
-    modifier: Modifier = Modifier
-) {
-    if (!palette.isGlass) return
-    val base = palette.background
-    val orbA = palette.primary.copy(alpha = if (palette.isLight) 0.24f else 0.26f)
-    val orbB = if (palette.isLight) {
-        Color(0xFF60A5FA).copy(alpha = 0.20f)
-    } else {
-        Color(0xFF6366F1).copy(alpha = 0.22f)
-    }
-    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        modifier.fillMaxSize().blur(36.dp)
-    } else {
-        modifier.fillMaxSize()
-    }
-    Box(
-        modifier = blurModifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        lerp(base, orbA, 0.42f),
-                        base,
-                        lerp(base, orbB, 0.36f)
-                    )
-                )
-            )
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(orbA, Color.Transparent),
-                    center = Offset(size.width * 0.18f, size.height * 0.14f),
-                    radius = size.maxDimension * 0.46f
-                ),
-                radius = size.maxDimension * 0.46f,
-                center = Offset(size.width * 0.18f, size.height * 0.14f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(orbB, Color.Transparent),
-                    center = Offset(size.width * 0.86f, size.height * 0.72f),
-                    radius = size.maxDimension * 0.50f
-                ),
-                radius = size.maxDimension * 0.50f,
-                center = Offset(size.width * 0.86f, size.height * 0.72f)
-            )
-        }
-    }
 }
 
 @Composable

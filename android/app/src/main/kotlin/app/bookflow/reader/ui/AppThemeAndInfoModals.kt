@@ -141,12 +141,6 @@ fun AppThemeModal(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(modifier = Modifier.fillMaxWidth()) {
-                            if (palette.isGlass) {
-                                GlassAmbientBackdrop(
-                                    palette = palette,
-                                    modifier = Modifier.matchParentSize()
-                                )
-                            }
                             Column(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -209,7 +203,7 @@ fun AppThemeModal(
                         }
                     }
 
-                    // 5 UI Styles (2-column grid for comfortable phone layout)
+                    // 4 UI Styles (balanced 2x2 grid)
                     SectionLabelText("UI style", palette)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         UiStyleMode.entries.chunked(2).forEach { pair ->
