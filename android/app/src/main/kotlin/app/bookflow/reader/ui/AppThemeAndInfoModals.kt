@@ -93,6 +93,8 @@ fun AppThemeModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 680.dp)
@@ -134,97 +136,122 @@ fun AppThemeModal(
                     Surface(
                         color = palette.background,
                         shape = RoundedCornerShape(palette.cardRadius),
+                        shadowElevation = palette.controlElevation,
+                        border = palette.cardBorder,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        color = palette.surfaceCard,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                                            AppLogoMark(modifier = Modifier.size(19.dp), tint = palette.primary)
-                                        }
-                                    }
-                                    Column {
-                                        Text("BookFlow UI Preview", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${config.style.label} · ${if (config.isLight) "Light" else "Dark"}", color = palette.textMuted, fontSize = 12.sp)
-                                    }
-                                }
-                                Surface(
-                                    color = palette.primary,
-                                    shape = RoundedCornerShape(palette.buttonRadius)
-                                ) {
-                                    Text(
-                                        "Action",
-                                        color = palette.onPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (palette.isGlass) {
+                                GlassAmbientBackdrop(
+                                    palette = palette,
+                                    modifier = Modifier.matchParentSize()
+                                )
                             }
-                            Surface(
-                                color = palette.surfaceCard,
-                                shape = RoundedCornerShape(palette.buttonRadius),
-                                modifier = Modifier.fillMaxWidth()
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Sample Library Card", color = palette.text, fontSize = 12.sp)
-                                    Text("72%", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            color = palette.surfaceCard,
+                                            shape = RoundedCornerShape(8.dp),
+                                            shadowElevation = palette.controlElevation,
+                                            border = palette.controlBorder
+                                        ) {
+                                            Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                                AppLogoMark(modifier = Modifier.size(19.dp), tint = palette.primary)
+                                            }
+                                        }
+                                        Column {
+                                            Text("BookFlow UI Preview", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("${config.style.label} · ${if (palette.isLight) "Light" else "Dark"}", color = palette.textMuted, fontSize = 12.sp)
+                                        }
+                                    }
+                                    Surface(
+                                        color = palette.primary,
+                                        shape = RoundedCornerShape(palette.buttonRadius),
+                                        shadowElevation = palette.controlElevation
+                                    ) {
+                                        Text(
+                                            "Action",
+                                            color = palette.onPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = palette.surfaceCard,
+                                    shape = RoundedCornerShape(palette.buttonRadius),
+                                    shadowElevation = palette.cardElevation,
+                                    border = palette.cardBorder,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Sample Library Card", color = palette.text, fontSize = 12.sp)
+                                        Text("72%", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 3 UI Styles
-                    SectionLabelText("Corner style", palette)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        UiStyleMode.entries.forEach { style ->
-                            val selected = config.style == style
-                            Surface(
-                                onClick = { onUpdateConfig(config.copy(style = style)) },
-                                color = if (selected) palette.primarySoft else palette.surfaceCard,
-                                shape = RoundedCornerShape(palette.buttonRadius),
-                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
-                                modifier = Modifier.weight(1f)
+                    // 5 UI Styles (2-column grid for comfortable phone layout)
+                    SectionLabelText("UI style", palette)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UiStyleMode.entries.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        style.label,
-                                        color = if (selected) palette.primary else palette.text,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        style.description,
-                                        color = palette.textMuted,
-                                        fontSize = 12.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 15.sp
-                                    )
+                                pair.forEach { style ->
+                                    val selected = config.style == style
+                                    Surface(
+                                        onClick = { onUpdateConfig(config.copy(style = style)) },
+                                        color = if (selected) palette.primarySoft else palette.surfaceCard,
+                                        shape = RoundedCornerShape(palette.buttonRadius),
+                                        shadowElevation = if (selected) palette.cardElevation else palette.controlElevation,
+                                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else palette.cardBorder,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                style.label,
+                                                color = if (selected) palette.primary else palette.text,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                style.description,
+                                                color = palette.textMuted,
+                                                fontSize = 12.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                lineHeight = 15.sp
+                                            )
+                                        }
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }

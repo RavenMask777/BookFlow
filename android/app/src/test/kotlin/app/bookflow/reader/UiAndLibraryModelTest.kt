@@ -718,6 +718,9 @@ class UiAndLibraryModelTest {
             uiTheme = base.uiTheme.copy(style = UiStyleMode.CRISP)
         )
         assertFalse(uiOnlyChanged.hasWebViewStyleChangeFrom(base))
+        assertEquals(UiStyleMode.GLASS, UiStyleMode.fromWire(UiStyleMode.GLASS.wireId))
+        assertEquals(UiStyleMode.AMOLED_FLOAT, UiStyleMode.fromWire(UiStyleMode.AMOLED_FLOAT.wireId))
+        assertEquals(UiStyleMode.MATERIAL_YOU, UiStyleMode.fromWire("unknown-style"))
 
         val webViewDiffCases = listOf(
             base.copy(fontId = "literata"),

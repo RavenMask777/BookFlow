@@ -88,6 +88,30 @@ internal fun computePixelCopySourceRect(
     return PixelCopyBounds(left, top, right, bottom)
 }
 
+/**
+ * Computes a center-crop source rectangle matching Compose ContentScale.Crop semantics
+ * when drawing a cached background texture onto a destination viewport of [dstW] x [dstH].
+ */
+internal fun computeCenterCropSrcRect(
+    srcW: Int,
+    srcH: Int,
+    dstW: Int,
+    dstH: Int
+): PixelCopyBounds? {
+    if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return null
+    val srcAspect = srcW.toFloat() / srcH.toFloat()
+    val dstAspect = dstW.toFloat() / dstH.toFloat()
+    return if (srcAspect > dstAspect) {
+        val cropW = (srcH.toFloat() * dstAspect).toInt().coerceIn(1, srcW)
+        val left = (srcW - cropW) / 2
+        PixelCopyBounds(left, 0, left + cropW, srcH)
+    } else {
+        val cropH = (srcW.toFloat() / dstAspect).toInt().coerceIn(1, srcH)
+        val top = (srcH - cropH) / 2
+        PixelCopyBounds(0, top, srcW, top + cropH)
+    }
+}
+
 private fun resolveActivityWindow(context: Context?): Window? {
     var current = context
     var hops = 0
@@ -854,11 +878,20 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     var onCaptureDurationMs: ((Double) -> Unit)? = null
     var onCaptureTiming: ((Double, Long, Long) -> Unit)? = null
     var onCaptureTimingWithPath: ((Double, Long, Long, Boolean) -> Unit)? = null
+    /**
+     * Supplies the cached reader background texture bitmap and effective alpha (0..1)
+     * so software page-turn snapshots composite the same texture shown behind transparent WebViews.
+     * Returned bitmaps remain owned by the caller's cache and are never recycled here.
+     */
+    var backgroundTextureProvider: (() -> Pair<Bitmap, Float>?)? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val snapshotPool = arrayOfNulls<Bitmap>(2)
     private val retiredBitmaps = ArrayList<Bitmap>(2)
     private var nextSnapshotSlot = 0
     private val captureCanvas = Canvas()
+    private val bgTexturePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val bgTextureSrcRect = Rect()
+    private val bgTextureDstRect = Rect()
     private val captureLocationInWindow = IntArray(2)
     private val captureSrcRect = Rect()
     private var activeCaptureToken: Long = 0L
@@ -1466,7 +1499,13 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
     ): Bitmap? =
         runCatching {
             val t0 = System.nanoTime()
-            val config = if (!preferArgb8888 && Color.alpha(paperBgColor) == 255) {
+            val texPair = if (preferArgb8888) {
+                backgroundTextureProvider?.invoke()
+            } else {
+                null
+            }
+            val texBitmap = texPair?.first?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+            val config = if ((texBitmap != null || !preferArgb8888) && Color.alpha(paperBgColor) == 255) {
                 Bitmap.Config.RGB_565
             } else {
                 Bitmap.Config.ARGB_8888
@@ -1476,6 +1515,15 @@ class PageTransitionCoordinator(private val overlayView: TransitionOverlayView) 
             captureCanvas.setBitmap(bmp)
             val saveCount = captureCanvas.save()
             try {
+                if (texBitmap != null && texPair != null) {
+                    val crop = computeCenterCropSrcRect(texBitmap.width, texBitmap.height, w, h)
+                    if (crop != null) {
+                        bgTextureSrcRect.set(crop.left, crop.top, crop.right, crop.bottom)
+                        bgTextureDstRect.set(0, 0, w, h)
+                        bgTexturePaint.alpha = (texPair.second.coerceIn(0f, 1f) * 255f).toInt()
+                        captureCanvas.drawBitmap(texBitmap, bgTextureSrcRect, bgTextureDstRect, bgTexturePaint)
+                    }
+                }
                 // ANIM-1: View.draw(canvas) does not apply mScrollX/mScrollY on root draws,
                 // so Page 2+ (native WebView scrollX > 0) would otherwise miss the bitmap bounds.
                 captureCanvas.translate(-contentView.scrollX.toFloat(), -contentView.scrollY.toFloat())

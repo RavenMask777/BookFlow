@@ -22,7 +22,9 @@ import kotlin.math.roundToInt
 enum class UiStyleMode(val wireId: String, val label: String, val description: String) {
     MATERIAL_YOU("material-you", "Material You", "Expressive rounded corners & soft elevation"),
     TONAL("tonal", "Tonal M3", "Balanced surfaces with gentle tonal depth"),
-    CRISP("crisp", "Crisp Compact", "Sharp geometry & tight hairline dividers");
+    CRISP("crisp", "Crisp Compact", "Sharp geometry & tight hairline dividers"),
+    GLASS("glass", "Glass UI", "Frosted blur & luminous rim"),
+    AMOLED_FLOAT("amoled-float", "AMOLED Float", "Pitch black ground & floating panels");
 
     companion object {
         fun fromWire(value: String?): UiStyleMode =

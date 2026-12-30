@@ -60,4 +60,27 @@ class BenchCaptureHelpersTest {
         assertEquals(120L, computeDragFinishDurationMs(0.05f, 320L))
         assertEquals(320L, computeDragFinishDurationMs(1.0f, 320L))
     }
+
+    @Test
+    fun computeCenterCropSrcRect_cropsWiderAndTallerSourcesSymmetrically() {
+        // Landscape source into portrait viewport: crops left/right
+        val wide = computeCenterCropSrcRect(srcW = 1000, srcH = 1000, dstW = 500, dstH = 1000)
+        assertNotNull(wide)
+        assertEquals(250, wide!!.left)
+        assertEquals(750, wide.right)
+        assertEquals(0, wide.top)
+        assertEquals(1000, wide.bottom)
+
+        // Portrait source into landscape viewport: crops top/bottom
+        val tall = computeCenterCropSrcRect(srcW = 540, srcH = 960, dstW = 960, dstH = 540)
+        assertNotNull(tall)
+        assertEquals(0, tall!!.left)
+        assertEquals(540, tall.right)
+        assertTrue(tall.top > 0)
+        assertTrue(tall.bottom < 960)
+        assertEquals(tall.top, 960 - tall.bottom)
+
+        assertNull(computeCenterCropSrcRect(0, 960, 540, 960))
+        assertNull(computeCenterCropSrcRect(540, 960, 0, 960))
+    }
 }

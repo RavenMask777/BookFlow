@@ -187,6 +187,9 @@ fun BookshelfScreen(
             .fillMaxSize()
             .background(palette.background)
     ) {
+        if (palette.isGlass) {
+            GlassAmbientBackdrop(palette = palette)
+        }
         if (prefs.applyBgToLibrary) {
             ReaderBackgroundTextureLayer(
                 prefs = prefs,
@@ -197,7 +200,11 @@ fun BookshelfScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Seamless Header
             Surface(
-                color = if (prefs.applyBgToLibrary) palette.background.copy(alpha = 0.88f) else palette.background,
+                color = when {
+                    palette.isGlass -> palette.background.copy(alpha = 0.70f)
+                    prefs.applyBgToLibrary -> palette.background.copy(alpha = 0.88f)
+                    else -> palette.background
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -303,6 +310,8 @@ fun BookshelfScreen(
                     Surface(
                         color = palette.surfaceCard,
                         shape = RoundedCornerShape(22.dp),
+                        shadowElevation = palette.controlElevation,
+                        border = palette.controlBorder,
                         modifier = Modifier.fillMaxWidth().height(44.dp)
                     ) {
                         Row(
@@ -366,7 +375,9 @@ fun BookshelfScreen(
                                     onChangeShelfFilter(next)
                                 },
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
-                                shape = CircleShape
+                                shape = CircleShape,
+                                shadowElevation = if (selected) palette.controlElevation else 0.5.dp,
+                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else palette.controlBorder
                             ) {
                                 Text(
                                     text = label,
@@ -723,16 +734,20 @@ private fun BookGridCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val cardShape = RoundedCornerShape(palette.cardRadius)
     Surface(
         color = if (isSelected) palette.primarySoft else palette.surfaceCard,
-        shape = RoundedCornerShape(palette.cardRadius),
-        border = if (isSelected) BorderStroke(2.dp, palette.primary) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(palette.cardRadius))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        shape = cardShape,
+        shadowElevation = palette.cardElevation,
+        border = if (isSelected) BorderStroke(2.dp, palette.primary) else palette.cardBorder,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        ) {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)) {
                 BookCoverArt(book = book, palette = palette, modifier = Modifier.fillMaxSize())
 
@@ -857,17 +872,20 @@ private fun BookListRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val rowShape = RoundedCornerShape(palette.cardRadius)
     Surface(
         color = if (isSelected) palette.primarySoft else palette.surfaceCard,
-        shape = RoundedCornerShape(palette.cardRadius),
-        border = if (isSelected) BorderStroke(2.dp, palette.primary) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(palette.cardRadius))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        shape = rowShape,
+        shadowElevation = palette.cardElevation,
+        border = if (isSelected) BorderStroke(2.dp, palette.primary) else palette.cardBorder,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1013,6 +1031,8 @@ private fun BookshelfSortSheet(
             Surface(
                 color = palette.surface,
                 shape = RoundedCornerShape(topStart = palette.cardRadius + 4.dp, topEnd = palette.cardRadius + 4.dp),
+                shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+                border = palette.cardBorder,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = false) {}

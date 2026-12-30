@@ -16,6 +16,7 @@ import java.io.InputStream
 object BookFlowBitmapCache {
     private data class CachedEntry(
         val image: ImageBitmap,
+        val rawBitmap: Bitmap? = null,
         val originalWidth: Int,
         val originalHeight: Int,
         val approxKb: Int
@@ -50,12 +51,14 @@ object BookFlowBitmapCache {
         if (origW <= 0 || origH <= 0) return null
 
         val opts = buildDecodeOptions(origW, origH, bounds.outMimeType, maxDimensionPx, preferRgb565)
-        val decoded = runCatching {
-            BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+        val rawDecoded = runCatching {
+            BitmapFactory.decodeFile(file.absolutePath, opts)
         }.getOrNull() ?: return null
+        val decoded = rawDecoded.asImageBitmap()
 
         val entry = CachedEntry(
             image = decoded,
+            rawBitmap = rawDecoded,
             originalWidth = origW,
             originalHeight = origH,
             approxKb = estimateBitmapKb(decoded, opts.inPreferredConfig)
@@ -64,6 +67,24 @@ object BookFlowBitmapCache {
             cache.put(key, entry)
         }
         return decoded
+    }
+
+    /**
+     * Returns an already-cached decoded file Bitmap without triggering disk I/O.
+     * Used during software page-turn captures to composite custom reader textures.
+     */
+    fun getCachedFileBitmap(
+        path: String,
+        maxDimensionPx: Int,
+        preferRgb565: Boolean = false
+    ): Bitmap? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val key = "file:$path@${file.lastModified()}:${file.length()}@$maxDimensionPx@$preferRgb565"
+        synchronized(lock) {
+            val bmp = cache.get(key)?.rawBitmap ?: return null
+            return bmp.takeIf { !it.isRecycled }
+        }
     }
 
     fun getCachedBytesBitmap(cacheKey: String): Pair<ImageBitmap, Pair<Int, Int>>? {

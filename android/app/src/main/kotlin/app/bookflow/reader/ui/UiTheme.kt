@@ -2,6 +2,7 @@ package app.bookflow.reader.ui
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,8 +36,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -75,12 +78,20 @@ data class ResolvedUiPalette(
     val style: UiStyleMode,
     val cardRadius: Dp,
     val buttonRadius: Dp,
-    val pillRadius: Dp
+    val pillRadius: Dp,
+    val cardElevation: Dp = 2.dp,
+    val controlElevation: Dp = 1.dp,
+    val cardBorder: BorderStroke? = null,
+    val controlBorder: BorderStroke? = null,
+    val isGlass: Boolean = false,
+    val isAmoledFloat: Boolean = false
 )
 
 fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedUiPalette {
     val c = config.colors
-    val isLight = config.isLight
+    val isAmoledFloat = config.style == UiStyleMode.AMOLED_FLOAT
+    val isGlass = config.style == UiStyleMode.GLASS
+    val isLight = if (isAmoledFloat) false else config.isLight
     val dynamicScheme = if (
         config.useDynamicColor && context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
@@ -89,35 +100,142 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
 
     val primary = dynamicScheme?.primary ?: Color(parseHexColorInt(c.primary))
     val onPrimary = dynamicScheme?.onPrimary ?: Color(parseHexColorInt(c.onPrimary))
-    val background = dynamicScheme?.background ?: Color(parseHexColorInt(c.background))
-    val surface = dynamicScheme?.surfaceContainer ?: Color(parseHexColorInt(c.surface))
-    val surfaceCard = dynamicScheme?.surfaceContainerHigh ?: Color(parseHexColorInt(c.surfaceCard))
-    val text = dynamicScheme?.onSurface ?: Color(parseHexColorInt(c.text))
-    val textMuted = dynamicScheme?.onSurfaceVariant ?: Color(parseHexColorInt(c.textMuted))
-    val border = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
+    val baseBackground = dynamicScheme?.background ?: Color(parseHexColorInt(c.background))
+    val baseSurface = dynamicScheme?.surfaceContainer ?: Color(parseHexColorInt(c.surface))
+    val baseSurfaceCard = dynamicScheme?.surfaceContainerHigh ?: Color(parseHexColorInt(c.surfaceCard))
+    val baseText = dynamicScheme?.onSurface ?: Color(parseHexColorInt(c.text))
+    val baseTextMuted = dynamicScheme?.onSurfaceVariant ?: Color(parseHexColorInt(c.textMuted))
+    val baseBorder = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
     val inputHex = if (isLight) mixHex(c.surfaceCard, c.background, 0.45f)
     else mixHex(c.surface, c.background, 0.45f)
-    val surfaceInput = dynamicScheme?.surfaceContainerHighest ?: Color(parseHexColorInt(inputHex))
+    val baseSurfaceInput = dynamicScheme?.surfaceContainerHighest ?: Color(parseHexColorInt(inputHex))
+
+    val background: Color
+    val surface: Color
+    val surfaceCard: Color
+    val surfaceInput: Color
+    val text: Color
+    val textMuted: Color
+    val border: Color
+
+    when {
+        isAmoledFloat -> {
+            // Pure pitch-black OLED ground with distinctly stepped floating dark panels
+            background = Color(0xFF000000)
+            surface = Color(0xFF101014)
+            surfaceCard = Color(0xFF18181F)
+            surfaceInput = Color(0xFF22222B)
+            text = Color(0xFFF3F4F6)
+            textMuted = Color(0xFFA1A1AA)
+            border = Color(0xFF2E2E3A)
+        }
+        isGlass -> {
+            // Frosted macOS-style translucent glass surfaces with crisp luminous rims
+            background = baseBackground
+            surface = if (isLight) {
+                lerp(baseSurface, Color.White, 0.35f).copy(alpha = 0.80f)
+            } else {
+                lerp(baseSurface, Color.White, 0.05f).copy(alpha = 0.76f)
+            }
+            surfaceCard = if (isLight) {
+                Color.White.copy(alpha = 0.62f)
+            } else {
+                lerp(baseSurfaceCard, Color.White, 0.08f).copy(alpha = 0.60f)
+            }
+            surfaceInput = if (isLight) {
+                Color.White.copy(alpha = 0.48f)
+            } else {
+                Color.White.copy(alpha = 0.10f)
+            }
+            text = baseText
+            textMuted = baseTextMuted
+            border = if (isLight) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f)
+        }
+        else -> {
+            background = baseBackground
+            surface = baseSurface
+            surfaceCard = baseSurfaceCard
+            surfaceInput = baseSurfaceInput
+            text = baseText
+            textMuted = baseTextMuted
+            border = baseBorder
+        }
+    }
 
     val cardRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> 16.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 16.dp
         UiStyleMode.TONAL -> 12.dp
         UiStyleMode.CRISP -> 8.dp
     }
     val buttonRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> 12.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 12.dp
         UiStyleMode.TONAL -> 10.dp
         UiStyleMode.CRISP -> 6.dp
     }
     val pillRadius = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> 999.dp
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.GLASS, UiStyleMode.AMOLED_FLOAT -> 999.dp
         UiStyleMode.TONAL -> 10.dp
         UiStyleMode.CRISP -> 6.dp
+    }
+    val cardElevation = when (config.style) {
+        UiStyleMode.MATERIAL_YOU -> 2.dp
+        UiStyleMode.TONAL -> 2.dp
+        UiStyleMode.CRISP -> 1.dp
+        UiStyleMode.GLASS -> 4.dp
+        UiStyleMode.AMOLED_FLOAT -> 6.dp
+    }
+    val controlElevation = when (config.style) {
+        UiStyleMode.MATERIAL_YOU -> 1.dp
+        UiStyleMode.TONAL -> 1.dp
+        UiStyleMode.CRISP -> 0.5.dp
+        UiStyleMode.GLASS -> 2.dp
+        UiStyleMode.AMOLED_FLOAT -> 3.dp
+    }
+    val cardBorder: BorderStroke? = when (config.style) {
+        UiStyleMode.MATERIAL_YOU -> BorderStroke(
+            0.5.dp,
+            if (isLight) border.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f)
+        )
+        UiStyleMode.TONAL -> BorderStroke(
+            0.5.dp,
+            if (isLight) border.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.05f)
+        )
+        UiStyleMode.CRISP -> BorderStroke(
+            0.75.dp,
+            border.copy(alpha = if (isLight) 0.72f else 0.62f)
+        )
+        UiStyleMode.GLASS -> BorderStroke(
+            0.75.dp,
+            if (isLight) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.16f)
+        )
+        UiStyleMode.AMOLED_FLOAT -> BorderStroke(
+            0.75.dp,
+            Color.White.copy(alpha = 0.11f)
+        )
+    }
+    val controlBorder: BorderStroke? = when (config.style) {
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.TONAL -> if (isLight) {
+            BorderStroke(0.5.dp, border.copy(alpha = 0.35f))
+        } else {
+            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.05f))
+        }
+        UiStyleMode.CRISP -> BorderStroke(
+            0.5.dp,
+            border.copy(alpha = if (isLight) 0.55f else 0.45f)
+        )
+        UiStyleMode.GLASS -> BorderStroke(
+            0.5.dp,
+            if (isLight) Color.White.copy(alpha = 0.60f) else Color.White.copy(alpha = 0.13f)
+        )
+        UiStyleMode.AMOLED_FLOAT -> BorderStroke(
+            0.5.dp,
+            Color.White.copy(alpha = 0.09f)
+        )
     }
     return ResolvedUiPalette(
         primary = primary,
         onPrimary = onPrimary,
-        primarySoft = primary.copy(alpha = if (isLight) 0.14f else 0.16f),
+        primarySoft = primary.copy(alpha = if (isLight) 0.16f else 0.18f),
         primaryBorder = primary.copy(alpha = if (isLight) 0.45f else 0.55f),
         background = background,
         surface = surface,
@@ -130,8 +248,71 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
         style = config.style,
         cardRadius = cardRadius,
         buttonRadius = buttonRadius,
-        pillRadius = pillRadius
+        pillRadius = pillRadius,
+        cardElevation = cardElevation,
+        controlElevation = controlElevation,
+        cardBorder = cardBorder,
+        controlBorder = controlBorder,
+        isGlass = isGlass,
+        isAmoledFloat = isAmoledFloat
     )
+}
+
+/**
+ * Soft blurred ambient gradient layer placed behind translucent Glass UI panels
+ * so frosted cards show depth and macOS-style vibrancy without blurring foreground text.
+ */
+@Composable
+fun GlassAmbientBackdrop(
+    palette: ResolvedUiPalette,
+    modifier: Modifier = Modifier
+) {
+    if (!palette.isGlass) return
+    val base = palette.background
+    val orbA = palette.primary.copy(alpha = if (palette.isLight) 0.24f else 0.26f)
+    val orbB = if (palette.isLight) {
+        Color(0xFF60A5FA).copy(alpha = 0.20f)
+    } else {
+        Color(0xFF6366F1).copy(alpha = 0.22f)
+    }
+    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        modifier.fillMaxSize().blur(36.dp)
+    } else {
+        modifier.fillMaxSize()
+    }
+    Box(
+        modifier = blurModifier
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        lerp(base, orbA, 0.42f),
+                        base,
+                        lerp(base, orbB, 0.36f)
+                    )
+                )
+            )
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(orbA, Color.Transparent),
+                    center = Offset(size.width * 0.18f, size.height * 0.14f),
+                    radius = size.maxDimension * 0.46f
+                ),
+                radius = size.maxDimension * 0.46f,
+                center = Offset(size.width * 0.18f, size.height * 0.14f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(orbB, Color.Transparent),
+                    center = Offset(size.width * 0.86f, size.height * 0.72f),
+                    radius = size.maxDimension * 0.50f
+                ),
+                radius = size.maxDimension * 0.50f,
+                center = Offset(size.width * 0.86f, size.height * 0.72f)
+            )
+        }
+    }
 }
 
 @Composable
@@ -162,7 +343,9 @@ fun OpaqueSectionCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = palette.surfaceCard,
-        shape = RoundedCornerShape(palette.cardRadius)
+        shape = RoundedCornerShape(palette.cardRadius),
+        shadowElevation = palette.cardElevation,
+        border = palette.cardBorder
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             content()
@@ -381,7 +564,9 @@ fun SmallStepButton(
     Surface(
         onClick = onClick,
         color = palette.surfaceInput,
-        shape = RoundedCornerShape(palette.buttonRadius)
+        shape = RoundedCornerShape(palette.buttonRadius),
+        shadowElevation = palette.controlElevation,
+        border = palette.controlBorder
     ) {
         Box(
             modifier = Modifier.width(30.dp).height(26.dp),
@@ -447,11 +632,7 @@ fun ReaderBackgroundTextureLayer(
 
     val activeTextureBmp = textureBmp
     if (activeTextureBmp != null) {
-        val effectiveAlpha = if (isDarkSurface) {
-            (opacity * 1.15f).coerceIn(0.08f, 0.96f)
-        } else {
-            opacity.coerceIn(0.05f, 0.85f)
-        }
+        val effectiveAlpha = readerBackgroundTextureEffectiveAlpha(prefs, isDarkSurface)
         Image(
             bitmap = activeTextureBmp,
             contentDescription = null,
@@ -463,10 +644,61 @@ fun ReaderBackgroundTextureLayer(
     }
 }
 
+fun readerBackgroundTextureEffectiveAlpha(
+    prefs: AppReaderPrefs,
+    isDarkSurface: Boolean = prefs.isDarkReaderTheme()
+): Float {
+    val opacity = prefs.backgroundTextureOpacity.coerceIn(0.05f, 0.85f)
+    return if (prefs.backgroundTexture == BackgroundTexturePreset.CUSTOM) {
+        opacity
+    } else if (isDarkSurface) {
+        (opacity * 1.15f).coerceIn(0.08f, 0.96f)
+    } else {
+        opacity
+    }
+}
+
+/**
+ * Looks up the already-cached raw Bitmap for the active reader background texture
+ * without triggering I/O or allocation. Used during software page-turn captures.
+ */
+fun resolveCachedReaderBackgroundTexture(
+    prefs: AppReaderPrefs,
+    isDarkSurface: Boolean = prefs.isDarkReaderTheme()
+): Pair<Bitmap, Float>? {
+    val preset = prefs.backgroundTexture
+    if (preset == BackgroundTexturePreset.NONE) return null
+    val effectiveAlpha = readerBackgroundTextureEffectiveAlpha(prefs, isDarkSurface)
+    if (preset == BackgroundTexturePreset.CUSTOM) {
+        val customPath = prefs.customTextureImagePath?.takeIf { it.isNotBlank() } ?: return null
+        val bmp = BookFlowBitmapCache.getCachedFileBitmap(
+            path = customPath,
+            maxDimensionPx = 1280,
+            preferRgb565 = false
+        ) ?: return null
+        return bmp to effectiveAlpha
+    }
+    val blurDp = prefs.backgroundTextureBlurDp.coerceIn(0, 20)
+    val cacheKey = "preset_tex_v3:${preset.wireId}:${if (isDarkSurface) "dark" else "light"}:b$blurDp"
+    val raw = PresetTextureCache.getCachedRawBitmap(cacheKey) ?: return null
+    return raw to effectiveAlpha
+}
+
 private object PresetTextureCache {
+    private data class CachedTexture(
+        val rawBitmap: Bitmap,
+        val imageBitmap: ImageBitmap
+    )
+
     private val lock = Any()
-    private val cache = object : LruCache<String, ImageBitmap>(2) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int = 1
+    private val cache = object : LruCache<String, CachedTexture>(2) {
+        override fun sizeOf(key: String, value: CachedTexture): Int = 1
+    }
+
+    fun getCachedRawBitmap(cacheKey: String): Bitmap? {
+        synchronized(lock) {
+            return cache.get(cacheKey)?.rawBitmap?.takeIf { !it.isRecycled }
+        }
     }
 
     fun getOrCreate(
@@ -477,7 +709,7 @@ private object PresetTextureCache {
         generator: (Bitmap) -> Unit
     ): ImageBitmap {
         synchronized(lock) {
-            cache.get(cacheKey)?.let { return it }
+            cache.get(cacheKey)?.let { return it.imageBitmap }
         }
         val safeW = width.coerceAtLeast(64)
         val safeH = height.coerceAtLeast(64)
@@ -489,7 +721,7 @@ private object PresetTextureCache {
         }
         val img = bmp.asImageBitmap()
         synchronized(lock) {
-            cache.put(cacheKey, img)
+            cache.put(cacheKey, CachedTexture(rawBitmap = bmp, imageBitmap = img))
         }
         return img
     }

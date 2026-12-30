@@ -622,6 +622,10 @@ internal class AppReaderControllerListener(
     override fun currentAnimationSpeedMs(): Int = settingsDraft.prefs.animationSpeedMs
     override fun currentReaderBgColorInt(): Int = parseHexColorInt(settingsDraft.prefs.effectiveBgHex())
     override fun currentHasBackgroundTexture(): Boolean = settingsDraft.prefs.backgroundTexture.wireId != "none"
+    override fun currentReaderBgTextureBitmap(): android.graphics.Bitmap? =
+        app.bookflow.reader.ui.resolveCachedReaderBackgroundTexture(settingsDraft.prefs)?.first
+    override fun currentReaderBgTextureAlpha(): Float =
+        app.bookflow.reader.ui.resolveCachedReaderBackgroundTexture(settingsDraft.prefs)?.second ?: 1f
     override fun canUseWindowPixelCopy(): Boolean =
         !isOverlayOpen() &&
             !readerUiState.isBenchmarkRunning &&

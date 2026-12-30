@@ -295,6 +295,8 @@ internal fun BookshelfDrawer(
     ) {
         Surface(
             color = palette.surface,
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .fillMaxHeight()
                 .width(304.dp)
@@ -314,8 +316,8 @@ internal fun BookshelfDrawer(
                     )
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 DrawerHeader(palette = palette, onDismiss = onDismiss)
                 HorizontalDivider(color = palette.border)
@@ -334,7 +336,7 @@ internal fun BookshelfDrawer(
                                         onSelectFilter(shelf)
                                         onDismiss()
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -479,7 +481,9 @@ private fun DrawerHeader(palette: ResolvedUiPalette, onDismiss: () -> Unit) {
         ) {
             Surface(
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(10.dp),
+                shadowElevation = palette.controlElevation,
+                border = palette.controlBorder
             ) {
                 Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                     AppLogoMark(modifier = Modifier.size(24.dp), tint = palette.primary)
@@ -494,6 +498,8 @@ private fun DrawerHeader(palette: ResolvedUiPalette, onDismiss: () -> Unit) {
             onClick = onDismiss,
             color = palette.surfaceCard,
             shape = RoundedCornerShape(8.dp),
+            shadowElevation = palette.controlElevation,
+            border = palette.controlBorder,
             modifier = Modifier.semantics { contentDescription = "Close navigation drawer" }
         ) {
             Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
@@ -515,7 +521,8 @@ private fun DrawerSortChip(
         onClick = onClick,
         color = if (selected) palette.primarySoft else palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+        shadowElevation = palette.controlElevation,
+        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else palette.controlBorder,
         modifier = modifier
     ) {
         Text(
@@ -543,10 +550,12 @@ private fun DrawerNavCard(
         onClick = onClick,
         color = palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
+        shadowElevation = palette.cardElevation,
+        border = palette.cardBorder,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(11.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {

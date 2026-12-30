@@ -43,6 +43,8 @@ interface ReaderControllerListener {
     fun currentAnimationSpeedMs(): Int = 320
     fun currentReaderBgColorInt(): Int = Color.WHITE
     fun currentHasBackgroundTexture(): Boolean = false
+    fun currentReaderBgTextureBitmap(): android.graphics.Bitmap? = null
+    fun currentReaderBgTextureAlpha(): Float = 1f
     fun canUseWindowPixelCopy(): Boolean = false
     fun currentBrightness(): Float
     fun currentFontSizePx(): Int
@@ -86,6 +88,10 @@ class ReaderContainer(
 
     val transitionCoordinator = PageTransitionCoordinator(transitionOverlay).also {
         it.attachIncomingBackingView(incomingBackingView)
+        it.backgroundTextureProvider = {
+            val bmp = listener.currentReaderBgTextureBitmap()
+            if (bmp != null) bmp to listener.currentReaderBgTextureAlpha() else null
+        }
     }
     private var attachedWebView: WebView? = null
 

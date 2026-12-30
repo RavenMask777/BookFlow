@@ -268,6 +268,8 @@ fun TocAndBookmarksDrawer(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(topEnd = palette.cardRadius, bottomEnd = palette.cardRadius),
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.86f)
