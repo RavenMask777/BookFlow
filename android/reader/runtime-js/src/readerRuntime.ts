@@ -1106,7 +1106,7 @@ declare global {
     lastReportedSignature = '';
 
     const colorRule = overrideColors
-      ? `body,#bf-reader-content,#bf-reader-content p,#bf-reader-content div,#bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]),#bf-reader-content li,#bf-reader-content dd,#bf-reader-content dt,#bf-reader-content blockquote,#bf-reader-content td,#bf-reader-content th,#bf-reader-content h1,#bf-reader-content h2,#bf-reader-content h3,#bf-reader-content h4,#bf-reader-content h5,#bf-reader-content h6{color:var(--bf-fg)!important;background-color:transparent!important}#bf-reader-content a{color:var(--bf-link)!important}`
+      ? `body,#bf-reader-content,#bf-reader-content p,#bf-reader-content div,#bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]):not([data-bf-tts-seg]),#bf-reader-content li,#bf-reader-content dd,#bf-reader-content dt,#bf-reader-content blockquote,#bf-reader-content td,#bf-reader-content th,#bf-reader-content h1,#bf-reader-content h2,#bf-reader-content h3,#bf-reader-content h4,#bf-reader-content h5,#bf-reader-content h6{color:var(--bf-fg)!important;background-color:transparent!important}#bf-reader-content a{color:var(--bf-link)!important}`
       : '';
 
     const layoutModeCss = isColumnPaged

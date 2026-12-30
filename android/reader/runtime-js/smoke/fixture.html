@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en" data-bf-session="smoke-session-1">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-bf-smoke-nonce'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data: 'self'; object-src 'none'; form-action 'none'" />
+  <title>BookFlow Runtime Smoke Fixture</title>
+  <style>html { background: #14171f; }</style>
+</head>
+<body>
+  <article>
+    <h1>Chapter I: The Meridian Atlas</h1>
+    <p id="p-lead">In the quiet observatory above the bay, the Aetherial chronometer kept steady pace with the tide. Every brass ring carried stamped numerals worn smooth by decades of careful handling, yet the escapement never faltered through long winter nights.</p>
+
+    <figure id="fig-poster">
+      <img id="poster-img" alt="Poster with black letter O and red seal" width="220" height="140" />
+      <figcaption>Synthetic light-background poster with enclosed counter and red seal.</figcaption>
+    </figure>
+
+    <p>Across the drafting table lay a folio of stitched nautical charts.<a id="fnref1" epub:type="noteref" href="#fn1">1</a> Each parchment leaf recorded coastal soundings, compass bearings, and harbour lights rendered in disciplined hairline ink.</p>
+
+    <h2>Optical &amp; Monospace Specimens</h2>
+    <p>When a passage combines serif prose with technical notation, the layout engine must preserve clear column edges without clipping descenders or splitting a caption from its figure. Consider the Aetherial calibration register below:</p>
+
+    <pre><code>calibration.epoch = 2026-12-29T00:00:00Z
+viewport.mode     = PROTO_A_NATIVE_SCROLL
+margin.vertical   = 24px</code></pre>
+
+    <figure id="fig-diagram">
+      <img id="diagram-img" alt="Monochrome line-art diagram" width="220" height="120" />
+      <figcaption>Synthetic monochrome ink diagram.</figcaption>
+    </figure>
+
+    <blockquote>
+      <p>Good typography withdraws behind the narrative; its only duty is to hold every line cleanly inside the frame so the eye travels without hesitation.</p>
+    </blockquote>
+
+    <table>
+      <thead>
+        <tr><th>Role</th><th>Specimen</th><th>Check</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Prose</td><td>BookFlow Serif</td><td>Paged flow</td></tr>
+        <tr><td>Code</td><td>JetBrains Mono</td><td>Wrap safety</td></tr>
+        <tr><td>Notes</td><td>Inline Aside</td><td>Anchor jump</td></tr>
+      </tbody>
+    </table>
+
+    <p>By dawn the archive keepers packed the lanterns, sealed the logbook, and stepped onto the stone quay. Farther east the fog thinned into bands of pale amber, revealing the Aetherial outline of the lighthouse rising above the breakwater.</p>
+
+    <p>A third section ensures the fixture reliably spans multiple paged columns even on tall mobile viewports. Each sentence adds balanced line rhythm, mixed punctuation, and realistic paragraph breaks so column stride rounding bugs cannot hide behind a single-page document.</p>
+
+    <p>Readers moving rapidly from the first leaf to the final colophon should land cleanly inside the last column with zero trailing blank canvas and zero lines clipped against the lower viewport boundary.</p>
+
+    <aside id="fn1" epub:type="footnote">
+      <p>1. Compiled from the offline verification suite fixture. <a href="#fnref1">Back</a></p>
+    </aside>
+  </article>
+
+  <script nonce="bf-smoke-nonce">
+    (function () {
+      window.__bfEvents = [];
+      window.__bfErrors = [];
+      window.__bfListener = null;
+
+      window.addEventListener('error', function (e) {
+        window.__bfErrors.push(String(e.message || e));
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        window.__bfErrors.push(String(e.reason || e));
+      });
+
+      window.BookFlowBridge = {
+        postMessage: function (raw) {
+          try {
+            window.__bfEvents.push(JSON.parse(raw));
+          } catch (err) {
+            window.__bfEvents.push({ parseError: String(err), raw: String(raw) });
+          }
+        },
+        addEventListener: function (type, fn) {
+          if (type === 'message') {
+            window.__bfListener = fn;
+          }
+        }
+      };
+
+      window.__bfSend = function (type, payload) {
+        if (!window.__bfListener) return false;
+        window.__bfListener({
+          data: JSON.stringify({
+            schema: 1,
+            sessionId: 'smoke-session-1',
+            type: type,
+            payload: payload || {}
+          })
+        });
+        return true;
+      };
+
+      // Poster PNG: solid white bg, bold black ring ("O" with enclosed white counter), saturated red patch
+      var pc = document.createElement('canvas');
+      pc.width = 220;
+      pc.height = 140;
+      var pctx = pc.getContext('2d');
+      pctx.fillStyle = '#ffffff';
+      pctx.fillRect(0, 0, pc.width, pc.height);
+      pctx.fillStyle = '#111111';
+      pctx.beginPath();
+      pctx.arc(80, 70, 44, 0, Math.PI * 2);
+      pctx.fill();
+      pctx.fillStyle = '#ffffff';
+      pctx.beginPath();
+      pctx.arc(80, 70, 22, 0, Math.PI * 2);
+      pctx.fill();
+      pctx.fillStyle = '#e11d48';
+      pctx.fillRect(156, 56, 28, 28);
+      document.getElementById('poster-img').src = pc.toDataURL('image/png');
+
+      // Monochrome line-art diagram PNG: white bg with crisp dark rules and nodes
+      var dc = document.createElement('canvas');
+      dc.width = 220;
+      dc.height = 120;
+      var dctx = dc.getContext('2d');
+      dctx.fillStyle = '#ffffff';
+      dctx.fillRect(0, 0, dc.width, dc.height);
+      dctx.strokeStyle = '#18181b';
+      dctx.lineWidth = 3;
+      dctx.strokeRect(20, 20, 64, 80);
+      dctx.strokeRect(136, 20, 64, 80);
+      dctx.beginPath();
+      dctx.moveTo(84, 60);
+      dctx.lineTo(136, 60);
+      dctx.stroke();
+      dctx.fillStyle = '#18181b';
+      dctx.beginPath();
+      dctx.arc(52, 60, 10, 0, Math.PI * 2);
+      dctx.arc(168, 60, 10, 0, Math.PI * 2);
+      dctx.fill();
+      document.getElementById('diagram-img').src = dc.toDataURL('image/png');
+    })();
+  </script>
+  <script nonce="bf-smoke-nonce" src="/_app/runtime/reader_runtime.js"></script>
+</body>
+</html>

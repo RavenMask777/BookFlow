@@ -9,8 +9,9 @@ HSPLapp/bookflow/core/epub/EpubStreamingParser;->openSession(Ljava/io/File;Ljava
 HSPLapp/bookflow/core/epub/EpubArchiveSession;->readSpineItemText(I)Ljava/lang/String;
 HSPLapp/bookflow/core/epub/XhtmlPreparedDocument;->sanitizeAndPrepare(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 HSPLapp/bookflow/core/epub/ArchivePathGuard;->normalize(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
-HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->updateInteractiveDrag(FFI)V
-HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->captureAndAnimateTransition(Landroid/view/View;Lapp/bookflow/core/model/PageTransitionMode;ZJIZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
+HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->updateInteractiveDrag(FFIF)V
+HSPLapp/bookflow/reader/controller/PageTransitionCoordinator;->captureAndAnimateTransition(Landroid/view/View;Lapp/bookflow/core/model/PageTransitionMode;ZJIZZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
+HSPLapp/bookflow/reader/controller/PageCurlMath;->computeCornerCurl2D(FFZFFFFLapp/bookflow/reader/controller/Curl2DBuffer;)V
 HSPLapp/bookflow/reader/controller/PageCurlMath;->computePageCurlGeometry(ZFF)Lapp/bookflow/reader/controller/CurlGeometry;
 HSPLapp/bookflow/reader/controller/TransitionOverlayView$CurlCanvasView;->onDraw(Landroid/graphics/Canvas;)V
 HSPLapp/bookflow/reader/controller/InputPriorityEngine;->resolveTap(ZZZFFIILapp/bookflow/core/model/TapZoneGrid;)Lapp/bookflow/reader/controller/TapDecision;
