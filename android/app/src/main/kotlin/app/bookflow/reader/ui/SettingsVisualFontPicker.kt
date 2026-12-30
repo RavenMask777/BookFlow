@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -132,7 +131,6 @@ internal fun FontSizeWheelPickerRow(
         Surface(
             color = palette.surfaceInput,
             shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth()
         ) {
             LazyRow(
@@ -146,13 +144,12 @@ internal fun FontSizeWheelPickerRow(
                     Surface(
                         onClick = { onSelectFontSize(sz) },
                         color = if (selected) palette.primary else Color.Transparent,
-                        shape = RoundedCornerShape(7.dp),
-                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
+                        shape = RoundedCornerShape(7.dp)
                     ) {
                         Text(
                             text = "$sz",
                             color = if (selected) palette.onPrimary else palette.textMuted,
-                            fontSize = if (selected) 13.sp else 11.5.sp,
+                            fontSize = if (selected) 13.sp else 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.width(34.dp).padding(vertical = 5.dp)
@@ -280,7 +277,6 @@ internal fun FontFamilyPickerPanel(
         Surface(
             color = palette.surfaceCard,
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -300,14 +296,13 @@ internal fun FontFamilyPickerPanel(
                     Text(
                         text = "Spacing and alignment stay as published",
                         color = palette.textMuted,
-                        fontSize = 11.5.sp
+                        fontSize = 12.sp
                     )
                 }
                 Surface(
                     onClick = { onUpdatePrefs(prefs.copy(followEpubCss = !prefs.followEpubCss), true, 0L) },
                     color = if (prefs.followEpubCss) palette.primary else palette.surfaceInput,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (prefs.followEpubCss) palette.primary else palette.border),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .semantics {
@@ -408,7 +403,6 @@ internal fun FontFamilyPickerPanel(
                     onClick = { showOtherRoles = !showOtherRoles },
                     color = palette.surfaceCard,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -474,12 +468,12 @@ internal fun FontFamilyPickerPanel(
             Text(
                 text = "Decorative symbols always stay as published.",
                 color = palette.textMuted,
-                fontSize = 11.5.sp
+                fontSize = 12.sp
             )
         }
 
         // Reset ONLY this book's fonts (keeps size, colors, and spacing untouched)
-        OutlinedButton(
+        Button(
             onClick = {
                 val cleared = if (nonDecorativeRoles.isEmpty()) {
                     prefs.copy(fontId = "epub-default")
@@ -489,14 +483,16 @@ internal fun FontFamilyPickerPanel(
                 onUpdatePrefs(cleared, true, 0L)
             },
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, palette.border),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.surfaceCard,
+                contentColor = palette.text
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
         ) {
             Text(
                 text = "Use all original fonts",
-                color = palette.text,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -523,7 +519,7 @@ private fun BookFontRoleCard(
     Surface(
         color = palette.surfaceCard,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (!isUsingOriginal) palette.primaryBorder else palette.border),
+        border = if (!isUsingOriginal) BorderStroke(1.dp, palette.primaryBorder) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -548,7 +544,7 @@ private fun BookFontRoleCard(
                 Text(
                     text = "Original: $originalFontName",
                     color = palette.textMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -557,7 +553,6 @@ private fun BookFontRoleCard(
             Surface(
                 color = Color(parseHexColorInt(prefs.effectiveBgHex())),
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FontPreviewWebView(
@@ -586,7 +581,6 @@ private fun BookFontRoleCard(
                     onClick = onSelectOriginal,
                     color = if (isUsingOriginal) palette.primary else palette.surfaceInput,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (isUsingOriginal) palette.primary else palette.border),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -607,7 +601,6 @@ private fun BookFontRoleCard(
                     onClick = onClickChange,
                     color = if (!isUsingOriginal) palette.primary else palette.surfaceInput,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (!isUsingOriginal) palette.primary else palette.border),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -715,7 +708,6 @@ private fun ChooseFontSubScreen(
         Surface(
             color = palette.surfaceCard,
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -730,7 +722,6 @@ private fun ChooseFontSubScreen(
                         onClick = { showOriginalPreview = true },
                         color = if (showOriginalPreview) palette.primary else palette.surfaceInput,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (showOriginalPreview) palette.primary else palette.border),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -749,7 +740,6 @@ private fun ChooseFontSubScreen(
                         onClick = { showOriginalPreview = false },
                         color = if (!showOriginalPreview) palette.primary else palette.surfaceInput,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, if (!showOriginalPreview) palette.primary else palette.border),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -769,7 +759,6 @@ private fun ChooseFontSubScreen(
                 Surface(
                     color = Color(parseHexColorInt(prefs.effectiveBgHex())),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     FontPreviewWebView(
@@ -885,27 +874,33 @@ private fun ChooseFontSubScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onImportCustomFontClick,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.surfaceCard,
+                        contentColor = palette.text
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
                     BfUploadIcon(tint = palette.text, size = 15.dp)
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Import font", color = palette.text, fontSize = 12.5.sp)
+                    Text("Import font", fontSize = 12.5.sp)
                 }
-                OutlinedButton(
+                Button(
                     onClick = onOpenFontLicenses,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, palette.border),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.surfaceCard,
+                        contentColor = palette.textMuted
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                 ) {
-                    Text("Font licenses", color = palette.textMuted, fontSize = 12.5.sp)
+                    Text("Font licenses", fontSize = 12.5.sp)
                 }
             }
         }
@@ -945,7 +940,7 @@ private fun FontOptionCard(
         onClick = onClick,
         color = if (selected) palette.primarySoft else palette.surfaceCard,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) palette.primary else palette.border),
+        border = if (selected) BorderStroke(1.5.dp, palette.primary) else null,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
@@ -970,7 +965,7 @@ private fun FontOptionCard(
                 Text(
                     text = subtitle,
                     color = palette.textMuted,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

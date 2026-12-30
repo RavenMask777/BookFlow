@@ -132,7 +132,7 @@ internal fun GesturesSettingsTab(
                 modifier = Modifier.padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Status Bar Left Corner (Bottom)", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text("Status Bar Left Corner (Bottom)", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     StatusBarTapAction.entries.forEach { act ->
                         val selected = sb.tapLeftAction == act
@@ -140,14 +140,14 @@ internal fun GesturesSettingsTab(
                             onClick = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(tapLeftAction = act)), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                            Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
                 }
-                Text("Status Bar Right Corner (Bottom)", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text("Status Bar Right Corner (Bottom)", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     StatusBarTapAction.entries.forEach { act ->
                         val selected = sb.tapRightAction == act
@@ -155,17 +155,17 @@ internal fun GesturesSettingsTab(
                             onClick = { onUpdatePrefs(prefs.copy(statusBar = sb.copy(tapRightAction = act)), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                            Text(act.label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
                 }
                 Text(
                     "Applies to the bottom mini status bar when visible. Top-left and top-right screen corners use the 9-Grid Tap Events below.",
                     color = palette.textMuted,
-                    fontSize = 10.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -206,7 +206,7 @@ internal fun GesturesSettingsTab(
                             },
                             color = if (isSelected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (isSelected) palette.primaryBorder else palette.border),
+                            border = if (isSelected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(
@@ -216,14 +216,14 @@ internal fun GesturesSettingsTab(
                                 Text(
                                     text = scr.label,
                                     color = if (isSelected) palette.primary else palette.text,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = if (isCurrentMode) "Active Mode" else "Custom Profile",
                                     color = if (isSelected) palette.primary.copy(alpha = 0.85f) else palette.textMuted,
-                                    fontSize = 9.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
@@ -251,8 +251,7 @@ internal fun GesturesSettingsTab(
                     onUpdatePrefs(prefs.withTapZonesForScreen(editingScreen, swapped), true, 0L)
                 },
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(palette.pillRadius)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -260,7 +259,7 @@ internal fun GesturesSettingsTab(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     BfSwapHorizIcon(tint = palette.text, size = 12.dp)
-                    Text("Swap L/R", color = palette.text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Swap L/R", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             Surface(
@@ -269,12 +268,11 @@ internal fun GesturesSettingsTab(
                     onUpdatePrefs(prefs.withTapZonesForScreen(editingScreen, DEFAULT_TAP_ZONES), true, 0L)
                 },
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(palette.pillRadius)
             ) {
                 Text(
                     "Reset",
-                    color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
@@ -284,7 +282,7 @@ internal fun GesturesSettingsTab(
     Text(
         "Tap any zone to customize (Default: Top-Left = Contents, Top-Right = Bookmark, Left = Prev, Center = Menu, Right = Next).",
         color = palette.textMuted,
-        fontSize = 10.5.sp
+        fontSize = 12.sp
     )
 
     if (!hasMenuZone) {
@@ -297,7 +295,7 @@ internal fun GesturesSettingsTab(
             Text(
                 text = "Conflict warning: No zone is assigned to Menu on this screen. Assign Menu or use the Back button to open controls.",
                 color = Color(0xFFF59E0B),
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
             )
         }
@@ -328,13 +326,13 @@ internal fun GesturesSettingsTab(
                                 },
                                 color = if (current) palette.primarySoft else palette.surfaceInput,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, if (current) palette.primaryBorder else palette.border),
+                                border = if (current) BorderStroke(1.dp, palette.primaryBorder) else null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     choice.label,
                                     color = if (current) palette.primary else palette.text,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)
@@ -374,7 +372,7 @@ private fun TapZoneGridCard(
                                 else -> palette.surfaceInput
                             },
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (isEditing || isCustom) palette.primaryBorder else palette.border),
+                            border = if (isEditing || isCustom) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f).height(56.dp)
                         ) {
                             Column(
@@ -385,14 +383,14 @@ private fun TapZoneGridCard(
                                 Text(
                                     text = if (rawChoice == TapZoneChoice.DEFAULT) resolved.shortLabel else rawChoice.shortLabel,
                                     color = if (isEditing) palette.onPrimary else palette.text,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = if (isCustom) "Custom" else "Auto",
                                     color = if (isEditing) palette.onPrimary.copy(alpha = 0.8f) else palette.textMuted,
-                                    fontSize = 9.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }

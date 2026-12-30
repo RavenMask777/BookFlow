@@ -59,12 +59,12 @@ internal fun AiSharePromptSelector(
                     onClick = { onSelectPreset(preset) },
                     color = if (selected) palette.primarySoft else palette.surfaceCard,
                     shape = RoundedCornerShape(7.dp),
-                    border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                    border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
                 ) {
                     Text(
                         text = preset.label,
                         color = if (selected) palette.primary else palette.textMuted,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -77,7 +77,6 @@ internal fun AiSharePromptSelector(
             Surface(
                 color = palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp, max = 96.dp)
@@ -90,7 +89,7 @@ internal fun AiSharePromptSelector(
                         Text(
                             text = "Write an instruction for the AI app…",
                             color = palette.textMuted,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         )
                     }
                     BasicTextField(
@@ -112,8 +111,8 @@ internal fun AiSharePromptSelector(
                 Text(
                     text = previewInstruction,
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -133,7 +132,7 @@ internal fun AiSharePromptSelector(
                 Text(
                     text = "Copy prompt to clipboard when attaching file",
                     color = palette.textMuted,
-                    fontSize = 11.sp
+                    fontSize = 12.sp
                 )
             }
         }
@@ -154,7 +153,6 @@ internal fun ChapterSharePreviewCard(
     Surface(
         color = palette.surfaceCard,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -180,7 +178,7 @@ internal fun ChapterSharePreviewCard(
                     Text(
                         text = AiSharePromptBuilder.formatByteSize(preview.estimatedBytes),
                         color = palette.primary,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -197,8 +195,8 @@ internal fun ChapterSharePreviewCard(
                     else -> "Exports the full chapter as ${format.label} with saved edits & glossary applied."
                 },
                 color = palette.textMuted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
         }
     }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -131,7 +130,7 @@ private fun CompactCoverThumbnail(
             Text(
                 text = book.title.trim().take(2).uppercase().ifBlank { "BF" },
                 color = Color.White.copy(alpha = 0.9f),
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -197,7 +196,6 @@ fun ReadingCalendarModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .heightIn(max = 700.dp)
@@ -224,8 +222,7 @@ fun ReadingCalendarModal(
                     ) {
                         Surface(
                             color = palette.surfaceCard,
-                            shape = RoundedCornerShape(palette.pillRadius),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(palette.pillRadius)
                         ) {
                             Row(
                                 modifier = Modifier.padding(3.dp),
@@ -242,7 +239,7 @@ fun ReadingCalendarModal(
                                         Text(
                                             text = title,
                                             color = if (selected) palette.onPrimary else palette.textMuted,
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
@@ -287,8 +284,7 @@ fun ReadingCalendarModal(
                                     }
                                 },
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfChevronLeftIcon(tint = palette.text, size = 16.dp)
@@ -306,7 +302,7 @@ fun ReadingCalendarModal(
                                 Text(
                                     text = "$daysLabel · ${formatDurationShort(monthData.totalMonthSeconds)} read · $booksLabel",
                                     color = palette.textMuted,
-                                    fontSize = 11.5.sp
+                                    fontSize = 12.sp
                                 )
                             }
                             Surface(
@@ -319,8 +315,7 @@ fun ReadingCalendarModal(
                                     }
                                 },
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfChevronRightIcon(tint = palette.text, size = 16.dp)
@@ -334,7 +329,7 @@ fun ReadingCalendarModal(
                                 Text(
                                     dow,
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.weight(1f)
@@ -365,15 +360,11 @@ fun ReadingCalendarModal(
                                             enabled = isCurrent,
                                             color = if (isCurrent) palette.surfaceCard else palette.surfaceCard.copy(alpha = 0.42f),
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(
-                                                width = if (isSelected) 1.6.dp else 1.dp,
-                                                color = when {
-                                                    isSelected -> palette.primary
-                                                    isToday -> palette.primaryBorder
-                                                    isCurrent -> palette.border
-                                                    else -> palette.border.copy(alpha = 0.4f)
-                                                }
-                                            ),
+                                            border = when {
+                                                isSelected -> BorderStroke(1.6.dp, palette.primary)
+                                                isToday -> BorderStroke(1.dp, palette.primaryBorder)
+                                                else -> null
+                                            },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .aspectRatio(0.9f)
@@ -396,7 +387,7 @@ fun ReadingCalendarModal(
                                                             isSelected || hasReading || isToday -> palette.text
                                                             else -> palette.textMuted
                                                         },
-                                                        fontSize = 10.sp,
+                                                        fontSize = 12.sp,
                                                         fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium
                                                     )
                                                     if (cell != null && cell.booksCount > 1) {
@@ -407,9 +398,9 @@ fun ReadingCalendarModal(
                                                             Text(
                                                                 text = "+${cell.booksCount - 1}",
                                                                 color = palette.primary,
-                                                                fontSize = 8.5.sp,
+                                                                fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Bold,
-                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                modifier = Modifier.padding(horizontal = 3.dp)
                                                             )
                                                         }
                                                     }
@@ -474,7 +465,6 @@ fun ReadingCalendarModal(
                                             Surface(
                                                 color = palette.background.copy(alpha = 0.55f),
                                                 shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, palette.border),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
@@ -511,7 +501,7 @@ fun ReadingCalendarModal(
                                                         Text(
                                                             text = entry.book.author,
                                                             color = palette.textMuted,
-                                                            fontSize = 11.sp,
+                                                            fontSize = 12.sp,
                                                             maxLines = 1,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
@@ -538,8 +528,7 @@ fun ReadingCalendarModal(
                             Surface(
                                 onClick = { viewYear -= 1 },
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(8.dp)
                             ) {
                                 Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                                     BfChevronLeftIcon(tint = palette.text, size = 16.dp)
@@ -549,8 +538,7 @@ fun ReadingCalendarModal(
                             Surface(
                                 onClick = { viewYear += 1 },
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(8.dp)
                             ) {
                                 Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                                     BfChevronRightIcon(tint = palette.text, size = 16.dp)
@@ -593,7 +581,7 @@ fun ReadingCalendarModal(
                                         Text(
                                             m.shortLabel.take(1),
                                             color = palette.textMuted,
-                                            fontSize = 10.sp
+                                            fontSize = 12.sp
                                         )
                                     }
                                 }

@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,7 +93,6 @@ fun AppThemeModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = 680.dp)
@@ -136,7 +134,6 @@ fun AppThemeModal(
                     Surface(
                         color = palette.background,
                         shape = RoundedCornerShape(palette.cardRadius),
-                        border = BorderStroke(1.dp, palette.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -154,8 +151,7 @@ fun AppThemeModal(
                                 ) {
                                     Surface(
                                         color = palette.surfaceCard,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, palette.border)
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                                             AppLogoMark(modifier = Modifier.size(19.dp), tint = palette.primary)
@@ -163,7 +159,7 @@ fun AppThemeModal(
                                     }
                                     Column {
                                         Text("BookFlow UI Preview", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${config.style.label} · ${if (config.isLight) "Light" else "Dark"}", color = palette.textMuted, fontSize = 11.sp)
+                                        Text("${config.style.label} · ${if (config.isLight) "Light" else "Dark"}", color = palette.textMuted, fontSize = 12.sp)
                                     }
                                 }
                                 Surface(
@@ -173,7 +169,7 @@ fun AppThemeModal(
                                     Text(
                                         "Action",
                                         color = palette.onPrimary,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
@@ -182,7 +178,6 @@ fun AppThemeModal(
                             Surface(
                                 color = palette.surfaceCard,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, palette.border),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -225,10 +220,10 @@ fun AppThemeModal(
                                     Text(
                                         style.description,
                                         color = palette.textMuted,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
-                                        lineHeight = 14.sp
+                                        lineHeight = 15.sp
                                     )
                                 }
                             }
@@ -281,7 +276,7 @@ fun AppThemeModal(
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                                                 Text(preset.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(preset.subtitle, color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(preset.subtitle, color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.primary))))
@@ -370,8 +365,7 @@ fun ColorHexSlotRow(
             }
             Surface(
                 color = palette.surfaceInput,
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(6.dp)
             ) {
                 BasicTextField(
                     value = draft,
@@ -437,7 +431,6 @@ fun BookInfoModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 680.dp)
@@ -491,7 +484,7 @@ fun BookInfoModal(
                             Text(
                                 text = "${book.chapterCount} chapters · ${book.language.uppercase()} · ${(book.fileSizeBytes / 1024L).coerceAtLeast(1L)} KB",
                                 color = palette.textMuted,
-                                fontSize = 11.sp
+                                fontSize = 12.sp
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -501,7 +494,7 @@ fun BookInfoModal(
                                     onClick = onToggleFavorite,
                                     color = if (book.isFavorite) Color(0xFFF43F5E).copy(alpha = 0.16f) else palette.surfaceCard,
                                     shape = RoundedCornerShape(palette.pillRadius),
-                                    border = BorderStroke(1.dp, if (book.isFavorite) Color(0xFFF43F5E) else palette.border)
+                                    border = if (book.isFavorite) BorderStroke(1.dp, Color(0xFFF43F5E)) else null
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -516,7 +509,7 @@ fun BookInfoModal(
                                         Text(
                                             "Favorite",
                                             color = if (book.isFavorite) Color(0xFFF43F5E) else palette.textMuted,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
@@ -576,7 +569,7 @@ fun BookInfoModal(
                             ) {
                                 SectionLabelText("Library Organization", palette)
                                 if (metadataSavedFlash) {
-                                    Text("Saved", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Saved", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Row(
@@ -586,11 +579,10 @@ fun BookInfoModal(
                                 Surface(
                                     color = palette.surfaceInput,
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
                                     modifier = Modifier.weight(1f).height(38.dp)
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
-                                        if (categoryDraft.isEmpty()) Text("Category (e.g. Fantasy)", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (categoryDraft.isEmpty()) Text("Category (e.g. Fantasy)", color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         BasicTextField(
                                             value = categoryDraft,
                                             onValueChange = { categoryDraft = it; metadataSavedFlash = false },
@@ -604,11 +596,10 @@ fun BookInfoModal(
                                 Surface(
                                     color = palette.surfaceInput,
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
                                     modifier = Modifier.weight(1f).height(38.dp)
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
-                                        if (seriesDraft.isEmpty()) Text("Series / Volume", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (seriesDraft.isEmpty()) Text("Series / Volume", color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         BasicTextField(
                                             value = seriesDraft,
                                             onValueChange = { seriesDraft = it; metadataSavedFlash = false },
@@ -623,11 +614,10 @@ fun BookInfoModal(
                             Surface(
                                 color = palette.surfaceInput,
                                 shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, palette.border),
                                 modifier = Modifier.fillMaxWidth().height(38.dp)
                             ) {
                                 Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
-                                    if (tagsDraft.isEmpty()) Text("Tags (comma-separated, e.g. isekai, litrpg)", color = palette.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (tagsDraft.isEmpty()) Text("Tags (comma-separated, e.g. isekai, litrpg)", color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     BasicTextField(
                                         value = tagsDraft,
                                         onValueChange = { tagsDraft = it; metadataSavedFlash = false },
@@ -656,10 +646,9 @@ fun BookInfoModal(
                                         containerColor = palette.primarySoft,
                                         contentColor = palette.primary
                                     ),
-                                    border = BorderStroke(1.dp, palette.primaryBorder),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Save Metadata", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Save Metadata", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -680,15 +669,18 @@ fun BookInfoModal(
                     }
 
                     if (onExportModifiedEpub != null) {
-                        OutlinedButton(
+                        Button(
                             onClick = onExportModifiedEpub,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.primaryBorder),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primarySoft,
+                                contentColor = palette.primary
+                            ),
                             modifier = Modifier.fillMaxWidth().height(42.dp)
                         ) {
                             BfUploadIcon(tint = palette.primary, size = 15.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Export EPUB Copy (Edits)", color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Export EPUB Copy (Edits)", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -696,15 +688,18 @@ fun BookInfoModal(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        Button(
                             onClick = onRemoveBook,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, Color(0xFFF87171).copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0x1FF87171),
+                                contentColor = Color(0xFFF87171)
+                            ),
                             modifier = Modifier.weight(1f).height(44.dp)
                         ) {
                             BfTrashIcon(tint = Color(0xFFF87171), size = 15.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Remove", color = Color(0xFFF87171), fontSize = 13.sp)
+                            Text("Remove", fontSize = 13.sp)
                         }
                         Button(
                             onClick = onOpenBook,
@@ -734,7 +729,6 @@ internal fun StatBadgeCard(
     Surface(
         color = palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
         modifier = modifier
     ) {
         Column(
@@ -743,7 +737,7 @@ internal fun StatBadgeCard(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(value, color = palette.primary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(label, color = palette.textMuted, fontSize = 10.sp)
+            Text(label, color = palette.textMuted, fontSize = 12.sp)
         }
     }
 }

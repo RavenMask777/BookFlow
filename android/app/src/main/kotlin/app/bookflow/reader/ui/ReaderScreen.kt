@@ -525,7 +525,7 @@ fun ReaderScreen(
                                 metricsSnap.blockedRemoteCount
                             ),
                             color = Color(0xFFE5E7EB),
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
@@ -604,7 +604,6 @@ fun ReaderScreen(
             // Floating Top Bar (surface extends under status bar / cutout)
             Surface(
                 color = palette.surface,
-                border = BorderStroke(1.dp, palette.border),
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -635,8 +634,7 @@ fun ReaderScreen(
                             Surface(
                                 onClick = onBackToLibrary,
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(palette.buttonRadius)
                             ) {
                                 Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                                     BfBackIcon(tint = palette.text, size = 17.dp)
@@ -654,7 +652,7 @@ fun ReaderScreen(
                                 Text(
                                     text = "$currentChapterTitle · ${overallPercent}%",
                                     color = palette.textMuted,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -669,7 +667,7 @@ fun ReaderScreen(
                                 onClick = { showSearchBar = !showSearchBar },
                                 color = if (showSearchBar) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, if (showSearchBar) palette.primaryBorder else palette.border)
+                                border = if (showSearchBar) BorderStroke(1.dp, palette.primaryBorder) else null
                             ) {
                                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfSearchIcon(tint = if (showSearchBar) palette.primary else palette.textMuted, size = 17.dp)
@@ -678,8 +676,7 @@ fun ReaderScreen(
                             Surface(
                                 onClick = onOpenImageGallery,
                                 color = palette.surfaceCard,
-                                shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, palette.border)
+                                shape = RoundedCornerShape(palette.buttonRadius)
                             ) {
                                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfImageIcon(tint = palette.textMuted, size = 17.dp)
@@ -689,7 +686,7 @@ fun ReaderScreen(
                                 onClick = onToggleBookmark,
                                 color = if (isCurrentPageBookmarked) palette.primarySoft else palette.surfaceCard,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, if (isCurrentPageBookmarked) palette.primaryBorder else palette.border)
+                                border = if (isCurrentPageBookmarked) BorderStroke(1.dp, palette.primaryBorder) else null
                             ) {
                                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     BfBookmarkIcon(
@@ -703,8 +700,7 @@ fun ReaderScreen(
                                 Surface(
                                     onClick = { overflowExpanded = true },
                                     color = palette.surfaceCard,
-                                    shape = RoundedCornerShape(palette.buttonRadius),
-                                    border = BorderStroke(1.dp, palette.border)
+                                    shape = RoundedCornerShape(palette.buttonRadius)
                                 ) {
                                     Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                         BfMoreIcon(tint = palette.textMuted, size = 17.dp)
@@ -852,7 +848,6 @@ fun ReaderScreen(
             // Floating Bottom Control Bar (surface extends cleanly under navigation bar)
             Surface(
                 color = palette.surface,
-                border = BorderStroke(1.dp, palette.border),
                 shadowElevation = 10.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -879,8 +874,7 @@ fun ReaderScreen(
                             onClick = onPrevChapter,
                             enabled = currentChapterIndex > 0,
                             color = palette.surfaceCard,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                                 BfChevronLeftIcon(
@@ -914,15 +908,14 @@ fun ReaderScreen(
                             )
                         } else {
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                Text("Chapter 1 of 1", color = palette.textMuted, fontSize = 11.sp)
+                                Text("Chapter 1 of 1", color = palette.textMuted, fontSize = 12.sp)
                             }
                         }
                         Surface(
                             onClick = onNextChapter,
                             enabled = currentChapterIndex + 1 < chapterCount,
                             color = palette.surfaceCard,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                                 BfChevronRightIcon(
@@ -1171,7 +1164,7 @@ private fun AutoScrollFloatingPill(
             Text(
                 text = "${speed}x",
                 color = palette.text,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
@@ -1242,7 +1235,7 @@ private fun ReadAloudFloatingPill(
                     String.format(Locale.US, "%.1fx", ttsState.rate)
                 },
                 color = palette.text,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
@@ -1289,7 +1282,7 @@ private fun SelectionContextMenuCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Highlight:", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Highlight:", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     listOf("#FACC15", "#38BDF8", "#34D399", "#FB7185", "#C084FC").forEach { hex ->
                         Surface(
                             onClick = { onQuickHighlight(hex) },
@@ -1342,13 +1335,12 @@ private fun SelectionActionChip(
     Surface(
         onClick = onClick,
         color = palette.surfaceCard,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, palette.border)
+        shape = RoundedCornerShape(8.dp)
     ) {
         Text(
             text = label,
             color = palette.text,
-            fontSize = 11.5.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
@@ -1628,7 +1620,7 @@ private fun BottomChromeAction(
         Text(
             text = label,
             color = if (highlighted) palette.primary else palette.textMuted,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1
         )

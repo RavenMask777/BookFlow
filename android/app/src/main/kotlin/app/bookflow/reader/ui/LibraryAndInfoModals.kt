@@ -1,6 +1,5 @@
 package app.bookflow.reader.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,7 +96,6 @@ fun LibrarySettingsModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 620.dp)
@@ -146,7 +143,7 @@ fun LibrarySettingsModal(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text("Export Reading Backup (.json)", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                Text("Save reading progress, ratings, bookmarks & glossary rules", color = palette.textMuted, fontSize = 11.sp)
+                                Text("Save reading progress, ratings, bookmarks & glossary rules", color = palette.textMuted, fontSize = 12.sp)
                             }
                             HorizontalDivider(color = palette.border)
                             Column(
@@ -159,7 +156,7 @@ fun LibrarySettingsModal(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text("Restore Backup (.json)", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                Text("Merge saved progress, annotations & settings", color = palette.textMuted, fontSize = 11.sp)
+                                Text("Merge saved progress, annotations & settings", color = palette.textMuted, fontSize = 12.sp)
                             }
                             HorizontalDivider(color = palette.border)
                             Column(
@@ -172,7 +169,7 @@ fun LibrarySettingsModal(
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text("Migrate v1.6.0 Library & Settings", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                Text("Re-check legacy IndexedDB without altering v1.6 data", color = palette.textMuted, fontSize = 11.sp)
+                                Text("Re-check legacy IndexedDB without altering v1.6 data", color = palette.textMuted, fontSize = 12.sp)
                             }
                         }
                     }
@@ -212,7 +209,6 @@ fun CustomFontsModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 560.dp)
@@ -230,7 +226,7 @@ fun CustomFontsModal(
                         Text(
                             "${customFonts.size} imported · $bundledFontCount bundled offline fonts",
                             color = palette.textMuted,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                     Surface(onClick = onDismiss, color = palette.surfaceCard, shape = RoundedCornerShape(8.dp)) {
@@ -294,7 +290,7 @@ fun CustomFontsModal(
                                             Text(
                                                 cf.fileName,
                                                 color = palette.textMuted,
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -314,13 +310,17 @@ fun CustomFontsModal(
                         }
                     }
 
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             onDismiss()
                             onOpenFontLicenses()
                         },
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceInput,
+                            contentColor = palette.text
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Inspect $bundledFontCount Bundled OFL Fonts", color = palette.text, fontSize = 12.sp)
@@ -353,7 +353,6 @@ fun AboutBookFlowModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 560.dp)
@@ -493,26 +492,30 @@ fun AboutBookFlowModal(
                                 Text(
                                     text = diagnosticsSummary,
                                     color = palette.text,
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
                                 )
                             }
                             if (latestHarnessReport != null && onShareDiagnosticFile != null) {
                                 val target = latestHarnessReport.markdownFile ?: latestHarnessReport.jsonFile
-                                OutlinedButton(
+                                Button(
                                     onClick = { onShareDiagnosticFile(target, "BookFlow Diagnostics Report") },
                                     shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, palette.border),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.surfaceInput,
+                                        contentColor = palette.text
+                                    ),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Share Latest Diagnostics Report", color = palette.text, fontSize = 11.5.sp)
+                                    Text("Share Latest Diagnostics Report", color = palette.text, fontSize = 12.sp)
                                 }
                             }
                             if (crashReports.isEmpty()) {
                                 Text(
                                     text = "No crash reports recorded.",
                                     color = palette.textMuted,
-                                    fontSize = 11.sp
+                                    fontSize = 12.sp
                                 )
                             } else {
                                 crashReports.forEachIndexed { idx, pair ->
@@ -525,13 +528,13 @@ fun AboutBookFlowModal(
                                         Text(
                                             text = pair.jsonFile.name.removeSuffix(".json"),
                                             color = palette.text,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (onShareDiagnosticFile != null) {
-                                            OutlinedButton(
+                                            Button(
                                                 onClick = {
                                                     onShareDiagnosticFile(
                                                         shareTarget,
@@ -539,9 +542,13 @@ fun AboutBookFlowModal(
                                                     )
                                                 },
                                                 shape = RoundedCornerShape(8.dp),
-                                                border = BorderStroke(1.dp, palette.border)
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = palette.surfaceInput,
+                                                    contentColor = palette.primary
+                                                ),
+                                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
                                             ) {
-                                                Text("Share", color = palette.primary, fontSize = 11.sp)
+                                                Text("Share", color = palette.primary, fontSize = 12.sp)
                                             }
                                         }
                                     }

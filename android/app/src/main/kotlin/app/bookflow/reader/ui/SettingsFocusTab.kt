@@ -13,8 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +76,7 @@ internal fun FocusSettingsTab(
                             "Local device voice only · pauses on unplug & focus loss"
                         },
                         color = palette.textMuted,
-                        fontSize = 10.5.sp
+                        fontSize = 12.sp
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -83,10 +84,9 @@ internal fun FocusSettingsTab(
                         Surface(
                             onClick = ttsActions.onPrevParagraph,
                             color = palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(palette.buttonRadius)
                         ) {
-                            Text("Prev", color = palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                            Text("Prev", color = palette.text, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                         }
                         Surface(
                             onClick = ttsActions.onTogglePauseResume,
@@ -97,7 +97,7 @@ internal fun FocusSettingsTab(
                             Text(
                                 if (ttsState.isPaused) "Resume" else "Pause",
                                 color = palette.primary,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                             )
@@ -105,18 +105,16 @@ internal fun FocusSettingsTab(
                         Surface(
                             onClick = ttsActions.onNextParagraph,
                             color = palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(palette.buttonRadius)
                         ) {
-                            Text("Next", color = palette.text, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                            Text("Next", color = palette.text, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                         }
                         Surface(
                             onClick = ttsActions.onStop,
                             color = palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(palette.buttonRadius)
                         ) {
-                            Text("Stop", color = palette.textMuted, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                            Text("Stop", color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                         }
                     } else {
                         Surface(
@@ -127,7 +125,7 @@ internal fun FocusSettingsTab(
                             Text(
                                 "Start",
                                 color = palette.onPrimary,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
@@ -156,7 +154,7 @@ internal fun FocusSettingsTab(
                 onSliderChange = { ttsActions.onSetPitch(OfflineTtsQueue.clampPitch(it)) },
                 palette = palette
             )
-            Text("Sleep Timer", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Text("Sleep Timer", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -167,12 +165,12 @@ internal fun FocusSettingsTab(
                         onClick = { ttsActions.onSetSleepTimerMinutes(opt.minutes) },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
                     ) {
                         Text(
                             opt.label,
                             color = if (selected) palette.primary else palette.text,
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
@@ -229,7 +227,7 @@ internal fun FocusSettingsTab(
     SectionLabelText("Highlights & Lookup", palette)
     OpaqueSectionCard(palette = palette) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Default Highlight Style", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Text("Default Highlight Style", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 HighlightStyle.entries.forEach { hs ->
                     val selected = prefs.defaultHighlightStyle == hs
@@ -237,10 +235,10 @@ internal fun FocusSettingsTab(
                         onClick = { onUpdatePrefs(prefs.copy(defaultHighlightStyle = hs), true, 0L) },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(hs.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                        Text(hs.label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                     }
                 }
             }
@@ -265,16 +263,15 @@ internal fun FocusSettingsTab(
                     Surface(
                         onClick = { onOpenColorPicker(ColorSlotTarget.HIGHLIGHT_DEFAULT) },
                         color = palette.surfaceInput,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, palette.border)
+                        shape = RoundedCornerShape(6.dp)
                     ) {
-                        Text("Pick", color = palette.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
+                        Text("Pick", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
                     }
                 }
             }
 
             HorizontalDivider(color = palette.border)
-            Text("Preferred Dictionary / Lookup", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+            Text("Preferred Dictionary / Lookup", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -285,9 +282,9 @@ internal fun FocusSettingsTab(
                         onClick = { onUpdatePrefs(prefs.copy(preferredLookupApp = app), true, 0L) },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
                     ) {
-                        Text(app.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                        Text(app.label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
                     }
                 }
             }
@@ -366,10 +363,10 @@ internal fun FocusSettingsTab(
                             onClick = { onUpdatePrefs(prefs.copy(readingRulerStyle = st), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(st.label, color = if (selected) palette.primary else palette.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
+                            Text(st.label, color = if (selected) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
                         }
                     }
                 }
@@ -397,7 +394,7 @@ internal fun FocusSettingsTab(
         }
     }
 
-    OutlinedButton(
+    Button(
         onClick = {
             onToggleAutoScroll(false)
             onUpdatePrefs(
@@ -412,11 +409,15 @@ internal fun FocusSettingsTab(
             )
         },
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = palette.surfaceInput,
+            contentColor = palette.textMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Focus Settings", color = palette.textMuted, fontSize = 11.5.sp)
+        Text("Reset Focus Settings", color = palette.textMuted, fontSize = 12.sp)
     }
 }

@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -272,12 +273,12 @@ internal fun StatusSettingsTab(
             Text(
                 text = "Immersive fullscreen and corner tap actions live under Gestures.",
                 color = palette.textMuted,
-                fontSize = 10.sp
+                fontSize = 12.sp
             )
         }
     }
 
-    OutlinedButton(
+    Button(
         onClick = {
             onUpdatePrefs(
                 prefs.copy(
@@ -291,11 +292,15 @@ internal fun StatusSettingsTab(
             )
         },
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = palette.surfaceInput,
+            contentColor = palette.textMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Status Bar Settings", color = palette.textMuted, fontSize = 11.5.sp)
+        Text("Reset Status Bar Settings", color = palette.textMuted, fontSize = 12.sp)
     }
 }

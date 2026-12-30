@@ -11,8 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,18 +84,17 @@ internal fun VisualSettingsTab(
                         Text(
                             text = "Profile saved locally by book SHA-256",
                             color = palette.textMuted,
-                            fontSize = 10.5.sp
+                            fontSize = 12.sp
                         )
                         Surface(
                             onClick = bookProfileState.onResetToGlobal,
                             color = palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, palette.border)
+                            shape = RoundedCornerShape(palette.buttonRadius)
                         ) {
                             Text(
                                 text = "Use Global",
                                 color = palette.primary,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
@@ -140,7 +140,7 @@ internal fun VisualSettingsTab(
                     Text(
                         "Keep the original, or pick your own",
                         color = palette.textMuted,
-                        fontSize = 11.sp
+                        fontSize = 12.sp
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -265,15 +265,15 @@ internal fun VisualSettingsTab(
                             else -> "Original"
                         },
                         color = palette.primary,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
                     text = "Clamp sizes opening letters cleanly with even spacing; Off displays plain text.",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("original" to "Original", "clamp" to "Clamp", "off" to "Off").forEach { (modeId, label) ->
@@ -282,13 +282,13 @@ internal fun VisualSettingsTab(
                             onClick = { onUpdatePrefs(prefs.copy(dropCapMode = modeId), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = label,
                                 color = if (selected) palette.primary else palette.textMuted,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(vertical = 7.dp)
@@ -302,7 +302,7 @@ internal fun VisualSettingsTab(
 
     AlignmentAndSpacingSection(prefs = prefs, palette = palette, onUpdatePrefs = onUpdatePrefs)
 
-    OutlinedButton(
+    Button(
         onClick = {
             onUpdatePrefs(
                 prefs.resetTypographyToEpubOriginal(detectedEpubCss).copy(
@@ -322,12 +322,15 @@ internal fun VisualSettingsTab(
             )
         },
         shape = RoundedCornerShape(palette.buttonRadius),
-        border = BorderStroke(1.dp, palette.border),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = palette.surfaceCard,
+            contentColor = palette.textMuted
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Visual Settings", color = palette.textMuted, fontSize = 11.5.sp)
+        Text("Reset Visual Settings", fontSize = 12.sp)
     }
 }
 
@@ -346,7 +349,7 @@ private fun ReadingModeCard(
                     onClick = { onUpdatePrefs(prefs.copy(paginationMode = PaginationMode.VERTICAL_SCROLL), true, 0L) },
                     color = if (!isPaged) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(1.dp, if (!isPaged) palette.primaryBorder else palette.border),
+                    border = if (!isPaged) BorderStroke(1.dp, palette.primaryBorder) else null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -356,7 +359,7 @@ private fun ReadingModeCard(
                     ) {
                         BfReadingModeIcon(tint = if (!isPaged) palette.primary else palette.textMuted, isPaged = false, size = 15.dp)
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Vertical Scroll", color = if (!isPaged) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Vertical Scroll", color = if (!isPaged) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Surface(
@@ -368,7 +371,7 @@ private fun ReadingModeCard(
                     },
                     color = if (isPaged) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = BorderStroke(1.dp, if (isPaged) palette.primaryBorder else palette.border),
+                    border = if (isPaged) BorderStroke(1.dp, palette.primaryBorder) else null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -378,13 +381,13 @@ private fun ReadingModeCard(
                     ) {
                         BfReadingModeIcon(tint = if (isPaged) palette.primary else palette.textMuted, isPaged = true, size = 15.dp)
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Horizontal Paged", color = if (isPaged) palette.primary else palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Horizontal Paged", color = if (isPaged) palette.primary else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
 
             if (isPaged) {
-                Text("Page Animation", color = palette.textMuted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text("Page Animation", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 PageTransitionMode.entries.chunked(3).forEach { rowModes ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         rowModes.forEach { tr ->
@@ -393,13 +396,13 @@ private fun ReadingModeCard(
                                 onClick = { onUpdatePrefs(prefs.copy(transitionMode = tr), true, 0L) },
                                 color = if (selected) palette.primarySoft else palette.surfaceInput,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     tr.label,
                                     color = if (selected) palette.primary else palette.text,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 6.dp)
@@ -447,17 +450,16 @@ private fun EpubCssSummaryBanner(
                     detectedEpubCss.lineHeight
                 ),
                 color = palette.textMuted,
-                fontSize = 10.5.sp
+                fontSize = 12.sp
             )
             Surface(
                 color = if (followEpubCss) palette.primarySoft else palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius),
-                border = BorderStroke(1.dp, if (followEpubCss) palette.primaryBorder else palette.border)
+                shape = RoundedCornerShape(palette.pillRadius)
             ) {
                 Text(
                     text = if (followEpubCss) "Synced" else "Custom",
                     color = if (followEpubCss) palette.primary else palette.textMuted,
-                    fontSize = 9.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 )
@@ -499,13 +501,13 @@ private fun FontWeightControlRow(
                     onClick = { onUpdatePrefs(prefs.copy(fontWeight = w), true, 0L) },
                     color = if (sel) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, if (sel) palette.primaryBorder else palette.border),
+                    border = if (sel) BorderStroke(1.dp, palette.primaryBorder) else null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         lbl,
                         color = if (sel) palette.primary else palette.textMuted,
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 4.dp)
@@ -536,13 +538,13 @@ private fun AlignmentAndSpacingSection(
                 onClick = { onUpdatePrefs(prefs.copy(textAlign = id), true, 0L) },
                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                 shape = RoundedCornerShape(palette.buttonRadius),
-                border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     label,
                     color = if (selected) palette.primary else palette.textMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(vertical = 7.dp)
@@ -627,7 +629,7 @@ private fun AlignmentAndSpacingSection(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("First-Line Indent", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    Text(activeIndentText, color = palette.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(activeIndentText, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0f to "0", 1f to "1 em", 2f to "2 em", 3f to "3 em").forEach { (emVal, label) ->
@@ -636,13 +638,13 @@ private fun AlignmentAndSpacingSection(
                             onClick = { onUpdatePrefs(prefs.copy(indentFirstLineEm = emVal), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = label,
                                 color = if (selected) palette.primary else palette.textMuted,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(vertical = 7.dp)
@@ -717,21 +719,20 @@ private fun CompactMarginCell(
     Surface(
         color = palette.surfaceInput,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, palette.border),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(label, color = palette.textMuted, fontSize = 10.sp, maxLines = 1)
+            Text(label, color = palette.textMuted, fontSize = 12.sp, maxLines = 1)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 SmallStepButton("-", palette = palette, onClick = onMinus)
-                Text("$valuePx px", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("$valuePx px", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 SmallStepButton("+", palette = palette, onClick = onPlus)
             }
         }

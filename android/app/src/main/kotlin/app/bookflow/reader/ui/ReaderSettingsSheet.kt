@@ -165,7 +165,6 @@ fun ReaderSettingsSheet(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            border = BorderStroke(1.dp, palette.border),
             shadowElevation = 16.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -207,7 +206,7 @@ fun ReaderSettingsSheet(
                             onClick = { activeTab = tab },
                             color = if (selected) palette.primary else palette.surfaceCard,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = BorderStroke(1.dp, if (selected) palette.primary else palette.border),
+                            border = if (selected) BorderStroke(1.dp, palette.primary) else null,
                             modifier = Modifier
                                 .weight(1f)
                                 .semantics { contentDescription = "${tab.accessibleName} tab" }
@@ -215,7 +214,7 @@ fun ReaderSettingsSheet(
                             Text(
                                 text = tab.label,
                                 color = if (selected) palette.onPrimary else palette.textMuted,
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -363,8 +362,7 @@ private fun SettingsSheetHeader(
             Surface(
                 onClick = onResetToEpub,
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(palette.pillRadius)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -372,14 +370,13 @@ private fun SettingsSheetHeader(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     BfResetIcon(tint = palette.primary, size = 12.dp)
-                    Text("EPUB Default", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("EPUB Default", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
             Surface(
                 onClick = onDismiss,
                 color = palette.surfaceCard,
                 shape = CircleShape,
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier.semantics { contentDescription = "Close reader options" }
             ) {
                 Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {

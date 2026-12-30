@@ -164,7 +164,6 @@ internal fun ReaderSearchPanel(
             Surface(
                 color = palette.surfaceInput,
                 shape = RoundedCornerShape(palette.buttonRadius),
-                border = BorderStroke(1.dp, palette.border),
                 modifier = Modifier
                     .weight(1f)
                     .height(40.dp)
@@ -239,8 +238,7 @@ internal fun ReaderSearchPanel(
             Surface(
                 onClick = onClosePanel,
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(palette.buttonRadius),
-                border = BorderStroke(1.dp, palette.border)
+                shape = RoundedCornerShape(palette.buttonRadius)
             ) {
                 Box(
                     modifier = Modifier.size(38.dp),
@@ -306,7 +304,7 @@ internal fun ReaderSearchPanel(
             Text(
                 text = searchProgressText,
                 color = palette.textMuted,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 2.dp)
             )
         }
@@ -323,7 +321,7 @@ internal fun ReaderSearchPanel(
                 Text(
                     text = "Recent:",
                     color = palette.textMuted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
                 recentSearches.forEach { term ->
@@ -333,13 +331,12 @@ internal fun ReaderSearchPanel(
                             onRunSearch(term, caseSensitive, wholeWord, currentChapterOnly)
                         },
                         color = palette.surfaceCard,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, palette.border)
+                        shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
                             text = term,
                             color = palette.text,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
@@ -349,7 +346,7 @@ internal fun ReaderSearchPanel(
                 Text(
                     text = "Clear",
                     color = palette.primary,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .clickable { onClearRecentSearches() }
@@ -378,7 +375,7 @@ internal fun ReaderSearchPanel(
                             (lastSearchedQuery.isBlank() || lastSearchedQuery.first().isWhitespace() || lastSearchedQuery.last().isWhitespace())
                     ),
                     color = palette.textMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -393,7 +390,7 @@ internal fun ReaderSearchPanel(
                         Text(
                             text = "$displayIdx/${navTargets.size}",
                             color = palette.textMuted,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         SearchStepButton(
@@ -468,7 +465,7 @@ internal fun ReaderSearchPanel(
                     Surface(
                         color = if (isActive) palette.primarySoft else palette.surfaceCard,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, if (isActive) palette.primaryBorder else palette.border),
+                        border = if (isActive) BorderStroke(1.dp, palette.primaryBorder) else null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -495,7 +492,7 @@ internal fun ReaderSearchPanel(
                                 Text(
                                     text = hit.chapterTitle,
                                     color = palette.primary,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -508,7 +505,7 @@ internal fun ReaderSearchPanel(
                                     Text(
                                         text = "${hit.matchCount}×",
                                         color = palette.primary,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     if (extraOccurrences.size > 1 && !currentChapterOnly) {
@@ -521,13 +518,12 @@ internal fun ReaderSearchPanel(
                                                 }
                                             },
                                             color = palette.surfaceInput,
-                                            shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(1.dp, palette.border)
+                                            shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
                                                 text = if (isExpanded) "Hide" else "+${extraOccurrences.size - 1} more",
                                                 color = palette.textMuted,
-                                                fontSize = 9.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
@@ -555,7 +551,7 @@ internal fun ReaderSearchPanel(
                                     Text(
                                         text = highlightedOcc,
                                         color = if (isOccActive) palette.text else palette.textMuted,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = if (isOccActive) FontWeight.Medium else FontWeight.Normal,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -580,7 +576,7 @@ internal fun ReaderSearchPanel(
                                     Text(
                                         text = "Showing ${hit.occurrences.size} of ${hit.matchCount} matches",
                                         color = palette.textMuted,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 12.sp,
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
@@ -588,7 +584,7 @@ internal fun ReaderSearchPanel(
                                 Text(
                                     text = highlightedPrimary,
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -596,7 +592,7 @@ internal fun ReaderSearchPanel(
                                     Text(
                                         text = "Showing ${hit.occurrences.size} of ${hit.matchCount} matches",
                                         color = palette.textMuted,
-                                        fontSize = 9.5.sp
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
@@ -619,12 +615,12 @@ private fun SearchOptionChip(
         onClick = onClick,
         color = if (selected) palette.primarySoft else palette.surfaceCard,
         shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(1.dp, if (selected) palette.primaryBorder else palette.border)
+        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
     ) {
         Text(
             text = label,
             color = if (selected) palette.primary else palette.textMuted,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
@@ -640,8 +636,7 @@ private fun SearchStepButton(
     Surface(
         onClick = onClick,
         color = palette.surfaceCard,
-        shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, palette.border)
+        shape = RoundedCornerShape(6.dp)
     ) {
         Box(
             modifier = Modifier.size(24.dp),

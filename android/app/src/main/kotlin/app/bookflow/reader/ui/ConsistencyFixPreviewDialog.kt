@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,7 +89,6 @@ internal fun ConsistencyFixPreviewDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
-            border = BorderStroke(1.dp, palette.border),
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
             Column(
@@ -112,21 +110,25 @@ internal fun ConsistencyFixPreviewDialog(
                         Text(
                             text = "${draft.confidence.label} · ${draft.reason}",
                             color = palette.textMuted,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = { swapped = !swapped },
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceInput,
+                            contentColor = palette.primary
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "Swap",
                             color = palette.primary,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -166,7 +168,7 @@ internal fun ConsistencyFixPreviewDialog(
                 Text(
                     text = "Creates a book-only glossary rule. Original EPUB is never changed and you can undo right after.",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp
+                    fontSize = 12.sp
                 )
 
                 Row(
@@ -174,10 +176,14 @@ internal fun ConsistencyFixPreviewDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onCancel,
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, palette.border),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.surfaceInput,
+                            contentColor = palette.textMuted
+                        ),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text("Cancel", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -210,7 +216,6 @@ private fun ConsistencySampleCard(
     Surface(
         color = palette.surfaceCard,
         shape = RoundedCornerShape(9.dp),
-        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -225,7 +230,7 @@ private fun ConsistencySampleCard(
                 Text(
                     text = label,
                     color = palette.text,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -235,7 +240,7 @@ private fun ConsistencySampleCard(
                 Text(
                     text = chapterTitle,
                     color = palette.textMuted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -243,8 +248,8 @@ private fun ConsistencySampleCard(
             Text(
                 text = if (sampleSentence.isNotBlank()) "“$sampleSentence”" else "No sample sentence captured.",
                 color = palette.textMuted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )

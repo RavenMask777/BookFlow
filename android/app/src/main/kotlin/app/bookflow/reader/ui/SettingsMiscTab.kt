@@ -1,6 +1,5 @@
 package app.bookflow.reader.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -112,7 +110,7 @@ internal fun MiscSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Developer Benchmark Tools", color = palette.textMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Developer Benchmark Tools", color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
             }
             if (showDeveloperSection) {
@@ -130,7 +128,7 @@ internal fun MiscSettingsTab(
                     } else {
                         "Active engine: ${prefs.paginationMode.label} · ${prefs.transitionMode.label} (${prefs.animationSpeedMs} ms)"
                     }
-                    Text(modeSummary, color = palette.textMuted, fontSize = 10.5.sp)
+                    Text(modeSummary, color = palette.textMuted, fontSize = 12.sp)
                     Button(
                         onClick = onRunAllInOneBenchmark,
                         enabled = !isBenchmarkRunning,
@@ -140,27 +138,35 @@ internal fun MiscSettingsTab(
                     ) {
                         Text(
                             if (isBenchmarkRunning) "Benchmark Running..." else "Run All-in-One Benchmark (7 Modes)",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
+                        Button(
                             onClick = onRunBenchmark,
                             enabled = !isBenchmarkRunning,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.border),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.surfaceInput,
+                                contentColor = palette.text
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", color = palette.text, fontSize = 10.5.sp)
+                            Text(if (isBenchmarkRunning) "Running..." else "Run 25-Turn Bench", color = palette.text, fontSize = 12.sp)
                         }
-                        OutlinedButton(
+                        Button(
                             onClick = onCopyBenchmarkJson,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.border),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.surfaceInput,
+                                contentColor = palette.text
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Copy Bench JSON", color = palette.text, fontSize = 10.5.sp)
+                            Text("Copy Bench JSON", color = palette.text, fontSize = 12.sp)
                         }
                     }
                 }
@@ -186,7 +192,7 @@ private fun MiscActionRow(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = palette.textMuted, fontSize = 10.5.sp, lineHeight = 14.sp)
+            Text(subtitle, color = palette.textMuted, fontSize = 12.sp, lineHeight = 16.sp)
         }
         BfChevronRightIcon(tint = palette.textMuted, size = 14.dp)
     }
