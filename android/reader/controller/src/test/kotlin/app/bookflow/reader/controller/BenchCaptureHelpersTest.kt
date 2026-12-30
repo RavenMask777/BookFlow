@@ -78,6 +78,8 @@ class BenchCaptureHelpersTest {
         assertEquals(540, tall.right)
         assertTrue(tall.top > 0)
         assertTrue(tall.bottom < 960)
+        assertEquals(328, tall.top)
+        assertEquals(632, tall.bottom)
         assertEquals(tall.top, 960 - tall.bottom)
 
         assertNull(computeCenterCropSrcRect(0, 960, 540, 960))

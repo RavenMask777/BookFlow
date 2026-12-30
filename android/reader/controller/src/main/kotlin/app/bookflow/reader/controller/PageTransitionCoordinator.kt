@@ -25,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import app.bookflow.core.model.PageTransitionMode
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 internal fun clampAnimationSpeedMs(durationMs: Long): Long = durationMs.coerceIn(150L, 1200L)
 
@@ -102,11 +103,11 @@ internal fun computeCenterCropSrcRect(
     val srcAspect = srcW.toFloat() / srcH.toFloat()
     val dstAspect = dstW.toFloat() / dstH.toFloat()
     return if (srcAspect > dstAspect) {
-        val cropW = (srcH.toFloat() * dstAspect).toInt().coerceIn(1, srcW)
+        val cropW = (srcH.toFloat() * dstAspect).roundToInt().coerceIn(1, srcW)
         val left = (srcW - cropW) / 2
         PixelCopyBounds(left, 0, left + cropW, srcH)
     } else {
-        val cropH = (srcW.toFloat() / dstAspect).toInt().coerceIn(1, srcH)
+        val cropH = (srcW.toFloat() / dstAspect).roundToInt().coerceIn(1, srcH)
         val top = (srcH - cropH) / 2
         PixelCopyBounds(0, top, srcW, top + cropH)
     }
