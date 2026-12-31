@@ -6,12 +6,31 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** Core `reader_runtime.js` is **`64,560 / 65,536` bytes** (`976` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`11,003 / 49,152` bytes) and `reader_extras.js` (`19,678 / 49,152` bytes).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`64,560 / 65,536` bytes** (`976` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`11,003 / 49,152` bytes) and `reader_extras.js` (`19,730 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-beta.5` (`versionCode 2230035` — Final Hardening Beta)
+
+Release gate: `v2.23.0-rc.1` (`2230061`) and stable `v2.23.0` (`2230099`) remain held pending green CI (Kotlin compilation, JUnit, Lint, EPUBCheck `5.4.0`, signed R8 APK), physical-device soak sign-off, and clean in-place upgrade over `v2.22.0` (`22200`). Public stable showcase files remain locked to `2.22.0 (22200)`.
+
+- **R8 / Release safety (`R8-01`, `android/app/proguard-rules.pro`):** Added `-keep enum app.bookflow.migration.MigrationPhase { *; }` so `MigrationPhase.valueOf(...)` and persisted `.name` journal values survive R8 shrinking in release APKs.
+- **XHTML preparation & URL handling (`S-01`, `XhtmlPreparedDocument.kt`, `ReaderWebViewOwner.kt`):** Allowed trailing whitespace inside closing `</script >` and `</iframe >` tags; hardened URI attribute scanning (`href`, `xlink:href`, `src`, `formaction`, `action`) anchored on whitespace/`/` boundaries to reject unquoted, whitespace/entity-obfuscated `javascript:`, `vbscript:`, `data:text/html`, and `data:application/xhtml` values without touching `data-*` attributes; HTML-attribute-escaped `chapterBaseUrl`, `sessionId`, and `nonce` in `injectRuntimeEnvelope`; and percent-encoded each directory segment in `ReaderWebViewOwner` before building `<base href>`.
+- **Archive bounds & export resilience (`S-02`, `ArchivePathGuard.kt`, `EpubStreamingParser.kt`, `EpubTermExportEngine.kt`):** Added `ArchivePathGuard.MAX_ARCHIVE_ENTRIES = 20_000` and `ArchivePathGuard.copyBoundedStream(...)`, enforcing entry-count caps in `openSession` and `exportModifiedEpub` and bounded streaming decompression with ratio checks when copying non-prose entries.
+- **FileProvider cache hygiene & input bounds (`S-03`, `S-04`, `S-05`, `ReaderExportAndShareDelegate.kt`, `AppStateModels.kt`, `BookProfileStore.kt`):** Stripped path prefixes and leading/trailing dots in `shareBytesViaFileProvider`, wrote via `.tmp` with atomic promote/cleanup, and reused `pruneSharedChapterCache` for `shared_assets`; introduced `sanitizeCssFontFamilyName` stripping `['";{}<>\\]` and control characters across both `resolveFontFamilyCssForId` and `toEngineSettings`; guarded `BookProfileStore.optFloatOrNull` with `.isFinite()`.
+- **Migration resume & cleanup (`M-01`, `LegacyBookFlowMigrator.kt`, `MigrationJournalAndBuilder.kt`):** Resolved existing migrated cover files when resuming `alreadyBuilt` books, deleted orphaned `.tmp` EPUB/cover files in `finally` blocks, promoted migrated covers atomically, and capped decoded legacy custom font base64 payloads at `16 MiB`.
+- **Bounded prefetch executor (`N-02`, `ReaderWebViewOwner.kt`):** Replaced unbounded daemon `Thread` spawning in `prefetchChapter` with a single-thread `MIN_PRIORITY` executor plus `ConcurrentHashMap` in-flight deduplication, shut down in `destroy()`.
+- **Runtime JS build, safety & performance (`R-34`, `R-35`, `P-01`, `paginationMath.ts`, `paginationMath.test.ts`, `readerRuntime.ts`, `runtimeExtras.ts`):** Removed duplicate `buildCondenseCounterScaleCss` export in `paginationMath.ts` (which broke `esbuild`) and duplicate imports in `readerRuntime.ts` and `paginationMath.test.ts` (`R-34`); added strict `/^#[0-9a-fA-F]{6}$/` validation in `hexToRgba` / `createAnnotationSpan` so malformed hex falls back cleanly to `#FACC15` / `#F59E0B` (`R-35`); cached `buildNormalizedStream` per paragraph block in `applyAnnotations` with per-block invalidation after mutation (`P-01`).
+- **Tests & audit harnesses:** Added `sanitizerBlocksObfuscatedUrisWhitespaceClosersAndEscapesBaseHref` and `copyBoundedStreamCopiesValidBytesAndRejectsCaps` in `EpubSecurityAndParserTest.kt` (executed in `.github/workflows/android-ci.yml`), plus `tools/epub-audit/bench_and_soak.sh` and `tools/epub-audit/roundtrip_check.py`.
+- **Local headless Chromium verification (`beta.5`):**
+  - `npm run runtime:build && npm run runtime:test`: **72 / 72 passed**; `reader_runtime.js` `64,560 / 65,536` B, `reader_images.js` `11,003 / 49,152` B, `reader_extras.js` `19,730 / 49,152` B.
+  - Smoke suite (`android/reader/runtime-js/smoke/run-smoke.sh`): **0 errors**.
+  - Render matrix (`tools/epub-audit/run_audit.sh`): `dark_pubON_360p` and `dark_085x_800v` **0 issues**; `Condense` `100/95/105/75%` kept `BOX-01` chibi `84x96 px` with **0 errors**. Two `pubOFF` checks reported static `160px` chibi (expected without publisher styles), and `light_pubON_360v` `q1` flagged author CSS quirk (`p { color: #111 }` overriding inherited `.legacy-panel { color: #f8fafc }` when `overridePublisherColors: false`).
+  - Benchmark & 50-cycle soak (`tools/epub-audit/bench_and_soak.sh`, `3,771` words / `519` spans / `50` annotations + glossary): normal cold `254 ms`, warm `131 ms`, stress annotations pass **`49 ms`**, 50-cycle mean **`78.26 ms`** (p95 `200 ms`, max `321 ms`); heap flat at **`9,766 KB`**, DOM flat at **`720` nodes**, `styleTags = 4`, `annSpans = 40`, `glossarySpans = 16`, `errors = 0`, `csp = 0` at cycles 1, 10, 25, and 50.
+  - EPUB round-trip (`tools/epub-audit/roundtrip_check.py`): `epub3_torture` (`45` entries, `9` spine, nav+NCX), `epub2_quirks` (`6` entries, NCX-only), export→re-import (`16` prose replacements, byte-for-byte non-prose binaries), malformed truncated ZIP rejected.
 
 ## Landed in `v2.23.0-beta.4` (UI Contrast, Shadow Bleed & Compiler Warning Fixes)
 

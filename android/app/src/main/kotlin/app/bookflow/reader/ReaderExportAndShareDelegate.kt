@@ -474,10 +474,27 @@ internal class ReaderExportAndShareDelegate(
         scope.launch {
             runCatching {
                 val uri = withContext(dispatchers.io) {
-                    val safe = fileName.replace(SAFE_FILENAME_REGEX, "_").ifBlank { "asset.bin" }
+                    val baseName = fileName.substringAfterLast('/').substringAfterLast('\\')
+                    val safe = baseName
+                        .replace(SAFE_FILENAME_REGEX, "_")
+                        .trim('.')
+                        .ifBlank { "asset.bin" }
                     val dir = File(cacheDir, "shared_assets").apply { mkdirs() }
+                    pruneSharedChapterCache(dir)
                     val target = File(dir, safe)
-                    FileOutputStream(target).use { it.write(bytes) }
+                    val tempFile = File(dir, "$safe.tmp")
+                    try {
+                        FileOutputStream(tempFile).use { it.write(bytes) }
+                        if (target.exists() && !target.delete()) {
+                            tempFile.copyTo(target, overwrite = true)
+                            tempFile.delete()
+                        } else if (!tempFile.renameTo(target)) {
+                            tempFile.copyTo(target, overwrite = true)
+                            tempFile.delete()
+                        }
+                    } finally {
+                        if (tempFile.exists()) runCatching { tempFile.delete() }
+                    }
                     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
                 }
                 val intent = Intent(Intent.ACTION_SEND).apply {

@@ -1107,7 +1107,17 @@ object EpubTermExportEngine {
         val countingOut = CountingOutputStream(outputStream)
         ZipFile(sourceEpub).use { zip ->
             ZipOutputStream(countingOut).use { zos ->
-                val allEntries = zip.entries().toList().filterNot { it.isDirectory }
+                val allEntries = ArrayList<ZipEntry>()
+                val rawEntries = zip.entries()
+                var totalEntries = 0
+                while (rawEntries.hasMoreElements()) {
+                    val entry = rawEntries.nextElement()
+                    totalEntries++
+                    if (totalEntries > ArchivePathGuard.MAX_ARCHIVE_ENTRIES) {
+                        throw ZipBombException("Archive exceeds ${ArchivePathGuard.MAX_ARCHIVE_ENTRIES} entries")
+                    }
+                    if (!entry.isDirectory) allEntries.add(entry)
+                }
                 val mimetypeEntry = allEntries.firstOrNull { it.name.equals("mimetype", ignoreCase = true) }
                 val mimeBytes = if (mimetypeEntry != null) {
                     zip.getInputStream(mimetypeEntry).use {
@@ -1126,7 +1136,9 @@ object EpubTermExportEngine {
                     val shouldInspect = (compiled != null || activeParaEdits.isNotEmpty()) && isProseArchiveEntry(entry.name)
                     if (!shouldInspect) {
                         zos.putNextEntry(copyEntry)
-                        zip.getInputStream(entry).use { it.copyTo(zos) }
+                        zip.getInputStream(entry).use {
+                            ArchivePathGuard.copyBoundedStream(it, zos, entry.compressedSize)
+                        }
                         zos.closeEntry()
                         continue
                     }

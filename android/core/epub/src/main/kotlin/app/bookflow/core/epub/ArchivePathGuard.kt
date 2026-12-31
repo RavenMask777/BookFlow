@@ -10,6 +10,7 @@ class ZipBombException(message: String) : SecurityException(message)
 
 object ArchivePathGuard {
     const val MAX_PATH_LENGTH = 512
+    const val MAX_ARCHIVE_ENTRIES = 20_000
     const val MAX_ENTRY_BYTES = 32 * 1024 * 1024 // 32 MiB per resource cap
     const val MAX_COMPRESSION_RATIO = 100.0
     const val RATIO_CHECK_MIN_UNCOMPRESSED_BYTES = 1024 * 1024L
@@ -76,18 +77,12 @@ object ArchivePathGuard {
         }
     }
 
-    fun readBoundedStream(
+    fun copyBoundedStream(
         input: InputStream,
+        output: java.io.OutputStream,
         declaredCompressedSize: Long = -1L,
-        maxBytes: Int = MAX_ENTRY_BYTES,
-        expectedSizeHint: Long = -1L
-    ): ByteArray {
-        val initialCapacity = when {
-            expectedSizeHint in 1L..maxBytes.toLong() -> expectedSizeHint.toInt().coerceAtMost(2 * 1024 * 1024)
-            declaredCompressedSize in 1L..maxBytes.toLong() -> (declaredCompressedSize.toInt() * 2).coerceIn(4096, 1024 * 1024)
-            else -> 4096
-        }
-        val out = ByteArrayOutputStream(initialCapacity)
+        maxBytes: Int = MAX_ENTRY_BYTES
+    ): Long {
         val buf = ByteArray(16 * 1024)
         var totalRead = 0L
         while (true) {
@@ -104,8 +99,29 @@ object ArchivePathGuard {
             ) {
                 throw ZipBombException("Suspicious compression ratio (> $MAX_COMPRESSION_RATIO:1)")
             }
-            out.write(buf, 0, read)
+            output.write(buf, 0, read)
         }
+        return totalRead
+    }
+
+    fun readBoundedStream(
+        input: InputStream,
+        declaredCompressedSize: Long = -1L,
+        maxBytes: Int = MAX_ENTRY_BYTES,
+        expectedSizeHint: Long = -1L
+    ): ByteArray {
+        val initialCapacity = when {
+            expectedSizeHint in 1L..maxBytes.toLong() -> expectedSizeHint.toInt().coerceAtMost(2 * 1024 * 1024)
+            declaredCompressedSize in 1L..maxBytes.toLong() -> (declaredCompressedSize.toInt() * 2).coerceIn(4096, 1024 * 1024)
+            else -> 4096
+        }
+        val out = ByteArrayOutputStream(initialCapacity)
+        copyBoundedStream(
+            input = input,
+            output = out,
+            declaredCompressedSize = declaredCompressedSize,
+            maxBytes = maxBytes
+        )
         return out.toByteArray()
     }
 }

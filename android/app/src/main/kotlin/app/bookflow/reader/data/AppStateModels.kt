@@ -617,6 +617,11 @@ data class FontRoleMappingRecord(
     }
 }
 
+private val UNSAFE_CSS_FONT_CHARS_REGEX = Regex("""['";{}<>\\\u0000-\u001F]""")
+
+fun sanitizeCssFontFamilyName(rawName: String): String =
+    rawName.replace(UNSAFE_CSS_FONT_CHARS_REGEX, "").trim().ifBlank { "CustomFont" }
+
 fun resolveFontFamilyCssForId(
     fontId: String,
     customFonts: List<CustomFontRecord>,
@@ -625,7 +630,7 @@ fun resolveFontFamilyCssForId(
     if (fontId.isBlank() || fontId.equals("epub-default", ignoreCase = true)) return null
     val custom = customFonts.firstOrNull { it.id == fontId }
     if (custom != null) {
-        val safeName = custom.name.replace("'", "").replace("\"", "").ifBlank { "CustomFont" }
+        val safeName = sanitizeCssFontFamilyName(custom.name)
         return "'$safeName', serif"
     }
     val bundled = fontManifest.firstOrNull {
@@ -1181,7 +1186,7 @@ data class AppReaderPrefs(
     ): ReaderSettings {
         val preset = activeThemePreset()
         val matchedCustomFont = customFonts.firstOrNull { it.id == fontId }
-        val customFamilyCss = matchedCustomFont?.let { "'${it.name.replace("'", "")}', serif" }
+        val customFamilyCss = matchedCustomFont?.let { "'${sanitizeCssFontFamilyName(it.name)}', serif" }
         return ReaderSettings(
             paginationMode = paginationMode,
             transitionMode = transitionMode,

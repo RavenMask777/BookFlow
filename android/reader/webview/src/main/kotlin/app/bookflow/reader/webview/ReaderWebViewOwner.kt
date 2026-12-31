@@ -38,6 +38,8 @@ import java.io.ByteArrayInputStream
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class SelectionBounds(
@@ -448,6 +450,14 @@ class ReaderWebViewOwner(
      * Pre-sanitizes and caches Stage A HTML for an adjacent chapter on a daemon thread,
      * skipping work when already cached or when the device reports low memory.
      */
+    private val prefetchInFlight = ConcurrentHashMap.newKeySet<String>()
+    private val prefetchExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "bf-prefetch").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
     fun prefetchChapter(spineIndex: Int) {
         val archive = activeArchive ?: return
         val item = archive.manifest.spine.getOrNull(spineIndex) ?: return
@@ -460,25 +470,31 @@ class ReaderWebViewOwner(
         val safePath = runCatching { ArchivePathGuard.normalize(item.href) }.getOrNull() ?: return
         val cacheKey = "${archive.manifest.fileSha256}|$safePath|${archive.manifest.language}"
         val alreadyCached = synchronized(stageACacheLock) { stageACache.containsKey(cacheKey) }
-        if (alreadyCached) return
+        if (alreadyCached || !prefetchInFlight.add(cacheKey)) return
         val lang = archive.manifest.language
-        val t = Thread({
-            runCatching {
-                val bytes = archive.useRetained { it.readEntryBytes(safePath) } ?: return@runCatching
-                val freshStageA = XhtmlPreparedDocument.sanitizeStageA(
-                    rawXhtml = bytes.decodeToString(),
-                    language = lang
-                )
-                synchronized(stageACacheLock) {
-                    if (activeArchive === archive) {
-                        stageACache[cacheKey] = freshStageA
+        runCatching {
+            prefetchExecutor.execute {
+                try {
+                    if (activeArchive !== archive) return@execute
+                    val bytes = archive.useRetained { it.readEntryBytes(safePath) } ?: return@execute
+                    val freshStageA = XhtmlPreparedDocument.sanitizeStageA(
+                        rawXhtml = bytes.decodeToString(),
+                        language = lang
+                    )
+                    synchronized(stageACacheLock) {
+                        if (activeArchive === archive) {
+                            stageACache[cacheKey] = freshStageA
+                        }
                     }
+                } catch (_: Throwable) {
+                    // Best-effort prefetch; foreground load reports real errors.
+                } finally {
+                    prefetchInFlight.remove(cacheKey)
                 }
             }
-        }, "bf-prefetch-$spineIndex")
-        t.isDaemon = true
-        t.priority = Thread.MIN_PRIORITY
-        t.start()
+        }.onFailure {
+            prefetchInFlight.remove(cacheKey)
+        }
     }
 
     fun onTrimMemory() {
@@ -489,6 +505,8 @@ class ReaderWebViewOwner(
     }
 
     fun destroy() {
+        prefetchExecutor.shutdownNow()
+        prefetchInFlight.clear()
         synchronized(stageACacheLock) {
             stageACache.clear()
         }
@@ -828,7 +846,14 @@ class ReaderWebViewOwner(
                 0.0
             }
 
-            val dir = if (safePath.contains('/')) safePath.substringBeforeLast('/') + "/" else ""
+            val dir = if (safePath.contains('/')) {
+                safePath.substringBeforeLast('/')
+                    .split('/')
+                    .filter { it.isNotEmpty() }
+                    .joinToString("/") { Uri.encode(it) } + "/"
+            } else {
+                ""
+            }
             val tInjectStart = System.nanoTime()
             val resolvedStageAHtml = stageAHtml ?: return notFoundResponse()
             val prepared = XhtmlPreparedDocument.injectRuntimeEnvelope(

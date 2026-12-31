@@ -421,8 +421,13 @@ object EpubStreamingParser {
         try {
             val lookup = HashMap<String, String>()
             val entries = zipFile.entries()
+            var seenEntries = 0
             while (entries.hasMoreElements()) {
                 val e = entries.nextElement()
+                seenEntries++
+                if (seenEntries > ArchivePathGuard.MAX_ARCHIVE_ENTRIES) {
+                    throw ZipBombException("Archive exceeds ${ArchivePathGuard.MAX_ARCHIVE_ENTRIES} entries")
+                }
                 if (e.isDirectory) continue
                 val norm = try {
                     ArchivePathGuard.normalize(e.name)

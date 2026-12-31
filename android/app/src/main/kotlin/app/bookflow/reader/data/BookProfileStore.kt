@@ -163,7 +163,7 @@ private fun JSONObject.toBookProfile(): BookProfile? {
     if (key.isEmpty()) return null
     fun optStr(name: String): String? = if (has(name) && !isNull(name)) optString(name) else null
     fun optIntOrNull(name: String): Int? = if (has(name) && !isNull(name)) optInt(name) else null
-    fun optFloatOrNull(name: String): Float? = if (has(name) && !isNull(name)) optDouble(name).toFloat() else null
+    fun optFloatOrNull(name: String): Float? = if (has(name) && !isNull(name)) optDouble(name).takeIf { it.isFinite() }?.toFloat() else null
     fun optBoolOrNull(name: String): Boolean? = if (has(name) && !isNull(name)) optBoolean(name) else null
     return BookProfile(
         fileSha256 = key,

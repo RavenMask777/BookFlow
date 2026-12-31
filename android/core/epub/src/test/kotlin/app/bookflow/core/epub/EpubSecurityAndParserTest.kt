@@ -848,5 +848,79 @@ class EpubSecurityAndParserTest {
         val headingRole = inv.roles.firstOrNull { it.familyKey == "foglihten" }
         assertEquals("Chapter One: The Lantern", headingRole?.sampleText)
     }
-}
 
+    @Test
+    fun sanitizerBlocksObfuscatedUrisWhitespaceClosersAndEscapesBaseHref() {
+        val raw = """
+            <html><body>
+            <script>bad1()</script >
+            <iframe src="https://evil.invalid">fallback</iframe >
+            <a href=javascript:alert(1)>unquoted</a>
+            <a href="&#106;ava&#9;script&#58;alert(2)">entity</a>
+            <a xlink:href="vbscript:msgbox(3)">xlink</a>
+            <form action="data:text/html,<script>alert(4)</script>"><button formaction="javascript:alert(5)">Go</button></form>
+            <img src="art/panel.png" data-src="javascript:keep-benign-data-attr" alt="Panel"/>
+            <a href="https://example.org/chapter#sec">Safe link</a>
+            </body></html>
+        """.trimIndent()
+
+        val out = XhtmlPreparedDocument.sanitizeAndPrepare(
+            rawXhtml = raw,
+            sessionId = "s-b5\"test",
+            nonce = "n-b5",
+            chapterBaseUrl = "https://reader.bookflow.invalid/book/s-b5/a\"b&c/",
+            bundledFontsCss = ""
+        )
+
+        assertFalse(out.contains("bad1()"))
+        assertFalse(out.contains("evil.invalid"))
+        assertFalse(out.contains("javascript:alert", ignoreCase = true))
+        assertFalse(out.contains("&#106;ava", ignoreCase = true))
+        assertFalse(out.contains("vbscript:", ignoreCase = true))
+        assertFalse(out.contains("data:text/html", ignoreCase = true))
+        assertTrue(out.contains("data-src=\"javascript:keep-benign-data-attr\""))
+        assertTrue(out.contains("href=\"https://example.org/chapter#sec\""))
+        assertTrue(out.contains("<base href=\"https://reader.bookflow.invalid/book/s-b5/a&quot;b&amp;c/\" />"))
+        assertTrue(out.contains("data-bf-session=\"s-b5&quot;test\""))
+    }
+
+    @Test
+    fun copyBoundedStreamCopiesValidBytesAndRejectsCaps() {
+        val payload = ByteArray(1024) { (it % 127).toByte() }
+        val sink = java.io.ByteArrayOutputStream()
+        val copied = ArchivePathGuard.copyBoundedStream(
+            input = java.io.ByteArrayInputStream(payload),
+            output = sink,
+            declaredCompressedSize = 1024L,
+            maxBytes = 2048
+        )
+        assertEquals(1024L, copied)
+        assertEquals(1024, sink.size())
+
+        var threwMax = false
+        try {
+            ArchivePathGuard.copyBoundedStream(
+                input = java.io.ByteArrayInputStream(ByteArray(2048)),
+                output = java.io.ByteArrayOutputStream(),
+                declaredCompressedSize = 2048L,
+                maxBytes = 1024
+            )
+        } catch (_: ZipBombException) {
+            threwMax = true
+        }
+        assertTrue("Expected ZipBombException when maxBytes is exceeded", threwMax)
+
+        var threwRatio = false
+        try {
+            ArchivePathGuard.copyBoundedStream(
+                input = java.io.ByteArrayInputStream(ByteArray(1024 * 1024 + 16)),
+                output = java.io.ByteArrayOutputStream(),
+                declaredCompressedSize = 100L,
+                maxBytes = ArchivePathGuard.MAX_ENTRY_BYTES
+            )
+        } catch (_: ZipBombException) {
+            threwRatio = true
+        }
+        assertTrue("Expected ZipBombException when compression ratio exceeds cap", threwRatio)
+    }
+}

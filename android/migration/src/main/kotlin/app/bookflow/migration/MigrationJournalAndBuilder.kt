@@ -279,7 +279,8 @@ object LegacyEpubReconstructor {
             }
         }
 
-        ZipOutputStream(FileOutputStream(tempFile)).use { zos ->
+        try {
+            ZipOutputStream(FileOutputStream(tempFile)).use { zos ->
             // 1. Mandatory uncompressed `mimetype` entry first
             val mimeBytes = "application/epub+zip".toByteArray(Charsets.US_ASCII)
             val crc = CRC32().apply { update(mimeBytes) }.value
@@ -444,31 +445,47 @@ ${spineSb}  </spine>
 </package>
 """
             writeZipText(zos, "OEBPS/content.opf", opf)
-        }
+            }
 
-        // Validate rebuilt EPUB with v2 parser before promoting from temp path
-        val session = EpubStreamingParser.openSession(tempFile, meta.id)
-        try {
-            if (session.manifest.spine.isEmpty()) {
-                error("Reconstructed EPUB contains empty spine for book ${meta.id}")
+            // Validate rebuilt EPUB with v2 parser before promoting from temp path
+            val session = EpubStreamingParser.openSession(tempFile, meta.id)
+            try {
+                if (session.manifest.spine.isEmpty()) {
+                    error("Reconstructed EPUB contains empty spine for book ${meta.id}")
+                }
+            } finally {
+                session.close()
+            }
+
+            if (outputFile.exists() && !outputFile.delete()) {
+                tempFile.copyTo(outputFile, overwrite = true)
+                tempFile.delete()
+            } else if (!tempFile.renameTo(outputFile)) {
+                tempFile.copyTo(outputFile, overwrite = true)
+                tempFile.delete()
             }
         } finally {
-            session.close()
-        }
-
-        if (outputFile.exists() && !outputFile.delete()) {
-            tempFile.copyTo(outputFile, overwrite = true)
-            tempFile.delete()
-        } else if (!tempFile.renameTo(outputFile)) {
-            tempFile.copyTo(outputFile, overwrite = true)
-            tempFile.delete()
+            if (tempFile.exists()) runCatching { tempFile.delete() }
         }
 
         if (coverBytes != null && coverBytes.isNotEmpty()) {
             coversDir.mkdirs()
             val ext = extensionForMime(coverMime)
-            val coverFile = File(coversDir, "${sanitizeFilename(meta.id)}.$ext")
-            FileOutputStream(coverFile).use { it.write(coverBytes) }
+            val coverName = "${sanitizeFilename(meta.id)}.$ext"
+            val coverFile = File(coversDir, coverName)
+            val tempCover = File(coversDir, "$coverName.tmp")
+            try {
+                FileOutputStream(tempCover).use { it.write(coverBytes) }
+                if (coverFile.exists() && !coverFile.delete()) {
+                    tempCover.copyTo(coverFile, overwrite = true)
+                    tempCover.delete()
+                } else if (!tempCover.renameTo(coverFile)) {
+                    tempCover.copyTo(coverFile, overwrite = true)
+                    tempCover.delete()
+                }
+            } finally {
+                if (tempCover.exists()) runCatching { tempCover.delete() }
+            }
             return coverFile.absolutePath
         }
         return null
@@ -592,8 +609,10 @@ object LegacyDataMapper {
                 val comma = dataUrl.indexOf(',')
                 if (comma > 0) {
                     val b64 = dataUrl.substring(comma + 1)
+                    // 16 MiB decoded font ceiling (~22M base64 chars) to avoid OOM on corrupt payloads
+                    if (b64.length > 22_000_000) continue
                     val bytes = runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
-                    if (bytes != null && bytes.size >= 12) {
+                    if (bytes != null && bytes.size in 12..(16 * 1024 * 1024)) {
                         val headerMime = dataUrl.substring(5, comma).substringBefore(';').ifBlank { "font/ttf" }
                         val ext = when {
                             headerMime.contains("woff2") -> "woff2"

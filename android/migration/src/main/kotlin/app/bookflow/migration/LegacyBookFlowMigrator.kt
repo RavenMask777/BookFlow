@@ -303,7 +303,13 @@ class LegacyBookFlowMigrator(
 
                 // Resume skip if already reconstructed & valid from interrupted attempt
                 val alreadyBuilt = completedIds.contains(id) && targetEpub.isFile && targetEpub.length() > 0L
-                if (!alreadyBuilt) {
+                if (alreadyBuilt) {
+                    coverPath = listOf("jpg", "jpeg", "png", "webp", "gif")
+                        .asSequence()
+                        .map { ext -> File(coversDir, "$safeBookId.$ext") }
+                        .firstOrNull { it.isFile && it.length() > 0L }
+                        ?.absolutePath
+                } else {
                     activeChapters.clear()
                     activeImages.clear()
                     val bookDone = CompletableDeferred<JSONObject>()

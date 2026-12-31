@@ -21,6 +21,7 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+-keep enum app.bookflow.migration.MigrationPhase { *; }
 
 # Strip verbose/debug logs in release APK builds
 -assumenosideeffects class android.util.Log {

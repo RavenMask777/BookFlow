@@ -291,12 +291,17 @@ function applyParagraphEdits(
   }
 }
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function safeAnnotationColor(raw: string | undefined, fallback: string): string {
+  return raw && HEX_COLOR_RE.test(raw) ? raw : fallback;
+}
+
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(250, 204, 21, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
+  const valid = safeAnnotationColor(hex, '#FACC15').slice(1);
+  const r = parseInt(valid.slice(0, 2), 16);
+  const g = parseInt(valid.slice(2, 4), 16);
+  const b = parseInt(valid.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
@@ -304,18 +309,19 @@ function createAnnotationSpan(ann: AnnotationEntryLike): HTMLSpanElement {
   const span = document.createElement('span');
   span.setAttribute('data-bf-ann', ann.id);
   span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
+  const accent = safeAnnotationColor(ann.colorHex, '#F59E0B');
   if (ann.style === 'underline') {
-    span.style.borderBottom = `2px solid ${ann.colorHex || '#F59E0B'}`;
+    span.style.borderBottom = `2px solid ${accent}`;
     span.style.paddingBottom = '1px';
   } else if (ann.style === 'strike') {
     span.style.textDecoration = 'line-through';
-    span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+    span.style.textDecorationColor = accent;
     span.style.textDecorationThickness = '2px';
   } else if (ann.style === 'wavy') {
     span.style.textDecoration = 'underline wavy';
-    span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+    span.style.textDecorationColor = accent;
   } else {
-    span.style.backgroundColor = hexToRgba(ann.colorHex || '#FACC15', 0.34);
+    span.style.backgroundColor = hexToRgba(safeAnnotationColor(ann.colorHex, '#FACC15'), 0.34);
     span.style.borderRadius = '3px';
     span.style.padding = '0 1px';
   }
@@ -368,12 +374,18 @@ function applyAnnotations(wrapper: HTMLElement, rawJson: string | undefined, h: 
 
   const blocks = h.collectLeafParagraphBlocks(wrapper);
   const containers: HTMLElement[] = blocks.length > 0 ? blocks : [wrapper];
+  const streamCache = new Map<HTMLElement, { norm: string; map: Array<{ tn: Text; rawOff: number }> }>();
 
   for (const ann of items) {
     const targetQuote = (ann.quoteExact || '').replace(/\s+/g, ' ').trim();
     if (!targetQuote) continue;
     for (const container of containers) {
-      const { norm, map } = buildNormalizedStream(container);
+      let cached = streamCache.get(container);
+      if (!cached) {
+        cached = buildNormalizedStream(container);
+        streamCache.set(container, cached);
+      }
+      const { norm, map } = cached;
       const hitIdx = norm.indexOf(targetQuote);
       if (hitIdx < 0) continue;
       const endIdx = hitIdx + targetQuote.length - 1;
@@ -407,6 +419,7 @@ function applyAnnotations(wrapper: HTMLElement, rawJson: string | undefined, h: 
         if (e < val.length) frag.appendChild(document.createTextNode(val.slice(e)));
         parent.replaceChild(frag, tn);
       }
+      streamCache.delete(container);
       break;
     }
   }

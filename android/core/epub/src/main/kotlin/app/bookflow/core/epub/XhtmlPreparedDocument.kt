@@ -1,13 +1,17 @@
 package app.bookflow.core.epub
 
 object XhtmlPreparedDocument {
-    private val SCRIPT_TAG_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE)
+    private val SCRIPT_TAG_REGEX = Regex("<script\\b[^>]*>[\\s\\S]*?</script\\s*>", RegexOption.IGNORE_CASE)
     private val SELF_CLOSING_SCRIPT_REGEX = Regex("<script\\b[^>]*/?>", RegexOption.IGNORE_CASE)
-    private val EMBED_FRAME_REGEX = Regex("<(iframe|object|embed|applet|base)\\b[^>]*>([\\s\\S]*?</\\1>)?", RegexOption.IGNORE_CASE)
+    private val EMBED_FRAME_REGEX = Regex("<(iframe|object|embed|applet|base)\\b[^>]*>([\\s\\S]*?</\\1\\s*>)?", RegexOption.IGNORE_CASE)
     private val META_HTTP_EQUIV_REGEX = Regex("<meta\\b[^>]*\\bhttp-equiv\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)[^>]*/?>", RegexOption.IGNORE_CASE)
     private val META_VIEWPORT_REGEX = Regex("<meta\\b[^>]*\\bname\\s*=\\s*(?:\"viewport\"|'viewport'|viewport)[^>]*/?>", RegexOption.IGNORE_CASE)
     private val INLINE_EVENT_REGEX = Regex("(?:(?<=\\s)|(?<=/))on[a-zA-Z]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE)
-    private val JS_URI_REGEX = Regex("(href|src)\\s*=\\s*([\"'])\\s*(?:javascript|vbscript):[^\"']*\\2", RegexOption.IGNORE_CASE)
+    private val URI_ATTR_REGEX = Regex(
+        "(?:(?<=\\s)|(?<=/))((?:xlink:)?href|src|formaction|action)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
+        RegexOption.IGNORE_CASE
+    )
+    private val NUMERIC_ENTITY_REGEX = Regex("&#(?:x([0-9a-fA-F]+)|([0-9]+));?")
     private val HEAD_SELF_CLOSING_REGEX = Regex("<head\\s*/>", RegexOption.IGNORE_CASE)
     private val HEAD_OPEN_REGEX = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE)
     private val BODY_CLOSE_REGEX = Regex("</body>", RegexOption.IGNORE_CASE)
@@ -102,12 +106,22 @@ object XhtmlPreparedDocument {
                 'v' -> {
                     if (!hasViewport && matchesIgnoreCase(doc, i, "viewport")) {
                         hasViewport = true
-                    } else if (!hasScriptUri && matchesIgnoreCase(doc, i, "vbscript:")) {
+                    } else if (!hasScriptUri && matchesIgnoreCase(doc, i, "vbscript")) {
                         hasScriptUri = true
                     }
                 }
                 'j' -> {
-                    if (!hasScriptUri && matchesIgnoreCase(doc, i, "javascript:")) {
+                    if (!hasScriptUri && matchesIgnoreCase(doc, i, "javascript")) {
+                        hasScriptUri = true
+                    }
+                }
+                'd' -> {
+                    if (!hasScriptUri && matchesIgnoreCase(doc, i, "data:")) {
+                        hasScriptUri = true
+                    }
+                }
+                '&' -> {
+                    if (!hasScriptUri && i + 2 < len && doc[i + 1] == '#') {
                         hasScriptUri = true
                     }
                 }
@@ -219,14 +233,73 @@ object XhtmlPreparedDocument {
             if (stripInlineEvents && hasInlineEventCandidate(tag)) {
                 tag = tag.replace(INLINE_EVENT_REGEX, "")
             }
-            if (stripJsUris && (tag.contains("javascript:", ignoreCase = true) || tag.contains("vbscript:", ignoreCase = true))) {
-                tag = tag.replace(JS_URI_REGEX, "$1=$2#$2")
+            if (stripJsUris) {
+                tag = URI_ATTR_REGEX.replace(tag) { m ->
+                    val attrName = m.groupValues[1]
+                    val dqVal = m.groups[2]?.value
+                    val sqVal = m.groups[3]?.value
+                    val rawVal = dqVal ?: sqVal ?: m.groupValues[4]
+                    if (isUnsafeUriAttributeValue(rawVal)) {
+                        val q = if (sqVal != null) "'" else "\""
+                        "$attrName=$q#$q"
+                    } else {
+                        m.value
+                    }
+                }
             }
             out.append(tag)
             i = j + 1
         }
         return out.toString()
     }
+
+    private fun isUnsafeUriAttributeValue(rawVal: String): Boolean {
+        if (rawVal.isEmpty()) return false
+        val decoded = if (rawVal.indexOf('&') >= 0) {
+            NUMERIC_ENTITY_REGEX.replace(rawVal) { m ->
+                val codePoint = if (m.groupValues[1].isNotEmpty()) {
+                    m.groupValues[1].toIntOrNull(16)
+                } else {
+                    m.groupValues[2].toIntOrNull(10)
+                }
+                if (codePoint != null && codePoint in 0..0x10FFFF) {
+                    String(Character.toChars(codePoint))
+                } else {
+                    m.value
+                }
+            }.replace("&colon;", ":", ignoreCase = true)
+                .replace("&tab;", "", ignoreCase = true)
+                .replace("&newline;", "", ignoreCase = true)
+        } else {
+            rawVal
+        }
+        val compact = buildString(decoded.length) {
+            for (ch in decoded) {
+                if (ch.code > 0x20 && ch.code != 0x7F) {
+                    append(if (ch in 'A'..'Z') (ch.code + 32).toChar() else ch)
+                }
+                if (length >= 24) break
+            }
+        }
+        return compact.startsWith("javascript:") ||
+            compact.startsWith("vbscript:") ||
+            compact.startsWith("data:text/html") ||
+            compact.startsWith("data:application/xhtml")
+    }
+
+    private fun escapeHtmlAttr(value: String): String =
+        buildString(value.length + 8) {
+            for (ch in value) {
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '"' -> append("&quot;")
+                    '\'' -> append("&#39;")
+                    '<' -> append("&lt;")
+                    '>' -> append("&gt;")
+                    else -> append(ch)
+                }
+            }
+        }
 
     private val HTML_VOID_TAGS = setOf(
         "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -462,17 +535,20 @@ object XhtmlPreparedDocument {
         chapterBaseUrl: String,
         bundledFontsCss: String
     ): String {
+        val safeSessionId = escapeHtmlAttr(sessionId)
+        val safeNonce = escapeHtmlAttr(nonce)
+        val safeBaseUrl = escapeHtmlAttr(chapterBaseUrl)
         val htmlMatch = findOutsideComments(stageAHtml, HTML_TAG_REGEX)
         var doc = if (htmlMatch != null) {
             val attrs = htmlMatch.groupValues[1]
-            stageAHtml.replaceRange(htmlMatch.range, "<html$attrs data-bf-session=\"$sessionId\">")
+            stageAHtml.replaceRange(htmlMatch.range, "<html$attrs data-bf-session=\"$safeSessionId\">")
         } else {
-            "<html data-bf-session=\"$sessionId\"><head></head><body>$stageAHtml</body></html>"
+            "<html data-bf-session=\"$safeSessionId\"><head></head><body>$stageAHtml</body></html>"
         }
 
-        val cspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"${buildCspHeader(nonce)}\" />"
+        val cspMeta = "<meta http-equiv=\"Content-Security-Policy\" content=\"${buildCspHeader(safeNonce)}\" />"
         val viewportMeta = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no\" />"
-        val baseTag = "<base href=\"$chapterBaseUrl\" />"
+        val baseTag = "<base href=\"$safeBaseUrl\" />"
         val fontsTag = "<style id=\"bf-bundled-fonts\">$bundledFontsCss</style>"
         val preResetTag = "<style id=\"bf-pre-reset\">html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;margin:0;padding:0;}</style>"
         val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$preResetTag\n$fontsTag"
@@ -490,7 +566,7 @@ object XhtmlPreparedDocument {
         }
 
         val runtimeScript =
-            "<script nonce=\"$nonce\" src=\"/_app/runtime/reader_runtime.js\" defer=\"defer\"></script>"
+            "<script nonce=\"$safeNonce\" src=\"/_app/runtime/reader_runtime.js\" defer=\"defer\"></script>"
 
         val bodyCloseMatch = findOutsideComments(doc, BODY_CLOSE_REGEX)
         doc = if (bodyCloseMatch != null) {
