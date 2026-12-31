@@ -371,8 +371,8 @@ fun NoteEditorDialog(
                             onClick = onDelete,
                             shape = RoundedCornerShape(palette.buttonRadius),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0x1FF87171),
-                                contentColor = Color(0xFFF87171)
+                                containerColor = palette.dangerContainer,
+                                contentColor = palette.dangerText
                             )
                         ) {
                             Text("Delete", fontSize = 12.sp)
@@ -597,8 +597,8 @@ fun NotePopupModal(
                         onClick = onDelete,
                         shape = RoundedCornerShape(palette.buttonRadius),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0x1FF87171),
-                            contentColor = Color(0xFFF87171)
+                            containerColor = palette.dangerContainer,
+                            contentColor = palette.dangerText
                         )
                     ) {
                         Text("Delete", fontSize = 12.sp)
@@ -1817,8 +1817,8 @@ fun ParagraphEditorDialog(
                             onClick = onDelete,
                             shape = RoundedCornerShape(palette.buttonRadius),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0x1FF87171),
-                                contentColor = Color(0xFFF87171)
+                                containerColor = palette.dangerContainer,
+                                contentColor = palette.dangerText
                             )
                         ) {
                             Text("Revert", fontSize = 12.sp)

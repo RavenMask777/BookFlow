@@ -164,7 +164,7 @@ internal class AppReaderWebViewCallbacks(
         mode: PaginationMode,
         layoutVersion: Int,
         pageCount: Int,
-        currentPageIdx: Int,
+        currentPage: Int,
         viewportWidth: Int,
         viewportHeight: Int,
         pageBreaksY: List<Int>,
@@ -177,7 +177,7 @@ internal class AppReaderWebViewCallbacks(
         val targetIdx = if (readerUiState.pendingTargetPage == Int.MAX_VALUE) {
             (pageCount - 1).coerceAtLeast(0)
         } else {
-            readerUiState.pendingTargetPage ?: currentPageIdx
+            readerUiState.pendingTargetPage ?: currentPage
         }.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         readerUiState.pendingTargetPage = null
         readerUiState.currentPage = targetIdx
@@ -260,11 +260,11 @@ internal class AppReaderWebViewCallbacks(
     override fun onSelectionChanged(
         sessionId: String,
         active: Boolean,
-        rawSelectedText: String,
+        selectedText: String,
         bounds: SelectionBounds?,
         paragraph: SelectionParagraphInfo?
     ) {
-        val cleaned = if (active) rawSelectedText.trim() else ""
+        val cleaned = if (active) selectedText.trim() else ""
         val normBounds = bounds?.let {
             SelectionBounds(
                 left = it.left.coerceIn(0f, 1f),
@@ -1083,7 +1083,7 @@ internal class ReaderSessionController(
         val useNativeHold = settingsDraft.prefs.paginationMode != PaginationMode.VERTICAL_SCROLL &&
             settingsDraft.prefs.transitionMode != PageTransitionMode.INSTANT &&
             container != null
-        val held = if (useNativeHold && container != null) {
+        val held = if (useNativeHold) {
             container.beginChapterTransitionHold(settingsDraft.prefs.transitionMode, forward = forwardEnter)
         } else {
             false

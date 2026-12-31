@@ -1040,9 +1040,10 @@ fun ReaderScreen(
                 contentAlignment = Alignment.BottomCenter
             ) {
                 Surface(
-                    color = palette.surface.copy(alpha = 0.94f),
+                    color = palette.surface,
                     shape = RoundedCornerShape(14.dp),
                     shadowElevation = 6.dp,
+                    border = palette.cardBorder,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .widthIn(max = 380.dp)

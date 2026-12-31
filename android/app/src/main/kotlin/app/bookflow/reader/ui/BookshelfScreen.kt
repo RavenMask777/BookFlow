@@ -370,11 +370,11 @@ fun BookshelfScreen(
                                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                                 shape = CircleShape,
                                 shadowElevation = if (selected) palette.controlElevation else 0.5.dp,
-                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else palette.controlBorder
+                                border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (selected) palette.primary else palette.textMuted,
+                                    color = if (selected) palette.primary else palette.text,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
@@ -795,7 +795,7 @@ private fun BookGridCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (book.isFavorite) {
-                            BfHeartIcon(tint = Color(0xFFF43F5E), filled = true, size = 12.dp)
+                            BfHeartIcon(tint = palette.favoriteText, filled = true, size = 12.dp)
                         }
                         Text(
                             text = book.author,
@@ -925,7 +925,7 @@ private fun BookListRow(
                             .clickable(onClick = onToggleFavorite),
                         contentAlignment = Alignment.Center
                     ) {
-                        BfHeartIcon(tint = if (book.isFavorite) Color(0xFFF43F5E) else palette.textMuted, filled = book.isFavorite, size = 17.dp)
+                        BfHeartIcon(tint = if (book.isFavorite) palette.favoriteText else palette.textMuted, filled = book.isFavorite, size = 17.dp)
                     }
                     Box {
                         Box(
@@ -989,7 +989,7 @@ private fun BookOverflowMenu(
             onClick = { onDismiss(); onToggleFavorite() }
         )
         DropdownMenuItem(
-            text = { Text("Remove", color = Color(0xFFF87171), fontSize = 14.sp) },
+            text = { Text("Remove", color = palette.dangerText, fontSize = 14.sp) },
             contentPadding = itemPadding,
             onClick = { onDismiss(); onRemove() }
         )
@@ -1107,11 +1107,12 @@ private fun BookshelfSortSheet(
                             Surface(
                                 onClick = { onSelectCategory(null) },
                                 color = if (allSelected) palette.primarySoft else palette.surfaceCard,
-                                shape = RoundedCornerShape(palette.pillRadius)
+                                shape = RoundedCornerShape(palette.pillRadius),
+                                border = if (allSelected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                             ) {
                                 Text(
                                     text = "All",
-                                    color = if (allSelected) palette.primary else palette.textMuted,
+                                    color = if (allSelected) palette.primary else palette.text,
                                     fontSize = 12.sp,
                                     fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
@@ -1122,11 +1123,12 @@ private fun BookshelfSortSheet(
                                 Surface(
                                     onClick = { onSelectCategory(if (selected) null else cat) },
                                     color = if (selected) palette.primarySoft else palette.surfaceCard,
-                                    shape = RoundedCornerShape(palette.pillRadius)
+                                    shape = RoundedCornerShape(palette.pillRadius),
+                                    border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                                 ) {
                                     Text(
                                         text = cat,
-                                        color = if (selected) palette.primary else palette.textMuted,
+                                        color = if (selected) palette.primary else palette.text,
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)

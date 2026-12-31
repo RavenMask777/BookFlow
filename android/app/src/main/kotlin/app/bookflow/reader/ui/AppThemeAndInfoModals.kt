@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -287,7 +288,8 @@ fun AppThemeModal(
                                         },
                                         color = if (selected) palette.primarySoft else palette.surfaceCard,
                                         shape = RoundedCornerShape(palette.buttonRadius),
-                                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+                                        shadowElevation = if (selected) palette.cardElevation else palette.controlElevation,
+                                        border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Row(
@@ -296,13 +298,14 @@ fun AppThemeModal(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                                Text(preset.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(preset.name, color = if (selected) palette.primary else palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(preset.subtitle, color = palette.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.primary))))
-                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.background))))
-                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.surfaceCard))))
+                                                val dotRing = if (palette.isLight) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.30f)
+                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.primary))).border(0.75.dp, dotRing, CircleShape))
+                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.background))).border(0.75.dp, dotRing, CircleShape))
+                                                Box(Modifier.size(12.dp).clip(CircleShape).background(Color(parseHexColorInt(preset.colors.surfaceCard))).border(0.75.dp, dotRing, CircleShape))
                                             }
                                         }
                                     }
@@ -452,6 +455,8 @@ fun BookInfoModal(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 680.dp)
@@ -468,7 +473,8 @@ fun BookInfoModal(
                     Surface(
                         onClick = onDismiss,
                         color = palette.surfaceCard,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        border = palette.controlBorder
                     ) {
                         Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                             BfCloseIcon(tint = palette.textMuted, size = 16.dp)
@@ -513,9 +519,9 @@ fun BookInfoModal(
                             ) {
                                 Surface(
                                     onClick = onToggleFavorite,
-                                    color = if (book.isFavorite) Color(0xFFF43F5E).copy(alpha = 0.16f) else palette.surfaceCard,
+                                    color = if (book.isFavorite) palette.favoriteContainer else palette.surfaceCard,
                                     shape = RoundedCornerShape(palette.pillRadius),
-                                    border = if (book.isFavorite) BorderStroke(1.dp, Color(0xFFF43F5E)) else null
+                                    border = if (book.isFavorite) BorderStroke(1.dp, palette.favoriteText) else palette.controlBorder
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -523,13 +529,13 @@ fun BookInfoModal(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         BfHeartIcon(
-                                            tint = if (book.isFavorite) Color(0xFFF43F5E) else palette.textMuted,
+                                            tint = if (book.isFavorite) palette.favoriteText else palette.textMuted,
                                             filled = book.isFavorite,
                                             size = 13.dp
                                         )
                                         Text(
                                             "Favorite",
-                                            color = if (book.isFavorite) Color(0xFFF43F5E) else palette.textMuted,
+                                            color = if (book.isFavorite) palette.favoriteText else palette.textMuted,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -600,6 +606,7 @@ fun BookInfoModal(
                                 Surface(
                                     color = palette.surfaceInput,
                                     shape = RoundedCornerShape(8.dp),
+                                    border = palette.controlBorder,
                                     modifier = Modifier.weight(1f).height(38.dp)
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
@@ -617,6 +624,7 @@ fun BookInfoModal(
                                 Surface(
                                     color = palette.surfaceInput,
                                     shape = RoundedCornerShape(8.dp),
+                                    border = palette.controlBorder,
                                     modifier = Modifier.weight(1f).height(38.dp)
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
@@ -635,6 +643,7 @@ fun BookInfoModal(
                             Surface(
                                 color = palette.surfaceInput,
                                 shape = RoundedCornerShape(8.dp),
+                                border = palette.controlBorder,
                                 modifier = Modifier.fillMaxWidth().height(38.dp)
                             ) {
                                 Box(modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
@@ -713,14 +722,15 @@ fun BookInfoModal(
                             onClick = onRemoveBook,
                             shape = RoundedCornerShape(palette.buttonRadius),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0x1FF87171),
-                                contentColor = Color(0xFFF87171)
+                                containerColor = palette.dangerContainer,
+                                contentColor = palette.dangerText
                             ),
+                            border = BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.45f)),
                             modifier = Modifier.weight(1f).height(44.dp)
                         ) {
-                            BfTrashIcon(tint = Color(0xFFF87171), size = 15.dp)
+                            BfTrashIcon(tint = palette.dangerText, size = 15.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Remove", fontSize = 13.sp)
+                            Text("Remove", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                         Button(
                             onClick = onOpenBook,
@@ -750,6 +760,8 @@ internal fun StatBadgeCard(
     Surface(
         color = palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
+        shadowElevation = palette.controlElevation,
+        border = palette.cardBorder,
         modifier = modifier
     ) {
         Column(

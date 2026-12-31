@@ -169,13 +169,13 @@ internal fun GlossaryToolbarSection(
                             confirmClearDisabled = false
                             onClearDisabled()
                         },
-                        color = Color(0x26F87171),
+                        color = palette.dangerContainer,
                         shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, Color(0x80F87171))
+                        border = BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.65f))
                     ) {
                         Text(
                             text = "Confirm Clear ($disabledCount)",
-                            color = Color(0xFFF87171),
+                            color = palette.dangerText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -334,7 +334,7 @@ private fun GlossaryActionChip(
     }
     val fg = when {
         !enabled -> palette.textMuted.copy(alpha = 0.45f)
-        danger -> Color(0xFFF87171)
+        danger -> palette.dangerText
         selected -> palette.primary
         else -> palette.text
     }

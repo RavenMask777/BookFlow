@@ -166,6 +166,7 @@ fun ReaderSettingsSheet(
             color = palette.surface,
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             shadowElevation = 16.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 600.dp)
@@ -206,14 +207,14 @@ fun ReaderSettingsSheet(
                             onClick = { activeTab = tab },
                             color = if (selected) palette.primary else palette.surfaceCard,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = if (selected) BorderStroke(1.dp, palette.primary) else null,
+                            border = if (selected) BorderStroke(1.dp, palette.primary) else palette.controlBorder,
                             modifier = Modifier
                                 .weight(1f)
                                 .semantics { contentDescription = "${tab.accessibleName} tab" }
                         ) {
                             Text(
                                 text = tab.label,
-                                color = if (selected) palette.onPrimary else palette.textMuted,
+                                color = if (selected) palette.onPrimary else palette.text,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
@@ -362,7 +363,8 @@ private fun SettingsSheetHeader(
             Surface(
                 onClick = onResetToEpub,
                 color = palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius)
+                shape = RoundedCornerShape(palette.pillRadius),
+                border = palette.controlBorder
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -377,6 +379,7 @@ private fun SettingsSheetHeader(
                 onClick = onDismiss,
                 color = palette.surfaceCard,
                 shape = CircleShape,
+                border = palette.controlBorder,
                 modifier = Modifier.semantics { contentDescription = "Close reader options" }
             ) {
                 Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {

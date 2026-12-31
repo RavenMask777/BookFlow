@@ -131,6 +131,7 @@ internal fun FontSizeWheelPickerRow(
         Surface(
             color = palette.surfaceInput,
             shape = RoundedCornerShape(10.dp),
+            border = palette.controlBorder,
             modifier = Modifier.fillMaxWidth()
         ) {
             LazyRow(
@@ -148,7 +149,7 @@ internal fun FontSizeWheelPickerRow(
                     ) {
                         Text(
                             text = "$sz",
-                            color = if (selected) palette.onPrimary else palette.textMuted,
+                            color = if (selected) palette.onPrimary else palette.text,
                             fontSize = if (selected) 13.sp else 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             textAlign = TextAlign.Center,
@@ -828,7 +829,7 @@ private fun ChooseFontSubScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        BfTrashIcon(tint = Color(0xFFF87171), size = 15.dp)
+                        BfTrashIcon(tint = palette.dangerText, size = 15.dp)
                     }
                 },
                 onClick = {

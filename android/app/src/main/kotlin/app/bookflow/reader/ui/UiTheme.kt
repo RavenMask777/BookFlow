@@ -58,7 +58,83 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.pow
 import kotlin.math.roundToInt
+
+/**
+ * Pure WCAG 2.1 relative luminance for an sRGB ARGB color int.
+ */
+internal fun relativeLuminanceArgb(argb: Int): Double {
+    fun channel(c: Int): Double {
+        val v = (c and 0xFF) / 255.0
+        return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+    }
+    val r = channel(argb shr 16)
+    val g = channel(argb shr 8)
+    val b = channel(argb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/**
+ * Pure WCAG 2.1 contrast ratio between two opaque ARGB color ints (1.0 .. 21.0).
+ */
+internal fun contrastRatioArgb(fgArgb: Int, bgArgb: Int): Double {
+    val l1 = relativeLuminanceArgb(fgArgb)
+    val l2 = relativeLuminanceArgb(bgArgb)
+    val bright = maxOf(l1, l2)
+    val dark = minOf(l1, l2)
+    return (bright + 0.05) / (dark + 0.05)
+}
+
+/**
+ * Opaque sRGB interpolation returning an alpha=0xFF ARGB color so elevated Compose
+ * surfaces never let their hardware drop shadow bleed through a translucent fill.
+ */
+internal fun blendOpaqueArgb(baseArgb: Int, overlayArgb: Int, fraction: Float): Int {
+    val t = fraction.coerceIn(0f, 1f)
+    val inv = 1f - t
+    val r = (((baseArgb shr 16) and 0xFF) * inv + ((overlayArgb shr 16) and 0xFF) * t).roundToInt().coerceIn(0, 255)
+    val g = (((baseArgb shr 8) and 0xFF) * inv + ((overlayArgb shr 8) and 0xFF) * t).roundToInt().coerceIn(0, 255)
+    val b = ((baseArgb and 0xFF) * inv + (overlayArgb and 0xFF) * t).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+/**
+ * Lifts accent luminance toward white (dark UI) or charcoal (light UI) until WCAG
+ * contrast against [surfaceArgb] reaches [minContrast], preserving preset hue.
+ */
+internal fun ensureReadableAccentArgb(
+    accentArgb: Int,
+    surfaceArgb: Int,
+    isLight: Boolean,
+    minContrast: Double = if (isLight) 5.0 else 6.5
+): Int {
+    if (contrastRatioArgb(accentArgb, surfaceArgb) >= minContrast) return accentArgb or (0xFF shl 24)
+    val target = if (isLight) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
+    for (step in 1..20) {
+        val candidate = blendOpaqueArgb(accentArgb, target, step * 0.05f)
+        if (contrastRatioArgb(candidate, surfaceArgb) >= minContrast) return candidate
+    }
+    return target
+}
+
+internal fun ensureReadableOnPrimaryArgb(candidateOnPrimaryArgb: Int, primaryArgb: Int): Int {
+    if (contrastRatioArgb(candidateOnPrimaryArgb, primaryArgb) >= 5.0) return candidateOnPrimaryArgb or (0xFF shl 24)
+    val darkInk = 0xFF0E0E12.toInt()
+    val whiteInk = 0xFFFFFFFF.toInt()
+    return if (contrastRatioArgb(darkInk, primaryArgb) >= contrastRatioArgb(whiteInk, primaryArgb)) {
+        darkInk
+    } else {
+        whiteInk
+    }
+}
+
+private fun Color.toOpaqueArgbInt(): Int {
+    val r = (red * 255f).roundToInt().coerceIn(0, 255)
+    val g = (green * 255f).roundToInt().coerceIn(0, 255)
+    val b = (blue * 255f).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
 
 data class ResolvedUiPalette(
     val primary: Color,
@@ -84,6 +160,18 @@ data class ResolvedUiPalette(
     val isAmoledFloat: Boolean = false
 )
 
+val ResolvedUiPalette.dangerText: Color
+    get() = if (isLight) Color(0xFFB91C1C) else Color(0xFFFCA5A5)
+
+val ResolvedUiPalette.dangerContainer: Color
+    get() = Color(blendOpaqueArgb(surfaceCard.toOpaqueArgbInt(), 0xFFDC2626.toInt(), if (isLight) 0.11f else 0.22f))
+
+val ResolvedUiPalette.favoriteText: Color
+    get() = if (isLight) Color(0xFFBE123C) else Color(0xFFFB7185)
+
+val ResolvedUiPalette.favoriteContainer: Color
+    get() = Color(blendOpaqueArgb(surfaceCard.toOpaqueArgbInt(), 0xFFF43F5E.toInt(), if (isLight) 0.12f else 0.22f))
+
 fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedUiPalette {
     val c = config.colors
     val isAmoledFloat = config.style == UiStyleMode.AMOLED_FLOAT
@@ -94,17 +182,17 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
         if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
     } else null
 
-    val primary = dynamicScheme?.primary ?: Color(parseHexColorInt(c.primary))
-    val onPrimary = dynamicScheme?.onPrimary ?: Color(parseHexColorInt(c.onPrimary))
+    val rawPrimary = dynamicScheme?.primary ?: Color(parseHexColorInt(c.primary))
+    val rawOnPrimary = dynamicScheme?.onPrimary ?: Color(parseHexColorInt(c.onPrimary))
     val baseBackground = dynamicScheme?.background ?: Color(parseHexColorInt(c.background))
     val baseSurface = dynamicScheme?.surfaceContainer ?: Color(parseHexColorInt(c.surface))
     val baseSurfaceCard = dynamicScheme?.surfaceContainerHigh ?: Color(parseHexColorInt(c.surfaceCard))
     val baseText = dynamicScheme?.onSurface ?: Color(parseHexColorInt(c.text))
     val baseTextMuted = dynamicScheme?.onSurfaceVariant ?: Color(parseHexColorInt(c.textMuted))
-    val baseBorder = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
-    // Keep interactive wells/buttons clearly distinct from cards (recessed on light, raised on dark).
-    val inputHex = if (isLight) mixHex(c.surfaceCard, c.border, 0.52f)
-    else mixHex(c.surfaceCard, c.text, 0.08f)
+    val rawBaseBorder = dynamicScheme?.outlineVariant ?: Color(parseHexColorInt(c.border))
+    // Keep interactive wells/buttons clearly distinct from cards (soft tint on light, lifted on dark).
+    val inputHex = if (isLight) mixHex(c.surfaceCard, c.border, 0.36f)
+    else mixHex(c.surfaceCard, "#FFFFFF", 0.11f)
     val baseSurfaceInput = dynamicScheme?.surfaceContainerHighest ?: Color(parseHexColorInt(inputHex))
 
     val background: Color
@@ -116,14 +204,14 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
     val border: Color
 
     if (isAmoledFloat) {
-        // Pure pitch-black OLED ground with distinctly stepped floating dark panels
+        // Pitch-black OLED ground with distinctly stepped floating panels and crisp borders.
         background = Color(0xFF000000)
-        surface = Color(0xFF101015)
-        surfaceCard = Color(0xFF1D1D26)
-        surfaceInput = Color(0xFF282834)
-        text = Color(0xFFF5F6FA)
-        textMuted = Color(0xFFB4B4C2)
-        border = Color(0xFF3A3A4A)
+        surface = Color(0xFF101016)
+        surfaceCard = Color(0xFF1D1D28)
+        surfaceInput = Color(0xFF313144)
+        text = Color(0xFFF8F9FD)
+        textMuted = Color(0xFFC5C7D8)
+        border = Color(0xFF56566E)
     } else {
         background = baseBackground
         surface = baseSurface
@@ -131,8 +219,25 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
         surfaceInput = baseSurfaceInput
         text = baseText
         textMuted = baseTextMuted
-        border = baseBorder
+        // Brighten dark preset hairline borders while preserving their hue so panels/toggles stay distinct.
+        border = if (isLight) rawBaseBorder else Color(blendOpaqueArgb(rawBaseBorder.toOpaqueArgbInt(), 0xFFFFFFFF.toInt(), 0.22f))
     }
+
+    val surfaceCardArgb = surfaceCard.toOpaqueArgbInt()
+    val effectivePrimaryArgb = ensureReadableAccentArgb(
+        accentArgb = rawPrimary.toOpaqueArgbInt(),
+        surfaceArgb = surfaceCardArgb,
+        isLight = isLight
+    )
+    val effectiveOnPrimaryArgb = ensureReadableOnPrimaryArgb(
+        candidateOnPrimaryArgb = rawOnPrimary.toOpaqueArgbInt(),
+        primaryArgb = effectivePrimaryArgb
+    )
+    val primary = Color(effectivePrimaryArgb)
+    val onPrimary = Color(effectiveOnPrimaryArgb)
+    // Strictly opaque composite colors eliminate Android elevation shadow bleed inside selected surfaces.
+    val primarySoft = Color(blendOpaqueArgb(surfaceCardArgb, effectivePrimaryArgb, if (isLight) 0.13f else 0.19f))
+    val primaryBorder = Color(blendOpaqueArgb(surfaceCardArgb, effectivePrimaryArgb, if (isLight) 0.58f else 0.70f))
 
     val cardRadius = when (config.style) {
         UiStyleMode.MATERIAL_YOU, UiStyleMode.AMOLED_FLOAT -> 16.dp
@@ -159,46 +264,35 @@ fun resolveUiPalette(config: UiThemeConfig, context: Context? = null): ResolvedU
         UiStyleMode.MATERIAL_YOU -> 1.5.dp
         UiStyleMode.TONAL -> 1.dp
         UiStyleMode.CRISP -> 0.5.dp
-        UiStyleMode.AMOLED_FLOAT -> 3.dp
+        UiStyleMode.AMOLED_FLOAT -> 2.dp
+    }
+    val borderArgb = border.toOpaqueArgbInt()
+    val cardEdgeColor = if (isLight) {
+        Color(blendOpaqueArgb(surfaceCardArgb, borderArgb, 0.85f))
+    } else {
+        Color(blendOpaqueArgb(surfaceCardArgb, borderArgb, if (isAmoledFloat) 0.90f else 0.82f))
+    }
+    val controlEdgeColor = if (isLight) {
+        Color(blendOpaqueArgb(surfaceCardArgb, borderArgb, 0.95f))
+    } else {
+        Color(blendOpaqueArgb(surfaceCardArgb, borderArgb, 1.0f))
     }
     val cardBorder: BorderStroke = when (config.style) {
-        UiStyleMode.MATERIAL_YOU -> BorderStroke(
-            0.75.dp,
-            if (isLight) border.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.09f)
-        )
-        UiStyleMode.TONAL -> BorderStroke(
-            0.75.dp,
-            if (isLight) border.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f)
-        )
-        UiStyleMode.CRISP -> BorderStroke(
-            1.dp,
-            border.copy(alpha = if (isLight) 0.90f else 0.85f)
-        )
-        UiStyleMode.AMOLED_FLOAT -> BorderStroke(
-            0.75.dp,
-            Color.White.copy(alpha = 0.14f)
-        )
+        UiStyleMode.MATERIAL_YOU -> BorderStroke(if (isLight) 0.75.dp else 1.dp, cardEdgeColor)
+        UiStyleMode.TONAL -> BorderStroke(if (isLight) 0.75.dp else 1.dp, cardEdgeColor)
+        UiStyleMode.CRISP -> BorderStroke(1.dp, border)
+        UiStyleMode.AMOLED_FLOAT -> BorderStroke(1.dp, Color(0xFF4B4B63))
     }
     val controlBorder: BorderStroke = when (config.style) {
-        UiStyleMode.MATERIAL_YOU, UiStyleMode.TONAL -> if (isLight) {
-            BorderStroke(0.5.dp, border.copy(alpha = 0.60f))
-        } else {
-            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-        }
-        UiStyleMode.CRISP -> BorderStroke(
-            0.75.dp,
-            border.copy(alpha = if (isLight) 0.78f else 0.72f)
-        )
-        UiStyleMode.AMOLED_FLOAT -> BorderStroke(
-            0.5.dp,
-            Color.White.copy(alpha = 0.12f)
-        )
+        UiStyleMode.MATERIAL_YOU, UiStyleMode.TONAL -> BorderStroke(if (isLight) 0.75.dp else 1.dp, controlEdgeColor)
+        UiStyleMode.CRISP -> BorderStroke(1.dp, border)
+        UiStyleMode.AMOLED_FLOAT -> BorderStroke(1.dp, Color(0xFF5D5D78))
     }
     return ResolvedUiPalette(
         primary = primary,
         onPrimary = onPrimary,
-        primarySoft = primary.copy(alpha = if (isLight) 0.14f else 0.20f),
-        primaryBorder = primary.copy(alpha = if (isLight) 0.52f else 0.60f),
+        primarySoft = primarySoft,
+        primaryBorder = primaryBorder,
         background = background,
         surface = surface,
         surfaceCard = surfaceCard,
@@ -231,7 +325,8 @@ fun AppToggleSwitch(
         colors = SwitchDefaults.colors(
             checkedThumbColor = palette.onPrimary,
             checkedTrackColor = palette.primary,
-            uncheckedThumbColor = palette.textMuted,
+            checkedBorderColor = palette.primary,
+            uncheckedThumbColor = if (palette.isLight) Color(0xFF554E45) else Color(0xFFDCE0EE),
             uncheckedTrackColor = palette.surfaceInput,
             uncheckedBorderColor = palette.border
         )
@@ -351,7 +446,7 @@ fun BfCompactSlider(
             }
     ) {
         val thumbRadius = 7.dp.toPx()
-        val trackHeight = 3.5.dp.toPx()
+        val trackHeight = 4.dp.toPx()
         val pad = thumbRadius
         val trackWidth = (size.width - pad * 2f).coerceAtLeast(1f)
         val centerY = size.height * 0.5f
@@ -393,9 +488,9 @@ fun BfCompactSlider(
                 strokeWidth = tickStroke
             )
         }
-        // Clean circular thumb with crisp halo
+        // Clean circular thumb with crisp halo matching card surface
         drawCircle(
-            color = palette.surface,
+            color = palette.surfaceCard,
             radius = thumbRadius + 1.5.dp.toPx(),
             center = Offset(thumbX, centerY)
         )
@@ -463,24 +558,26 @@ fun StepperSliderRow(
 fun SmallStepButton(
     symbol: String,
     palette: ResolvedUiPalette,
+    containerColor: Color = palette.surfaceInput,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        color = palette.surfaceInput,
+        color = containerColor,
         shape = RoundedCornerShape(palette.buttonRadius),
         shadowElevation = palette.controlElevation,
         border = palette.controlBorder
     ) {
         Box(
-            modifier = Modifier.width(30.dp).height(26.dp),
+            modifier = Modifier.width(32.dp).height(28.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = symbol,
                 color = palette.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
         }
     }

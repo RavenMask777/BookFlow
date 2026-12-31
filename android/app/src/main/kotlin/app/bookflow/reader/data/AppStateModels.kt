@@ -80,7 +80,7 @@ val MATERIAL_UI_PRESETS: List<MaterialUiPreset> = listOf(
     MaterialUiPreset(
         id = "ink-amber-dark",
         name = "Ink & Amber",
-        subtitle = "Neutral charcoal & muted amber",
+        subtitle = "Charcoal & amber",
         isLight = false,
         colors = UiColors(
             primary = "#E3AA64",

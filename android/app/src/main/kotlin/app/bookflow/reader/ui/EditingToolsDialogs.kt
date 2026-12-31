@@ -245,7 +245,7 @@ fun EditProvenanceDialog(
                         shape = RoundedCornerShape(palette.buttonRadius),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.surfaceCard,
-                            contentColor = Color(0xFFF87171)
+                            contentColor = palette.dangerText
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -600,7 +600,7 @@ private fun ConsistencyCheckerTab(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(scanError, color = Color(0xFFF87171), fontSize = 12.sp)
+            Text(scanError, color = palette.dangerText, fontSize = 12.sp)
             Button(
                 onClick = onCancelScan,
                 shape = RoundedCornerShape(palette.buttonRadius),
@@ -1016,14 +1016,14 @@ private fun BookWideFindReplaceTab(
                 }
             }
             Surface(
-                color = if (deleteMode) Color(0x18F87171) else palette.surfaceInput,
+                color = if (deleteMode) palette.dangerContainer else palette.surfaceInput,
                 shape = RoundedCornerShape(8.dp),
-                border = if (deleteMode) BorderStroke(1.dp, Color(0x88F87171)) else null,
+                border = if (deleteMode) BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.65f)) else palette.controlBorder,
                 modifier = Modifier.weight(1f).height(38.dp)
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
                     if (deleteMode) {
-                        Text("Matches will be deleted", color = Color(0xFFF87171), fontSize = 12.sp)
+                        Text("Matches will be deleted", color = palette.dangerText, fontSize = 12.sp)
                     } else {
                         if (replacement.isEmpty()) Text("Replace with…", color = palette.textMuted, fontSize = 12.sp)
                         BasicTextField(
@@ -1051,11 +1051,11 @@ private fun BookWideFindReplaceTab(
                     onClick = { wholeWord = !wholeWord },
                     color = if (wholeWord) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = if (wholeWord) BorderStroke(1.dp, palette.primaryBorder) else null
+                    border = if (wholeWord) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                 ) {
                     Text(
                         if (wholeWord) "Whole Word" else "Substring",
-                        color = if (wholeWord) palette.primary else palette.textMuted,
+                        color = if (wholeWord) palette.primary else palette.text,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
@@ -1064,11 +1064,11 @@ private fun BookWideFindReplaceTab(
                     onClick = { caseSensitive = !caseSensitive },
                     color = if (caseSensitive) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = if (caseSensitive) BorderStroke(1.dp, palette.primaryBorder) else null
+                    border = if (caseSensitive) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                 ) {
                     Text(
                         "Match Case",
-                        color = if (caseSensitive) palette.primary else palette.textMuted,
+                        color = if (caseSensitive) palette.primary else palette.text,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
@@ -1078,11 +1078,11 @@ private fun BookWideFindReplaceTab(
                         onClick = { preserveCase = !preserveCase },
                         color = if (preserveCase) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(6.dp),
-                        border = if (preserveCase) BorderStroke(1.dp, palette.primaryBorder) else null
+                        border = if (preserveCase) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                     ) {
                         Text(
                             "Keep Case",
-                            color = if (preserveCase) palette.primary else palette.textMuted,
+                            color = if (preserveCase) palette.primary else palette.text,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                         )
@@ -1090,13 +1090,13 @@ private fun BookWideFindReplaceTab(
                 }
                 Surface(
                     onClick = { deleteMode = !deleteMode },
-                    color = if (deleteMode) Color(0x26F87171) else palette.surfaceInput,
+                    color = if (deleteMode) palette.dangerContainer else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = if (deleteMode) BorderStroke(1.dp, Color(0x88F87171)) else null
+                    border = if (deleteMode) BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.65f)) else palette.controlBorder
                 ) {
                     Text(
                         "Delete",
-                        color = if (deleteMode) Color(0xFFF87171) else palette.textMuted,
+                        color = if (deleteMode) palette.dangerText else palette.text,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
@@ -1368,7 +1368,7 @@ private fun BookWideFindReplaceTab(
                                         )
                                         Text(
                                             text = preview.afterSnippet,
-                                            color = if (deleteMode) Color(0xFFF87171) else palette.text,
+                                            color = if (deleteMode) palette.dangerText else palette.text,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 2,
@@ -1494,12 +1494,12 @@ private fun BookHealthReportTab(
         items(report.issues, key = { it.id }) { issue ->
             val canJump = issue.targetChapterIndex != null || issue.targetImagePath != null
             val borderStroke = when (issue.severity) {
-                HealthIssueSeverity.ERROR -> BorderStroke(1.dp, Color(0xAAF87171))
+                HealthIssueSeverity.ERROR -> BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.7f))
                 HealthIssueSeverity.WARNING -> BorderStroke(1.dp, Color(0x88F59E0B))
-                HealthIssueSeverity.INFO -> null
+                HealthIssueSeverity.INFO -> palette.controlBorder
             }
             val titleColor = when (issue.severity) {
-                HealthIssueSeverity.ERROR -> Color(0xFFF87171)
+                HealthIssueSeverity.ERROR -> palette.dangerText
                 HealthIssueSeverity.WARNING -> Color(0xFFF59E0B)
                 HealthIssueSeverity.INFO -> palette.text
             }

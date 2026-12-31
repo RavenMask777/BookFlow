@@ -2,6 +2,7 @@ package app.bookflow.reader.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -238,12 +239,13 @@ internal fun BookshelfBatchBar(
                 }
                 Surface(
                     onClick = { if (selectedCount > 0) onRemoveSelected() },
-                    color = if (selectedCount > 0) Color(0x28EF4444) else palette.surfaceCard,
-                    shape = RoundedCornerShape(palette.buttonRadius)
+                    color = if (selectedCount > 0) palette.dangerContainer else palette.surfaceCard,
+                    shape = RoundedCornerShape(palette.buttonRadius),
+                    border = if (selectedCount > 0) BorderStroke(1.dp, palette.dangerText.copy(alpha = 0.45f)) else palette.controlBorder
                 ) {
                     Text(
                         text = "Remove",
-                        color = if (selectedCount > 0) Color(0xFFF87171) else palette.textMuted,
+                        color = if (selectedCount > 0) palette.dangerText else palette.textMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -406,9 +408,10 @@ internal fun BookshelfDrawer(
                     palette = palette,
                     icon = { BfPaletteIcon(tint = palette.primary, size = 18.dp) },
                     trailing = {
+                        val dotRing = if (palette.isLight) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.30f)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(11.dp).clip(CircleShape).background(palette.primary))
-                            Box(Modifier.size(11.dp).clip(CircleShape).background(palette.background))
+                            Box(Modifier.size(11.dp).clip(CircleShape).background(palette.primary).border(0.75.dp, dotRing, CircleShape))
+                            Box(Modifier.size(11.dp).clip(CircleShape).background(palette.background).border(0.75.dp, dotRing, CircleShape))
                         }
                     },
                     onClick = { onDismiss(); onOpenAppTheme() }
@@ -442,6 +445,7 @@ internal fun BookshelfDrawer(
                         onClick = { onDismiss(); onImportBackupClick() },
                         shape = RoundedCornerShape(palette.buttonRadius),
                         colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
+                        border = palette.controlBorder,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Backup", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -522,12 +526,12 @@ private fun DrawerSortChip(
         color = if (selected) palette.primarySoft else palette.surfaceCard,
         shape = RoundedCornerShape(palette.buttonRadius),
         shadowElevation = palette.controlElevation,
-        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else palette.controlBorder,
+        border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
         modifier = modifier
     ) {
         Text(
             text = order.label,
-            color = if (selected) palette.primary else palette.textMuted,
+            color = if (selected) palette.primary else palette.text,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
@@ -585,7 +589,9 @@ internal fun BatchRemoveConfirmDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = palette.surface,
-            shape = RoundedCornerShape(palette.cardRadius)
+            shape = RoundedCornerShape(palette.cardRadius),
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -608,6 +614,7 @@ internal fun BatchRemoveConfirmDialog(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(palette.buttonRadius),
                         colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
+                        border = palette.controlBorder,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel", color = palette.text)
@@ -638,6 +645,8 @@ internal fun QuickHelpDialog(
         Surface(
             color = palette.surface,
             shape = RoundedCornerShape(palette.cardRadius),
+            shadowElevation = if (palette.isAmoledFloat) 10.dp else 6.dp,
+            border = palette.cardBorder,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 560.dp)
@@ -655,6 +664,7 @@ internal fun QuickHelpDialog(
                         onClick = onDismiss,
                         color = palette.surfaceCard,
                         shape = RoundedCornerShape(8.dp),
+                        border = palette.controlBorder,
                         modifier = Modifier.semantics { contentDescription = "Close quick guide" }
                     ) {
                         Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {

@@ -302,7 +302,7 @@ fun CustomFontsModal(
                                                 .clickable { onDeleteCustomFont(cf.id) },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
+                                            BfTrashIcon(tint = palette.dangerText, size = 16.dp)
                                         }
                                     }
                                 }

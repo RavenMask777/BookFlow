@@ -1286,5 +1286,50 @@ class UiAndLibraryModelTest {
             )
         )
     }
-}
 
+    @Test
+    fun uiPaletteContrastAndOpaqueBlendingPassAcrossAllPresetsAndAmoledFloat() {
+        val warmPaperPrimary = app.bookflow.reader.data.parseHexColorInt("#854316")
+        val amoledCard = 0xFF1D1D28.toInt()
+        // Raw light espresso primary is unreadable on AMOLED dark card (< 2.5:1)
+        assertTrue(
+            app.bookflow.reader.ui.contrastRatioArgb(warmPaperPrimary, amoledCard) < 2.5
+        )
+        // Auto-lifted accent meets >= 6.5:1 contrast while staying strictly opaque (alpha=0xFF)
+        val lifted = app.bookflow.reader.ui.ensureReadableAccentArgb(
+            accentArgb = warmPaperPrimary,
+            surfaceArgb = amoledCard,
+            isLight = false
+        )
+        assertEquals(0xFF, (lifted ushr 24) and 0xFF)
+        assertTrue(
+            "Expected lifted Warm Paper accent >= 6.5:1 on AMOLED card",
+            app.bookflow.reader.ui.contrastRatioArgb(lifted, amoledCard) >= 6.5
+        )
+        val onLifted = app.bookflow.reader.ui.ensureReadableOnPrimaryArgb(0xFFFFFFFF.toInt(), lifted)
+        assertTrue(app.bookflow.reader.ui.contrastRatioArgb(onLifted, lifted) >= 5.0)
+
+        // Opaque primarySoft composite never has translucency (alpha must always be 0xFF)
+        val soft = app.bookflow.reader.ui.blendOpaqueArgb(amoledCard, lifted, 0.19f)
+        assertEquals(0xFF, (soft ushr 24) and 0xFF)
+
+        MATERIAL_UI_PRESETS.forEach { preset ->
+            val card = app.bookflow.reader.data.parseHexColorInt(preset.colors.surfaceCard)
+            val txt = app.bookflow.reader.data.parseHexColorInt(preset.colors.text)
+            val muted = app.bookflow.reader.data.parseHexColorInt(preset.colors.textMuted)
+            val accent = app.bookflow.reader.ui.ensureReadableAccentArgb(
+                accentArgb = app.bookflow.reader.data.parseHexColorInt(preset.colors.primary),
+                surfaceArgb = card,
+                isLight = preset.isLight
+            )
+            val onAccent = app.bookflow.reader.ui.ensureReadableOnPrimaryArgb(
+                candidateOnPrimaryArgb = app.bookflow.reader.data.parseHexColorInt(preset.colors.onPrimary),
+                primaryArgb = accent
+            )
+            assertTrue("Text contrast low for ${preset.id}", app.bookflow.reader.ui.contrastRatioArgb(txt, card) >= 11.0)
+            assertTrue("Muted contrast low for ${preset.id}", app.bookflow.reader.ui.contrastRatioArgb(muted, card) >= 6.5)
+            assertTrue("Accent contrast low for ${preset.id}", app.bookflow.reader.ui.contrastRatioArgb(accent, card) >= 5.0)
+            assertTrue("OnPrimary contrast low for ${preset.id}", app.bookflow.reader.ui.contrastRatioArgb(onAccent, accent) >= 5.0)
+        }
+    }
+}

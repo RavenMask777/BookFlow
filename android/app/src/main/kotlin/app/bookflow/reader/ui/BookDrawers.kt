@@ -723,7 +723,7 @@ fun TocAndBookmarksDrawer(
                                                     .clickable { onDeleteBookmark(bm.id) },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                                                BfTrashIcon(tint = palette.dangerText, size = 14.dp)
                                             }
                                         }
                                     }
@@ -867,7 +867,7 @@ fun TocAndBookmarksDrawer(
                                                             .clickable { onDeleteAnnotation(ann.id) },
                                                         contentAlignment = Alignment.Center
                                                     ) {
-                                                        BfTrashIcon(tint = Color(0xFFF87171), size = 13.dp)
+                                                        BfTrashIcon(tint = palette.dangerText, size = 13.dp)
                                                     }
                                                 }
                                             }
@@ -1572,7 +1572,7 @@ fun GlossaryDrawer(
                                                     },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
+                                                    BfTrashIcon(tint = palette.dangerText, size = 16.dp)
                                                 }
                                             }
                                         }
@@ -1641,7 +1641,7 @@ fun GlossaryDrawer(
                                                             .clickable { onDeleteParagraphEdit(edit.id) },
                                                         contentAlignment = Alignment.Center
                                                     ) {
-                                                        BfTrashIcon(tint = Color(0xFFF87171), size = 14.dp)
+                                                        BfTrashIcon(tint = palette.dangerText, size = 14.dp)
                                                     }
                                                 }
                                             }

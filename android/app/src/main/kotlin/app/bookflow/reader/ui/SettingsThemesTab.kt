@@ -2,6 +2,7 @@ package app.bookflow.reader.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -170,12 +171,13 @@ internal fun ThemeSettingsTab(
             )
         },
         shape = RoundedCornerShape(palette.buttonRadius),
-        colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.textMuted),
+        colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceCard, contentColor = palette.text),
+        border = palette.controlBorder,
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Theme Settings", color = palette.textMuted, fontSize = 12.sp)
+        Text("Reset Theme Settings", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -216,7 +218,7 @@ private fun ThemePresetsSection(
                         },
                         color = Color(parseHexColorInt(theme.bgColor)),
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = if (selected) BorderStroke(2.dp, palette.primary) else null,
+                        border = if (selected) BorderStroke(2.dp, palette.primary) else palette.controlBorder,
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
@@ -249,7 +251,8 @@ private fun ThemePresetsSection(
         Surface(
             onClick = { showSavePresetPrompt = !showSavePresetPrompt },
             color = palette.primarySoft,
-            shape = RoundedCornerShape(palette.pillRadius)
+            shape = RoundedCornerShape(palette.pillRadius),
+            border = BorderStroke(1.dp, palette.primaryBorder)
         ) {
             Text(
                 "+ Save Current",
@@ -271,6 +274,7 @@ private fun ThemePresetsSection(
                 Surface(
                     color = palette.surfaceInput,
                     shape = RoundedCornerShape(8.dp),
+                    border = palette.controlBorder,
                     modifier = Modifier.weight(1f).height(36.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
@@ -343,7 +347,7 @@ private fun ThemePresetsSection(
                     },
                     color = Color(parseHexColorInt(ct.bgColor)),
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = if (selected) BorderStroke(2.dp, palette.primary) else null,
+                    border = if (selected) BorderStroke(2.dp, palette.primary) else palette.controlBorder,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -361,7 +365,7 @@ private fun ThemePresetsSection(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            BfTrashIcon(tint = Color(0xFFF87171), size = 16.dp)
+                            BfTrashIcon(tint = palette.dangerText, size = 16.dp)
                         }
                     }
                 }
@@ -408,7 +412,7 @@ private fun ThemeTextureSection(
                         },
                         color = if (selected) palette.primarySoft else palette.surfaceInput,
                         shape = RoundedCornerShape(palette.buttonRadius),
-                        border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null
+                        border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                     ) {
                         Text(
                             tex.label,
@@ -507,7 +511,7 @@ private fun ThemeTextureSection(
                             },
                             color = if (active) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(palette.buttonRadius),
-                            border = if (active) BorderStroke(1.dp, palette.primaryBorder) else null
+                            border = if (active) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder
                         ) {
                             Text(
                                 text = if (mode == ImageRenderMode.DIM_WHITE) "${mode.label} ★" else mode.label,
@@ -581,7 +585,8 @@ private fun ThemeColorSlotButton(
             Surface(
                 onClick = onOpenPicker,
                 color = palette.surfaceInput,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(8.dp),
+                border = palette.controlBorder
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -593,6 +598,7 @@ private fun ThemeColorSlotButton(
                             .size(16.dp)
                             .clip(CircleShape)
                             .background(Color(parseHexColorInt(hexValue)))
+                            .border(0.75.dp, palette.border, CircleShape)
                     )
                     Text(hexValue, color = palette.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     Text("Pick", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)

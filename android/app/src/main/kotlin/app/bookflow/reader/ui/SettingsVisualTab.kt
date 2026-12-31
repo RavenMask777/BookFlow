@@ -89,7 +89,8 @@ internal fun VisualSettingsTab(
                         Surface(
                             onClick = bookProfileState.onResetToGlobal,
                             color = palette.surfaceInput,
-                            shape = RoundedCornerShape(palette.buttonRadius)
+                            shape = RoundedCornerShape(palette.buttonRadius),
+                            border = palette.controlBorder
                         ) {
                             Text(
                                 text = "Use Global",
@@ -282,12 +283,12 @@ internal fun VisualSettingsTab(
                             onClick = { onUpdatePrefs(prefs.copy(dropCapMode = modeId), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(8.dp),
-                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+                            border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = label,
-                                color = if (selected) palette.primary else palette.textMuted,
+                                color = if (selected) palette.primary else palette.text,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
@@ -324,13 +325,14 @@ internal fun VisualSettingsTab(
         shape = RoundedCornerShape(palette.buttonRadius),
         colors = ButtonDefaults.buttonColors(
             containerColor = palette.surfaceCard,
-            contentColor = palette.textMuted
+            contentColor = palette.text
         ),
+        border = palette.controlBorder,
         modifier = Modifier.fillMaxWidth()
     ) {
         BfResetIcon(tint = palette.textMuted, size = 14.dp)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Visual Settings", fontSize = 12.sp)
+        Text("Reset Visual Settings", fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -349,7 +351,7 @@ private fun ReadingModeCard(
                     onClick = { onUpdatePrefs(prefs.copy(paginationMode = PaginationMode.VERTICAL_SCROLL), true, 0L) },
                     color = if (!isPaged) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = if (!isPaged) BorderStroke(1.dp, palette.primaryBorder) else null,
+                    border = if (!isPaged) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -371,7 +373,7 @@ private fun ReadingModeCard(
                     },
                     color = if (isPaged) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(palette.buttonRadius),
-                    border = if (isPaged) BorderStroke(1.dp, palette.primaryBorder) else null,
+                    border = if (isPaged) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -396,14 +398,14 @@ private fun ReadingModeCard(
                                 onClick = { onUpdatePrefs(prefs.copy(transitionMode = tr), true, 0L) },
                                 color = if (selected) palette.primarySoft else palette.surfaceInput,
                                 shape = RoundedCornerShape(palette.buttonRadius),
-                                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+                                border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     tr.label,
                                     color = if (selected) palette.primary else palette.text,
                                     fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 6.dp)
                                 )
@@ -454,7 +456,8 @@ private fun EpubCssSummaryBanner(
             )
             Surface(
                 color = if (followEpubCss) palette.primarySoft else palette.surfaceCard,
-                shape = RoundedCornerShape(palette.pillRadius)
+                shape = RoundedCornerShape(palette.pillRadius),
+                border = if (followEpubCss) BorderStroke(1.dp, palette.primaryBorder) else palette.controlBorder
             ) {
                 Text(
                     text = if (followEpubCss) "Synced" else "Custom",
@@ -501,16 +504,16 @@ private fun FontWeightControlRow(
                     onClick = { onUpdatePrefs(prefs.copy(fontWeight = w), true, 0L) },
                     color = if (sel) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
-                    border = if (sel) BorderStroke(1.dp, palette.primaryBorder) else null,
+                    border = if (sel) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         lbl,
-                        color = if (sel) palette.primary else palette.textMuted,
+                        color = if (sel) palette.primary else palette.text,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        modifier = Modifier.padding(vertical = 5.dp)
                     )
                 }
             }
@@ -538,12 +541,12 @@ private fun AlignmentAndSpacingSection(
                 onClick = { onUpdatePrefs(prefs.copy(textAlign = id), true, 0L) },
                 color = if (selected) palette.primarySoft else palette.surfaceCard,
                 shape = RoundedCornerShape(palette.buttonRadius),
-                border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+                border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     label,
-                    color = if (selected) palette.primary else palette.textMuted,
+                    color = if (selected) palette.primary else palette.text,
                     fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = TextAlign.Center,
@@ -638,12 +641,12 @@ private fun AlignmentAndSpacingSection(
                             onClick = { onUpdatePrefs(prefs.copy(indentFirstLineEm = emVal), true, 0L) },
                             color = if (selected) palette.primarySoft else palette.surfaceInput,
                             shape = RoundedCornerShape(8.dp),
-                            border = if (selected) BorderStroke(1.dp, palette.primaryBorder) else null,
+                            border = if (selected) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = label,
-                                color = if (selected) palette.primary else palette.textMuted,
+                                color = if (selected) palette.primary else palette.text,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
@@ -718,22 +721,23 @@ private fun CompactMarginCell(
 ) {
     Surface(
         color = palette.surfaceInput,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
+        border = palette.controlBorder,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(label, color = palette.textMuted, fontSize = 12.sp, maxLines = 1)
+            Text(label, color = palette.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                SmallStepButton("-", palette = palette, onClick = onMinus)
-                Text("$valuePx px", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                SmallStepButton("+", palette = palette, onClick = onPlus)
+                SmallStepButton("-", palette = palette, containerColor = palette.surfaceCard, onClick = onMinus)
+                Text("$valuePx px", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                SmallStepButton("+", palette = palette, containerColor = palette.surfaceCard, onClick = onPlus)
             }
         }
     }
