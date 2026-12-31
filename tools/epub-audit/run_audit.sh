@@ -462,5 +462,45 @@ playwright-cli run-code "async (page) => {
     return { afterRefs, afterTraps };
   });
 
-  return { findings, interactive, fnCheck, shots };
+  // Condense != 100% panel-image regression check (I-05 / I-06 / I-07)
+  await page.goto(BASE + '/book/epub3/OEBPS/Text/02_boxes_panels.xhtml', { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__bfEvents && window.__bfEvents.some(e => e.type === 'ready'), null, { timeout: 10000 });
+  await page.evaluate(() => {
+    const rc = document.getElementById('bf-reader-content');
+    const wrap = document.createElement('div');
+    wrap.id = 'bf-condense-probes';
+    wrap.innerHTML = [
+      '<div id=\"cp-flex\" class=\"sys sys-dark\" style=\"display:flex;align-items:center;padding:12px;\"><div style=\"flex:1 0 100%;\">flex</div><img src=\"../Images/chibi.png\" style=\"height:110px;width:auto;min-width:96px;\" /></div>',
+      '<div id=\"cp-tbl-min\" class=\"sys sys-dark\" style=\"padding:12px;\"><table style=\"width:100%;\"><tr><td>tbl</td><td style=\"width:1%;\"><img src=\"../Images/chibi.png\" style=\"max-height:110px;width:auto;min-width:96px;\" /></td></tr></table></div>',
+      '<div id=\"cp-tbl-h\" class=\"sys sys-dark\" style=\"padding:12px;\"><table style=\"width:100%;\"><tr><td>tblh</td><td style=\"width:1%;\"><img src=\"../Images/chibi.png\" style=\"height:110px;width:auto;\" /></td></tr></table></div>',
+      '<div id=\"cp-dtbl\" class=\"sys sys-dark\" style=\"display:table;width:100%;padding:12px;\"><div style=\"display:table-cell;\">dtbl</div><div style=\"display:table-cell;width:1%;\"><img src=\"../Images/chibi.png\" style=\"width:96px;height:auto;\" /></div></div>',
+      '<div id=\"cp-abs\" class=\"sys sys-dark\" style=\"position:relative;padding:14px 104px 14px 14px;min-height:110px;overflow:hidden;\"><div>abs</div><img src=\"../Images/chibi.png\" style=\"position:absolute;right:6px;top:50%;transform:translateY(-50%);height:96px;width:auto;\" /></div>',
+    ].join('');
+    rc.appendChild(wrap);
+  });
+  const condenseCheck = [];
+  for (const pct of [100, 95, 105, 75]) {
+    await page.evaluate((s) => window.__bfSend('applyStyle', s), makeStyle('dark', { condensePercent: pct }));
+    await page.waitForTimeout(250);
+    if (pct === 95) {
+      const fname = '.playwright-cli/audit-condense-95.png';
+      await page.screenshot({ path: fname });
+      shots.push(fname);
+    }
+    const row = await page.evaluate((pct) => {
+      const ch = document.querySelector('#BOX-01 img.sys-chibi');
+      const chr = ch ? ch.getBoundingClientRect() : { width: 0, height: 0 };
+      const absBox = document.getElementById('cp-abs');
+      const absImg = absBox.querySelector('img');
+      const absOffsetY = Math.round(absImg.getBoundingClientRect().top - absBox.getBoundingClientRect().top);
+      const dims = ['cp-flex', 'cp-tbl-min', 'cp-tbl-h', 'cp-dtbl', 'cp-abs'].map(id => {
+        const ir = document.getElementById(id).querySelector('img').getBoundingClientRect();
+        return { id, w: Math.round(ir.width), h: Math.round(ir.height) };
+      });
+      return { pct, box01: { w: Math.round(chr.width), h: Math.round(chr.height) }, absOffsetY, dims };
+    }, pct);
+    condenseCheck.push(row);
+  }
+
+  return { findings, interactive, fnCheck, condenseCheck, shots };
 }"

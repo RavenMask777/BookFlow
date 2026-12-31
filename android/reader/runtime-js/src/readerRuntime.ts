@@ -1,4 +1,5 @@
 import {
+  buildCondenseCounterScaleCss,
   buildRootHtmlLayoutCss,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
@@ -1133,9 +1134,11 @@ declare global {
     const condenseTransformCss = condenseSpec.active
       ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
       : '';
-    const condenseCounterScaleCss = condenseSpec.active
-      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter{display:inline-block}`
-      : '';
+    const supportsCssScale =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('scale', '1 1');
+    const condenseCounterScaleCss = buildCondenseCounterScaleCss(condenseSpec, supportsCssScale);
 
     // Reset transforms & frame height cleanly before applying mode CSS
     wrapper.style.transform = '';
@@ -1389,7 +1392,7 @@ declare global {
     const dimBright = Math.max(0.62, Math.min(1, 1 - (imageWhiteDimPercent / 100) * 0.42)).toFixed(3);
     const R = '#bf-reader-content';
     const mediaSizeCss = usePublisherStyles
-      ? `:where(${R}:not(.bf-is-cover)) img,:where(${R}:not(.bf-is-cover)) svg{max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}`
+      ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:none}`
       : `${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
 
     // Inspect true publisher styles BEFORE bf-runtime-style colorRule hides spoilers/gradients

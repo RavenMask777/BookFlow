@@ -10,6 +10,7 @@ import {
   computeColumnEndSpacerLeftPx,
   computeColumnLayoutSpec,
   computeColumnPageCount,
+  buildCondenseCounterScaleCss,
   computeCondenseLayoutSpec,
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
@@ -406,6 +407,51 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   assert.equal(computeCondenseLayoutSpec({ condensePercent: 50, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 75);
   assert.equal(computeCondenseLayoutSpec({ condensePercent: 180, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 125);
   assert.equal(computeCondenseLayoutSpec({ condensePercent: 88, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 90);
+});
+
+test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves author transforms when scale is supported', () => {
+  const neutral = computeCondenseLayoutSpec({
+    condensePercent: 100,
+    viewportWidthPx: 360,
+    marginLeftPx: 20,
+    marginRightPx: 20,
+    columnWidthPx: 320,
+    columnGapPx: 40,
+    isColumnPaged: true,
+  });
+  assert.equal(buildCondenseCounterScaleCss(neutral, true), '');
+
+  const condensed = computeCondenseLayoutSpec({
+    condensePercent: 95,
+    viewportWidthPx: 360,
+    marginLeftPx: 20,
+    marginRightPx: 20,
+    columnWidthPx: 320,
+    columnGapPx: 40,
+    isColumnPaged: true,
+  });
+  const cssScale = buildCondenseCounterScaleCss(condensed, true);
+  assert.ok(!cssScale.includes('min-width:0'), 'must never emit min-width:0!important');
+  assert.ok(cssScale.includes('scale:1.0526 1!important'), 'prefers individual scale property');
+  assert.ok(!cssScale.includes('transform:scaleX('), 'does not clobber author transform when scale is supported');
+  assert.ok(cssScale.includes('max-width:95.0000%!important'), 'clamps standalone condensed media');
+  assert.ok(cssScale.includes('td,th,[style*="table-cell"],.sys,.card'), 'excludes panel/table media from max-width clamping');
+
+  const cssFallback = buildCondenseCounterScaleCss(condensed, false);
+  assert.ok(cssFallback.includes('transform:scaleX(1.0526)!important'), 'falls back to transform:scaleX on older WebViews');
+
+  const expanded = computeCondenseLayoutSpec({
+    condensePercent: 105,
+    viewportWidthPx: 360,
+    marginLeftPx: 20,
+    marginRightPx: 20,
+    columnWidthPx: 320,
+    columnGapPx: 40,
+    isColumnPaged: true,
+  });
+  const cssExp = buildCondenseCounterScaleCss(expanded, true);
+  assert.ok(!cssExp.includes('min-width:0'), 'expanded condense must not emit min-width:0!important');
+  assert.ok(!cssExp.includes('max-width:'), 'expanded condense does not clamp media width');
 });
 
 test('computeScaledColumnScrollWidth keeps paged column count exact under condense scaling', () => {

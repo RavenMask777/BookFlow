@@ -237,6 +237,40 @@ export function computeCondenseLayoutSpec(params: {
 }
 
 /**
+ * Builds compact counter-scale CSS for media, drop-caps, and ornaments when Condense != 100%.
+ * Omits `min-width: 0 !important` (which collapses flex/table-cell panel images to 0-1px) and
+ * prefers individual `scale` over `transform` so author transforms (e.g. translateY(-50%)) stay intact.
+ */
+export function buildCondenseCounterScaleCss(
+  spec: CondenseLayoutSpec,
+  useIndividualScale: boolean
+): string {
+  if (!spec.active) return '';
+  const inv = spec.invScale.toFixed(4);
+  const scaleDecl = useIndividualScale
+    ? `scale:${inv} 1!important;`
+    : `transform:scaleX(${inv})!important;`;
+  const R = '#bf-reader-content';
+  const excl = ':is(picture,svg,.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break)';
+  const media = `${R} :is(img,svg,picture,video,canvas):not(${excl} *)`;
+  const blockMedia = `${R}>:is(img,svg,picture),${R} figure :is(img,svg,picture):not(:is(picture,svg) *)`;
+  const dc = `${R} :is([data-bf-dc-span="1"],span.dropcap,span.drop-cap,span.first-letter)`;
+  const orn = `${R} :is(.ornament,.asterism,.dinkus,.scene-break)`;
+  const maxW = spec.scale < 1 ? `max-width:${spec.mediaMaxWidthCss}!important;` : '';
+  const clampMedia = spec.scale < 1
+    ? `${R} :is(img,svg,picture,video,canvas):not(:is(picture,svg,td,th,[style*="table-cell"],.sys,.card,[style*="flex"],[style*="grid"],.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break) *){${maxW}transform-origin:left center!important}`
+    : '';
+  return (
+    `${media}{${scaleDecl}transform-origin:center center!important}` +
+    clampMedia +
+    `${blockMedia}{display:block!important;margin-left:auto!important;margin-right:auto!important;transform-origin:center center!important;${maxW}}` +
+    `${dc},${orn}{${scaleDecl}transform-origin:center center!important;${maxW}}` +
+    `${orn}{margin-left:auto!important;margin-right:auto!important}` +
+    `${dc}{display:inline-block}`
+  );
+}
+
+/**
  * Converts wrapper.scrollWidth from widened pre-transform layout space back into visual
  * viewport pixels so CSS multi-column page counts stay exact when Condense != 100%.
  */
