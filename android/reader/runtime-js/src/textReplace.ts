@@ -193,7 +193,7 @@ export function buildTextShadowCssRules(enabled: boolean, isDarkTheme: boolean):
     const tone = isDarkTheme ? '0 1px 1px rgba(0, 0, 0, 0.36)' : '0 1px 1px rgba(0, 0, 0, 0.08)';
     return `#bf-reader-content { text-shadow: ${tone}; }`;
   }
-  return '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }';
+  return '';
 }
 
 export function buildFontSmoothingCssRules(
@@ -315,14 +315,20 @@ export function detectBundledStaticWeights(fontFamilyCss: string): ReadonlyArray
 
 export function snapStaticFontWeight(
   requestedWeight: number,
-  availableWeights: ReadonlyArray<number> | null
+  availableWeights: ReadonlyArray<number> | null,
+  fontItalic = false,
+  fontFamilyCss = ''
 ): number {
   const clamped = Math.max(300, Math.min(800, Number.isFinite(requestedWeight) ? requestedWeight : 400));
   if (!availableWeights || availableWeights.length === 0) return clamped;
-  let best = availableWeights[0];
+  const effective = fontItalic && /\broboto\b/i.test((fontFamilyCss.split(',')[0] || ''))
+    ? availableWeights.filter((w) => w !== 500)
+    : availableWeights;
+  const pool = effective.length > 0 ? effective : availableWeights;
+  let best = pool[0];
   let bestDiff = Math.abs(clamped - best);
-  for (let i = 1; i < availableWeights.length; i++) {
-    const candidate = availableWeights[i];
+  for (let i = 1; i < pool.length; i++) {
+    const candidate = pool[i];
     const diff = Math.abs(clamped - candidate);
     if (diff < bestDiff || (diff === bestDiff && candidate < best)) {
       best = candidate;
@@ -391,11 +397,12 @@ export function shouldTagAlignBody(
  */
 export function buildProseFontOverrideCss(isEpubDefaultFont: boolean): string {
   if (isEpubDefaultFont) return '';
+  const excl = NON_HYPHENATED_PROSE_EXCLUDE;
   return `
-      html body #bf-reader-content p,
-      html body #bf-reader-content li,
-      html body #bf-reader-content dd,
-      html body #bf-reader-content blockquote {
+      html body #bf-reader-content p${excl},
+      html body #bf-reader-content li${excl},
+      html body #bf-reader-content dd${excl},
+      html body #bf-reader-content blockquote${excl} {
         font-family: var(--bf-font-family) !important;
       }`;
 }
@@ -545,14 +552,8 @@ export function buildHyphenationCssRules(enabled: boolean): string {
         hyphens: ${value} !important;
         -webkit-hyphens: ${value} !important;
       }
-      #bf-reader-content pre,
-      #bf-reader-content code,
-      #bf-reader-content .mono,
-      #bf-reader-content .bx-terminal,
-      #bf-reader-content .pl-mono,
-      #bf-reader-content .chatlog,
-      #bf-reader-content pre *,
-      #bf-reader-content code * {
+      html body #bf-reader-content :is(pre, code, .mono, .bx-terminal, .pl-mono, .chatlog),
+      html body #bf-reader-content :is(pre, code, .mono, .bx-terminal, .pl-mono, .chatlog) * {
         hyphens: none !important;
         -webkit-hyphens: none !important;
       }`;
@@ -697,7 +698,7 @@ export const SAFE_COVER_NOT_SELECTOR =
   ':not(.bf-cover-page):not(.bf-cover):not([class^="cover"]):not([class*=" cover"]):not([id^="cover"])';
 
 export const LEAF_PROSE_DIV_SELECTOR =
-  `:root #bf-page-frame #bf-reader-content div${SAFE_COVER_NOT_SELECTOR}:not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img))`;
+  `:root #bf-page-frame #bf-reader-content div${SAFE_COVER_NOT_SELECTOR}:not(.sys):not(.note):not(.box):not(.card):not(.epigraph):not(.caption):not(.chatlog):not(.mono):not(.bx-terminal):not(.pl-mono):not(:has(p,div,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,table,figure,img,svg,pre,hr,canvas,video,audio))`;
 
 const PROTECTED_FONT_SEMANTIC_REGEX =
   /(?:footnote|endnote|noteref|note|aside|chapter|title|heading|header|footer|subhead|subtitle|caption|extra|epigraph|dedication|dropcap|smallcaps|cover)/i;
@@ -740,6 +741,34 @@ export function computeShiftedFontSizePx(
   const safeDelta = Number.isFinite(deltaPx) ? deltaPx : 0;
   const shifted = Math.max(minPx, Math.min(maxPx, safeOrig * sysCorrection + safeDelta));
   return Math.round(shifted * 10) / 10;
+}
+
+export function computeFontScaleRatio(
+  targetEffectiveFontPx: number,
+  baselineBodyCssPx: number,
+  sysFontScale = 1.0,
+  zoomScale = 1.0
+): number {
+  const safeBase = Math.max(10, Math.min(36, Number.isFinite(baselineBodyCssPx) ? baselineBodyCssPx : 18));
+  const baseEff = computeEffectiveFontSizePx(safeBase, 1.0, sysFontScale, zoomScale);
+  const safeTarget = Number.isFinite(targetEffectiveFontPx) && targetEffectiveFontPx > 0 ? targetEffectiveFontPx : baseEff;
+  return Math.max(0.5, Math.min(3.0, safeTarget / Math.max(1, baseEff)));
+}
+
+export function computeScaledFontSizePx(
+  origCssPx: number,
+  ratio: number,
+  sysFontScale = 1.0,
+  zoomScale = 1.0,
+  minPx = 8,
+  maxPx = 96
+): number {
+  const safeOrig = Math.max(4, Math.min(120, Number.isFinite(origCssPx) ? origCssPx : 18));
+  const safeSys = Math.max(0.75, Math.min(1.35, Number.isFinite(sysFontScale) ? sysFontScale : 1.0));
+  const safeZoom = Math.max(0.5, Math.min(2.0, Number.isFinite(zoomScale) ? zoomScale : 1.0));
+  const sysCorrection = Math.abs(safeSys - safeZoom) > 0.03 ? safeSys / safeZoom : 1.0;
+  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+  return Math.round(Math.max(minPx, Math.min(maxPx, safeOrig * sysCorrection * safeRatio)) * 10) / 10;
 }
 
 export function shouldUnifyAsProseBlock(
@@ -786,7 +815,7 @@ export function buildOverrideParagraphSpacingCss(
   fontUnderline: boolean
 ): string {
   return `
-      :root #bf-page-frame #bf-reader-content :is(p, blockquote) {
+      :root #bf-page-frame #bf-reader-content :is(p, blockquote):not(.sys *):not(.card *):not(.box *):not(.chatlog *):not(.mono *) {
         margin-top: 0 !important;
         margin-bottom: var(--bf-para-gap) !important;
       }
@@ -794,7 +823,7 @@ export function buildOverrideParagraphSpacingCss(
         margin-top: 0 !important;
         margin-bottom: var(--bf-para-gap) !important;
       }
-      :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]), em, strong, i, b, u, s, a, font) {
+      :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog), em, strong, i, b, u, s, a, font):not(pre *):not(code *):not(.mono *):not(.bx-terminal *):not(.pl-mono *) {
         ${fontFamilyRule}
         line-height: inherit !important;
         letter-spacing: inherit !important;
@@ -882,8 +911,9 @@ export function findMatchingParagraphEdit(
   return occurrenceFallback || textFallback;
 }
 
-const FOOTNOTE_MARKER_TEXT_REGEX = /^(?:[\[(]?(?:\d{1,4}|[a-zA-Z])[\])]?|[*†‡§※]+)$/;
-const FOOTNOTE_BACKLINK_TEXT_REGEX = /^(?:[↩↵⮐↶↑⤴▲▴←🔙↩︎↩️\s]+|back|return|return\s+to\s+text)$/i;
+const FOOTNOTE_MARKER_TEXT_REGEX = /^(?:[\[(](?:\d{1,4}|[a-zA-Z])[\])]|[*†‡§※\u2460-\u2473\u2776-\u277F\u278A-\u2793]+)$/;
+const FOOTNOTE_DIGIT_TEXT_REGEX = /^(?:\d{1,4}|[a-zA-Z])$/;
+const FOOTNOTE_BACKLINK_TEXT_REGEX = /^(?:[↩↵⮐↶↑⤴▲▴←☜🔙↩︎↩️\s]+|back|return|return\s+to\s+text)$/i;
 const FOOTNOTE_BACKLINK_FRAG_REGEX = /(?:^|[_-])(?:fn[_-]?ref|ftn[_-]?ref|note[_-]?ref|back[_-]?ref|back[_-]?link)(?:\d|[_-]|$)|(?:fn|ftn|note)[_-]?ref|back[_-]?(?:ref|link)/i;
 const FOOTNOTE_FRAG_ID_REGEX = /(?:^|[_-])(?:fn|ftn|note|footnote|endnote)\d*|fn\d+|note\d+|footnote|endnote/i;
 
@@ -905,7 +935,8 @@ export function isLikelyFootnoteBacklink(
 export function isLikelyFootnoteReference(
   epubTypeOrRole: string,
   linkText: string,
-  fragId: string
+  fragId: string,
+  insideSup = false
 ): boolean {
   const meta = (epubTypeOrRole || '').toLowerCase();
   if (meta.includes('backlink')) return false;
@@ -916,7 +947,9 @@ export function isLikelyFootnoteReference(
   if (trimmed.length > 0 && trimmed.length <= 6 && FOOTNOTE_MARKER_TEXT_REGEX.test(trimmed)) {
     return true;
   }
-  return FOOTNOTE_FRAG_ID_REGEX.test(fragId || '');
+  const hasFnFrag = FOOTNOTE_FRAG_ID_REGEX.test(fragId || '');
+  if (hasFnFrag) return true;
+  return insideSup && trimmed.length > 0 && trimmed.length <= 4 && FOOTNOTE_DIGIT_TEXT_REGEX.test(trimmed);
 }
 
 export function isSemanticNoteref(epubTypeOrRole: string): boolean {
@@ -1005,7 +1038,7 @@ export function shouldUnwrapLeakedFormattingRun(
   if (tag === 'sup' || tag === 'sub') {
     return maxWrapperTextLen >= 60 || (runBlockCount >= 2 && maxWrapperTextLen >= 25);
   }
-  return runBlockCount >= 3 && maxWrapperTextLen >= 80;
+  return runBlockCount >= 4 && maxWrapperTextLen >= 100;
 }
 
 const BIONIC_TOKEN_REGEX = /^([("'“‘«„\[—–]*)((?:\p{L}\p{M}*){2,})(.*)$/u;

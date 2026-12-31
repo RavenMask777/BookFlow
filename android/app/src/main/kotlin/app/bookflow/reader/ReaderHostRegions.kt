@@ -289,7 +289,8 @@ internal fun BookshelfHost(
     repository: LibraryRepository,
     dispatchers: AppDispatchers,
     controller: ReaderSessionController,
-    launchers: ReaderLaunchers
+    launchers: ReaderLaunchers,
+    onClearExternalLaunch: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     BookshelfScreen(
@@ -297,8 +298,14 @@ internal fun BookshelfHost(
         prefs = settingsDraft.prefs,
         palette = uiPalette,
         isImporting = libraryState.isImporting,
-        onOpenBook = { controller.openBookRecord(it) },
-        onOpenCorpus = { controller.openBuiltInCorpus(it) },
+        onOpenBook = {
+            onClearExternalLaunch()
+            controller.openBookRecord(it)
+        },
+        onOpenCorpus = {
+            onClearExternalLaunch()
+            controller.openBuiltInCorpus(it)
+        },
         onLoadAllCorpus = { controller.loadAllBuiltInCorpus() },
         onImportEpubClick = {
             launchers.epubImport.launch(arrayOf("application/epub+zip", "*/*"))
@@ -385,7 +392,8 @@ internal fun ReaderChrome(
     getActiveArchive: () -> EpubArchiveSession?,
     setActiveWebViewOwner: (ReaderWebViewOwner?) -> Unit,
     setActiveContainer: (ReaderContainer?) -> Unit,
-    launchExternalTranslate: (String) -> Boolean = { false }
+    launchExternalTranslate: (String) -> Boolean = { false },
+    onClearExternalLaunch: () -> Unit = {}
 ) {
     val bookmarkedHere by remember(readerUiState, bookOpen.id) {
         derivedStateOf {
@@ -561,7 +569,10 @@ internal fun ReaderChrome(
                 }
             )
         },
-        onBackToLibrary = { controller.closeReaderToBookshelf() },
+        onBackToLibrary = {
+            onClearExternalLaunch()
+            controller.closeReaderToBookshelf()
+        },
         onOpenSettings = { tab ->
             settingsDraft.settingsTab = tab
             settingsDraft.settingsSheetOpen = true

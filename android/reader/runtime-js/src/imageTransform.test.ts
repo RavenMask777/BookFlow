@@ -7,6 +7,7 @@ import {
   computeWhiteDimCurve,
   floodFillBorderWhiteKnockout,
   getProcessedImageCacheStats,
+  isUiOverlayImage,
   knockoutTextLikeLightBgPixels,
   resolveEffectiveImageMode,
   setProcessedImageCacheEntry,
@@ -254,4 +255,28 @@ test('transformTextImagePixels 1MP RGBA micro-benchmark meets interactive frame 
   const elapsedMs = performance.now() - t0;
   assert.equal(out.length, buf.length);
   assert.ok(elapsedMs < 350, `Expected 1MP transform < 350ms, took ${elapsedMs.toFixed(2)}ms`);
+});
+
+test('isUiOverlayImage skips absolute/fixed and pointer-events:none overlay images', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const styles = new WeakMap<object, { position: string; pointerEvents: string }>();
+  (globalThis as { window?: unknown }).window = {
+    getComputedStyle: (el: object) => styles.get(el) ?? { position: 'static', pointerEvents: 'auto' },
+  };
+  try {
+    const absEl = {} as HTMLImageElement;
+    const fixedEl = {} as HTMLImageElement;
+    const inertEl = {} as HTMLImageElement;
+    const inlineEl = {} as HTMLImageElement;
+    styles.set(absEl, { position: 'absolute', pointerEvents: 'auto' });
+    styles.set(fixedEl, { position: 'fixed', pointerEvents: 'auto' });
+    styles.set(inertEl, { position: 'static', pointerEvents: 'none' });
+    styles.set(inlineEl, { position: 'static', pointerEvents: 'auto' });
+    assert.equal(isUiOverlayImage(absEl), true);
+    assert.equal(isUiOverlayImage(fixedEl), true);
+    assert.equal(isUiOverlayImage(inertEl), true);
+    assert.equal(isUiOverlayImage(inlineEl), false);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
 });

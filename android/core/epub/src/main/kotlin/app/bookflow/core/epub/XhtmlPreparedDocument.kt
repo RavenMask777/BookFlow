@@ -21,6 +21,7 @@ object XhtmlPreparedDocument {
             "style-src 'self' 'unsafe-inline'; " +
             "font-src 'self' data:; " +
             "img-src 'self' data: blob:; " +
+            "media-src 'self' data: blob:; " +
             "object-src 'none'; " +
             "base-uri 'self'; " +
             "form-action 'none';"
@@ -366,6 +367,27 @@ object XhtmlPreparedDocument {
      * and applies validated OPF language metadata. Contains NO sessionId, nonce, base URL,
      * or style inputs so outputs can be safely cached per archive chapter.
      */
+    private fun replaceOutsideComments(doc: String, regex: Regex, replacement: String = ""): String {
+        if (!doc.contains("<!--")) return doc.replace(regex, replacement)
+        val out = StringBuilder(doc.length)
+        var i = 0
+        while (i < doc.length) {
+            val cStart = doc.indexOf("<!--", i)
+            if (cStart < 0) {
+                out.append(doc.substring(i).replace(regex, replacement))
+                break
+            }
+            if (cStart > i) {
+                out.append(doc.substring(i, cStart).replace(regex, replacement))
+            }
+            val cEnd = doc.indexOf("-->", cStart + 4)
+            val endIdx = if (cEnd >= 0) cEnd + 3 else doc.length
+            out.append(doc, cStart, endIdx)
+            i = endIdx
+        }
+        return out.toString()
+    }
+
     fun sanitizeStageA(
         rawXhtml: String,
         language: String? = null
@@ -376,16 +398,16 @@ object XhtmlPreparedDocument {
             doc = expandSelfClosingNonVoidHtmlTags(doc)
         }
         if (flags.hasScriptTag) {
-            doc = doc.replace(SCRIPT_TAG_REGEX, "").replace(SELF_CLOSING_SCRIPT_REGEX, "")
+            doc = replaceOutsideComments(replaceOutsideComments(doc, SCRIPT_TAG_REGEX), SELF_CLOSING_SCRIPT_REGEX)
         }
         if (flags.hasEmbedFrameOrBase) {
-            doc = doc.replace(EMBED_FRAME_REGEX, "")
+            doc = replaceOutsideComments(doc, EMBED_FRAME_REGEX)
         }
         if (flags.hasHttpEquiv) {
-            doc = doc.replace(META_HTTP_EQUIV_REGEX, "")
+            doc = replaceOutsideComments(doc, META_HTTP_EQUIV_REGEX)
         }
         if (flags.hasViewport) {
-            doc = doc.replace(META_VIEWPORT_REGEX, "")
+            doc = replaceOutsideComments(doc, META_VIEWPORT_REGEX)
         }
         if (flags.hasInlineEvent || flags.hasScriptUri) {
             doc = sanitizeOpeningTagAttributes(doc, flags.hasInlineEvent, flags.hasScriptUri)

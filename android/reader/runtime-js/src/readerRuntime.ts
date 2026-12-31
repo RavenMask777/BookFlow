@@ -29,8 +29,8 @@ import {
   classifyParagraphIndent,
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
-  computeFontDeltaPx,
-  computeShiftedFontSizePx,
+  computeFontScaleRatio,
+  computeScaledFontSizePx,
   detectBundledStaticWeights,
   detectShadowInCssText,
   EpubCssSampleInput,
@@ -174,7 +174,10 @@ declare global {
   let lastCustomFontsCss = '';
   let lastUsePublisherStyles: boolean | null = null;
   let cachedZoomScale: number | null = null;
+  let lastSysFontScale: number | null = null;
   let lastSanitizeKey = '';
+  const NOTE_CONTAINER_SELECTOR =
+    'aside, footer, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="footnotes"], [epub\\:type~="rearnotes"], [role="doc-endnotes"], [role="doc-footnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], section.notes, div.notes';
   let lastGlossaryJson = '[]';
   let lastParagraphEditsJson = '[]';
   let lastAnnotationsJson = '[]';
@@ -261,24 +264,16 @@ declare global {
     minPx: number;
   }
   let baselineFontRecords: BaselineFontRecord[] = [];
-  const savedInlineTypography = new WeakMap<
-    HTMLElement,
-    {
-      lineHeight: string;
-      marginTop: string;
-      marginBottom: string;
-      marginLeft: string;
-      marginRight: string;
-      margin: string;
-    }
-  >();
+  type SavedProp = [string, string];
+  const savedInlineTypography = new WeakMap<HTMLElement, Record<string, SavedProp>>();
+  const savedInlineColors = new WeakMap<HTMLElement, Record<string, SavedProp>>();
   const publisherStyleBackup: Array<{ el: HTMLElement; text: string }> = [];
 
   function getExactViewport(): { vw: number; vh: number } {
     const vv = window.visualViewport;
     const unzoomed = Boolean(vv && Math.abs((vv.scale || 1) - 1) < 0.01 && vv.width > 1 && vv.height > 1);
-    const vw = Math.floor((unzoomed ? vv!.width : 0) || window.innerWidth || document.documentElement.clientWidth || 360);
-    const vh = Math.floor((unzoomed ? vv!.height : 0) || window.innerHeight || document.documentElement.clientHeight || 640);
+    const vw = (unzoomed ? vv!.width : 0) || window.innerWidth || document.documentElement.clientWidth || 360;
+    const vh = (unzoomed ? vv!.height : 0) || window.innerHeight || document.documentElement.clientHeight || 640;
     return { vw: Math.max(1, vw), vh: Math.max(1, vh) };
   }
 
@@ -303,7 +298,7 @@ declare global {
     const els = document.querySelectorAll('style:not(#bf-bundled-fonts):not(#bf-pre-reset):not(#bf-runtime-style):not(#bf-custom-fonts), link[rel="stylesheet"]');
     els.forEach((node) => {
       const el = node as HTMLElement;
-      if (el.tagName.toLowerCase() === 'style') {
+      if (el.tagName.toLowerCase() === 'style' && !el.closest('svg')) {
         publisherStyleBackup.push({ el, text: el.textContent || '' });
       }
     });
@@ -405,7 +400,7 @@ declare global {
       if (BLOCK_FONT_TAGS.has(tag)) {
         const isLeafBlock = !hEl.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table, figure, img');
         if (
-          !hEl.closest('h1, h2, h3, h4, h5, h6, pre, code, .mono, .bx-terminal, .pl-mono, .chatlog') &&
+          !hEl.closest('h1,h2,h3,h4,h5,h6,pre,code,.mono,.bx-terminal,.pl-mono,.chatlog,.sys,.card,.box,.callout,.poetry,.verse,.poem,.epigraph,aside,figcaption') &&
           (tag === 'p' || tag === 'li' || tag === 'dd' || tag === 'blockquote' || (tag === 'div' && isLeafBlock))
         ) {
           if (shouldTagAlignBody(cs.textAlign, bodyAlign, false)) {
@@ -487,21 +482,21 @@ declare global {
     zoomScale: number,
     preservePubTypography: boolean
   ) {
-    const deltaPx = computeFontDeltaPx(
+    const ratio = computeFontScaleRatio(
       targetEffectiveFontPx,
       chapterBaselineBaseFontPx,
       sysFontScale,
       zoomScale
     );
-    const keepExactPublisher = preservePubTypography && Math.abs(deltaPx) < 0.05;
+    const keepExactPublisher = preservePubTypography && Math.abs(ratio - 1) < 0.01;
 
     for (const rec of baselineFontRecords) {
       if (!rec.el.isConnected) continue;
       if (keepExactPublisher) {
         if (rec.isUnifiedProse && Math.abs(rec.origCssPx - chapterBaselineBaseFontPx) >= 0.4) {
-          const unifiedPx = computeShiftedFontSizePx(
+          const unifiedPx = computeScaledFontSizePx(
             chapterBaselineBaseFontPx,
-            0,
+            1,
             sysFontScale,
             zoomScale,
             rec.minPx,
@@ -515,15 +510,7 @@ declare global {
           (rec.tagName === 'p' || rec.tagName === 'li' || rec.tagName === 'dd' || rec.tagName === 'dt' || rec.tagName === 'td' || rec.tagName === 'blockquote' || rec.tagName === 'div') &&
           Math.abs(rec.origCssPx - chapterBaselineBaseFontPx) >= 0.5
         ) {
-          // Protect non-prose blocks (e.g. short footnotes or headings) from buildUnifiedInitialProseFontCss
-          const preservedPx = computeShiftedFontSizePx(
-            rec.origCssPx,
-            0,
-            sysFontScale,
-            zoomScale,
-            rec.minPx,
-            96
-          );
+          const preservedPx = computeScaledFontSizePx(rec.origCssPx, 1, sysFontScale, zoomScale, rec.minPx, 96);
           rec.el.style.setProperty('font-size', `${preservedPx}px`, 'important');
           rec.el.setAttribute('data-bf-fs-shifted', '1');
         } else if (rec.el.hasAttribute('data-bf-fs-shifted')) {
@@ -538,14 +525,7 @@ declare global {
       }
 
       const srcPx = rec.isUnifiedProse ? chapterBaselineBaseFontPx : rec.origCssPx;
-      const shiftedPx = computeShiftedFontSizePx(
-        srcPx,
-        deltaPx,
-        sysFontScale,
-        zoomScale,
-        rec.minPx,
-        96
-      );
+      const shiftedPx = computeScaledFontSizePx(srcPx, ratio, sysFontScale, zoomScale, rec.minPx, 96);
       rec.el.style.setProperty('font-size', `${shiftedPx}px`, 'important');
       rec.el.setAttribute('data-bf-fs-shifted', '1');
     }
@@ -571,19 +551,19 @@ declare global {
 
     const sampledEls: Element[] = [];
     const primaryCandidates = wrapper.querySelectorAll('p, li, blockquote, dd');
-    for (let i = 0; i < primaryCandidates.length && sampledEls.length < 24; i++) {
+    const pStride = Math.max(1, Math.floor(primaryCandidates.length / 48));
+    for (let i = 0; i < primaryCandidates.length && sampledEls.length < 48; i += pStride) {
       const el = primaryCandidates[i];
-      const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (txt.length >= 16) sampledEls.push(el);
+      if ((el.textContent || '').replace(/\s+/g, ' ').trim().length >= 16) sampledEls.push(el);
     }
 
     if (sampledEls.length < 24) {
       const divCandidates = wrapper.querySelectorAll(`div${SAFE_COVER_NOT_SELECTOR}`);
-      for (let i = 0; i < divCandidates.length && sampledEls.length < 24; i++) {
+      const dStride = Math.max(1, Math.floor(divCandidates.length / 48));
+      for (let i = 0; i < divCandidates.length && sampledEls.length < 48; i += dStride) {
         const el = divCandidates[i];
         if (el.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table')) continue;
-        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (txt.length >= 16) sampledEls.push(el);
+        if ((el.textContent || '').replace(/\s+/g, ' ').trim().length >= 16) sampledEls.push(el);
       }
     }
 
@@ -662,6 +642,16 @@ declare global {
     document.body.appendChild(frame);
     pageFrame = frame;
     contentWrapper = wrapper;
+    wrapper.querySelectorAll('table').forEach((tbl) => {
+      if (tbl.parentElement?.classList.contains('bf-table-scroll')) return;
+      const sc = document.createElement('div');
+      sc.className = 'bf-table-scroll';
+      tbl.parentNode?.insertBefore(sc, tbl);
+      sc.appendChild(tbl);
+    });
+    const isBodyCover = (document.body.getAttribute('epub:type') || '').includes('cover') ||
+      (wrapper.querySelectorAll('svg').length === 1 && wrapper.querySelectorAll('p').length === 0 && (wrapper.textContent || '').trim().length < 80);
+    if (isBodyCover) wrapper.classList.add('bf-is-cover');
     sanitizeLeakedFormattingWrappers(wrapper);
     snapshotPublisherStyles();
     return wrapper;
@@ -673,7 +663,7 @@ declare global {
     const candidates: Candidate[] = [];
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i] as HTMLElement;
-      if (block.closest('aside, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], footer')) {
+      if (block.closest('aside, footer, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], [class*="copyright"], [class*="colophon"], [class*="dedication"], [class*="afterword"], [class*="legal"], [class*="notice"]')) {
         continue;
       }
       const blockTextLen = (block.textContent || '').replace(/\s+/g, ' ').trim().length;
@@ -871,62 +861,95 @@ declare global {
     });
   }
 
+  function isDarkInlineColor(c: string): boolean {
+    const s = c.trim().toLowerCase();
+    if (!s) return false;
+    if (s === 'black' || /^#(?:000|111|222|333|0{6}|1{6}|2{6}|3{6})$/.test(s)) return true;
+    const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) return 0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3] < 60;
+    const h = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/);
+    if (h) return 0.2126 * parseInt(h[1], 16) + 0.7152 * parseInt(h[2], 16) + 0.0722 * parseInt(h[3], 16) < 60;
+    return false;
+  }
+
+  function markGradientBoxes(wrapper: HTMLElement) {
+    wrapper.querySelectorAll('div, section, aside, blockquote, pre').forEach((node) => {
+      const el = node as HTMLElement;
+      if (el.id === 'bf-reader-content') return;
+      try {
+        const bgImg = getComputedStyle(el).backgroundImage || '';
+        if (bgImg && bgImg !== 'none' && /gradient\(/i.test(bgImg)) {
+          el.setAttribute('data-bf-bg-box', '1');
+        } else {
+          el.removeAttribute('data-bf-bg-box');
+        }
+      } catch {
+        // ignore
+      }
+    });
+  }
+
   function sanitizeInlineColorsForTheme(
     wrapper: HTMLElement,
     isDark: boolean,
     overrideColors: boolean
   ) {
-    const styled = wrapper.querySelectorAll('[style]');
-    styled.forEach((el) => {
+    markGradientBoxes(wrapper);
+    wrapper.querySelectorAll('[style]').forEach((el) => {
       const hEl = el as HTMLElement;
       if (hEl.hasAttribute('data-bf-ann') || hEl.hasAttribute('data-bf-bionic') || hEl.hasAttribute('data-bf-firstword')) {
         return;
       }
-      if (overrideColors) {
+      if (!savedInlineColors.has(hEl)) {
+        savedInlineColors.set(hEl, {
+          color: [hEl.style.getPropertyValue('color'), hEl.style.getPropertyPriority('color')],
+          'background-color': [hEl.style.getPropertyValue('background-color'), hEl.style.getPropertyPriority('background-color')],
+          position: [hEl.style.getPropertyValue('position'), hEl.style.getPropertyPriority('position')],
+        });
+      }
+      const saved = savedInlineColors.get(hEl)!;
+      const restore = (p: string) => {
+        const [v, pr] = saved[p];
+        if (v) hEl.style.setProperty(p, v, pr);
+        else hEl.style.removeProperty(p);
+      };
+      if (overrideColors && !hEl.closest('[data-bf-bg-box]')) {
         hEl.style.removeProperty('color');
         hEl.style.removeProperty('background-color');
-      } else if (isDark) {
-        const c = (hEl.style.color || '').trim().toLowerCase();
-        if (c === 'black' || c === '#000' || c === '#000000' || c.startsWith('rgb(0,')) {
-          hEl.style.removeProperty('color');
-        }
+      } else {
+        restore('background-color');
+        if (isDark && isDarkInlineColor(saved.color[0])) hEl.style.removeProperty('color');
+        else restore('color');
       }
       const fs = (hEl.style.fontSize || '').trim().toLowerCase();
       if (fs === '0' || fs === '0px' || fs === '0pt' || fs === '0em') {
         hEl.style.removeProperty('font-size');
       }
-      if (hEl.style.position === 'fixed' || hEl.style.position === 'absolute') {
+      if (hEl.style.position === 'fixed') {
         hEl.style.position = 'static';
       }
     });
   }
 
+  const TYPO_PROPS = ['line-height', 'margin', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right'];
   function syncInlineTypographyOverrides(wrapper: HTMLElement, preservePubTypography: boolean) {
-    const proseInlineEls = wrapper.querySelectorAll(
-      'p[style], div[style], li[style], dd[style], dt[style], blockquote[style], span[style], em[style], strong[style], i[style], b[style], u[style], s[style], a[style], font[style]'
-    );
-    proseInlineEls.forEach((node) => {
+    wrapper.querySelectorAll(
+      'p[style],div[style],li[style],dd[style],dt[style],blockquote[style],span[style],em[style],strong[style],i[style],b[style],u[style],s[style],a[style],font[style]'
+    ).forEach((node) => {
       const hEl = node as HTMLElement;
       if (
         hEl.hasAttribute('data-bf-ann') ||
         hEl.hasAttribute('data-bf-bionic') ||
-        hEl.hasAttribute('data-bf-firstword')
+        hEl.hasAttribute('data-bf-firstword') ||
+        hEl.closest('.bf-cover-page,.bf-cover,[class^="cover"],[class*=" cover"],[id^="cover"],pre,code,.sys,.card,.box,.callout,.note,.mono,.bx-terminal,.pl-mono,.chatlog,aside,figcaption')
       ) {
-        return;
-      }
-      if (hEl.closest('.bf-cover-page, .bf-cover, [class^="cover"], [class*=" cover"], [id^="cover"], pre, code')) {
         return;
       }
       if (!preservePubTypography) {
         if (!savedInlineTypography.has(hEl)) {
-          savedInlineTypography.set(hEl, {
-            lineHeight: hEl.style.getPropertyValue('line-height'),
-            marginTop: hEl.style.getPropertyValue('margin-top'),
-            marginBottom: hEl.style.getPropertyValue('margin-bottom'),
-            marginLeft: hEl.style.getPropertyValue('margin-left'),
-            marginRight: hEl.style.getPropertyValue('margin-right'),
-            margin: hEl.style.getPropertyValue('margin'),
-          });
+          const rec: Record<string, SavedProp> = {};
+          for (const p of TYPO_PROPS) rec[p] = [hEl.style.getPropertyValue(p), hEl.style.getPropertyPriority(p)];
+          savedInlineTypography.set(hEl, rec);
         }
         hEl.style.removeProperty('line-height');
         if (hEl.style.getPropertyValue('margin')) {
@@ -941,13 +964,11 @@ declare global {
       } else {
         const saved = savedInlineTypography.get(hEl);
         if (saved) {
-          if (saved.margin) {
-            hEl.style.setProperty('margin', saved.margin);
-          } else {
-            if (saved.marginTop) hEl.style.setProperty('margin-top', saved.marginTop);
-            if (saved.marginBottom) hEl.style.setProperty('margin-bottom', saved.marginBottom);
+          for (const p of TYPO_PROPS) {
+            const [v, pr] = saved[p];
+            if (v) hEl.style.setProperty(p, v, pr);
+            else hEl.style.removeProperty(p);
           }
-          if (saved.lineHeight) hEl.style.setProperty('line-height', saved.lineHeight);
           savedInlineTypography.delete(hEl);
         }
       }
@@ -1004,14 +1025,18 @@ declare global {
     const baseFontPx = Math.max(10, Math.min(36, Number(style.fontSizePx ?? 18)));
     const fontScale = Math.max(0.7, Math.min(2.0, Number(style.fontScale ?? 1.0)));
     const sysFontScale = Math.max(0.75, Math.min(1.35, Number(style.systemFontScale ?? 1.0)));
+    if (lastSysFontScale !== sysFontScale) {
+      cachedZoomScale = null;
+      lastSysFontScale = sysFontScale;
+    }
     const zoomScale = cachedZoomScale ?? (cachedZoomScale = measureCssZoomScale());
     const effectiveFontPx = computeEffectiveFontSizePx(baseFontPx, fontScale, sysFontScale, zoomScale);
     const fontFamilyCss = style.fontFamilyCss || "'Literata', 'Noto Serif', Georgia, serif";
     const isEpubDefaultFont = Boolean(style.isEpubDefault);
+    const fontItalic = Boolean(style.fontItalic ?? false);
     const rawWeight = Math.max(300, Math.min(800, Number(style.fontWeight ?? 400)));
     const staticWeights = isEpubDefaultFont ? null : detectBundledStaticWeights(fontFamilyCss);
-    const fontWeight = snapStaticFontWeight(rawWeight, staticWeights);
-    const fontItalic = Boolean(style.fontItalic ?? false);
+    const fontWeight = snapStaticFontWeight(rawWeight, staticWeights, fontItalic, fontFamilyCss);
     const fontUnderline = Boolean(style.fontUnderline ?? false);
     const textShadow = Boolean(style.textShadow ?? false);
     const fontSmoothing = Boolean(style.fontSmoothing ?? true);
@@ -1095,7 +1120,7 @@ declare global {
       ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
       : '';
     const condenseCounterScaleCss = condenseSpec.active
-      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture,#bf-reader-content p>img:only-child,#bf-reader-content div>img:only-child,#bf-reader-content div>a>img:only-child,#bf-reader-content p>a>img:only-child{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter{display:inline-block}`
+      ? `#bf-reader-content img:not(picture img):not(svg img):not(.dropcap img):not(.drop-cap img):not(.first-letter img):not(.ornament img):not(.asterism img):not(.dinkus img):not(.scene-break img),#bf-reader-content svg:not(svg svg):not(picture svg):not(.dropcap svg):not(.drop-cap svg):not(.first-letter svg):not(.ornament svg):not(.asterism svg):not(.dinkus svg):not(.scene-break svg),#bf-reader-content picture:not(.dropcap picture):not(.drop-cap picture):not(.first-letter picture):not(.ornament picture):not(.asterism picture):not(.dinkus picture):not(.scene-break picture),#bf-reader-content video:not(.dropcap video):not(.ornament video):not(.scene-break video),#bf-reader-content canvas:not(.dropcap canvas):not(.ornament canvas):not(.scene-break canvas){transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content>img,#bf-reader-content>svg,#bf-reader-content>picture,#bf-reader-content figure img:not(picture img):not(svg img),#bf-reader-content figure svg:not(svg svg):not(picture svg),#bf-reader-content figure picture{display:block!important;margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter,#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{transform:scaleX(${condenseSpec.invScale.toFixed(4)})!important;transform-origin:center center!important;min-width:0!important;max-width:${condenseSpec.mediaMaxWidthCss}!important}#bf-reader-content .ornament,#bf-reader-content .asterism,#bf-reader-content .dinkus,#bf-reader-content .scene-break{margin-left:auto!important;margin-right:auto!important}#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.first-letter{display:inline-block}`
       : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
@@ -1106,12 +1131,12 @@ declare global {
     lastReportedSignature = '';
 
     const colorRule = overrideColors
-      ? `body,#bf-reader-content,#bf-reader-content p,#bf-reader-content div,#bf-reader-content span:not([data-bf-ann]):not([data-bf-firstword]):not([data-bf-tts-seg]),#bf-reader-content li,#bf-reader-content dd,#bf-reader-content dt,#bf-reader-content blockquote,#bf-reader-content td,#bf-reader-content th,#bf-reader-content h1,#bf-reader-content h2,#bf-reader-content h3,#bf-reader-content h4,#bf-reader-content h5,#bf-reader-content h6{color:var(--bf-fg)!important;background-color:transparent!important}#bf-reader-content a{color:var(--bf-link)!important}`
+      ? `body,#bf-reader-content,#bf-reader-content :is(p,div,span:not([data-bf-ann]):not([data-bf-firstword]):not([data-bf-tts-seg]),li,dd,dt,blockquote,td,th,h1,h2,h3,h4,h5,h6):not([data-bf-bg-box]):not([data-bf-bg-box] *){color:var(--bf-fg)!important;background-color:transparent!important}#bf-reader-content a:not([data-bf-bg-box] *){color:var(--bf-link)!important}`
       : '';
 
     const layoutModeCss = isColumnPaged
       ? `${buildRootHtmlLayoutCss(true, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;column-width:${condenseSpec.layoutColumnWidthPx}px!important;column-gap:${condenseSpec.layoutColumnGapPx}px!important;column-fill:auto!important;width:${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'}!important;max-width:none!important;min-width:0!important;margin:0!important;${condenseTransformCss}}`
-      : `${buildRootHtmlLayoutCss(false, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:${condenseSpec.wrapperWidthPct}%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;overflow-x:hidden;${condenseTransformCss}}`;
+      : `${buildRootHtmlLayoutCss(false, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:${condenseSpec.wrapperWidthPct}%!important;min-height:${vh}px;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;overflow-x:hidden;${condenseTransformCss}}`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
     const maxMediaW = isColumnPaged ? `${condenseSpec.layoutColumnWidthPx}px` : '100%';
@@ -1125,7 +1150,7 @@ declare global {
       ? '#bf-reader-content [data-bf-align-body="1"] { text-align: var(--bf-text-align) !important; }'
       : '';
     const hyphenationCss = buildHyphenationCssRules(hyphenation);
-    const italicBlockRule = fontItalic ? 'font-style: italic !important;' : 'font-style: normal !important;';
+    const italicBlockRule = fontItalic ? 'font-style: italic !important;' : '';
     const italicInlineRule = fontItalic ? 'font-style: italic !important;' : '';
     const underlineRule = fontUnderline ? 'text-decoration: underline !important;' : 'text-decoration: none;';
     const shadowCssBlock = buildTextShadowCssRules(textShadow, isDarkTheme);
@@ -1187,7 +1212,9 @@ declare global {
     }
     if (hangingPunctuation && !supportsNativeHanging && indentFirstLineEm <= 0.001) {
       wrapper.querySelectorAll('p, blockquote').forEach((el) => {
-        if (shouldApplyHangingQuote(el.textContent || '')) {
+        const excluded = Boolean(el.closest('.sys,.card,.box,.callout,.poetry,.verse,.poem,.epigraph,aside,figcaption,pre,code,.mono,.chatlog'));
+        const ta = !excluded ? (() => { try { return getComputedStyle(el).textAlign; } catch { return ''; } })() : '';
+        if (!excluded && ta !== 'center' && ta !== 'right' && ta !== 'end' && shouldApplyHangingQuote(el.textContent || '')) {
           el.setAttribute('data-bf-hang-quote', '1');
         } else {
           el.removeAttribute('data-bf-hang-quote');
@@ -1221,7 +1248,7 @@ declare global {
       ? `#bf-reader-content p[data-bf-i="1"]{text-indent:${Number(indentFirstLineEm.toFixed(2))}em!important}#bf-reader-content p[data-bf-i="0"]{text-indent:0!important}`
       : '';
     const trimRule = trimBlankLines
-      ? '#bf-reader-content p:empty, #bf-reader-content p:has(> br:only-child) { display: none !important; }'
+      ? '#bf-reader-content :is(p:empty,p:has(>br:only-child))+:is(p:empty,p:has(>br:only-child)){display:none!important}'
       : '';
     const zoomFallbackRule = Math.abs(sysFontScale - zoomScale) > 0.03
       ? `font-size: ${(sysFontScale / zoomScale * 100).toFixed(2)}%;`
@@ -1290,12 +1317,18 @@ declare global {
       ${LEAF_PROSE_DIV_SELECTOR},
       #bf-reader-content li,
       #bf-reader-content dd,
-      #bf-reader-content dt,
-      #bf-reader-content td,
-      #bf-reader-content th,
-      #bf-reader-content blockquote {
+      #bf-reader-content td {
         ${fontFamilyRule}
         font-weight: var(--bf-font-weight) !important;
+        line-height: var(--bf-line-height) !important;
+        letter-spacing: var(--bf-letter-spacing) !important;
+        word-spacing: var(--bf-word-spacing) !important;
+        ${smoothingDecls}
+        ${italicBlockRule}
+        ${underlineRule}
+      }
+      #bf-reader-content dt, #bf-reader-content th, #bf-reader-content blockquote {
+        ${fontFamilyRule}
         line-height: var(--bf-line-height) !important;
         letter-spacing: var(--bf-letter-spacing) !important;
         word-spacing: var(--bf-word-spacing) !important;
@@ -1338,8 +1371,12 @@ declare global {
     const ttsDimOp = isDarkTheme ? '.42' : '.46';
     const ttsCss = `#bf-reader-content.bf-tts-active :is(p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th):not(.bf-tts-para):not(.bf-tts-anc){opacity:${ttsDimOp};transition:opacity .18s ease}.bf-tts-para{opacity:1!important}[data-bf-tts-seg]{padding:1px 0;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}[data-bf-tts-seg="r"]{background:${ttsBaseBg}}[data-bf-tts-seg="l"]{background:${ttsLitBg};color:${ttsLitFg}}`;
     const dimFrame = hasTexture && isDarkTheme ? ';border-radius:6px' : '';
+    const dimBright = Math.max(0.62, Math.min(1, 1 - (imageWhiteDimPercent / 100) * 0.42)).toFixed(3);
     const R = '#bf-reader-content';
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}${R} figure{max-width:${maxMediaW}!important;margin:12px 0!important;break-inside:avoid}${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:url(#bf-wd)${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre,${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}${R} table{max-width:${maxMediaW}!important;border-collapse:collapse;overflow-x:auto}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
+    const mediaSizeCss = usePublisherStyles
+      ? `:where(${R}:not(.bf-is-cover)) img,:where(${R}:not(.bf-is-cover)) svg{max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}`
+      : `${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
 
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
     if (sanitizeKey !== lastSanitizeKey) {
@@ -1424,20 +1461,6 @@ declare global {
       const epochAtTransform = appliedStyleEpoch;
       loadRuntimeChunk('/_app/runtime/reader_images.js', () => win.__bfImages, (imgApi) => {
         if (epochAtTransform !== appliedStyleEpoch) return;
-        if (imageRenderMode !== 'original' && imageWhiteDimPercent > 0) {
-          let svgEl: Element | null = document.getElementById('bf-wd-svg');
-          if (!svgEl) {
-            const created = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            created.id = 'bf-wd-svg';
-            created.setAttribute('width', '0');
-            created.setAttribute('height', '0');
-            created.style.position = 'absolute';
-            document.body.appendChild(created);
-            svgEl = created;
-          }
-          const tv = imgApi.computeWhiteDimCurve(imageWhiteDimPercent).join(' ');
-          svgEl.innerHTML = `<filter id="bf-wd" color-interpolation-filters="sRGB"><feComponentTransfer>${['R', 'G', 'B'].map((c) => `<feFunc${c} type="table" tableValues="${tv}"/>`).join('')}</feComponentTransfer></filter>`;
-        }
         imgApi.processInlineImagesInContainer(
           wrapper,
           {
@@ -1672,8 +1695,8 @@ declare global {
     return parts.join('/') || 'root';
   }
 
-  const LEAF_ANCHOR_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure, img';
-  const NESTED_BLOCK_CHECK = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure';
+  const LEAF_ANCHOR_SELECTOR = 'p, div, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure, img';
+  const NESTED_BLOCK_CHECK = 'p, div, h1, h2, h3, h4, h5, h6, li, blockquote, pre, table, figure';
 
   function findFirstVisibleLeafBlock(wrapper: HTMLElement, vw: number, vh: number): Element | null {
     const blocks = wrapper.querySelectorAll(LEAF_ANCHOR_SELECTOR);
@@ -1684,7 +1707,7 @@ declare global {
     for (let i = 0; i < blocks.length; i++) {
       const el = blocks[i];
       const tag = el.tagName.toLowerCase();
-      if ((tag === 'blockquote' || tag === 'li') && el.querySelector(NESTED_BLOCK_CHECK)) {
+      if ((tag === 'div' || tag === 'blockquote' || tag === 'li') && el.querySelector(NESTED_BLOCK_CHECK)) {
         continue;
       }
       const rect = el.getBoundingClientRect();
@@ -2100,8 +2123,6 @@ declare global {
     }
   }
 
-  const NOTE_CONTAINER_SELECTOR =
-    'aside, footer, [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="footnotes"], [epub\\:type~="rearnotes"], [role="doc-endnotes"], [role="doc-footnote"], [class*="footnote"], [class*="endnote"], [id*="footnote"], [id*="endnote"], section.notes, div.notes';
   let lastFootnoteRefEl: Element | null = null;
 
   // Click interception for Annotation taps, Inline Footnote Popups, and Backlink / Same-Chapter Anchor Jumps
@@ -2151,14 +2172,14 @@ declare global {
       return;
     }
 
-    const looksLikeFootnote = isLikelyFootnoteReference(epubType, linkText, fragId);
+    const looksLikeFootnote = isLikelyFootnoteReference(epubType, linkText, fragId, Boolean(link.closest('sup')));
     if (looksLikeFootnote && targetEl && !insideNoteContainer) {
       ev.preventDefault();
       ev.stopPropagation();
       lastFootnoteRefEl = link;
       const noteContainer = targetEl.closest('aside, li, p, div') || targetEl;
-      const cleanText = extractParagraphText(noteContainer, false).slice(0, 1600)
-        || (noteContainer.textContent || '').trim().slice(0, 1600);
+      const rawNote = extractParagraphText(noteContainer, false) || (noteContainer.textContent || '').trim();
+      const cleanText = rawNote.length > 1600 ? `${rawNote.slice(0, 1599)}…` : rawNote;
       const { vw, vh } = getExactViewport();
       const normRect = normalizeSelectionRect(link.getBoundingClientRect(), vw, vh);
       sendToKotlin('footnoteTapped', {

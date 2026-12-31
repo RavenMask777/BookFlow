@@ -202,26 +202,81 @@ function applyParagraphEdits(
       nEnd--;
     }
     const repl = nextText.slice(p, nEnd);
-    const nodes: Text[] = [];
-    const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    let t: Node | null;
-    while ((t = tw.nextNode())) nodes.push(t as Text);
-    if (nodes.length > 0 && block.querySelector('em,i,strong,b,a,img,sup,sub,span')) {
-      let off = 0;
-      let placed = false;
-      for (const tn of nodes) {
+    const mapped: Array<{ tn: Text; rawIdx: number; normCh: string }> = [];
+    const walkMap = (node: Node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const tn = node as Text;
         const val = tn.nodeValue || '';
-        const s = off;
-        const e = off + val.length;
-        off = e;
-        if (e < p || (s > oEnd && oEnd >= p)) continue;
-        if (e === p && p < oEnd) continue;
-        const cutS = Math.max(0, p - s);
-        const cutE = Math.min(val.length, oEnd - s);
-        tn.nodeValue = val.slice(0, cutS) + (placed ? '' : repl) + val.slice(cutE);
-        placed = true;
+        for (let k = 0; k < val.length; k++) {
+          const ch = val[k];
+          if (/\s/.test(ch)) {
+            const prev = mapped[mapped.length - 1];
+            if (!prev || (prev.normCh !== ' ' && prev.normCh !== '\n')) {
+              mapped.push({ tn, rawIdx: k, normCh: ' ' });
+            }
+          } else {
+            mapped.push({ tn, rawIdx: k, normCh: ch });
+          }
+        }
+        return;
       }
-      if (!placed) nodes[nodes.length - 1].nodeValue = (nodes[nodes.length - 1].nodeValue || '') + repl;
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const el = node as Element;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'script' || tag === 'style') return;
+      if (tag === 'br') {
+        if (mapped.length > 0 && mapped[mapped.length - 1].normCh === ' ') mapped.pop();
+        mapped.push({ tn: document.createTextNode(''), rawIdx: 0, normCh: '\n' });
+        return;
+      }
+      for (let k = 0; k < el.childNodes.length; k++) walkMap(el.childNodes[k]);
+    };
+    if (block.querySelector('em,i,strong,b,a,img,sup,sub,span')) {
+      walkMap(block);
+      while (mapped.length > 0 && mapped[0].normCh === ' ') mapped.shift();
+      while (mapped.length > 0 && mapped[mapped.length - 1].normCh === ' ') mapped.pop();
+      const validNodes = mapped.filter((m) => m.tn.isConnected);
+      if (validNodes.length > 0 && p <= mapped.length && oEnd <= mapped.length) {
+        const startSlot = mapped[Math.min(p, mapped.length - 1)];
+        const endSlot = oEnd > p ? mapped[Math.min(oEnd - 1, mapped.length - 1)] : startSlot;
+        const orderedTextNodes: Text[] = [];
+        const seenTn = new Set<Text>();
+        for (const m of mapped) {
+          if (m.tn.isConnected && !seenTn.has(m.tn)) {
+            seenTn.add(m.tn);
+            orderedTextNodes.push(m.tn);
+          }
+        }
+        const sTnIdx = startSlot?.tn.isConnected ? orderedTextNodes.indexOf(startSlot.tn) : -1;
+        const eTnIdx = endSlot?.tn.isConnected ? orderedTextNodes.indexOf(endSlot.tn) : -1;
+        if (sTnIdx >= 0 && eTnIdx >= sTnIdx) {
+          if (sTnIdx === eTnIdx) {
+            const tn = orderedTextNodes[sTnIdx];
+            const val = tn.nodeValue || '';
+            const cutS = startSlot.rawIdx;
+            const cutE = oEnd > p ? endSlot.rawIdx + 1 : cutS;
+            tn.nodeValue = val.slice(0, cutS) + repl + val.slice(Math.min(val.length, cutE));
+          } else {
+            const firstTn = orderedTextNodes[sTnIdx];
+            const lastTn = orderedTextNodes[eTnIdx];
+            firstTn.nodeValue = (firstTn.nodeValue || '').slice(0, startSlot.rawIdx) + repl;
+            for (let mid = sTnIdx + 1; mid < eTnIdx; mid++) orderedTextNodes[mid].nodeValue = '';
+            const lastVal = lastTn.nodeValue || '';
+            lastTn.nodeValue = lastVal.slice(Math.min(lastVal.length, endSlot.rawIdx + 1));
+          }
+        } else {
+          orderedTextNodes[orderedTextNodes.length - 1].nodeValue =
+            (orderedTextNodes[orderedTextNodes.length - 1].nodeValue || '') + repl;
+        }
+      } else {
+        const frag = document.createDocumentFragment();
+        nextText.split('\n').forEach((line, idx) => {
+          if (idx > 0) frag.appendChild(document.createElement('br'));
+          if (line.length > 0) frag.appendChild(document.createTextNode(line));
+        });
+        block.textContent = '';
+        block.appendChild(frag);
+      }
     } else {
       const frag = document.createDocumentFragment();
       nextText.split('\n').forEach((line, idx) => {
@@ -245,6 +300,60 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function createAnnotationSpan(ann: AnnotationEntryLike): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.setAttribute('data-bf-ann', ann.id);
+  span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
+  if (ann.style === 'underline') {
+    span.style.borderBottom = `2px solid ${ann.colorHex || '#F59E0B'}`;
+    span.style.paddingBottom = '1px';
+  } else if (ann.style === 'strike') {
+    span.style.textDecoration = 'line-through';
+    span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+    span.style.textDecorationThickness = '2px';
+  } else if (ann.style === 'wavy') {
+    span.style.textDecoration = 'underline wavy';
+    span.style.textDecorationColor = ann.colorHex || '#F59E0B';
+  } else {
+    span.style.backgroundColor = hexToRgba(ann.colorHex || '#FACC15', 0.34);
+    span.style.borderRadius = '3px';
+    span.style.padding = '0 1px';
+  }
+  if (ann.note && ann.note.trim().length > 0) {
+    span.setAttribute('data-bf-has-note', '1');
+  }
+  return span;
+}
+
+function buildNormalizedStream(root: HTMLElement): { norm: string; map: Array<{ tn: Text; rawOff: number }> } {
+  let norm = '';
+  const map: Array<{ tn: Text; rawOff: number }> = [];
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let cur: Node | null;
+  let lastSpace = true;
+  while ((cur = tw.nextNode())) {
+    const pEl = cur.parentElement;
+    if (!pEl || pEl.closest('script, style, [data-bf-ann]')) continue;
+    const tn = cur as Text;
+    const val = tn.nodeValue || '';
+    for (let i = 0; i < val.length; i++) {
+      const ch = val[i];
+      if (/\s/.test(ch)) {
+        if (!lastSpace) {
+          norm += ' ';
+          map.push({ tn, rawOff: i });
+          lastSpace = true;
+        }
+      } else {
+        norm += ch;
+        map.push({ tn, rawOff: i });
+        lastSpace = false;
+      }
+    }
+  }
+  return { norm, map };
+}
+
 function applyAnnotations(wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) {
   h.unwrapSpans(wrapper, 'data-bf-ann');
   if (!rawJson || rawJson === '[]') return;
@@ -257,60 +366,47 @@ function applyAnnotations(wrapper: HTMLElement, rawJson: string | undefined, h: 
   }
   if (items.length === 0) return;
 
-  const nodes = h.collectTextNodes(wrapper, 'script, style, [data-bf-ann]');
-  if (nodes.length === 0) return;
+  const blocks = h.collectLeafParagraphBlocks(wrapper);
+  const containers: HTMLElement[] = blocks.length > 0 ? blocks : [wrapper];
 
   for (const ann of items) {
-    const targetQuote = (ann.quoteExact || '').trim();
+    const targetQuote = (ann.quoteExact || '').replace(/\s+/g, ' ').trim();
     if (!targetQuote) continue;
-    for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
-      const tn = nodes[nIdx];
-      const text = tn.nodeValue || '';
-      const idx = text.indexOf(targetQuote);
-      if (idx === -1) continue;
-      const parent = tn.parentNode;
-      if (!parent) break;
-      const frag = document.createDocumentFragment();
-      const beforeText = idx > 0 ? document.createTextNode(text.slice(0, idx)) : null;
-      if (beforeText) frag.appendChild(beforeText);
-      const span = document.createElement('span');
-      span.setAttribute('data-bf-ann', ann.id);
-      span.className = `bf-ann bf-ann-${ann.style || 'fill'}`;
-      if (ann.style === 'underline') {
-        span.style.borderBottom = `2px solid ${ann.colorHex || '#F59E0B'}`;
-        span.style.paddingBottom = '1px';
-      } else if (ann.style === 'strike') {
-        span.style.textDecoration = 'line-through';
-        span.style.textDecorationColor = ann.colorHex || '#F59E0B';
-        span.style.textDecorationThickness = '2px';
-      } else if (ann.style === 'wavy') {
-        span.style.textDecoration = 'underline wavy';
-        span.style.textDecorationColor = ann.colorHex || '#F59E0B';
-      } else {
-        span.style.backgroundColor = hexToRgba(ann.colorHex || '#FACC15', 0.34);
-        span.style.borderRadius = '3px';
-        span.style.padding = '0 1px';
-      }
-      if (ann.note && ann.note.trim().length > 0) {
-        span.setAttribute('data-bf-has-note', '1');
-      }
-      span.textContent = text.slice(idx, idx + targetQuote.length);
-      frag.appendChild(span);
-      const afterText =
-        idx + targetQuote.length < text.length
-          ? document.createTextNode(text.slice(idx + targetQuote.length))
-          : null;
-      if (afterText) frag.appendChild(afterText);
-      parent.replaceChild(frag, tn);
+    for (const container of containers) {
+      const { norm, map } = buildNormalizedStream(container);
+      const hitIdx = norm.indexOf(targetQuote);
+      if (hitIdx < 0) continue;
+      const endIdx = hitIdx + targetQuote.length - 1;
+      if (endIdx >= map.length) continue;
 
-      const replacementNodes: Text[] = [];
-      if (beforeText && beforeText.nodeValue && beforeText.nodeValue.trim().length > 0) {
-        replacementNodes.push(beforeText);
+      // Group covered raw offsets per Text node so multi-span quotes (em/strong/glossary) wrap cleanly
+      const slices = new Map<Text, { start: number; end: number }>();
+      for (let i = hitIdx; i <= endIdx; i++) {
+        const entry = map[i];
+        const prev = slices.get(entry.tn);
+        if (!prev) {
+          slices.set(entry.tn, { start: entry.rawOff, end: entry.rawOff + 1 });
+        } else {
+          prev.end = Math.max(prev.end, entry.rawOff + 1);
+        }
       }
-      if (afterText && afterText.nodeValue && afterText.nodeValue.trim().length > 0) {
-        replacementNodes.push(afterText);
+      // Replace slices in reverse DOM order to keep references valid
+      const ordered = Array.from(slices.entries()).reverse();
+      for (const [tn, range] of ordered) {
+        const parent = tn.parentNode;
+        const val = tn.nodeValue || '';
+        if (!parent || range.start >= val.length) continue;
+        const s = Math.max(0, range.start);
+        const e = Math.min(val.length, range.end);
+        if (e <= s) continue;
+        const frag = document.createDocumentFragment();
+        if (s > 0) frag.appendChild(document.createTextNode(val.slice(0, s)));
+        const span = createAnnotationSpan(ann);
+        span.textContent = val.slice(s, e);
+        frag.appendChild(span);
+        if (e < val.length) frag.appendChild(document.createTextNode(val.slice(e)));
+        parent.replaceChild(frag, tn);
       }
-      nodes.splice(nIdx, 1, ...replacementNodes);
       break;
     }
   }
@@ -333,7 +429,12 @@ function applyReadingTransformations(
     let cur = walker.nextNode();
     while (cur) {
       const pEl = cur.parentElement;
-      if (pEl && cur.nodeValue && cur.nodeValue.trim() && !pEl.closest('pre, code, script, style, a[role="doc-noteref"]')) {
+      if (
+        pEl &&
+        cur.nodeValue &&
+        cur.nodeValue.trim() &&
+        !pEl.closest('pre, code, script, style, a[role="doc-noteref"], a[epub\\:type~="noteref"], sup, sub, rt, rp, .fnref, .fnnum, .mono, .bx-terminal, .pl-mono, .chatlog, aside, figcaption')
+      ) {
         nodes.push(cur as Text);
       }
       cur = walker.nextNode();
@@ -604,14 +705,14 @@ function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | un
       });
     }
   };
-  try {
-    for (let i = 0; i < document.styleSheets.length; i++) {
-      const sheet = document.styleSheets[i];
-      if (((sheet.ownerNode as Element | null)?.id || '').startsWith('bf-')) continue;
+  for (let i = 0; i < document.styleSheets.length; i++) {
+    const sheet = document.styleSheets[i];
+    if (((sheet.ownerNode as Element | null)?.id || '').startsWith('bf-')) continue;
+    try {
       collectFl(sheet.cssRules);
+    } catch {
+      // Cross-origin or unreadable sheet: skip only this sheet, continue scanning the rest.
     }
-  } catch {
-    // Cross-origin or unreadable sheet: ignore safely.
   }
   if (flSels.length > 0) {
     try {
@@ -631,6 +732,9 @@ function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | un
     if (!firstEl || !dcInlineTags.has(firstEl.tagName)) return;
     const before = firstEl.previousSibling;
     if (before && (before.textContent || '').trim().length > 0) return;
+    // Skip LitRPG rank badges such as <b>S</b>-Rank or <b>A</b>/S
+    const afterText = (firstEl.nextSibling?.nodeValue || '').trimStart();
+    if (/^[-–—/]/.test(afterText)) return;
     let fFloat = '';
     let fPx = 0;
     let pPx = 0;

@@ -75,6 +75,11 @@ class PrototypeActivity : ComponentActivity() {
     private var onActivityResumeClock: (() -> Unit)? = null
     private var onSystemAutoBrightnessEnabled: (() -> Unit)? = null
     private var pendingExternalEpubUri by mutableStateOf<Uri?>(null)
+    private var openedFromExternalIntent by mutableStateOf(false)
+
+    companion object {
+        private const val KEY_OPENED_FROM_EXTERNAL_INTENT = "bf_opened_from_external_intent"
+    }
 
     private fun extractIncomingEpubUri(incoming: Intent?): Uri? {
         if (incoming == null) return null
@@ -135,7 +140,11 @@ class PrototypeActivity : ComponentActivity() {
         repository = LibraryRepository(filesDir)
         lastObservedSystemAutoBrightness = isSystemAutoBrightnessEnabled(this)
         if (savedInstanceState == null) {
-            pendingExternalEpubUri = extractIncomingEpubUri(intent)
+            val incoming = extractIncomingEpubUri(intent)
+            pendingExternalEpubUri = incoming
+            openedFromExternalIntent = incoming != null
+        } else {
+            openedFromExternalIntent = savedInstanceState.getBoolean(KEY_OPENED_FROM_EXTERNAL_INTENT, false)
         }
 
         if (BuildConfig.DEBUG) {
@@ -168,11 +177,17 @@ class PrototypeActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_OPENED_FROM_EXTERNAL_INTENT, openedFromExternalIntent)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractIncomingEpubUri(intent)?.let { uri ->
             pendingExternalEpubUri = uri
+            openedFromExternalIntent = true
         }
     }
 
@@ -559,10 +574,22 @@ class PrototypeActivity : ComponentActivity() {
                 libraryState.showLibrarySettingsModal -> libraryState.showLibrarySettingsModal = false
                 libraryState.showAboutModal -> libraryState.showAboutModal = false
                 libraryState.showCalendarModal -> libraryState.showCalendarModal = false
-                readerUiState.tocDrawerOpen -> readerUiState.tocDrawerOpen = false
-                settingsDraft.settingsSheetOpen -> settingsDraft.settingsSheetOpen = false
-                readerUiState.chromeVisible -> readerUiState.chromeVisible = false
-                readerUiState.activeBook != null -> controller.closeReaderToBookshelf()
+                readerUiState.tocDrawerOpen -> {
+                    readerUiState.tocDrawerOpen = false
+                    readerUiState.chromeVisible = false
+                }
+                settingsDraft.settingsSheetOpen -> {
+                    settingsDraft.settingsSheetOpen = false
+                    readerUiState.chromeVisible = false
+                }
+                readerUiState.activeBook != null -> {
+                    val shouldFinishToCaller = openedFromExternalIntent
+                    openedFromExternalIntent = false
+                    controller.closeReaderToBookshelf()
+                    if (shouldFinishToCaller) {
+                        finish()
+                    }
+                }
             }
         }
 
@@ -579,7 +606,8 @@ class PrototypeActivity : ComponentActivity() {
                         repository = repository,
                         dispatchers = dispatchers,
                         controller = controller,
-                        launchers = launchers
+                        launchers = launchers,
+                        onClearExternalLaunch = { openedFromExternalIntent = false }
                     )
                 } else {
                     val chapterTitle = activeArchive?.manifest?.spine
@@ -605,7 +633,8 @@ class PrototypeActivity : ComponentActivity() {
                         getActiveArchive = { activeArchive },
                         setActiveWebViewOwner = { activeWebViewOwner = it },
                         setActiveContainer = { activeContainer = it },
-                        launchExternalTranslate = ::launchExternalTranslate
+                        launchExternalTranslate = ::launchExternalTranslate,
+                        onClearExternalLaunch = { openedFromExternalIntent = false }
                     )
 
                     DrawersHost(

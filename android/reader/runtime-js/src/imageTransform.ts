@@ -453,6 +453,18 @@ export async function processImageSrcForReader(
   }
 }
 
+export function isUiOverlayImage(el: HTMLImageElement): boolean {
+  try {
+    const cs = window.getComputedStyle(el);
+    if (cs.position === 'absolute' || cs.position === 'fixed' || cs.pointerEvents === 'none') {
+      return true;
+    }
+  } catch {
+    // Ignore style lookup errors in non-DOM test stubs
+  }
+  return false;
+}
+
 let activeProcessGeneration = 0;
 
 export function processInlineImagesInContainer(
@@ -475,12 +487,14 @@ export function processInlineImagesInContainer(
     if (!origSrc) return;
     if (!imgEl.hasAttribute('data-bf-orig-src')) imgEl.setAttribute('data-bf-orig-src', origSrc);
     const reset = () => { if (imgEl.getAttribute('src') !== origSrc) imgEl.setAttribute('src', origSrc); clearAttrs(imgEl); };
-    if (!needsWork || shouldSkipImageSrc(origSrc)) return reset();
+    // Never dim, blend, or knock out absolutely positioned / pointer-events:none UI mascots (preserves drop-shadow & alpha)
+    if (!needsWork || isUiOverlayImage(imgEl)) return reset();
     if (mode === 'dim_white') {
       reset();
       if ((options.imageWhiteDimPercent ?? 35) > 0) imgEl.setAttribute('data-bf-img', 'dim');
       return;
     }
+    if (shouldSkipImageSrc(origSrc)) return reset();
     const rSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
     if (rSrc && !rSrc.startsWith('data:image/png') && !rSrc.startsWith('blob:')) imgEl.dataset.bfResolvedUrl = rSrc;
     pending++;

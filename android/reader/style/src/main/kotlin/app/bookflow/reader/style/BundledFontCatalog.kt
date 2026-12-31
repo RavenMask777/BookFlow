@@ -29,9 +29,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/literata@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("literata-latin-wght-normal.woff2", "latin", 400, "normal", 52496, ""),
-                BundledFontFaceFile("literata-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 85912, ""),
+                BundledFontFaceFile("literata-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 42656, ""),
                 BundledFontFaceFile("literata-latin-wght-italic.woff2", "latin", 400, "italic", 53728, ""),
-                BundledFontFaceFile("literata-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("literata-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 43256, "")
             )
         ),
         BundledFontFamily(
@@ -44,9 +44,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/source-serif-4@5.3.2",
             woff2Files = listOf(
                 BundledFontFaceFile("source-serif-4-latin-wght-normal.woff2", "latin", 400, "normal", 50936, ""),
-                BundledFontFaceFile("source-serif-4-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("source-serif-4-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 42212, ""),
                 BundledFontFaceFile("source-serif-4-latin-wght-italic.woff2", "latin", 400, "italic", 51576, ""),
-                BundledFontFaceFile("source-serif-4-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("source-serif-4-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 44420, "")
             )
         ),
         BundledFontFamily(
@@ -59,9 +59,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/eb-garamond@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("eb-garamond-latin-wght-normal.woff2", "latin", 400, "normal", 44336, ""),
-                BundledFontFaceFile("eb-garamond-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("eb-garamond-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 113928, ""),
                 BundledFontFaceFile("eb-garamond-latin-wght-italic.woff2", "latin", 400, "italic", 47940, ""),
-                BundledFontFaceFile("eb-garamond-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("eb-garamond-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 88576, "")
             )
         ),
         BundledFontFamily(
@@ -74,9 +74,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/lora@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("lora-latin-wght-normal.woff2", "latin", 400, "normal", 37788, ""),
-                BundledFontFaceFile("lora-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("lora-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 20088, ""),
                 BundledFontFaceFile("lora-latin-wght-italic.woff2", "latin", 400, "italic", 40772, ""),
-                BundledFontFaceFile("lora-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("lora-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 21128, "")
             )
         ),
         BundledFontFamily(
@@ -89,9 +89,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/inter@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("inter-latin-wght-normal.woff2", "latin", 400, "normal", 48256, ""),
-                BundledFontFaceFile("inter-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("inter-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 85068, ""),
                 BundledFontFaceFile("inter-latin-wght-italic.woff2", "latin", 400, "italic", 51832, ""),
-                BundledFontFaceFile("inter-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("inter-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 91900, "")
             )
         ),
         BundledFontFamily(
@@ -117,15 +117,15 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource/roboto@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("roboto-latin-400-normal.woff2", "latin", 400, "normal", 21884, ""),
-                BundledFontFaceFile("roboto-latin-ext-400-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("roboto-latin-ext-400-normal.woff2", "latin-ext", 400, "normal", 15040, ""),
                 BundledFontFaceFile("roboto-latin-400-italic.woff2", "latin", 400, "italic", 23672, ""),
-                BundledFontFaceFile("roboto-latin-ext-400-italic.woff2", "latin-ext", 400, "italic", 0, ""),
+                BundledFontFaceFile("roboto-latin-ext-400-italic.woff2", "latin-ext", 400, "italic", 16068, ""),
                 BundledFontFaceFile("roboto-latin-500-normal.woff2", "latin", 500, "normal", 22200, ""),
-                BundledFontFaceFile("roboto-latin-ext-500-normal.woff2", "latin-ext", 500, "normal", 0, ""),
+                BundledFontFaceFile("roboto-latin-ext-500-normal.woff2", "latin-ext", 500, "normal", 15160, ""),
                 BundledFontFaceFile("roboto-latin-700-normal.woff2", "latin", 700, "normal", 22240, ""),
-                BundledFontFaceFile("roboto-latin-ext-700-normal.woff2", "latin-ext", 700, "normal", 0, ""),
+                BundledFontFaceFile("roboto-latin-ext-700-normal.woff2", "latin-ext", 700, "normal", 15196, ""),
                 BundledFontFaceFile("roboto-latin-700-italic.woff2", "latin", 700, "italic", 23988, ""),
-                BundledFontFaceFile("roboto-latin-ext-700-italic.woff2", "latin-ext", 700, "italic", 0, "")
+                BundledFontFaceFile("roboto-latin-ext-700-italic.woff2", "latin-ext", 700, "italic", 16384, "")
             )
         ),
         BundledFontFamily(
@@ -138,13 +138,13 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource/atkinson-hyperlegible@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("atkinson-hyperlegible-latin-400-normal.woff2", "latin", 400, "normal", 17208, ""),
-                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-400-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-400-normal.woff2", "latin-ext", 400, "normal", 9384, ""),
                 BundledFontFaceFile("atkinson-hyperlegible-latin-400-italic.woff2", "latin", 400, "italic", 18292, ""),
-                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-400-italic.woff2", "latin-ext", 400, "italic", 0, ""),
+                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-400-italic.woff2", "latin-ext", 400, "italic", 9796, ""),
                 BundledFontFaceFile("atkinson-hyperlegible-latin-700-normal.woff2", "latin", 700, "normal", 17524, ""),
-                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-700-normal.woff2", "latin-ext", 700, "normal", 0, ""),
+                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-700-normal.woff2", "latin-ext", 700, "normal", 9372, ""),
                 BundledFontFaceFile("atkinson-hyperlegible-latin-700-italic.woff2", "latin", 700, "italic", 18484, ""),
-                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-700-italic.woff2", "latin-ext", 700, "italic", 0, "")
+                BundledFontFaceFile("atkinson-hyperlegible-latin-ext-700-italic.woff2", "latin-ext", 700, "italic", 9920, "")
             )
         ),
         BundledFontFamily(
@@ -157,9 +157,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/nunito@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("nunito-latin-wght-normal.woff2", "latin", 400, "normal", 39128, ""),
-                BundledFontFaceFile("nunito-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("nunito-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 35588, ""),
                 BundledFontFaceFile("nunito-latin-wght-italic.woff2", "latin", 400, "italic", 41760, ""),
-                BundledFontFaceFile("nunito-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("nunito-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 39072, "")
             )
         ),
         BundledFontFamily(
@@ -172,9 +172,9 @@ object BundledFontCatalog {
             sourcePackage = "@fontsource-variable/jetbrains-mono@5.3.1",
             woff2Files = listOf(
                 BundledFontFaceFile("jetbrains-mono-latin-wght-normal.woff2", "latin", 400, "normal", 40404, ""),
-                BundledFontFaceFile("jetbrains-mono-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 0, ""),
+                BundledFontFaceFile("jetbrains-mono-latin-ext-wght-normal.woff2", "latin-ext", 400, "normal", 15196, ""),
                 BundledFontFaceFile("jetbrains-mono-latin-wght-italic.woff2", "latin", 400, "italic", 42964, ""),
-                BundledFontFaceFile("jetbrains-mono-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 0, "")
+                BundledFontFaceFile("jetbrains-mono-latin-ext-wght-italic.woff2", "latin-ext", 400, "italic", 16520, "")
             )
         ),
         BundledFontFamily(

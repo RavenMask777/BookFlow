@@ -17,6 +17,8 @@ import {
   computeDominantEpubTypography,
   computeEffectiveFontSizePx,
   computeFontDeltaPx,
+  computeFontScaleRatio,
+  computeScaledFontSizePx,
   computeShiftedFontSizePx,
   detectBundledStaticWeights,
   detectShadowInCssText,
@@ -116,7 +118,7 @@ test('buildTextShadowCssRules uses tight contrast shadow when enabled and suppre
   assert.ok(!enabledLight.includes('!important'));
 
   const disabled = buildTextShadowCssRules(false, true);
-  assert.equal(disabled, '#bf-reader-content, #bf-reader-content * { text-shadow: none !important; }');
+  assert.equal(disabled, '');
 });
 
 test('buildFontSmoothingCssRules preserves Android pixel-grid hinting and kerning while toggling ligatures', () => {
@@ -646,8 +648,7 @@ test('buildHyphenationCssRules forces prose hyphenation with !important while pr
   assert.ok(on.includes('hyphens: auto !important;'));
   assert.ok(on.includes('-webkit-hyphens: auto !important;'));
   assert.ok(on.includes(':not(pre):not(code):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog)'));
-  assert.ok(on.includes('#bf-reader-content pre'));
-  assert.ok(on.includes('#bf-reader-content .chatlog'));
+  assert.ok(on.includes(':is(pre, code, .mono, .bx-terminal, .pl-mono, .chatlog)'));
   assert.ok(on.includes('hyphens: none !important;'));
 
   const off = buildHyphenationCssRules(false);
@@ -800,6 +801,35 @@ test('TYP-2: splitBionicToken and isFirstWordToken support Unicode scripts and c
   assert.equal(isFirstWordToken('日本語'), true);
   assert.equal(isFirstWordToken('42'), true);
   assert.equal(isFirstWordToken('“…”'), false);
+});
+
+test('R-03/R-06/R-13/R-24/R-27 regressions: excludes, multiplicative scaling, footnotes, small notices, and Roboto italic weight', () => {
+  // R-03: structured containers excluded from leaf prose div selector
+  for (const token of ['.sys', '.note', '.box', '.card', '.epigraph', '.caption', '.chatlog', '.mono', '.bx-terminal', '.pl-mono']) {
+    assert.ok(LEAF_PROSE_DIV_SELECTOR.includes(token), `Missing ${token} in LEAF_PROSE_DIV_SELECTOR`);
+  }
+
+  // R-06: multiplicative scaling keeps heading-to-body ratio intact
+  const ratio = computeFontScaleRatio(24, 16, 1.0, 1.0);
+  assert.equal(ratio, 1.5);
+  assert.equal(computeScaledFontSizePx(16, ratio, 1.0, 1.0), 24);
+  assert.equal(computeScaledFontSizePx(24, ratio, 1.0, 1.0), 36);
+
+  // R-13: circled numerals, pointing-left backlink, and bare-digit TOC rejection without sup
+  assert.equal(isLikelyFootnoteReference('', '①', 'n1'), true);
+  assert.equal(isLikelyFootnoteReference('', '❶', 'n1'), true);
+  assert.equal(isLikelyFootnoteBacklink('', '☜', 'fn1', true, true), true);
+  assert.equal(isLikelyFootnoteReference('', '1', 'sec_1', false), false);
+  assert.equal(isLikelyFootnoteReference('', '1', 'sec_1', true), true);
+
+  // R-24: 3-paragraph <small> legal notice is preserved; >= 4-paragraph leaked run is unwrapped
+  assert.equal(shouldUnwrapLeakedFormattingRun('small', 3, 180, false), false);
+  assert.equal(shouldUnwrapLeakedFormattingRun('small', 4, 120, false), true);
+
+  // R-27: Roboto italic avoids static weight 500
+  assert.equal(snapStaticFontWeight(500, [400, 500, 700], true, "'Roboto', sans-serif"), 400);
+  assert.equal(snapStaticFontWeight(500, [400, 500, 700], false, "'Roboto', sans-serif"), 500);
+  assert.equal(snapStaticFontWeight(500, [400, 500, 700], true, "'Literata', serif"), 500);
 });
 
 
