@@ -388,6 +388,23 @@ object XhtmlPreparedDocument {
         return out.toString()
     }
 
+    private fun findOutsideComments(doc: String, regex: Regex): MatchResult? {
+        if (!doc.contains("<!--")) return regex.find(doc)
+        var i = 0
+        while (i < doc.length) {
+            val cStart = doc.indexOf("<!--", i)
+            val segEnd = if (cStart < 0) doc.length else cStart
+            if (segEnd > i) {
+                val m = regex.find(doc.substring(i, segEnd))
+                if (m != null) return regex.find(doc, i + m.range.first)
+            }
+            if (cStart < 0) break
+            val cEnd = doc.indexOf("-->", cStart + 4)
+            i = if (cEnd >= 0) cEnd + 3 else doc.length
+        }
+        return null
+    }
+
     fun sanitizeStageA(
         rawXhtml: String,
         language: String? = null
@@ -414,7 +431,7 @@ object XhtmlPreparedDocument {
         }
 
         val safeLang = language?.trim()?.takeIf { LANG_TAG_REGEX.matches(it) }
-        val htmlMatch = HTML_TAG_REGEX.find(doc)
+        val htmlMatch = findOutsideComments(doc, HTML_TAG_REGEX)
         doc = if (htmlMatch != null) {
             val attrs = htmlMatch.groupValues[1]
             if (safeLang != null && !HTML_LANG_ATTR_REGEX.containsMatchIn(attrs)) {
@@ -445,7 +462,7 @@ object XhtmlPreparedDocument {
         chapterBaseUrl: String,
         bundledFontsCss: String
     ): String {
-        val htmlMatch = HTML_TAG_REGEX.find(stageAHtml)
+        val htmlMatch = findOutsideComments(stageAHtml, HTML_TAG_REGEX)
         var doc = if (htmlMatch != null) {
             val attrs = htmlMatch.groupValues[1]
             stageAHtml.replaceRange(htmlMatch.range, "<html$attrs data-bf-session=\"$sessionId\">")
@@ -460,11 +477,11 @@ object XhtmlPreparedDocument {
         val preResetTag = "<style id=\"bf-pre-reset\">html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;margin:0;padding:0;}</style>"
         val injectionHead = "$cspMeta\n$viewportMeta\n$baseTag\n$preResetTag\n$fontsTag"
 
-        val headMatch = HEAD_OPEN_REGEX.find(doc)
+        val headMatch = findOutsideComments(doc, HEAD_OPEN_REGEX)
         doc = if (headMatch != null) {
             doc.replaceRange(headMatch.range, "${headMatch.value}\n$injectionHead")
         } else {
-            val freshHtmlMatch = HTML_TAG_REGEX.find(doc)
+            val freshHtmlMatch = findOutsideComments(doc, HTML_TAG_REGEX)
             if (freshHtmlMatch != null) {
                 doc.replaceRange(freshHtmlMatch.range, "${freshHtmlMatch.value}\n<head>\n$injectionHead\n</head>")
             } else {
@@ -475,7 +492,7 @@ object XhtmlPreparedDocument {
         val runtimeScript =
             "<script nonce=\"$nonce\" src=\"/_app/runtime/reader_runtime.js\" defer=\"defer\"></script>"
 
-        val bodyCloseMatch = BODY_CLOSE_REGEX.find(doc)
+        val bodyCloseMatch = findOutsideComments(doc, BODY_CLOSE_REGEX)
         doc = if (bodyCloseMatch != null) {
             doc.replaceRange(bodyCloseMatch.range, "$runtimeScript\n</body>")
         } else {

@@ -873,16 +873,30 @@ declare global {
   }
 
   function markGradientBoxes(wrapper: HTMLElement) {
-    wrapper.querySelectorAll('div, section, aside, blockquote, pre').forEach((node) => {
+    const parseRgba = (s: string): [number, number, number, number] | null => {
+      const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+      return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
+    };
+    wrapper.querySelectorAll('div,section,aside,blockquote,pre,span').forEach((node) => {
       const el = node as HTMLElement;
-      if (el.id === 'bf-reader-content') return;
+      if (el.id === 'bf-reader-content' || el.hasAttribute('data-bf-ann') || el.hasAttribute('data-bf-tts-seg')) return;
       try {
-        const bgImg = getComputedStyle(el).backgroundImage || '';
-        if (bgImg && bgImg !== 'none' && /gradient\(/i.test(bgImg)) {
-          el.setAttribute('data-bf-bg-box', '1');
-        } else {
-          el.removeAttribute('data-bf-bg-box');
+        const cs = getComputedStyle(el);
+        if (cs.position === 'fixed') el.style.setProperty('position', 'static', 'important');
+        const bgImg = cs.backgroundImage || '';
+        const isGrad = Boolean(bgImg && bgImg !== 'none' && /gradient\(/i.test(bgImg));
+        let isSpoiler = false;
+        if (!isGrad) {
+          const fg = parseRgba(cs.color);
+          const bg = parseRgba(cs.backgroundColor);
+          if (fg && bg && bg[3] > 0.7) {
+            const strokeW = parseFloat(cs.getPropertyValue('-webkit-text-stroke-width') || '0');
+            if (fg[3] === 0 && strokeW === 0 && !/text/i.test(cs.getPropertyValue('background-clip'))) isSpoiler = true;
+            else if (fg[3] > 0.7 && Math.abs(fg[0] - bg[0]) + Math.abs(fg[1] - bg[1]) + Math.abs(fg[2] - bg[2]) < 24) isSpoiler = true;
+          }
         }
+        if (isGrad || isSpoiler) el.setAttribute('data-bf-bg-box', '1');
+        else el.removeAttribute('data-bf-bg-box');
       } catch {
         // ignore
       }
@@ -1364,7 +1378,8 @@ declare global {
       ${fontRoleOverrideCss}
       `;
 
-    const backlinkSel = '#bf-reader-content a[epub\\:type~="backlink"],#bf-reader-content a[role="doc-backlink"],#bf-reader-content a[href*="#fnref"],#bf-reader-content a[href*="#fn_ref"],#bf-reader-content a[href*="#fn-ref"],#bf-reader-content a[href*="#ftnref"],#bf-reader-content a[href*="#note_ref"],#bf-reader-content a[href*="#note-ref"],#bf-reader-content a[href*="#noteref"],#bf-reader-content a[href*="#back"],#bf-reader-content a[class*="backlink"],#bf-reader-content a[class*="footnote-back"]';
+    const blParts = 'a[epub\\:type~="backlink"],a[role="doc-backlink"],a[href*="#fnref"],a[href*="#fn_ref"],a[href*="#fn-ref"],a[href*="#ftnref"],a[href*="#note_ref"],a[href*="#note-ref"],a[href*="#noteref"],a[href*="#back"],a[class*="backlink"],a[class*="footnote-back"]';
+    const backlinkSel = `#bf-reader-content :is(${blParts})`;
     const ttsBaseBg = isDarkTheme ? 'rgba(180,104,12,.30)' : 'rgba(245,158,11,.20)';
     const ttsLitBg = isDarkTheme ? 'rgba(217,132,14,.74)' : 'rgba(245,158,11,.54)';
     const ttsLitFg = isDarkTheme ? '#fff' : '#1c1917';
@@ -1376,13 +1391,17 @@ declare global {
     const mediaSizeCss = usePublisherStyles
       ? `:where(${R}:not(.bf-is-cover)) img,:where(${R}:not(.bf-is-cover)) svg{max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}`
       : `${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel.split(',').map((sel) => `${sel}::after`).join(',')}{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
 
+    // Inspect true publisher styles BEFORE bf-runtime-style colorRule hides spoilers/gradients
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
     if (sanitizeKey !== lastSanitizeKey) {
+      if (s.sheet) s.sheet.disabled = true;
       sanitizeInlineColorsForTheme(wrapper, isDarkTheme, overrideColors);
+      if (s.sheet) s.sheet.disabled = false;
       lastSanitizeKey = sanitizeKey;
     }
+
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
     if (lastPreservePubTypography !== preservePubTypography) {
       syncInlineTypographyOverrides(wrapper, preservePubTypography);
       lastPreservePubTypography = preservePubTypography;
@@ -1453,8 +1472,8 @@ declare global {
     }
 
     const nextImageKey = `${isDarkTheme}:${imageRenderMode}:${imageWhiteDimPercent}`;
-    const hasInlineImgs = wrapper.querySelector('img') !== null;
-    const needsImageWork = imageRenderMode !== 'original' && hasInlineImgs;
+    const hasInlineImgs = wrapper.querySelector('img,svg') !== null;
+    const needsImageWork = (imageRenderMode !== 'original' || isDarkTheme) && hasInlineImgs;
     if (nextImageKey !== lastImageTransformKey && (needsImageWork || hasAppliedImageTransforms)) {
       lastImageTransformKey = nextImageKey;
       hasAppliedImageTransforms = needsImageWork;

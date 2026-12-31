@@ -7,6 +7,7 @@ import {
   computeWhiteDimCurve,
   floodFillBorderWhiteKnockout,
   getProcessedImageCacheStats,
+  isDarkMonochromeColorStr,
   isUiOverlayImage,
   knockoutTextLikeLightBgPixels,
   resolveEffectiveImageMode,
@@ -279,4 +280,18 @@ test('isUiOverlayImage skips absolute/fixed and pointer-events:none overlay imag
   } finally {
     (globalThis as { window?: unknown }).window = prevWindow;
   }
+});
+
+test('isDarkMonochromeColorStr matches dark neutral paint only and skips currentColor/chromatic/transparent', () => {
+  assert.equal(isDarkMonochromeColorStr('#000'), true);
+  assert.equal(isDarkMonochromeColorStr('#111111'), true);
+  assert.equal(isDarkMonochromeColorStr('black'), true);
+  assert.equal(isDarkMonochromeColorStr('rgb(15, 15, 18)'), true);
+  assert.equal(isDarkMonochromeColorStr('rgba(0, 0, 0, 0.9)'), true);
+  assert.equal(isDarkMonochromeColorStr('rgba(0, 0, 0, 0.2)'), false);
+  assert.equal(isDarkMonochromeColorStr('currentColor'), false);
+  assert.equal(isDarkMonochromeColorStr('none'), false);
+  assert.equal(isDarkMonochromeColorStr('#0ea5e9'), false);
+  assert.equal(isDarkMonochromeColorStr('#ffffff'), false);
+  assert.equal(isDarkMonochromeColorStr('url(#grad)'), false);
 });

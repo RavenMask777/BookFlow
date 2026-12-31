@@ -405,13 +405,7 @@ export async function processImageSrcForReader(
   if (typeof document === 'undefined' || typeof Image === 'undefined') return { src, mode: 'original' };
 
   try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => {
-      const el = new Image();
-      if (/^https?:/i.test(src)) el.crossOrigin = 'anonymous';
-      el.onload = () => res(el);
-      el.onerror = rej;
-      el.src = src;
-    });
+    const img = await loadImageEl(src);
     const w = img.naturalWidth, h = img.naturalHeight;
     if (w < 8 || h < 8 || w > 2400 || h > 2400 || w * h > 4_000_000) return fallback();
 
@@ -465,6 +459,159 @@ export function isUiOverlayImage(el: HTMLImageElement): boolean {
   return false;
 }
 
+export function isDarkMonochromeColorStr(raw: string): boolean {
+  const s = (raw || '').trim().toLowerCase();
+  if (!s || s === 'none' || s === 'transparent' || s === 'currentcolor' || s.startsWith('url(')) return false;
+  if (s === 'black') return true;
+  const h3 = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+  if (h3) {
+    const r = parseInt(h3[1] + h3[1], 16);
+    const g = parseInt(h3[2] + h3[2], 16);
+    const b = parseInt(h3[3] + h3[3], 16);
+    return Math.max(r, g, b) - Math.min(r, g, b) <= 18 && 0.2126 * r + 0.7152 * g + 0.0722 * b < 48;
+  }
+  const h6 = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/);
+  if (h6) {
+    const r = parseInt(h6[1], 16);
+    const g = parseInt(h6[2], 16);
+    const b = parseInt(h6[3], 16);
+    const a = h6[4] ? parseInt(h6[4], 16) : 255;
+    return a >= 180 && Math.max(r, g, b) - Math.min(r, g, b) <= 18 && 0.2126 * r + 0.7152 * g + 0.0722 * b < 48;
+  }
+  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/);
+  if (rgb) {
+    const r = +rgb[1];
+    const g = +rgb[2];
+    const b = +rgb[3];
+    const a = rgb[4] === undefined ? 1 : +rgb[4];
+    return a >= 0.7 && Math.max(r, g, b) - Math.min(r, g, b) <= 18 && 0.2126 * r + 0.7152 * g + 0.0722 * b < 48;
+  }
+  return false;
+}
+
+function isNonNeutralColorStr(raw: string): boolean {
+  const s = (raw || '').trim().toLowerCase();
+  if (!s || s === 'none' || s === 'transparent' || s === 'currentcolor' || s.startsWith('url(')) return false;
+  if (s === 'black' || s === 'white') return false;
+  const h3 = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+  if (h3) {
+    const r = parseInt(h3[1] + h3[1], 16);
+    const g = parseInt(h3[2] + h3[2], 16);
+    const b = parseInt(h3[3] + h3[3], 16);
+    return Math.max(r, g, b) - Math.min(r, g, b) > 22;
+  }
+  const h6 = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/);
+  if (h6) {
+    const r = parseInt(h6[1], 16);
+    const g = parseInt(h6[2], 16);
+    const b = parseInt(h6[3], 16);
+    return Math.max(r, g, b) - Math.min(r, g, b) > 22;
+  }
+  const rgb = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgb) {
+    return Math.max(+rgb[1], +rgb[2], +rgb[3]) - Math.min(+rgb[1], +rgb[2], +rgb[3]) > 22;
+  }
+  return true;
+}
+
+function adaptInlineSvgsForTheme(wrapper: HTMLElement, isDark: boolean): void {
+  wrapper.querySelectorAll('svg').forEach((svg) => {
+    if (svg.closest('.bf-is-cover, .bf-cover-page')) return;
+    // Restore original fill/stroke attributes first so Light/Sepia always recover exact publisher ink
+    svg.querySelectorAll('[data-bf-orig-fill],[data-bf-orig-stroke]').forEach((el) => {
+      const of = el.getAttribute('data-bf-orig-fill');
+      const os = el.getAttribute('data-bf-orig-stroke');
+      if (of !== null) { el.setAttribute('fill', of); el.removeAttribute('data-bf-orig-fill'); }
+      if (os !== null) { el.setAttribute('stroke', os); el.removeAttribute('data-bf-orig-stroke'); }
+    });
+    if (!isDark) return;
+    // Skip SVGs with embedded raster images, gradients, currentColor usage, or any colorful shapes
+    if (svg.querySelector('image, linearGradient, radialGradient')) return;
+    const shapes = svg.querySelectorAll('path, circle, ellipse, rect, polygon, polyline, line, text');
+    if (!shapes.length) return;
+    let hasDarkPaint = false;
+    let hasCurrentColor = false;
+    let hasColor = false;
+    let hasLargeRectBackdrop = false;
+    const vb = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+    const vbW = vb.length === 4 && vb[2] > 0 ? vb[2] : 0;
+    const vbH = vb.length === 4 && vb[3] > 0 ? vb[3] : 0;
+    shapes.forEach((el) => {
+      const f = (el.getAttribute('fill') || '').trim();
+      const st = (el.getAttribute('stroke') || '').trim();
+      if (f.toLowerCase() === 'currentcolor' || st.toLowerCase() === 'currentcolor') hasCurrentColor = true;
+      if (isNonNeutralColorStr(f) || isNonNeutralColorStr(st)) hasColor = true;
+      if (isDarkMonochromeColorStr(f) || isDarkMonochromeColorStr(st)) hasDarkPaint = true;
+      if (el.tagName.toLowerCase() === 'rect' && f && f.toLowerCase() !== 'none' && vbW > 0 && vbH > 0) {
+        const rw = parseFloat(el.getAttribute('width') || '0');
+        const rh = parseFloat(el.getAttribute('height') || '0');
+        if (rw >= vbW * 0.6 && rh >= vbH * 0.6) hasLargeRectBackdrop = true;
+      }
+    });
+    if (!hasDarkPaint || hasCurrentColor || hasColor || hasLargeRectBackdrop) return;
+    shapes.forEach((el) => {
+      const f = el.getAttribute('fill');
+      if (f && isDarkMonochromeColorStr(f)) {
+        el.setAttribute('data-bf-orig-fill', f);
+        el.setAttribute('fill', 'currentColor');
+      }
+      const st = el.getAttribute('stroke');
+      if (st && isDarkMonochromeColorStr(st)) {
+        el.setAttribute('data-bf-orig-stroke', st);
+        el.setAttribute('stroke', 'currentColor');
+      }
+    });
+  });
+}
+
+function loadImageEl(src: string): Promise<HTMLImageElement> {
+  return new Promise<HTMLImageElement>((res, rej) => {
+    const el = new Image();
+    if (/^https?:/i.test(src)) el.crossOrigin = 'anonymous';
+    el.onload = () => res(el);
+    el.onerror = rej;
+    el.src = src;
+  });
+}
+
+async function isMonochromeDarkSvgImg(url: string): Promise<boolean> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return false;
+  try {
+    const img = await loadImageEl(url);
+    const nw = img.naturalWidth || img.width || 128;
+    const nh = img.naturalHeight || img.height || 128;
+    if (nw <= 0 || nh <= 0) return false;
+    const scale = Math.min(1, 128 / Math.max(nw, nh));
+    const w = Math.max(1, Math.round(nw * scale));
+    const h = Math.max(1, Math.round(nh * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let visible = 0;
+    let darkNeutral = 0;
+    let colorful = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      if (a < 32) continue;
+      visible++;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (chroma > 28) colorful++;
+      else if (luma < 96) darkNeutral++;
+    }
+    return visible > 0 && colorful / visible < 0.05 && darkNeutral / visible > 0.70;
+  } catch {
+    return false;
+  }
+}
+
 let activeProcessGeneration = 0;
 
 export function processInlineImagesInContainer(
@@ -473,6 +620,7 @@ export function processInlineImagesInContainer(
   onCompleted?: () => void
 ): void {
   const gen = ++activeProcessGeneration;
+  adaptInlineSvgsForTheme(wrapper, Boolean(options.isDarkTheme));
   const imgs = wrapper.querySelectorAll('img');
   if (!imgs.length) return;
   const mode = resolveEffectiveImageMode(options);
@@ -489,14 +637,30 @@ export function processInlineImagesInContainer(
     const reset = () => { if (imgEl.getAttribute('src') !== origSrc) imgEl.setAttribute('src', origSrc); clearAttrs(imgEl); };
     // Never dim, blend, or knock out absolutely positioned / pointer-events:none UI mascots (preserves drop-shadow & alpha)
     if (!needsWork || isUiOverlayImage(imgEl)) return reset();
+    const isSvg = shouldSkipImageSrc(origSrc);
+    const rSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
+    if (rSrc && !rSrc.startsWith('data:image/png') && !rSrc.startsWith('blob:')) imgEl.dataset.bfResolvedUrl = rSrc;
+    if (isSvg) {
+      reset();
+      if (options.isDarkTheme) {
+        pending++;
+        isMonochromeDarkSvgImg(imgEl.dataset.bfResolvedUrl || origSrc)
+          .then((isMonoDark) => {
+            if (gen !== activeProcessGeneration || !wrapper.contains(imgEl)) return;
+            if (isMonoDark) imgEl.setAttribute('data-bf-img', 'mono-dark');
+            else if (mode === 'dim_white' && (options.imageWhiteDimPercent ?? 35) > 0) imgEl.setAttribute('data-bf-img', 'dim');
+          })
+          .finally(() => {
+            if (--pending === 0 && gen === activeProcessGeneration && onCompleted) onCompleted();
+          });
+      }
+      return;
+    }
     if (mode === 'dim_white') {
       reset();
       if ((options.imageWhiteDimPercent ?? 35) > 0) imgEl.setAttribute('data-bf-img', 'dim');
       return;
     }
-    if (shouldSkipImageSrc(origSrc)) return reset();
-    const rSrc = imgEl.dataset.bfResolvedUrl || imgEl.currentSrc || imgEl.src || origSrc;
-    if (rSrc && !rSrc.startsWith('data:image/png') && !rSrc.startsWith('blob:')) imgEl.dataset.bfResolvedUrl = rSrc;
     pending++;
     processImageSrcForReader(imgEl.dataset.bfResolvedUrl || origSrc, options)
       .then((res) => {

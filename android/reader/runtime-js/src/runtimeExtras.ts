@@ -333,7 +333,7 @@ function buildNormalizedStream(root: HTMLElement): { norm: string; map: Array<{ 
   let lastSpace = true;
   while ((cur = tw.nextNode())) {
     const pEl = cur.parentElement;
-    if (!pEl || pEl.closest('script, style, [data-bf-ann]')) continue;
+    if (!pEl || pEl.closest('script, style, rt, rp, [data-bf-ann]')) continue;
     const tn = cur as Text;
     const val = tn.nodeValue || '';
     for (let i = 0; i < val.length; i++) {
