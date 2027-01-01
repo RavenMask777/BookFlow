@@ -928,6 +928,7 @@ data class AppReaderPrefs(
     val letterSpacingEm: Float = 0f,
     val wordSpacingEm: Float = 0f,
     val condensePercent: Int = 100,
+    val panelScalePercent: Int = 100,
     val hangingPunctuation: Boolean = false,
     val dropCapMode: String = "original",
     val textAlign: String = "epub-default",
@@ -1156,6 +1157,7 @@ data class AppReaderPrefs(
             letterSpacingEm != previous.letterSpacingEm ||
             wordSpacingEm != previous.wordSpacingEm ||
             condensePercent != previous.condensePercent ||
+            panelScalePercent != previous.panelScalePercent ||
             hangingPunctuation != previous.hangingPunctuation ||
             dropCapMode != previous.dropCapMode ||
             textAlign != previous.textAlign ||
@@ -1213,6 +1215,7 @@ data class AppReaderPrefs(
             letterSpacingEm = letterSpacingEm.coerceIn(-0.05f, 0.5f),
             wordSpacingEm = wordSpacingEm.coerceIn(-0.05f, 0.6f),
             condensePercent = app.bookflow.core.model.normalizeCondensePercent(condensePercent),
+            panelScalePercent = app.bookflow.core.model.normalizePanelScalePercent(panelScalePercent),
             hangingPunctuation = hangingPunctuation,
             dropCapMode = app.bookflow.core.model.normalizeDropCapMode(dropCapMode),
             indentFirstLineEm = indentFirstLineEm.coerceIn(0f, 3f),
@@ -1282,6 +1285,7 @@ data class AppReaderPrefs(
             letterSpacingEm = 0f,
             wordSpacingEm = 0f,
             condensePercent = 100,
+            panelScalePercent = 100,
             hangingPunctuation = false,
             dropCapMode = "original",
             marginLeftPx = 24,
@@ -1363,6 +1367,7 @@ data class AppReaderPrefs(
         put("letterSpacingEm", letterSpacingEm.toDouble())
         put("wordSpacingEm", wordSpacingEm.toDouble())
         put("condensePercent", app.bookflow.core.model.normalizeCondensePercent(condensePercent))
+        put("panelScalePercent", app.bookflow.core.model.normalizePanelScalePercent(panelScalePercent))
         put("hangingPunctuation", hangingPunctuation)
         put("dropCapMode", app.bookflow.core.model.normalizeDropCapMode(dropCapMode))
         put("textAlign", textAlign)
@@ -1605,6 +1610,7 @@ data class AppReaderPrefs(
                 letterSpacingEm = obj.optDouble("letterSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.5f),
                 wordSpacingEm = obj.optDouble("wordSpacingEm", 0.0).toFloat().coerceIn(-0.05f, 0.6f),
                 condensePercent = app.bookflow.core.model.normalizeCondensePercent(obj.optInt("condensePercent", 100)),
+                panelScalePercent = app.bookflow.core.model.normalizePanelScalePercent(obj.optInt("panelScalePercent", 100)),
                 hangingPunctuation = obj.optBoolean("hangingPunctuation", false),
                 dropCapMode = app.bookflow.core.model.normalizeDropCapMode(obj.optString("dropCapMode", "original")),
                 textAlign = obj.optString("textAlign", "epub-default"),

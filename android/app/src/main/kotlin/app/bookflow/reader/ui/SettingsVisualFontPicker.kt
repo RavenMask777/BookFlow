@@ -190,7 +190,7 @@ internal fun FontFamilyPickerPanel(
     val previewStylePayload = remember(
         prefs.fontId, prefs.fontSizePx, prefs.fontScale, prefs.fontWeight,
         prefs.fontItalic, prefs.fontUnderline, prefs.textShadow, prefs.fontSmoothing,
-        prefs.letterSpacingEm, prefs.condensePercent, prefs.lineHeight,
+        prefs.letterSpacingEm, prefs.condensePercent, prefs.panelScalePercent, prefs.lineHeight,
         prefs.themePresetId, prefs.customBgHex, prefs.customTextHex,
         prefs.customLinkHex, prefs.customFonts, customFontsCss
     ) {

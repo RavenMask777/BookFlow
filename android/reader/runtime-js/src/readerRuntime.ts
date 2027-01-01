@@ -72,6 +72,7 @@ interface StylePayload {
   letterSpacingEm: number;
   wordSpacingEm?: number;
   condensePercent?: number;
+  panelScalePercent?: number;
   hangingPunctuation?: boolean;
   dropCapMode?: string;
   marginHorizontalPx: number;
@@ -168,6 +169,7 @@ declare global {
   let lastMarginT = 24;
   let lastMarginB = 24;
   let lastCondenseTagKey = '';
+  let lastPanelScaleKey = '';
   let lastStylePayload: Partial<StylePayload> | null = null;
   let pendingScrollToEnd = false;
   let userMovedSinceLoad = false;
@@ -1070,6 +1072,8 @@ declare global {
     const letterSpacingEm = Math.max(-0.05, Math.min(0.5, Number(style.letterSpacingEm ?? 0)));
     const wordSpacingEm = Math.max(-0.05, Math.min(0.6, Number(style.wordSpacingEm ?? 0)));
     const condensePercent = Number(style.condensePercent ?? 100);
+    const rawPs = Number(style.panelScalePercent ?? 100);
+    const panelScalePercent = Number.isFinite(rawPs) ? Math.max(60, Math.min(140, Math.round(rawPs / 5) * 5)) : 100;
     const hangingPunctuation = Boolean(style.hangingPunctuation ?? false);
     const rawDropCapMode = String(style.dropCapMode || 'original').trim().toLowerCase();
     const dropCapNeedsExtras = rawDropCapMode === 'clamp' || rawDropCapMode === 'off';
@@ -1141,7 +1145,7 @@ declare global {
     });
     const condenseTextCss = buildTextOnlyCondenseCss(condenseSpec);
     const condenseTagKey = condenseSpec.active
-      ? `${usePublisherStyles}:${preservePubTypography}:${effectiveFontPx}:${vw}:${marginL}:${marginR}:${lineHeight}:${letterSpacingEm}:${wordSpacingEm}:${isColumnPaged}`
+      ? `${usePublisherStyles}:${preservePubTypography}:${effectiveFontPx}:${vw}:${marginL}:${marginR}:${lineHeight}:${letterSpacingEm}:${wordSpacingEm}:${isColumnPaged}:${panelScalePercent}`
       : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
@@ -1395,7 +1399,8 @@ declare global {
     const dimFrame = hasTexture && isDarkTheme ? ';border-radius:6px' : '';
     const dimBright = Math.max(0.62, Math.min(1, 1 - (imageWhiteDimPercent / 100) * 0.42)).toFixed(3);
     const R = '#bf-reader-content';
-    const maxTableImgW = isColumnPaged ? `${colSpec.columnWidthPx}px` : `${Math.max(120, Math.floor(vw - colSpec.effectiveMarginLeftPx - colSpec.effectiveMarginRightPx))}px`;
+    const maxTableImgWNum = isColumnPaged ? colSpec.columnWidthPx : Math.max(120, Math.floor(vw - colSpec.effectiveMarginLeftPx - colSpec.effectiveMarginRightPx));
+    const maxTableImgW = `${maxTableImgWNum}px`;
     const tableImgCapCss = `:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:${maxTableImgW}}`;
     const mediaSizeCss = usePublisherStyles
       ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}${tableImgCapCss}`
@@ -1411,6 +1416,8 @@ declare global {
     }
 
     const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important;column-width:auto!important;column-count:1!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin-top:12px;margin-bottom:12px;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
+    const panelScaleKey = panelScalePercent !== 100 ? `${panelScalePercent}:${maxTableImgWNum}:${isDarkTheme}:${overrideColors}:${usePublisherStyles}` : '';
+    const resyncPanel = panelScalePercent !== 100 && panelScaleKey !== lastPanelScaleKey;
     const resyncCondense = condenseSpec.active && condenseTagKey !== lastCondenseTagKey;
     s.textContent = !condenseSpec.active || resyncCondense ? baseStyleCss : `${baseStyleCss}${condenseTextCss}`;
     if (lastPreservePubTypography !== preservePubTypography) {
@@ -1418,27 +1425,38 @@ declare global {
       lastPreservePubTypography = preservePubTypography;
     }
     applyElementFontDelta(effectiveFontPx, sysFontScale, zoomScale, preservePubTypography);
-    if (resyncCondense) {
-      const epochForTc = appliedStyleEpoch;
-      const runTc = (api: BfExtrasApi) => {
-        if (epochForTc !== appliedStyleEpoch) return;
-        api.syncTextCondenseTags(wrapper);
-        lastCondenseTagKey = condenseTagKey;
-        s.textContent = `${baseStyleCss}${condenseTextCss}`;
+    if (panelScalePercent === 100 && lastPanelScaleKey) {
+      win.__bfExtras?.clearPanelScale(wrapper);
+      lastPanelScaleKey = '';
+    }
+    if (!condenseSpec.active && lastCondenseTagKey) {
+      win.__bfExtras?.clearTextCondenseTags(wrapper);
+      lastCondenseTagKey = '';
+    }
+    if (resyncPanel || resyncCondense) {
+      const epochForLayoutExtras = appliedStyleEpoch;
+      const runLayoutExtras = (api: BfExtrasApi) => {
+        if (epochForLayoutExtras !== appliedStyleEpoch) return;
+        if (resyncPanel) {
+          api.syncPanelScale(wrapper, panelScalePercent, maxTableImgWNum);
+          lastPanelScaleKey = panelScaleKey;
+        }
+        if (resyncCondense) {
+          api.syncTextCondenseTags(wrapper);
+          lastCondenseTagKey = condenseTagKey;
+          s.textContent = `${baseStyleCss}${condenseTextCss}`;
+        }
       };
       if (win.__bfExtras) {
-        runTc(win.__bfExtras);
+        runLayoutExtras(win.__bfExtras);
       } else {
         loadRuntimeChunk('/_app/runtime/reader_extras.js', () => win.__bfExtras, (api) => {
-          runTc(api);
-          if (epochForTc !== appliedStyleEpoch) return;
+          runLayoutExtras(api);
+          if (epochForLayoutExtras !== appliedStyleEpoch) return;
           const remeasure = resolveAsyncRemeasureParams({ mode: currentMode, currentPage, pendingScrollToEnd, userMovedSinceLoad });
           measureAndReportLayout(remeasure.requestedPage, false, remeasure.scrollToEnd, null, remeasure.preserveVerticalAnchor);
         });
       }
-    } else if (!condenseSpec.active && lastCondenseTagKey) {
-      win.__bfExtras?.clearTextCondenseTags(wrapper);
-      lastCondenseTagKey = '';
     }
 
     const nextParagraphEditsJson = style.paragraphEditsJson || '[]';

@@ -435,6 +435,7 @@ object ReaderStyleEngine {
         payload.put("letterSpacingEm", settings.letterSpacingEm.toDouble())
         payload.put("wordSpacingEm", settings.wordSpacingEm.coerceIn(-0.05f, 0.6f).toDouble())
         payload.put("condensePercent", app.bookflow.core.model.normalizeCondensePercent(settings.condensePercent))
+        payload.put("panelScalePercent", app.bookflow.core.model.normalizePanelScalePercent(settings.panelScalePercent))
         payload.put("hangingPunctuation", settings.hangingPunctuation)
         payload.put("dropCapMode", app.bookflow.core.model.normalizeDropCapMode(settings.dropCapMode))
         fun scaleMargin(rawPx: Int): Int =

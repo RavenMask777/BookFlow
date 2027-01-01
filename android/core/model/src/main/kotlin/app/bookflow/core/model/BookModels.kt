@@ -159,6 +159,7 @@ data class ReaderSettings(
     val letterSpacingEm: Float = 0f,
     val wordSpacingEm: Float = 0f,
     val condensePercent: Int = 100,
+    val panelScalePercent: Int = 100,
     val hangingPunctuation: Boolean = false,
     val dropCapMode: String = "original",
     val indentFirstLineEm: Float = 0f,
@@ -244,6 +245,12 @@ fun scaleMarginPx(rawPx: Int, fontScale: Float, scaleMarginsWithFont: Boolean): 
 /** Clamps horizontal glyph-width scale (G-6 Condense) to 75..125 in 5% steps (default 100). */
 fun normalizeCondensePercent(value: Int): Int {
     val clamped = value.coerceIn(75, 125)
+    return ((clamped + 2) / 5) * 5
+}
+
+/** Clamps independent system-panel & box zoom scale to 60..140 in 5% steps (default 100). */
+fun normalizePanelScalePercent(value: Int): Int {
+    val clamped = value.coerceIn(60, 140)
     return ((clamped + 2) / 5) * 5
 }
 

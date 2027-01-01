@@ -64,7 +64,7 @@
   "x-kotlinToJsCommands": {
     "applyStyle": {
       "description": "Applies typography, colors, spacing, condense, glossary rules, paragraph edits, and font roles.",
-      "payload": ["fontSizePx", "fontFamily", "condensePercent", "targetPage", "scrollToEnd"]
+      "payload": ["fontSizePx", "fontFamily", "condensePercent", "panelScalePercent", "targetPage", "scrollToEnd"]
     },
     "measure": {
       "description": "Triggers a layout measurement pass without mutating style variables.",

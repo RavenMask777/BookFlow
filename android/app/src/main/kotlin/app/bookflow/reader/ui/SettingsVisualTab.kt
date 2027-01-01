@@ -29,6 +29,7 @@ import app.bookflow.core.model.BundledFontFamily
 import app.bookflow.core.model.PageTransitionMode
 import app.bookflow.core.model.PaginationMode
 import app.bookflow.core.model.normalizeCondensePercent
+import app.bookflow.core.model.normalizePanelScalePercent
 import app.bookflow.reader.data.AppReaderPrefs
 import app.bookflow.reader.data.DetectedEpubCss
 import app.bookflow.reader.data.snapScale5Pct
@@ -612,6 +613,24 @@ private fun AlignmentAndSpacingSection(
                 onStepPlus = { onUpdatePrefs(prefs.copy(condensePercent = normalizeCondensePercent(prefs.condensePercent + 5)), true, 0L) },
                 onSliderChange = { onUpdatePrefs(prefs.copy(condensePercent = normalizeCondensePercent(it.toInt())), true, 60L) },
                 palette = palette
+            )
+            HorizontalDivider(color = palette.border)
+            StepperSliderRow(
+                label = "Panel & Box Scale",
+                valueText = "${prefs.panelScalePercent}%",
+                value = prefs.panelScalePercent.toFloat(),
+                valueRange = 60f..140f,
+                onStepMinus = { onUpdatePrefs(prefs.copy(panelScalePercent = normalizePanelScalePercent(prefs.panelScalePercent - 5)), true, 0L) },
+                onStepPlus = { onUpdatePrefs(prefs.copy(panelScalePercent = normalizePanelScalePercent(prefs.panelScalePercent + 5)), true, 0L) },
+                onSliderChange = { onUpdatePrefs(prefs.copy(panelScalePercent = normalizePanelScalePercent(it.toInt())), true, 60L) },
+                palette = palette
+            )
+            Text(
+                text = "Scales system panels, stat boxes, and framed cards separately from body text.",
+                color = palette.muted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
             )
             HorizontalDivider(color = palette.border)
             // Moved from Focus -> Visual: First-Line Indent & Trim Extra Blank Lines & Wide Two-Column

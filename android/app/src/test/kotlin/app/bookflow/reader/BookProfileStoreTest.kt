@@ -24,6 +24,7 @@ class BookProfileStoreTest {
                     displayName = "Dune",
                     fontSizePx = 21,
                     condensePercent = 90,
+                    panelScalePercent = 80,
                     updatedAtMs = 100L
                 )
             )
@@ -31,6 +32,7 @@ class BookProfileStoreTest {
             assertEquals("abcdef0123456789", loaded.fileSha256)
             assertEquals(21, loaded.resolveFontSizePx(globalDefault = 18))
             assertEquals(90, loaded.resolveCondensePercent(globalDefault = 100))
+            assertEquals(80, loaded.resolvePanelScalePercent(globalDefault = 100))
             assertEquals(1.7f, loaded.resolveLineHeight(globalDefault = 1.7f), 0.001f)
             assertEquals("light", loaded.resolveThemeMode(globalDefault = "light"))
             assertTrue(loaded.hasAnyOverride())

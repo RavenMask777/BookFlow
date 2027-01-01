@@ -17,6 +17,7 @@ data class BookProfile(
     val marginHorizontalPx: Int? = null,
     val marginVerticalPx: Int? = null,
     val condensePercent: Int? = null,
+    val panelScalePercent: Int? = null,
     val dropCapMode: String? = null,
     val hangingPunctuation: Boolean? = null,
     val fontLigatures: Boolean? = null,
@@ -37,6 +38,7 @@ data class BookProfile(
             marginHorizontalPx != null ||
             marginVerticalPx != null ||
             condensePercent != null ||
+            panelScalePercent != null ||
             dropCapMode != null ||
             hangingPunctuation != null ||
             fontLigatures != null ||
@@ -50,6 +52,9 @@ data class BookProfile(
 
     fun resolveCondensePercent(globalDefault: Int): Int =
         (condensePercent ?: globalDefault).coerceIn(75, 125)
+
+    fun resolvePanelScalePercent(globalDefault: Int): Int =
+        normalizePanelScalePercent(panelScalePercent ?: globalDefault)
 
     fun resolveLineHeight(globalDefault: Float): Float =
         (lineHeight ?: globalDefault).coerceIn(1.0f, 3.0f)

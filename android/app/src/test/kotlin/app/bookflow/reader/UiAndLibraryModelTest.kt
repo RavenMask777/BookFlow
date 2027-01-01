@@ -735,6 +735,7 @@ class UiAndLibraryModelTest {
             base.copy(paragraphSpacingEm = 1.5f),
             base.copy(letterSpacingEm = 0.1f),
             base.copy(condensePercent = 90),
+            base.copy(panelScalePercent = 85),
             base.copy(textAlign = "justify"),
             base.copy(hyphenation = !base.hyphenation),
             base.copy(usePublisherStyles = !base.usePublisherStyles),
@@ -757,6 +758,12 @@ class UiAndLibraryModelTest {
         assertEquals(90, condensedDecoded.condensePercent)
         assertEquals(75, app.bookflow.core.model.normalizeCondensePercent(40))
         assertEquals(125, app.bookflow.core.model.normalizeCondensePercent(160))
+        val panelDecoded = AppReaderPrefs.fromJson(
+            org.json.JSONObject().put("panelScalePercent", 83)
+        )
+        assertEquals(85, panelDecoded.panelScalePercent)
+        assertEquals(60, app.bookflow.core.model.normalizePanelScalePercent(30))
+        assertEquals(140, app.bookflow.core.model.normalizePanelScalePercent(190))
     }
 
     @Test

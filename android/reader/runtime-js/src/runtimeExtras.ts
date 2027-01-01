@@ -13,6 +13,11 @@ import {
   type RuntimeGlossaryRule,
   type RuntimeParagraphEdit,
 } from './textReplace';
+import {
+  buildPanelScaleCss,
+  isPanelCandidateFromMetrics,
+  normalizePanelScalePercent,
+} from './panelScale';
 
 export interface ParaOrigRecord {
   origHtml: string;
@@ -100,6 +105,8 @@ export interface BfExtrasApi {
   ) => string;
   syncTextCondenseTags: (rootEl: HTMLElement) => void;
   clearTextCondenseTags: (rootEl: HTMLElement) => void;
+  syncPanelScale: (rootEl: HTMLElement, panelScalePercent: number, maxTableImgWidthPx: number) => void;
+  clearPanelScale: (rootEl: HTMLElement) => void;
 }
 
 function applyGlossaryRules(wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) {
@@ -854,7 +861,7 @@ function syncTextCondenseTags(rootEl: HTMLElement): void {
     const el = els[i] as HTMLElement;
     if (skipSet.has(el) || !(el.textContent || '').trim()) continue;
     if (el.querySelector(BLOCK_SEL) || el.querySelector(MEDIA_SEL)) continue;
-    if (el.closest('.bf-is-cover')) continue;
+    if (el.closest('.bf-is-cover, [data-bf-panel="1"]')) continue;
     const s = el.style;
     if (
       (s.width && !/^(auto|100%)$/i.test(s.width)) ||
@@ -896,6 +903,113 @@ function syncTextCondenseTags(rootEl: HTMLElement): void {
   }
 }
 
+function getOrCreatePanelStyleEl(): HTMLStyleElement {
+  let el = document.getElementById('bf-panel-style') as HTMLStyleElement | null;
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'bf-panel-style';
+    (document.head || document.documentElement).appendChild(el);
+  }
+  return el;
+}
+
+function clearPanelScale(rootEl: HTMLElement): void {
+  const st = document.getElementById('bf-panel-style');
+  if (st) st.textContent = '';
+  rootEl.querySelectorAll('[data-bf-panel]').forEach((n) => n.removeAttribute('data-bf-panel'));
+}
+
+function isTransparentBg(bg: string): boolean {
+  return !bg || bg === 'transparent' || /^rgba\([^)]*,\s*0(?:\.0+)?\)$/i.test(bg.trim());
+}
+
+function syncPanelScale(
+  rootEl: HTMLElement,
+  rawPanelScalePercent: number,
+  maxTableImgWidthPx: number
+): void {
+  const norm = normalizePanelScalePercent(rawPanelScalePercent);
+  if (norm === 100) {
+    clearPanelScale(rootEl);
+    return;
+  }
+  // Clear prior style before measuring true borders/backgrounds/text widths.
+  const panelStyleEl = getOrCreatePanelStyleEl();
+  panelStyleEl.textContent = '';
+  rootEl.querySelectorAll('[data-bf-panel]').forEach((n) => n.removeAttribute('data-bf-panel'));
+
+  const rootBg = (() => {
+    try {
+      return getComputedStyle(rootEl).backgroundColor || '';
+    } catch {
+      return '';
+    }
+  })();
+  const rootTextLen = (rootEl.textContent || '').trim().length;
+  const nodes = rootEl.querySelectorAll(
+    'div,section,article,aside,blockquote,table,p,fieldset,details,header,footer'
+  );
+  const tagged = new Set<Element>();
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i] as HTMLElement;
+    let insideTagged = false;
+    let anc = el.parentElement;
+    while (anc && anc !== rootEl) {
+      if (tagged.has(anc)) {
+        insideTagged = true;
+        break;
+      }
+      anc = anc.parentElement;
+    }
+    if (insideTagged) continue;
+    const textLen = (el.textContent || '').trim().length;
+    if (textLen === 0) continue;
+    let cs: CSSStyleDeclaration;
+    try {
+      cs = getComputedStyle(el);
+    } catch {
+      continue;
+    }
+    const bgColor = cs.backgroundColor || '';
+    const hasDistinctBg = !isTransparentBg(bgColor) && bgColor !== rootBg;
+    const borderWidth = (w: string, style: string) =>
+      style === 'none' || style === 'hidden' ? 0 : parseFloat(w) || 0;
+    const padMax = Math.max(
+      parseFloat(cs.paddingTop) || 0,
+      parseFloat(cs.paddingRight) || 0,
+      parseFloat(cs.paddingBottom) || 0,
+      parseFloat(cs.paddingLeft) || 0
+    );
+    const isGradientOrBgBox =
+      el.hasAttribute('data-bf-bg-box') || /gradient\(/i.test(cs.backgroundImage || '');
+    const classAndId = `${el.className && typeof el.className === 'string' ? el.className : ''} ${el.id || ''}`;
+    const candidate = isPanelCandidateFromMetrics({
+      tagName: el.tagName,
+      classAndId,
+      display: cs.display || '',
+      position: cs.position || '',
+      inCover: Boolean(el.closest('.bf-is-cover')),
+      isGradientOrBgBox,
+      borderTopPx: borderWidth(cs.borderTopWidth, cs.borderTopStyle),
+      borderRightPx: borderWidth(cs.borderRightWidth, cs.borderRightStyle),
+      borderBottomPx: borderWidth(cs.borderBottomWidth, cs.borderBottomStyle),
+      borderLeftPx: borderWidth(cs.borderLeftWidth, cs.borderLeftStyle),
+      hasDistinctBg,
+      paddingMaxPx: padMax,
+      textLen,
+      rootTextLen,
+      paragraphCount: el.getElementsByTagName('p').length,
+      isDirectRootChild: el.parentElement === rootEl,
+      hasMediaOnly: false,
+    });
+    if (candidate) {
+      tagged.add(el);
+    }
+  }
+  tagged.forEach((el) => el.setAttribute('data-bf-panel', '1'));
+  panelStyleEl.textContent = buildPanelScaleCss(norm, maxTableImgWidthPx);
+}
+
 (window as unknown as { __bfExtras?: BfExtrasApi }).__bfExtras = {
   applyGlossaryRules,
   restoreEditedParagraphs,
@@ -908,4 +1022,6 @@ function syncTextCondenseTags(rootEl: HTMLElement): void {
   buildFontRoleOverrideCss: buildFontRoleOverrideCssFromJson,
   syncTextCondenseTags,
   clearTextCondenseTags,
+  syncPanelScale,
+  clearPanelScale,
 };

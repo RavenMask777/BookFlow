@@ -461,6 +461,7 @@ internal fun buildBenchmarkModeJsonObject(
     obj.put("fontId", settings.fontId)
     obj.put("fontSizePx", settings.fontSizePx)
     obj.put("condensePercent", settings.condensePercent)
+    obj.put("panelScalePercent", settings.panelScalePercent)
     obj.put("book", bookTitle)
     obj.put("frameSamples", snap.sampleCount)
     obj.put("frameP50Ms", snap.p50FrameMs)

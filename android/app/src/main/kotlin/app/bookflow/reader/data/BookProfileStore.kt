@@ -147,6 +147,7 @@ private fun BookProfile.toJson(): JSONObject = JSONObject().apply {
     marginHorizontalPx?.let { put("marginHorizontalPx", it) }
     marginVerticalPx?.let { put("marginVerticalPx", it) }
     condensePercent?.let { put("condensePercent", it) }
+    panelScalePercent?.let { put("panelScalePercent", it) }
     dropCapMode?.let { put("dropCapMode", it) }
     hangingPunctuation?.let { put("hangingPunctuation", it) }
     fontLigatures?.let { put("fontLigatures", it) }
@@ -178,6 +179,7 @@ private fun JSONObject.toBookProfile(): BookProfile? {
         marginHorizontalPx = optIntOrNull("marginHorizontalPx"),
         marginVerticalPx = optIntOrNull("marginVerticalPx"),
         condensePercent = optIntOrNull("condensePercent"),
+        panelScalePercent = optIntOrNull("panelScalePercent"),
         dropCapMode = optStr("dropCapMode"),
         hangingPunctuation = optBoolOrNull("hangingPunctuation"),
         fontLigatures = optBoolOrNull("fontLigatures"),
