@@ -468,6 +468,30 @@ test('computeScaledColumnScrollWidth keeps paged column count exact under conden
   assert.equal(computeColumnPageCount(scaledExp, 400), 10);
 });
 
+test('computeColumnLayoutSpec caps oversized margins so content stays inside viewport', () => {
+  const spec = computeColumnLayoutSpec({
+    viewportWidthPx: 320,
+    marginLeftPx: 120,
+    marginRightPx: 120,
+    twoColumnOnWide: false,
+    allowTwoColumn: true,
+  });
+  assert.equal(spec.columnWidthPx, 120);
+  assert.equal(spec.effectiveMarginLeftPx + spec.effectiveMarginRightPx + spec.columnWidthPx, 320);
+  assert.equal(spec.columnGapPx, spec.effectiveMarginLeftPx + spec.effectiveMarginRightPx);
+
+  const asym = computeColumnLayoutSpec({
+    viewportWidthPx: 300,
+    marginLeftPx: 150,
+    marginRightPx: 50,
+    twoColumnOnWide: false,
+    allowTwoColumn: true,
+  });
+  assert.equal(asym.columnWidthPx, 120);
+  assert.equal(asym.effectiveMarginLeftPx + asym.effectiveMarginRightPx + asym.columnWidthPx, 300);
+  assert.ok(asym.effectiveMarginLeftPx > asym.effectiveMarginRightPx);
+});
+
 test('BUG-13: resolveAsyncRemeasureParams omits currentPage in vertical mode and keeps paged modes unchanged', () => {
   assert.deepEqual(
     resolveAsyncRemeasureParams({

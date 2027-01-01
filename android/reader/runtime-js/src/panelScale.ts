@@ -25,19 +25,21 @@ export function isExplicitPanelToken(classAndId: string): boolean {
 
 export function buildPanelScaleCss(
   rawPanelScalePercent: number,
-  maxTableImgWidthPx: number
+  _maxTableImgWidthPx: number,
+  maxMediaHeightPx?: number
 ): string {
   const norm = normalizePanelScalePercent(rawPanelScalePercent);
   if (norm === 100) return '';
   const z = Number((norm / 100).toFixed(2));
-  const safeMaxW =
-    typeof maxTableImgWidthPx === 'number' && Number.isFinite(maxTableImgWidthPx) && maxTableImgWidthPx > 0
-      ? maxTableImgWidthPx
-      : 320;
-  const capPx = Math.max(80, Math.round(safeMaxW / z));
+  const maxHCss =
+    typeof maxMediaHeightPx === 'number' && Number.isFinite(maxMediaHeightPx) && maxMediaHeightPx > 0
+      ? `#bf-reader-content [data-bf-panel="1"] :is(img,svg){max-height:${Math.max(48, Math.round(maxMediaHeightPx / z))}px!important}`
+      : '';
   return (
-    `#bf-reader-content [data-bf-panel="1"]{zoom:${z};max-width:100%!important}` +
-    `#bf-reader-content :is(table[data-bf-panel="1"],[data-bf-panel="1"] table) :is(td,th) img{max-width:${capPx}px!important}`
+    `#bf-reader-content [data-bf-panel="1"]{zoom:${z};max-width:-webkit-fill-available!important}` +
+    `#bf-reader-content [data-bf-panel="1"] :is(pre,figure){max-width:-webkit-fill-available!important}` +
+    maxHCss +
+    `#bf-reader-content [data-bf-panel="1"] :is(img,svg):not(td img,th img,td svg,th svg){max-width:-webkit-fill-available!important}`
   );
 }
 

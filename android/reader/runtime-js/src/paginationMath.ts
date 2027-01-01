@@ -126,8 +126,14 @@ export function computeColumnLayoutSpec(params: {
 }): ColumnLayoutSpec {
   const rawVw = Number.isFinite(params.viewportWidthPx) ? params.viewportWidthPx : 360;
   const safeVw = Math.max(120, Math.round(rawVw * 1000) / 1000);
-  const marginL = Math.max(0, Math.floor(params.marginLeftPx));
-  const marginR = Math.max(0, Math.floor(params.marginRightPx));
+  let marginL = Math.max(0, Math.floor(params.marginLeftPx));
+  let marginR = Math.max(0, Math.floor(params.marginRightPx));
+  const maxMarginSum = Math.max(0, Math.floor(safeVw - 120));
+  if (marginL + marginR > maxMarginSum) {
+    const ratio = maxMarginSum / (marginL + marginR);
+    marginL = Math.floor(marginL * ratio);
+    marginR = Math.max(0, maxMarginSum - marginL);
+  }
   const allowTwo = params.allowTwoColumn !== false;
   if (allowTwo && params.twoColumnOnWide && safeVw >= TWO_COLUMN_MIN_VIEWPORT_PX) {
     const gap = Math.max(16, marginL + marginR);

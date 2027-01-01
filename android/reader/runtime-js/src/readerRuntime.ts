@@ -1163,7 +1163,7 @@ declare global {
       ? `${buildRootHtmlLayoutCss(true, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${colSpec.effectiveMarginRightPx}px ${marginB}px ${colSpec.effectiveMarginLeftPx}px!important;column-width:${colSpec.columnWidthPx}px!important;column-gap:${colSpec.columnGapPx}px!important;column-fill:auto!important;width:auto!important;max-width:none!important;min-width:0!important;margin:0!important}`
       : `${buildRootHtmlLayoutCss(false, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:100%!important;min-height:${vh}px;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${colSpec.effectiveMarginRightPx}px ${marginB}px ${colSpec.effectiveMarginLeftPx}px!important;overflow-x:hidden}`;
 
-    const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
+    const maxMediaH = Math.max(64, Math.floor(vh) - marginT - marginB - 16);
     const maxMediaW = isColumnPaged ? `${colSpec.columnWidthPx}px` : '100%';
     const rootBgRule = hasTexture
       ? 'background-color: transparent !important;'
@@ -1254,6 +1254,10 @@ declare global {
     if (indentFirstLineEm > 0) {
       const exclAnc = NOTE_CONTAINER_SELECTOR + ',h1,h2,h3,h4,h5,h6,header,nav,figcaption,blockquote,li,dt,dd,td,th,pre,code';
       wrapper.querySelectorAll('p').forEach((pEl) => {
+        if (pEl.querySelector('img,svg,picture,canvas,video')) {
+          pEl.setAttribute('data-bf-i', '0');
+          return;
+        }
         if (
           rawDropCapMode !== 'off' &&
           (pEl.hasAttribute('data-bf-dropcap') ||
@@ -1402,8 +1406,9 @@ declare global {
     const maxTableImgWNum = isColumnPaged ? colSpec.columnWidthPx : Math.max(120, Math.floor(vw - colSpec.effectiveMarginLeftPx - colSpec.effectiveMarginRightPx));
     const maxTableImgW = `${maxTableImgWNum}px`;
     const tableImgCapCss = `:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:${maxTableImgW}}`;
+    const mediaHardCapCss = `${R}:not(.bf-is-cover) :is(img,svg){max-width:${maxTableImgW}!important;max-height:${maxMediaH}px!important}`;
     const mediaSizeCss = usePublisherStyles
-      ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}${tableImgCapCss}`
+      ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}${tableImgCapCss}${mediaHardCapCss}`
       : `${R}:not(.bf-is-cover) img,${R}:not(.bf-is-cover) svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
 
     // Inspect true publisher styles BEFORE bf-runtime-style colorRule hides spoilers/gradients
@@ -1415,8 +1420,9 @@ declare global {
       lastSanitizeKey = sanitizeKey;
     }
 
-    const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important;column-width:auto!important;column-count:1!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin-top:12px;margin-bottom:12px;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
-    const panelScaleKey = panelScalePercent !== 100 ? `${panelScalePercent}:${maxTableImgWNum}:${isDarkTheme}:${overrideColors}:${usePublisherStyles}` : '';
+    const marginContainCss = `${R}:not(.bf-is-cover) :is(div,blockquote,hr,section,article,aside,figure,pre):not([data-bf-tc]){max-width:-webkit-fill-available!important}${R} :is(p,li,dd,dt,blockquote,td,th,h1,h2,h3,h4,h5,h6){overflow-wrap:break-word}`;
+    const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important;column-width:auto!important;column-count:1!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${marginContainCss}${R} figure{margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
+    const panelScaleKey = panelScalePercent !== 100 ? `${panelScalePercent}:${maxTableImgWNum}:${maxMediaH}:${isDarkTheme}:${overrideColors}:${usePublisherStyles}` : '';
     const resyncPanel = panelScalePercent !== 100 && panelScaleKey !== lastPanelScaleKey;
     const resyncCondense = condenseSpec.active && condenseTagKey !== lastCondenseTagKey;
     s.textContent = !condenseSpec.active || resyncCondense ? baseStyleCss : `${baseStyleCss}${condenseTextCss}`;
@@ -1438,7 +1444,7 @@ declare global {
       const runLayoutExtras = (api: BfExtrasApi) => {
         if (epochForLayoutExtras !== appliedStyleEpoch) return;
         if (resyncPanel) {
-          api.syncPanelScale(wrapper, panelScalePercent, maxTableImgWNum);
+          api.syncPanelScale(wrapper, panelScalePercent, maxTableImgWNum, maxMediaH);
           lastPanelScaleKey = panelScaleKey;
         }
         if (resyncCondense) {

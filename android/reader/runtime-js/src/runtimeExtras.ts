@@ -105,7 +105,7 @@ export interface BfExtrasApi {
   ) => string;
   syncTextCondenseTags: (rootEl: HTMLElement) => void;
   clearTextCondenseTags: (rootEl: HTMLElement) => void;
-  syncPanelScale: (rootEl: HTMLElement, panelScalePercent: number, maxTableImgWidthPx: number) => void;
+  syncPanelScale: (rootEl: HTMLElement, panelScalePercent: number, maxTableImgWidthPx: number, maxMediaHeightPx?: number) => void;
   clearPanelScale: (rootEl: HTMLElement) => void;
 }
 
@@ -971,7 +971,7 @@ function clampPanelTableImages(
     } catch {
       tblBorderUnzoomed = 0;
     }
-    const imgs = tbl.querySelectorAll('td img, th img');
+    const imgs = tbl.querySelectorAll('td img, th img, td svg, th svg');
     for (let j = 0; j < imgs.length; j++) {
       const img = imgs[j] as HTMLElement;
       const cell = img.closest('td, th') as HTMLElement | null;
@@ -1020,7 +1020,8 @@ function isTransparentBg(bg: string): boolean {
 function syncPanelScale(
   rootEl: HTMLElement,
   rawPanelScalePercent: number,
-  maxTableImgWidthPx: number
+  maxTableImgWidthPx: number,
+  maxMediaHeightPx?: number
 ): void {
   const norm = normalizePanelScalePercent(rawPanelScalePercent);
   if (norm === 100) {
@@ -1102,7 +1103,7 @@ function syncPanelScale(
     }
   }
   tagged.forEach((el) => el.setAttribute('data-bf-panel', '1'));
-  panelStyleEl.textContent = buildPanelScaleCss(norm, maxTableImgWidthPx);
+  panelStyleEl.textContent = buildPanelScaleCss(norm, maxTableImgWidthPx, maxMediaHeightPx);
   const z = Number((norm / 100).toFixed(2));
   clampPanelTableImages(rootEl, z, maxTableImgWidthPx);
 }

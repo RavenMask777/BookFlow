@@ -43,15 +43,18 @@ test('normalizePanelScalePercent clamps and snaps to 5% steps', () => {
   assert.equal(normalizePanelScalePercent(118), 120);
 });
 
-test('buildPanelScaleCss returns empty string at 100% and caps zoomed table images', () => {
-  assert.equal(buildPanelScaleCss(100, 312), '');
-  assert.equal(buildPanelScaleCss(99, 312), '');
-  const shrink = buildPanelScaleCss(80, 312);
-  assert.match(shrink, /\[data-bf-panel="1"\]\{zoom:0\.8;max-width:100%!important\}/);
-  assert.match(shrink, /max-width:390px!important/);
-  const grow = buildPanelScaleCss(140, 312);
+test('buildPanelScaleCss returns empty string at 100% and caps zoomed media/pre/figure', () => {
+  assert.equal(buildPanelScaleCss(100, 312, 700), '');
+  assert.equal(buildPanelScaleCss(99, 312, 700), '');
+  const shrink = buildPanelScaleCss(80, 312, 700);
+  assert.match(shrink, /\[data-bf-panel="1"\]\{zoom:0\.8;max-width:-webkit-fill-available!important\}/);
+  assert.match(shrink, /:is\(pre,figure\)\{max-width:-webkit-fill-available!important\}/);
+  assert.match(shrink, /max-height:875px!important/);
+  assert.match(shrink, /:is\(img,svg\):not\(td img,th img,td svg,th svg\)\{max-width:-webkit-fill-available!important\}/);
+  const grow = buildPanelScaleCss(140, 312, 700);
   assert.match(grow, /zoom:1\.4/);
-  assert.match(grow, /max-width:223px!important/);
+  assert.match(grow, /max-height:500px!important/);
+  assert.match(grow, /max-width:-webkit-fill-available!important/);
 });
 
 test('isExplicitPanelToken matches panel classes without false positives', () => {
