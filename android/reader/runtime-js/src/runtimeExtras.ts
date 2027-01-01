@@ -913,9 +913,103 @@ function getOrCreatePanelStyleEl(): HTMLStyleElement {
   return el;
 }
 
+function restorePanelTableImages(rootEl: HTMLElement): void {
+  rootEl.querySelectorAll('img[data-bf-pmw-set]').forEach((node) => {
+    const img = node as HTMLElement;
+    const prevMw = img.getAttribute('data-bf-pmw') || '';
+    const prevMwp = img.getAttribute('data-bf-pmwp') || '';
+    const prevH = img.getAttribute('data-bf-ph') || '';
+    const prevHp = img.getAttribute('data-bf-php') || '';
+    if (prevMw) img.style.setProperty('max-width', prevMw, prevMwp);
+    else img.style.removeProperty('max-width');
+    if (prevH) img.style.setProperty('height', prevH, prevHp);
+    else img.style.removeProperty('height');
+    img.removeAttribute('data-bf-pmw-set');
+    img.removeAttribute('data-bf-pmw');
+    img.removeAttribute('data-bf-pmwp');
+    img.removeAttribute('data-bf-ph');
+    img.removeAttribute('data-bf-php');
+  });
+}
+
+function clampPanelTableImages(
+  rootEl: HTMLElement,
+  zoomFactor: number,
+  maxTableImgWidthPx: number
+): void {
+  const safeMaxW = maxTableImgWidthPx > 0 ? maxTableImgWidthPx : 320;
+  const tables = rootEl.querySelectorAll('table[data-bf-panel="1"], [data-bf-panel="1"] table');
+  for (let i = 0; i < tables.length; i++) {
+    const tbl = tables[i] as HTMLElement;
+    let ancChromeVisual = 0;
+    let anc = tbl.parentElement;
+    while (anc && anc !== rootEl) {
+      if (!anc.classList.contains('bf-table-scroll')) {
+        try {
+          const acs = getComputedStyle(anc);
+          const padB =
+            (parseFloat(acs.paddingLeft) || 0) +
+            (parseFloat(acs.paddingRight) || 0) +
+            (parseFloat(acs.borderLeftWidth) || 0) +
+            (parseFloat(acs.borderRightWidth) || 0);
+          const inZoomed = anc.hasAttribute('data-bf-panel') || Boolean(anc.closest('[data-bf-panel="1"]'));
+          ancChromeVisual += inZoomed ? padB * zoomFactor : padB;
+        } catch {
+          // ignore
+        }
+      }
+      anc = anc.parentElement;
+    }
+    const maxVisualW = Math.max(80, safeMaxW - ancChromeVisual);
+    const tblW = tbl.getBoundingClientRect().width;
+    if (tblW <= maxVisualW + 0.5) continue;
+
+    let tblBorderUnzoomed = 0;
+    try {
+      const tcs = getComputedStyle(tbl);
+      tblBorderUnzoomed = (parseFloat(tcs.borderLeftWidth) || 0) + (parseFloat(tcs.borderRightWidth) || 0);
+    } catch {
+      tblBorderUnzoomed = 0;
+    }
+    const imgs = tbl.querySelectorAll('td img, th img');
+    for (let j = 0; j < imgs.length; j++) {
+      const img = imgs[j] as HTMLElement;
+      const cell = img.closest('td, th') as HTMLElement | null;
+      let cellChromeUnzoomed = tblBorderUnzoomed;
+      if (cell) {
+        try {
+          const ccs = getComputedStyle(cell);
+          cellChromeUnzoomed +=
+            (parseFloat(ccs.paddingLeft) || 0) +
+            (parseFloat(ccs.paddingRight) || 0) +
+            (parseFloat(ccs.borderLeftWidth) || 0) +
+            (parseFloat(ccs.borderRightWidth) || 0);
+        } catch {
+          // ignore
+        }
+      }
+      // Account for table border + cell padding/border so all 4 table borders fit inside the app margins.
+      const availUnzoomed = Math.max(40, Math.floor(maxVisualW / zoomFactor - cellChromeUnzoomed - 1));
+      const imgUnzoomedW = img.getBoundingClientRect().width / zoomFactor;
+      if (imgUnzoomedW > availUnzoomed + 0.5) {
+        if (!img.hasAttribute('data-bf-pmw-set')) {
+          img.setAttribute('data-bf-pmw-set', '1');
+          img.setAttribute('data-bf-pmw', img.style.getPropertyValue('max-width'));
+          img.setAttribute('data-bf-pmwp', img.style.getPropertyPriority('max-width'));
+          img.setAttribute('data-bf-ph', img.style.getPropertyValue('height'));
+          img.setAttribute('data-bf-php', img.style.getPropertyPriority('height'));
+        }
+        img.style.setProperty('max-width', `${availUnzoomed}px`, 'important');
+        img.style.setProperty('height', 'auto', 'important');
+      }
+    }
+  }
+}
+
 function clearPanelScale(rootEl: HTMLElement): void {
   const st = document.getElementById('bf-panel-style');
   if (st) st.textContent = '';
+  restorePanelTableImages(rootEl);
   rootEl.querySelectorAll('[data-bf-panel]').forEach((n) => n.removeAttribute('data-bf-panel'));
 }
 
@@ -933,9 +1027,10 @@ function syncPanelScale(
     clearPanelScale(rootEl);
     return;
   }
-  // Clear prior style before measuring true borders/backgrounds/text widths.
+  // Clear prior style and image clamps before measuring true borders/backgrounds/text widths.
   const panelStyleEl = getOrCreatePanelStyleEl();
   panelStyleEl.textContent = '';
+  restorePanelTableImages(rootEl);
   rootEl.querySelectorAll('[data-bf-panel]').forEach((n) => n.removeAttribute('data-bf-panel'));
 
   const rootBg = (() => {
@@ -1008,6 +1103,8 @@ function syncPanelScale(
   }
   tagged.forEach((el) => el.setAttribute('data-bf-panel', '1'));
   panelStyleEl.textContent = buildPanelScaleCss(norm, maxTableImgWidthPx);
+  const z = Number((norm / 100).toFixed(2));
+  clampPanelTableImages(rootEl, z, maxTableImgWidthPx);
 }
 
 (window as unknown as { __bfExtras?: BfExtrasApi }).__bfExtras = {
