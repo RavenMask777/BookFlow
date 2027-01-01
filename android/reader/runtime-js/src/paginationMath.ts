@@ -251,6 +251,7 @@ export function buildTextOnlyCondenseCss(spec: CondenseLayoutSpec): string {
   return (
     `#bf-reader-content [data-bf-tc]{` +
     `width:calc((100% - var(--bf-mx,0px)) * ${inv})!important;` +
+    `margin-left:var(--bf-ml,0px)!important;` +
     `margin-right:calc(var(--bf-mr,0px) - (100% - var(--bf-mx,0px)) * ${extra})!important;` +
     `transform:scaleX(${s})!important;` +
     `transform-origin:left top!important}`

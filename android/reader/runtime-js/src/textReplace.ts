@@ -823,7 +823,7 @@ export function buildOverrideParagraphSpacingCss(
         margin-top: 0 !important;
         margin-bottom: var(--bf-para-gap) !important;
       }
-      :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog), em, strong, i, b, u, s, a, font):not(pre *):not(code *):not(.mono *):not(.bx-terminal *):not(.pl-mono *) {
+      :root #bf-page-frame #bf-reader-content :is(span:not([data-bf-ann]):not([data-bf-bionic]):not([data-bf-firstword]):not(.mono):not(.bx-terminal):not(.pl-mono):not(.chatlog), em, strong, i, b, u, s, a, font):not(pre *):not(code *):not(.mono *):not(.bx-terminal *):not(.pl-mono *):not(.sys *):not(.card *):not(.box *):not(.chatlog *) {
         ${fontFamilyRule}
         line-height: inherit !important;
         letter-spacing: inherit !important;

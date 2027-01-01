@@ -8,7 +8,6 @@ import {
   computeColumnPageCount,
   computeCondenseLayoutSpec,
   computeRestoredVerticalScrollY,
-  computeScaledColumnScrollWidth,
   DurableAnchor,
   isStaleSession,
   normalizeSelectionRect,
@@ -168,7 +167,6 @@ declare global {
   let lastMarginL = 24;
   let lastMarginT = 24;
   let lastMarginB = 24;
-  let lastCondenseScale = 1;
   let lastCondenseTagKey = '';
   let lastStylePayload: Partial<StylePayload> | null = null;
   let pendingScrollToEnd = false;
@@ -656,7 +654,7 @@ declare global {
       imgs.length === 1 &&
       wrapper.querySelectorAll('p').length === 0 &&
       (wrapper.textContent || '').trim().length < 40 &&
-      !!wrapper.querySelector('#cover,[id*="cover" i],[class*="cover" i]');
+      !!wrapper.querySelector('#cover,[id*="cover" i],[class*="cover" i],[epub\\:type~="cover" i],img[alt*="cover" i],img[src*="cover" i]');
     const isBodyCover =
       (document.body.getAttribute('epub:type') || '').includes('cover') ||
       (wrapper.querySelectorAll('svg').length === 1 && wrapper.querySelectorAll('p').length === 0 && (wrapper.textContent || '').trim().length < 80) ||
@@ -665,42 +663,6 @@ declare global {
     sanitizeLeakedFormattingWrappers(wrapper);
     snapshotPublisherStyles();
     return wrapper;
-  }
-
-  function syncTextCondenseTags(rootEl: HTMLElement) {
-    rootEl.querySelectorAll('[data-bf-tc]').forEach((n) => {
-      n.removeAttribute('data-bf-tc');
-      const h = n as HTMLElement;
-      h.style.removeProperty('--bf-mx');
-      h.style.removeProperty('--bf-mr');
-    });
-    const BLOCK_SEL = 'p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,figure,hr,section,article,header,footer,aside,nav,dl,dd,dt';
-    const MEDIA_SEL = 'img,svg,picture,video,canvas,iframe,object,embed';
-    const els = rootEl.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,dd,dt,blockquote,figcaption,div');
-    const pending: Array<{ el: HTMLElement; mL: number; mR: number }> = [];
-    for (let i = 0; i < els.length; i++) {
-      const el = els[i] as HTMLElement;
-      if (!(el.textContent || '').trim()) continue;
-      if (el.querySelector(BLOCK_SEL) || el.querySelector(MEDIA_SEL)) continue;
-      if (el.closest('.bf-is-cover')) continue;
-      const stW = el.style.width;
-      if (stW && stW !== 'auto' && stW !== '100%') continue;
-      const cs = getComputedStyle(el);
-      if (cs.position === 'absolute' || cs.position === 'fixed') continue;
-      if (cs.float !== 'none' || cs.transform !== 'none') continue;
-      if (cs.display !== 'block' && cs.display !== 'list-item' && cs.display !== 'flow-root') continue;
-      const pEl = el.parentElement;
-      if (pEl && /flex|grid/.test(getComputedStyle(pEl).display)) continue;
-      pending.push({ el, mL: parseFloat(cs.marginLeft) || 0, mR: parseFloat(cs.marginRight) || 0 });
-    }
-    for (let i = 0; i < pending.length; i++) {
-      const { el, mL, mR } = pending[i];
-      if (mL > 0.5 || mR > 0.5) {
-        el.style.setProperty('--bf-mx', `${(mL + mR).toFixed(2)}px`);
-        el.style.setProperty('--bf-mr', `${mR.toFixed(2)}px`);
-      }
-      el.setAttribute('data-bf-tc', '1');
-    }
   }
 
   function sanitizeLeakedFormattingWrappers(wrapper: HTMLElement) {
@@ -923,7 +885,7 @@ declare global {
       const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
       return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
     };
-    wrapper.querySelectorAll('div,section,aside,blockquote,pre,span').forEach((node) => {
+    wrapper.querySelectorAll('div,section,article,aside,blockquote,pre,p,td,th,li,span').forEach((node) => {
       const el = node as HTMLElement;
       if (el.id === 'bf-reader-content' || el.hasAttribute('data-bf-ann') || el.hasAttribute('data-bf-tts-seg')) return;
       try {
@@ -1001,7 +963,7 @@ declare global {
         hEl.hasAttribute('data-bf-ann') ||
         hEl.hasAttribute('data-bf-bionic') ||
         hEl.hasAttribute('data-bf-firstword') ||
-        hEl.closest('.bf-cover-page,.bf-cover,[class^="cover"],[class*=" cover"],[id^="cover"],pre,code,.sys,.card,.box,.callout,.note,.mono,.bx-terminal,.pl-mono,.chatlog,aside,figcaption')
+        hEl.closest('.bf-is-cover,.bf-cover-page,.bf-cover,[class^="cover"],[class*=" cover"],[id^="cover"],pre,code,.sys,.card,.box,.callout,.note,.mono,.bx-terminal,.pl-mono,.chatlog,aside,figcaption')
       ) {
         return;
       }
@@ -1014,10 +976,12 @@ declare global {
         hEl.style.removeProperty('line-height');
         if (hEl.style.getPropertyValue('margin')) {
           const ml = hEl.style.getPropertyValue('margin-left');
+          const mlp = hEl.style.getPropertyPriority('margin-left');
           const mr = hEl.style.getPropertyValue('margin-right');
+          const mrp = hEl.style.getPropertyPriority('margin-right');
           hEl.style.removeProperty('margin');
-          if (ml) hEl.style.setProperty('margin-left', ml);
-          if (mr) hEl.style.setProperty('margin-right', mr);
+          if (ml) hEl.style.setProperty('margin-left', ml, mlp);
+          if (mr) hEl.style.setProperty('margin-right', mr, mrp);
         }
         hEl.style.removeProperty('margin-top');
         hEl.style.removeProperty('margin-bottom');
@@ -1175,10 +1139,9 @@ declare global {
       columnGapPx: colSpec.columnGapPx,
       isColumnPaged,
     });
-    lastCondenseScale = 1;
     const condenseTextCss = buildTextOnlyCondenseCss(condenseSpec);
     const condenseTagKey = condenseSpec.active
-      ? `${usePublisherStyles}:${effectiveFontPx}:${vw}:${marginH}:${isColumnPaged}`
+      ? `${usePublisherStyles}:${preservePubTypography}:${effectiveFontPx}:${vw}:${marginL}:${marginR}:${lineHeight}:${letterSpacingEm}:${wordSpacingEm}:${isColumnPaged}`
       : '';
 
     // Reset transforms & frame height cleanly before applying mode CSS
@@ -1432,10 +1395,11 @@ declare global {
     const dimFrame = hasTexture && isDarkTheme ? ';border-radius:6px' : '';
     const dimBright = Math.max(0.62, Math.min(1, 1 - (imageWhiteDimPercent / 100) * 0.42)).toFixed(3);
     const R = '#bf-reader-content';
-    const tableImgCapCss = `:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:none}`;
+    const maxTableImgW = isColumnPaged ? `${colSpec.columnWidthPx}px` : `${Math.max(120, Math.floor(vw - colSpec.effectiveMarginLeftPx - colSpec.effectiveMarginRightPx))}px`;
+    const tableImgCapCss = `:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:${maxTableImgW}}`;
     const mediaSizeCss = usePublisherStyles
       ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}${tableImgCapCss}`
-      : `${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
+      : `${R}:not(.bf-is-cover) img,${R}:not(.bf-is-cover) svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
 
     // Inspect true publisher styles BEFORE bf-runtime-style colorRule hides spoilers/gradients
     const sanitizeKey = `${isDarkTheme}:${overrideColors}`;
@@ -1446,20 +1410,36 @@ declare global {
       lastSanitizeKey = sanitizeKey;
     }
 
-    const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
-    if (condenseSpec.active && condenseTagKey !== lastCondenseTagKey) {
-      s.textContent = baseStyleCss;
-      syncTextCondenseTags(wrapper);
-      lastCondenseTagKey = condenseTagKey;
-    } else if (!condenseSpec.active) {
-      lastCondenseTagKey = '';
-    }
-    s.textContent = `${baseStyleCss}${condenseTextCss}`;
+    const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important;column-width:auto!important;column-count:1!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin-top:12px;margin-bottom:12px;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
+    const resyncCondense = condenseSpec.active && condenseTagKey !== lastCondenseTagKey;
+    s.textContent = !condenseSpec.active || resyncCondense ? baseStyleCss : `${baseStyleCss}${condenseTextCss}`;
     if (lastPreservePubTypography !== preservePubTypography) {
       syncInlineTypographyOverrides(wrapper, preservePubTypography);
       lastPreservePubTypography = preservePubTypography;
     }
     applyElementFontDelta(effectiveFontPx, sysFontScale, zoomScale, preservePubTypography);
+    if (resyncCondense) {
+      const epochForTc = appliedStyleEpoch;
+      const runTc = (api: BfExtrasApi) => {
+        if (epochForTc !== appliedStyleEpoch) return;
+        api.syncTextCondenseTags(wrapper);
+        lastCondenseTagKey = condenseTagKey;
+        s.textContent = `${baseStyleCss}${condenseTextCss}`;
+      };
+      if (win.__bfExtras) {
+        runTc(win.__bfExtras);
+      } else {
+        loadRuntimeChunk('/_app/runtime/reader_extras.js', () => win.__bfExtras, (api) => {
+          runTc(api);
+          if (epochForTc !== appliedStyleEpoch) return;
+          const remeasure = resolveAsyncRemeasureParams({ mode: currentMode, currentPage, pendingScrollToEnd, userMovedSinceLoad });
+          measureAndReportLayout(remeasure.requestedPage, false, remeasure.scrollToEnd, null, remeasure.preserveVerticalAnchor);
+        });
+      }
+    } else if (!condenseSpec.active && lastCondenseTagKey) {
+      win.__bfExtras?.clearTextCondenseTags(wrapper);
+      lastCondenseTagKey = '';
+    }
 
     const nextParagraphEditsJson = style.paragraphEditsJson || '[]';
     const nextGlossaryJson = style.glossaryJson || '[]';
@@ -1655,9 +1635,7 @@ declare global {
     let layoutCacheHit = false;
 
     if (currentMode === 'PROTO_A_NATIVE_SCROLL' || currentMode === 'PROTO_A_JS_SCROLL') {
-      const scrollW = lastCondenseScale !== 1
-        ? computeScaledColumnScrollWidth(wrapper.scrollWidth, vw, lastCondenseScale)
-        : Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
+      const scrollW = Math.max(vw, document.documentElement.scrollWidth, wrapper.scrollWidth);
       nextPageCount = computeColumnPageCount(scrollW, vw);
       nextBreaks = [];
       let effectiveReq = scrollToEnd ? Math.max(0, nextPageCount - 1) : (requestedPage ?? currentPage);

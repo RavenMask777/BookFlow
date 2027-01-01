@@ -98,6 +98,8 @@ export interface BfExtrasApi {
     rawJson: string | undefined,
     isEpubDefaultFont: boolean
   ) => string;
+  syncTextCondenseTags: (rootEl: HTMLElement) => void;
+  clearTextCondenseTags: (rootEl: HTMLElement) => void;
 }
 
 function applyGlossaryRules(wrapper: HTMLElement, rawJson: string | undefined, h: ExtrasDomHelpers) {
@@ -704,18 +706,16 @@ function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | un
     if (!rules) return;
     for (let j = 0; j < rules.length; j++) {
       const r = rules[j];
-      const nested = (r as CSSGroupingRule).cssRules;
-      if (nested) {
-        collectFl(nested);
-        continue;
-      }
       const st = (r as CSSStyleRule).selectorText;
-      if (!st || !/first-letter/i.test(st)) continue;
-      st.split(',').forEach((part) => {
-        if (!/first-letter/i.test(part)) return;
-        const cleaned = part.replace(/::?first-letter/gi, '').trim();
-        if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
-      });
+      if (st && /first-letter/i.test(st)) {
+        st.split(',').forEach((part) => {
+          if (!/first-letter/i.test(part)) return;
+          const cleaned = part.replace(/::?first-letter/gi, '').trim();
+          if (cleaned && cleaned.toLowerCase() !== 'p' && cleaned !== '*') flSels.push(cleaned);
+        });
+      }
+      const nested = (r as CSSGroupingRule).cssRules;
+      if (nested && nested.length) collectFl(nested);
     }
   };
   for (let i = 0; i < document.styleSheets.length; i++) {
@@ -785,6 +785,117 @@ function buildFontRoleOverrideCssFromJson(
   }
 }
 
+function clearTextCondenseTags(rootEl: HTMLElement): void {
+  rootEl.querySelectorAll('[data-bf-tc]').forEach((n) => {
+    n.removeAttribute('data-bf-tc');
+    const h = n as HTMLElement;
+    h.style.removeProperty('--bf-ml');
+    h.style.removeProperty('--bf-mx');
+    h.style.removeProperty('--bf-mr');
+  });
+}
+
+function syncTextCondenseTags(rootEl: HTMLElement): void {
+  clearTextCondenseTags(rootEl);
+  const skipSels: string[] = [];
+  const scanRules = (rules: CSSRuleList | null | undefined) => {
+    if (!rules) return;
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i];
+      const st = (r as CSSStyleRule).style;
+      const sel = (r as CSSStyleRule).selectorText;
+      if (st && sel && (
+        st.marginLeft === 'auto' ||
+        st.marginRight === 'auto' ||
+        st.marginInlineStart === 'auto' ||
+        st.marginInlineEnd === 'auto' ||
+        /\bauto\b/i.test(st.margin || '') ||
+        (st.width && !/^(auto|100%)$/i.test(st.width)) ||
+        (st.maxWidth && !/^(none|100%)$/i.test(st.maxWidth)) ||
+        (st.minWidth && !/^(0|0px|auto|none)$/i.test(st.minWidth))
+      )) {
+        sel.split(',').forEach((part) => {
+          const p = part.trim();
+          if (!p) return;
+          try {
+            rootEl.querySelector(p);
+            skipSels.push(p);
+          } catch {
+            // Skip invalid/unsupported publisher selector
+          }
+        });
+      }
+      const nested = (r as CSSGroupingRule).cssRules;
+      if (nested && nested.length) scanRules(nested);
+    }
+  };
+  for (let i = 0; i < document.styleSheets.length; i++) {
+    const sh = document.styleSheets[i];
+    if (((sh.ownerNode as Element | null)?.id || '').startsWith('bf-')) continue;
+    try {
+      scanRules(sh.cssRules);
+    } catch {
+      // Cross-origin or unreadable sheet
+    }
+  }
+  const skipSet = new Set<Element>();
+  if (skipSels.length) {
+    try {
+      rootEl.querySelectorAll(skipSels.join(',')).forEach((n) => skipSet.add(n));
+    } catch {
+      // Fallback safely if combined selector fails
+    }
+  }
+  const BLOCK_SEL = 'p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,figure,hr,section,article,header,footer,aside,nav,dl,dd,dt';
+  const MEDIA_SEL = 'img,svg,picture,video,canvas,iframe,object,embed';
+  const els = rootEl.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,dd,dt,blockquote,figcaption,div');
+  const pending: Array<{ el: HTMLElement; mL: number; mR: number }> = [];
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i] as HTMLElement;
+    if (skipSet.has(el) || !(el.textContent || '').trim()) continue;
+    if (el.querySelector(BLOCK_SEL) || el.querySelector(MEDIA_SEL)) continue;
+    if (el.closest('.bf-is-cover')) continue;
+    const s = el.style;
+    if (
+      (s.width && !/^(auto|100%)$/i.test(s.width)) ||
+      (s.maxWidth && !/^(none|100%)$/i.test(s.maxWidth)) ||
+      (s.minWidth && !/^(0|0px|auto|none)$/i.test(s.minWidth)) ||
+      s.marginLeft === 'auto' ||
+      s.marginRight === 'auto'
+    ) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position === 'absolute' || cs.position === 'fixed') continue;
+    if (cs.float !== 'none' || cs.transform !== 'none') continue;
+    if (cs.display !== 'block' && cs.display !== 'list-item' && cs.display !== 'flow-root') continue;
+    if (
+      (parseFloat(cs.borderTopWidth) || 0) > 0.5 ||
+      (parseFloat(cs.borderRightWidth) || 0) > 0.5 ||
+      (parseFloat(cs.borderBottomWidth) || 0) > 0.5 ||
+      (parseFloat(cs.borderLeftWidth) || 0) > 0.5 ||
+      cs.backgroundImage !== 'none' ||
+      cs.boxShadow !== 'none' ||
+      (cs.backgroundColor && !/^(transparent|rgba\([^)]*,\s*0\))$/i.test(cs.backgroundColor))
+    ) continue;
+    const mL = parseFloat(cs.marginLeft) || 0;
+    const mR = parseFloat(cs.marginRight) || 0;
+    const pEl = el.parentElement;
+    if (pEl) {
+      const pcs = getComputedStyle(pEl);
+      if (/flex|grid/.test(pcs.display)) continue;
+      const pIn = pEl.clientWidth - (parseFloat(pcs.paddingLeft) || 0) - (parseFloat(pcs.paddingRight) || 0);
+      if (pIn > 0 && Math.abs(el.getBoundingClientRect().width + mL + mR - pIn) > 3) continue;
+    }
+    pending.push({ el, mL, mR });
+  }
+  for (let i = 0; i < pending.length; i++) {
+    const { el, mL, mR } = pending[i];
+    if (mL > 0.5) el.style.setProperty('--bf-ml', `${mL.toFixed(2)}px`);
+    if (mR > 0.5) el.style.setProperty('--bf-mr', `${mR.toFixed(2)}px`);
+    if (mL > 0.5 || mR > 0.5) el.style.setProperty('--bf-mx', `${(mL + mR).toFixed(2)}px`);
+    el.setAttribute('data-bf-tc', '1');
+  }
+}
+
 (window as unknown as { __bfExtras?: BfExtrasApi }).__bfExtras = {
   applyGlossaryRules,
   restoreEditedParagraphs,
@@ -795,4 +906,6 @@ function buildFontRoleOverrideCssFromJson(
   applyTtsHighlight,
   applyDropCapOverrides,
   buildFontRoleOverrideCss: buildFontRoleOverrideCssFromJson,
+  syncTextCondenseTags,
+  clearTextCondenseTags,
 };

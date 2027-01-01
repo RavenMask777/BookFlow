@@ -435,6 +435,7 @@ test('buildCondenseCounterScaleCss emits text-only Condense CSS without touching
   assert.ok(css.includes('transform:scaleX(0.8000)!important'), 'applies condense scaleX directly to text blocks');
   assert.ok(css.includes('transform-origin:left top!important'), 'scales from left top to keep margins exact');
   assert.ok(css.includes('width:calc((100% - var(--bf-mx,0px)) * 1.2500)!important'), 'widens text block pre-scale width');
+  assert.ok(css.includes('margin-left:var(--bf-ml,0px)!important'), 'locks left margin so stylesheet margin-left:auto cannot shove blocks right');
   assert.ok(css.includes('margin-right:calc(var(--bf-mr,0px) - (100% - var(--bf-mx,0px)) * 0.2500)!important'), 'compensates right margin so layout width stays 100%');
   for (const forbidden of ['img', 'svg', 'picture', 'table', 'min-width:0', 'bf-is-cover', 'data-bf-r-anc', 'data-bf-l-anc']) {
     assert.ok(!css.includes(forbidden), `text-only condense CSS must not touch ${forbidden}`);
