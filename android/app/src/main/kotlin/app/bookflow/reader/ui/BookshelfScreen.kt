@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -450,12 +451,18 @@ fun BookshelfScreen(
                     }
                 }
             } else if (isGridView) {
+                val screenWidthDp = LocalConfiguration.current.screenWidthDp
+                val gridColumns = if (screenWidthDp < 600) {
+                    GridCells.Fixed(3)
+                } else {
+                    GridCells.Adaptive(minSize = 128.dp)
+                }
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 152.dp),
+                    columns = gridColumns,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 92.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (groupBySeries) {
                         seriesGroups.forEach { group ->
@@ -727,7 +734,9 @@ private fun BookGridCard(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val cardShape = RoundedCornerShape(palette.cardRadius)
+    val cardCorner = palette.cardRadius.coerceAtMost(10.dp)
+    val cardShape = RoundedCornerShape(cardCorner)
+    val pct = book.overallPercent.coerceIn(0, 100)
     Surface(
         color = if (isSelected) palette.primarySoft else palette.surfaceCard,
         shape = cardShape,
@@ -741,7 +750,12 @@ private fun BookGridCard(
                 .clip(cardShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
         ) {
-            Box(modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.68f)
+                    .clip(RoundedCornerShape(topStart = cardCorner, topEnd = cardCorner))
+            ) {
                 BookCoverArt(book = book, palette = palette, modifier = Modifier.fillMaxSize())
 
                 if (selectionMode) {
@@ -749,53 +763,43 @@ private fun BookGridCard(
                         color = if (isSelected) palette.primary else Color.Black.copy(alpha = 0.62f),
                         shape = CircleShape,
                         border = BorderStroke(1.5.dp, if (isSelected) palette.primary else Color.White.copy(alpha = 0.85f)),
-                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(26.dp)
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (isSelected) BfCheckIcon(tint = palette.onPrimary, size = 14.dp)
+                            if (isSelected) BfCheckIcon(tint = palette.onPrimary, size = 13.dp)
                         }
                     }
                 }
-
-                if (book.overallPercent > 0) {
-                    LinearProgressIndicator(
-                        progress = { (book.overallPercent / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = palette.primary,
-                        trackColor = Color.Black.copy(alpha = 0.28f)
-                    )
-                }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 9.dp),
-                verticalAlignment = Alignment.Top
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                Text(
+                    text = book.title,
+                    color = palette.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 15.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = book.title,
-                        color = palette.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        minLines = 2,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        lineHeight = 18.sp
-                    )
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         if (book.isFavorite) {
-                            BfHeartIcon(tint = palette.favoriteText, filled = true, size = 12.dp)
+                            BfHeartIcon(tint = palette.favoriteText, filled = true, size = 11.dp)
                         }
                         Text(
                             text = book.author,
@@ -805,44 +809,52 @@ private fun BookGridCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val badgeText = listOfNotNull(
-                        book.category.trim().takeIf { it.isNotEmpty() },
-                        book.series.trim().takeIf { it.isNotEmpty() }
-                    ).joinToString(" / ")
-                    if (badgeText.isNotEmpty()) {
-                        Text(
-                            text = badgeText,
-                            color = palette.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (!selectionMode) {
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .semantics { contentDescription = "More options for ${book.title}" }
+                                    .clickable { menuExpanded = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BfMoreIcon(tint = palette.textMuted, size = 14.dp)
+                            }
+                            BookOverflowMenu(
+                                expanded = menuExpanded,
+                                book = book,
+                                palette = palette,
+                                onDismiss = { menuExpanded = false },
+                                onOpenInfo = onOpenInfo,
+                                onOpenTools = onOpenTools,
+                                onToggleFavorite = onToggleFavorite,
+                                onRemove = onRemove
+                            )
+                        }
                     }
                 }
-                if (!selectionMode) {
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .semantics { contentDescription = "More options for ${book.title}" }
-                                .clickable { menuExpanded = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BfMoreIcon(tint = palette.textMuted, size = 16.dp)
-                        }
-                        BookOverflowMenu(
-                            expanded = menuExpanded,
-                            book = book,
-                            palette = palette,
-                            onDismiss = { menuExpanded = false },
-                            onOpenInfo = onOpenInfo,
-                            onOpenTools = onOpenTools,
-                            onToggleFavorite = onToggleFavorite,
-                            onRemove = onRemove
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { pct / 100f },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = palette.primary,
+                        trackColor = palette.surfaceInput
+                    )
+                    Text(
+                        text = "$pct%",
+                        color = if (pct > 0) palette.primary else palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }

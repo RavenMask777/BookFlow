@@ -240,6 +240,8 @@ export function computeCondenseLayoutSpec(params: {
  * Builds compact counter-scale CSS for media, drop-caps, and ornaments when Condense != 100%.
  * Omits `min-width: 0 !important` (which collapses flex/table-cell panel images to 0-1px) and
  * prefers individual `scale` over `transform` so author transforms (e.g. translateY(-50%)) stay intact.
+ * Uses doubled `#bf-reader-content#bf-reader-content` specificity so cover/block media and
+ * right-/left-anchored overlays override `clampMedia`, and clamps wrapped media to avoid column bleed.
  */
 export function buildCondenseCounterScaleCss(
   spec: CondenseLayoutSpec,
@@ -251,19 +253,24 @@ export function buildCondenseCounterScaleCss(
     ? `scale:${inv} 1!important;`
     : `transform:scaleX(${inv})!important;`;
   const R = '#bf-reader-content';
-  const excl = ':is(picture,svg,.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break)';
-  const media = `${R} :is(img,svg,picture,video,canvas):not(${excl} *)`;
-  const blockMedia = `${R}>:is(img,svg,picture),${R} figure :is(img,svg,picture):not(:is(picture,svg) *)`;
+  const RR = `${R}${R}`;
+  const baseExcl = 'picture,svg,.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break';
+  const media = `${R} :is(img,svg,picture,video,canvas):not(:is(${baseExcl}) *)`;
+  const blockMedia = `${RR}>:is(img,svg,picture),${RR} figure :is(img,svg,picture):not(:is(picture,svg) *),${RR}.bf-is-cover :is(img,svg)`;
+  const rAnc = `${RR} [data-bf-r-anc]`;
+  const lAnc = `${RR} [data-bf-l-anc]`;
   const dc = `${R} :is([data-bf-dc-span="1"],span.dropcap,span.drop-cap,span.first-letter)`;
   const orn = `${R} :is(.ornament,.asterism,.dinkus,.scene-break)`;
   const maxW = spec.scale < 1 ? `max-width:${spec.mediaMaxWidthCss}!important;` : '';
   const clampMedia = spec.scale < 1
-    ? `${R} :is(img,svg,picture,video,canvas):not(:is(picture,svg,td,th,[style*="table-cell"],.sys,.card,[style*="flex"],[style*="grid"],.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break) *){${maxW}transform-origin:left center!important}`
+    ? `${R} :is(img,svg,picture,video,canvas):not(:is(td,th,[style*="table-cell"],${baseExcl}) *){${maxW}transform-origin:left center!important}`
     : '';
   return (
     `${media}{${scaleDecl}transform-origin:center center!important}` +
     clampMedia +
     `${blockMedia}{display:block!important;margin-left:auto!important;margin-right:auto!important;transform-origin:center center!important;${maxW}}` +
+    `${rAnc}{transform-origin:right center!important}` +
+    `${lAnc}{transform-origin:left center!important}` +
     `${dc},${orn}{${scaleDecl}transform-origin:center center!important;${maxW}}` +
     `${orn}{margin-left:auto!important;margin-right:auto!important}` +
     `${dc}{display:inline-block}`

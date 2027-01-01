@@ -434,8 +434,27 @@ test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves aut
   assert.ok(!cssScale.includes('min-width:0'), 'must never emit min-width:0!important');
   assert.ok(cssScale.includes('scale:1.0526 1!important'), 'prefers individual scale property');
   assert.ok(!cssScale.includes('transform:scaleX('), 'does not clobber author transform when scale is supported');
-  assert.ok(cssScale.includes('max-width:95.0000%!important'), 'clamps standalone condensed media');
-  assert.ok(cssScale.includes('td,th,[style*="table-cell"],.sys,.card'), 'excludes panel/table media from max-width clamping');
+  assert.ok(cssScale.includes('max-width:95.0000%!important'), 'clamps condensed media');
+  assert.ok(
+    cssScale.includes('#bf-reader-content#bf-reader-content>:is(img,svg,picture)'),
+    'doubles specificity for block media so it beats clampMedia'
+  );
+  assert.ok(
+    cssScale.includes('#bf-reader-content#bf-reader-content.bf-is-cover :is(img,svg)'),
+    'doubles specificity for cover img/svg centering'
+  );
+  assert.ok(
+    cssScale.includes('#bf-reader-content#bf-reader-content [data-bf-r-anc]{transform-origin:right center!important}'),
+    'pins right-anchored overlays to their right edge'
+  );
+  assert.ok(
+    cssScale.includes('#bf-reader-content#bf-reader-content [data-bf-l-anc]{transform-origin:left center!important}'),
+    'pins left-anchored overlays to their left edge'
+  );
+  assert.ok(
+    cssScale.includes('td,th,[style*="table-cell"]') && !cssScale.includes('.sys,.card'),
+    'excludes table-cell columns from max-width collapse while clamping wrapped card/sys/flex/grid media (B5-11)'
+  );
 
   const cssFallback = buildCondenseCounterScaleCss(condensed, false);
   assert.ok(cssFallback.includes('transform:scaleX(1.0526)!important'), 'falls back to transform:scaleX on older WebViews');
@@ -452,6 +471,10 @@ test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves aut
   const cssExp = buildCondenseCounterScaleCss(expanded, true);
   assert.ok(!cssExp.includes('min-width:0'), 'expanded condense must not emit min-width:0!important');
   assert.ok(!cssExp.includes('max-width:'), 'expanded condense does not clamp media width');
+  assert.ok(
+    cssExp.includes('#bf-reader-content#bf-reader-content [data-bf-r-anc]{transform-origin:right center!important}'),
+    'expanded condense still pins right-anchored overlays'
+  );
 });
 
 test('computeScaledColumnScrollWidth keeps paged column count exact under condense scaling', () => {

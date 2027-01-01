@@ -650,9 +650,29 @@ declare global {
       tbl.parentNode?.insertBefore(sc, tbl);
       sc.appendChild(tbl);
     });
-    const isBodyCover = (document.body.getAttribute('epub:type') || '').includes('cover') ||
-      (wrapper.querySelectorAll('svg').length === 1 && wrapper.querySelectorAll('p').length === 0 && (wrapper.textContent || '').trim().length < 80);
+    const imgs = wrapper.querySelectorAll('img');
+    const isSingleImgCover =
+      imgs.length === 1 &&
+      wrapper.querySelectorAll('p').length === 0 &&
+      (wrapper.textContent || '').trim().length < 40 &&
+      !!wrapper.querySelector('#cover,[id*="cover" i],[class*="cover" i]');
+    const isBodyCover =
+      (document.body.getAttribute('epub:type') || '').includes('cover') ||
+      (wrapper.querySelectorAll('svg').length === 1 && wrapper.querySelectorAll('p').length === 0 && (wrapper.textContent || '').trim().length < 80) ||
+      isSingleImgCover;
     if (isBodyCover) wrapper.classList.add('bf-is-cover');
+    wrapper.querySelectorAll('img,svg').forEach((n) => {
+      const cs = getComputedStyle(n);
+      if (cs.position !== 'absolute' && cs.position !== 'fixed') return;
+      const el = n as HTMLElement, st = el.style;
+      const pinned = (v: string) => v && v !== 'auto' && v !== '50%';
+      const sr = pinned(st.right), sl = pinned(st.left);
+      const pr = sr !== sl ? null : (el.offsetParent || n.parentElement || wrapper).getBoundingClientRect();
+      const nr = pr ? n.getBoundingClientRect() : null;
+      const d = sr && !sl ? -9 : sl && !sr ? 9 : nr && pr ? (pr.right - nr.right) - (nr.left - pr.left) : 0;
+      if (d < -4) n.setAttribute('data-bf-r-anc', '1');
+      else if (d > 4) n.setAttribute('data-bf-l-anc', '1');
+    });
     sanitizeLeakedFormattingWrappers(wrapper);
     snapshotPublisherStyles();
     return wrapper;
@@ -1391,8 +1411,9 @@ declare global {
     const dimFrame = hasTexture && isDarkTheme ? ';border-radius:6px' : '';
     const dimBright = Math.max(0.62, Math.min(1, 1 - (imageWhiteDimPercent / 100) * 0.42)).toFixed(3);
     const R = '#bf-reader-content';
+    const tableImgCapCss = `:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:none}`;
     const mediaSizeCss = usePublisherStyles
-      ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}:where(${R}:not(.bf-is-cover)) :is(td,th,[style*="table-cell"]) img{max-width:none}`
+      ? `:where(${R}:not(.bf-is-cover)) :is(img,svg){max-width:100%;max-height:${maxMediaH}px;height:auto;object-fit:contain;break-inside:avoid}${tableImgCapCss}`
       : `${R} img,${R} svg{max-width:100%!important;max-height:${maxMediaH}px!important;height:auto!important;object-fit:contain;break-inside:avoid}`;
 
     // Inspect true publisher styles BEFORE bf-runtime-style colorRule hides spoilers/gradients
@@ -1404,7 +1425,7 @@ declare global {
       lastSanitizeKey = sanitizeKey;
     }
 
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
+    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
     if (lastPreservePubTypography !== preservePubTypography) {
       syncInlineTypographyOverrides(wrapper, preservePubTypography);
       lastPreservePubTypography = preservePubTypography;

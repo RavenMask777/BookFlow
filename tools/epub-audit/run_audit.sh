@@ -474,30 +474,49 @@ playwright-cli run-code "async (page) => {
       '<div id=\"cp-tbl-min\" class=\"sys sys-dark\" style=\"padding:12px;\"><table style=\"width:100%;\"><tr><td>tbl</td><td style=\"width:1%;\"><img src=\"../Images/chibi.png\" style=\"max-height:110px;width:auto;min-width:96px;\" /></td></tr></table></div>',
       '<div id=\"cp-tbl-h\" class=\"sys sys-dark\" style=\"padding:12px;\"><table style=\"width:100%;\"><tr><td>tblh</td><td style=\"width:1%;\"><img src=\"../Images/chibi.png\" style=\"height:110px;width:auto;\" /></td></tr></table></div>',
       '<div id=\"cp-dtbl\" class=\"sys sys-dark\" style=\"display:table;width:100%;padding:12px;\"><div style=\"display:table-cell;\">dtbl</div><div style=\"display:table-cell;width:1%;\"><img src=\"../Images/chibi.png\" style=\"width:96px;height:auto;\" /></div></div>',
-      '<div id=\"cp-abs\" class=\"sys sys-dark\" style=\"position:relative;padding:14px 104px 14px 14px;min-height:110px;overflow:hidden;\"><div>abs</div><img src=\"../Images/chibi.png\" style=\"position:absolute;right:6px;top:50%;transform:translateY(-50%);height:96px;width:auto;\" /></div>',
+      '<div id=\"cp-abs\" class=\"sys sys-dark\" style=\"position:relative;padding:14px 104px 14px 14px;min-height:110px;overflow:hidden;\"><div>abs</div><img data-bf-r-anc=\"1\" src=\"../Images/chibi.png\" style=\"position:absolute;right:6px;top:50%;transform:translateY(-50%);height:96px;width:auto;\" /></div>',
+      '<div id=\"cp-labs\" class=\"sys sys-dark\" style=\"position:relative;padding:14px 14px 14px 104px;min-height:110px;overflow:hidden;\"><div>labs</div><img data-bf-l-anc=\"1\" src=\"../Images/chibi.png\" style=\"position:absolute;left:6px;top:50%;transform:translateY(-50%);height:96px;width:auto;\" /></div>',
+      '<div id=\"cp-wrap-illu\" class=\"card\" style=\"padding:0;margin:8px 0;\"><img src=\"../Images/chibi.png\" style=\"width:100%;height:auto;display:block;\" /></div>',
     ].join('');
     rc.appendChild(wrap);
   });
   const condenseCheck = [];
-  for (const pct of [100, 95, 105, 75]) {
+  for (const pct of [125, 105, 100, 95, 90, 75]) {
     await page.evaluate((s) => window.__bfSend('applyStyle', s), makeStyle('dark', { condensePercent: pct }));
     await page.waitForTimeout(250);
-    if (pct === 95) {
-      const fname = '.playwright-cli/audit-condense-95.png';
+    if (pct === 95 || pct === 75 || pct === 125) {
+      const fname = '.playwright-cli/audit-condense-' + pct + '.png';
       await page.screenshot({ path: fname });
       shots.push(fname);
     }
     const row = await page.evaluate((pct) => {
-      const ch = document.querySelector('#BOX-01 img.sys-chibi');
-      const chr = ch ? ch.getBoundingClientRect() : { width: 0, height: 0 };
+      const box01 = document.getElementById('BOX-01');
+      const ch = box01 ? box01.querySelector('img.sys-chibi') : null;
+      const chr = ch ? ch.getBoundingClientRect() : { width: 0, height: 0, right: 0 };
+      const b01r = box01 ? box01.getBoundingClientRect() : { right: 0 };
       const absBox = document.getElementById('cp-abs');
       const absImg = absBox.querySelector('img');
+      const absRightGap = Math.round((absBox.getBoundingClientRect().right - absImg.getBoundingClientRect().right) * 10) / 10;
+      const labsBox = document.getElementById('cp-labs');
+      const labsImg = labsBox.querySelector('img');
+      const labsLeftGap = Math.round((labsImg.getBoundingClientRect().left - labsBox.getBoundingClientRect().left) * 10) / 10;
       const absOffsetY = Math.round(absImg.getBoundingClientRect().top - absBox.getBoundingClientRect().top);
-      const dims = ['cp-flex', 'cp-tbl-min', 'cp-tbl-h', 'cp-dtbl', 'cp-abs'].map(id => {
+      const illu = document.getElementById('cp-wrap-illu').querySelector('img');
+      const illuR = illu.getBoundingClientRect();
+      const wrapCardR = document.getElementById('cp-wrap-illu').getBoundingClientRect();
+      const dims = ['cp-flex', 'cp-tbl-min', 'cp-tbl-h', 'cp-dtbl', 'cp-abs', 'cp-labs', 'cp-wrap-illu'].map(id => {
         const ir = document.getElementById(id).querySelector('img').getBoundingClientRect();
         return { id, w: Math.round(ir.width), h: Math.round(ir.height) };
       });
-      return { pct, box01: { w: Math.round(chr.width), h: Math.round(chr.height) }, absOffsetY, dims };
+      return {
+        pct,
+        box01: { w: Math.round(chr.width), h: Math.round(chr.height), rightGap: Math.round((b01r.right - chr.right) * 10) / 10 },
+        absRightGap,
+        labsLeftGap,
+        absOffsetY,
+        wrapIlluOverflowPx: Math.round((illuR.right - wrapCardR.right) * 10) / 10,
+        dims,
+      };
     }, pct);
     condenseCheck.push(row);
   }
