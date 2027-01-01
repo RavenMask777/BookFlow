@@ -237,44 +237,32 @@ export function computeCondenseLayoutSpec(params: {
 }
 
 /**
- * Builds compact counter-scale CSS for media, drop-caps, and ornaments when Condense != 100%.
- * Omits `min-width: 0 !important` (which collapses flex/table-cell panel images to 0-1px) and
- * prefers individual `scale` over `transform` so author transforms (e.g. translateY(-50%)) stay intact.
- * Uses doubled `#bf-reader-content#bf-reader-content` specificity so cover/block media and
- * right-/left-anchored overlays override `clampMedia`, and clamps wrapped media to avoid column bleed.
+ * Builds text-only horizontal glyph-width scaling (G-6 Condense) targeting leaf text blocks
+ * marked with `data-bf-tc="1"`. Never transforms `#bf-reader-content`, images, SVGs, tables,
+ * cards, or overlays, so media geometry stays 100% invariant across all Condense values.
+ * Uses `width` + compensating `margin-right` so layout footprint stays exactly equal to the
+ * parent box with zero overflow across CSS multi-column page breaks and Vertical Scroll.
  */
+export function buildTextOnlyCondenseCss(spec: CondenseLayoutSpec): string {
+  if (!spec.active) return '';
+  const s = spec.scale.toFixed(4);
+  const inv = spec.invScale.toFixed(4);
+  const extra = (spec.invScale - 1).toFixed(4);
+  return (
+    `#bf-reader-content [data-bf-tc]{` +
+    `width:calc((100% - var(--bf-mx,0px)) * ${inv})!important;` +
+    `margin-right:calc(var(--bf-mr,0px) - (100% - var(--bf-mx,0px)) * ${extra})!important;` +
+    `transform:scaleX(${s})!important;` +
+    `transform-origin:left top!important}`
+  );
+}
+
+/** @deprecated Kept as an alias during migration; emits text-only Condense CSS. */
 export function buildCondenseCounterScaleCss(
   spec: CondenseLayoutSpec,
-  useIndividualScale: boolean
+  _useIndividualScale: boolean
 ): string {
-  if (!spec.active) return '';
-  const inv = spec.invScale.toFixed(4);
-  const scaleDecl = useIndividualScale
-    ? `scale:${inv} 1!important;`
-    : `transform:scaleX(${inv})!important;`;
-  const R = '#bf-reader-content';
-  const RR = `${R}${R}`;
-  const baseExcl = 'picture,svg,.dropcap,.drop-cap,.first-letter,.ornament,.asterism,.dinkus,.scene-break';
-  const media = `${R} :is(img,svg,picture,video,canvas):not(:is(${baseExcl}) *)`;
-  const blockMedia = `${RR}>:is(img,svg,picture),${RR} figure :is(img,svg,picture):not(:is(picture,svg) *),${RR}.bf-is-cover :is(img,svg)`;
-  const rAnc = `${RR} [data-bf-r-anc]`;
-  const lAnc = `${RR} [data-bf-l-anc]`;
-  const dc = `${R} :is([data-bf-dc-span="1"],span.dropcap,span.drop-cap,span.first-letter)`;
-  const orn = `${R} :is(.ornament,.asterism,.dinkus,.scene-break)`;
-  const maxW = spec.scale < 1 ? `max-width:${spec.mediaMaxWidthCss}!important;` : '';
-  const clampMedia = spec.scale < 1
-    ? `${R} :is(img,svg,picture,video,canvas):not(:is(td,th,[style*="table-cell"],${baseExcl}) *){${maxW}transform-origin:left center!important}`
-    : '';
-  return (
-    `${media}{${scaleDecl}transform-origin:center center!important}` +
-    clampMedia +
-    `${blockMedia}{display:block!important;margin-left:auto!important;margin-right:auto!important;transform-origin:center center!important;${maxW}}` +
-    `${rAnc}{transform-origin:right center!important}` +
-    `${lAnc}{transform-origin:left center!important}` +
-    `${dc},${orn}{${scaleDecl}transform-origin:center center!important;${maxW}}` +
-    `${orn}{margin-left:auto!important;margin-right:auto!important}` +
-    `${dc}{display:inline-block}`
-  );
+  return buildTextOnlyCondenseCss(spec);
 }
 
 /**

@@ -1,6 +1,6 @@
 import {
-  buildCondenseCounterScaleCss,
   buildRootHtmlLayoutCss,
+  buildTextOnlyCondenseCss,
   clampPageIndex,
   computeAnchoredVerticalScrollY,
   computeColumnEndSpacerLeftPx,
@@ -169,6 +169,7 @@ declare global {
   let lastMarginT = 24;
   let lastMarginB = 24;
   let lastCondenseScale = 1;
+  let lastCondenseTagKey = '';
   let lastStylePayload: Partial<StylePayload> | null = null;
   let pendingScrollToEnd = false;
   let userMovedSinceLoad = false;
@@ -661,21 +662,45 @@ declare global {
       (wrapper.querySelectorAll('svg').length === 1 && wrapper.querySelectorAll('p').length === 0 && (wrapper.textContent || '').trim().length < 80) ||
       isSingleImgCover;
     if (isBodyCover) wrapper.classList.add('bf-is-cover');
-    wrapper.querySelectorAll('img,svg').forEach((n) => {
-      const cs = getComputedStyle(n);
-      if (cs.position !== 'absolute' && cs.position !== 'fixed') return;
-      const el = n as HTMLElement, st = el.style;
-      const pinned = (v: string) => v && v !== 'auto' && v !== '50%';
-      const sr = pinned(st.right), sl = pinned(st.left);
-      const pr = sr !== sl ? null : (el.offsetParent || n.parentElement || wrapper).getBoundingClientRect();
-      const nr = pr ? n.getBoundingClientRect() : null;
-      const d = sr && !sl ? -9 : sl && !sr ? 9 : nr && pr ? (pr.right - nr.right) - (nr.left - pr.left) : 0;
-      if (d < -4) n.setAttribute('data-bf-r-anc', '1');
-      else if (d > 4) n.setAttribute('data-bf-l-anc', '1');
-    });
     sanitizeLeakedFormattingWrappers(wrapper);
     snapshotPublisherStyles();
     return wrapper;
+  }
+
+  function syncTextCondenseTags(rootEl: HTMLElement) {
+    rootEl.querySelectorAll('[data-bf-tc]').forEach((n) => {
+      n.removeAttribute('data-bf-tc');
+      const h = n as HTMLElement;
+      h.style.removeProperty('--bf-mx');
+      h.style.removeProperty('--bf-mr');
+    });
+    const BLOCK_SEL = 'p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,figure,hr,section,article,header,footer,aside,nav,dl,dd,dt';
+    const MEDIA_SEL = 'img,svg,picture,video,canvas,iframe,object,embed';
+    const els = rootEl.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,dd,dt,blockquote,figcaption,div');
+    const pending: Array<{ el: HTMLElement; mL: number; mR: number }> = [];
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i] as HTMLElement;
+      if (!(el.textContent || '').trim()) continue;
+      if (el.querySelector(BLOCK_SEL) || el.querySelector(MEDIA_SEL)) continue;
+      if (el.closest('.bf-is-cover')) continue;
+      const stW = el.style.width;
+      if (stW && stW !== 'auto' && stW !== '100%') continue;
+      const cs = getComputedStyle(el);
+      if (cs.position === 'absolute' || cs.position === 'fixed') continue;
+      if (cs.float !== 'none' || cs.transform !== 'none') continue;
+      if (cs.display !== 'block' && cs.display !== 'list-item' && cs.display !== 'flow-root') continue;
+      const pEl = el.parentElement;
+      if (pEl && /flex|grid/.test(getComputedStyle(pEl).display)) continue;
+      pending.push({ el, mL: parseFloat(cs.marginLeft) || 0, mR: parseFloat(cs.marginRight) || 0 });
+    }
+    for (let i = 0; i < pending.length; i++) {
+      const { el, mL, mR } = pending[i];
+      if (mL > 0.5 || mR > 0.5) {
+        el.style.setProperty('--bf-mx', `${(mL + mR).toFixed(2)}px`);
+        el.style.setProperty('--bf-mr', `${mR.toFixed(2)}px`);
+      }
+      el.setAttribute('data-bf-tc', '1');
+    }
   }
 
   function sanitizeLeakedFormattingWrappers(wrapper: HTMLElement) {
@@ -1150,15 +1175,11 @@ declare global {
       columnGapPx: colSpec.columnGapPx,
       isColumnPaged,
     });
-    lastCondenseScale = condenseSpec.scale;
-    const condenseTransformCss = condenseSpec.active
-      ? `transform: scaleX(${condenseSpec.scale.toFixed(4)}) !important; transform-origin: left top !important;`
+    lastCondenseScale = 1;
+    const condenseTextCss = buildTextOnlyCondenseCss(condenseSpec);
+    const condenseTagKey = condenseSpec.active
+      ? `${usePublisherStyles}:${effectiveFontPx}:${vw}:${marginH}:${isColumnPaged}`
       : '';
-    const supportsCssScale =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('scale', '1 1');
-    const condenseCounterScaleCss = buildCondenseCounterScaleCss(condenseSpec, supportsCssScale);
 
     // Reset transforms & frame height cleanly before applying mode CSS
     wrapper.style.transform = '';
@@ -1172,11 +1193,11 @@ declare global {
       : '';
 
     const layoutModeCss = isColumnPaged
-      ? `${buildRootHtmlLayoutCss(true, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;column-width:${condenseSpec.layoutColumnWidthPx}px!important;column-gap:${condenseSpec.layoutColumnGapPx}px!important;column-fill:auto!important;width:${condenseSpec.active ? `${condenseSpec.layoutContainerWidthPx}px` : 'auto'}!important;max-width:none!important;min-width:0!important;margin:0!important;${condenseTransformCss}}`
-      : `${buildRootHtmlLayoutCss(false, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:${condenseSpec.wrapperWidthPct}%!important;min-height:${vh}px;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${condenseSpec.layoutPaddingRightPx}px ${marginB}px ${condenseSpec.layoutPaddingLeftPx}px!important;overflow-x:hidden;${condenseTransformCss}}`;
+      ? `${buildRootHtmlLayoutCss(true, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:auto!important;height:${vh}px!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;height:${vh}px!important;padding:${marginT}px ${colSpec.effectiveMarginRightPx}px ${marginB}px ${colSpec.effectiveMarginLeftPx}px!important;column-width:${colSpec.columnWidthPx}px!important;column-gap:${colSpec.columnGapPx}px!important;column-fill:auto!important;width:auto!important;max-width:none!important;min-width:0!important;margin:0!important}`
+      : `${buildRootHtmlLayoutCss(false, vw, vh)}body{margin:0!important;padding:0!important;border:0!important;position:relative!important;transform:none!important;max-width:none!important;min-width:0!important;width:100%!important;min-height:100%!important;height:auto!important;overflow:visible!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#bf-page-frame{display:contents!important}#bf-reader-content{box-sizing:border-box!important;display:flow-root!important;width:100%!important;min-height:${vh}px;max-width:none!important;min-width:0!important;margin:0!important;padding:${marginT}px ${colSpec.effectiveMarginRightPx}px ${marginB}px ${colSpec.effectiveMarginLeftPx}px!important;overflow-x:hidden}`;
 
     const maxMediaH = Math.max(160, Math.floor(vh) - marginT - marginB - 24);
-    const maxMediaW = isColumnPaged ? `${condenseSpec.layoutColumnWidthPx}px` : '100%';
+    const maxMediaW = isColumnPaged ? `${colSpec.columnWidthPx}px` : '100%';
     const rootBgRule = hasTexture
       ? 'background-color: transparent !important;'
       : 'background-color: var(--bf-bg) !important;';
@@ -1425,7 +1446,15 @@ declare global {
       lastSanitizeKey = sanitizeKey;
     }
 
-    s.textContent = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${condenseCounterScaleCss}${colorRule}`;
+    const baseStyleCss = `*,*::before,*::after{box-sizing:border-box}${typographyCssBlock}${indentRule}${trimRule}${hangingCss}${dropCapCss}${backlinkSel}{position:relative}${backlinkSel}::after{content:"";position:absolute;inset:-10px -12px}${R}.bf-is-cover{padding:0!important}${R}.bf-is-cover svg{width:100%;height:${vh}px;display:block}${R}.bf-is-cover img{max-width:100%;max-height:${vh}px;width:auto;height:auto;object-fit:contain;display:block;margin:0 auto}${R} figure{max-width:${maxMediaW}!important;margin:12px 0;break-inside:avoid}${R} .sys,${R} .card{break-inside:avoid}${mediaSizeCss}${R} img[data-bf-invert="true"]{filter:invert(0.88) hue-rotate(180deg)}${R} img[data-bf-processed="transparent"]{background:transparent!important;border-radius:0!important}${R} img[data-bf-img="dim"]{filter:brightness(${dimBright})${dimFrame}}${R} img[data-bf-img="mono-dark"]{mix-blend-mode:screen;filter:invert(1) hue-rotate(180deg) contrast(1.08) brightness(0.90)}${R} img[data-bf-img="mono-light"]{mix-blend-mode:multiply}${R} pre{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}max-width:${maxMediaW}!important;white-space:pre!important;overflow-x:auto!important;word-break:normal!important}${R} code{font-family:'JetBrains Mono',monospace!important;${!usePublisherStyles ? 'font-size:0.88em;' : ''}overflow-wrap:break-word!important}.bf-table-scroll{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}${R} table{border-collapse:collapse}.bf-glossary-term{border-bottom:1px dashed var(--bf-link)}.bf-para-edited{border-left:2px solid var(--bf-link);padding-left:8px}${ttsCss}@keyframes bfChapterEnterNext{from{opacity:0;transform:translate3d(20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterPrev{from{opacity:0;transform:translate3d(-20px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalNext{from{opacity:0.25;transform:translate3d(0,44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}@keyframes bfChapterEnterVerticalPrev{from{opacity:0.25;transform:translate3d(0,-44px,0)}to{opacity:1;transform:translate3d(0,0,0)}}${colorRule}`;
+    if (condenseSpec.active && condenseTagKey !== lastCondenseTagKey) {
+      s.textContent = baseStyleCss;
+      syncTextCondenseTags(wrapper);
+      lastCondenseTagKey = condenseTagKey;
+    } else if (!condenseSpec.active) {
+      lastCondenseTagKey = '';
+    }
+    s.textContent = `${baseStyleCss}${condenseTextCss}`;
     if (lastPreservePubTypography !== preservePubTypography) {
       syncInlineTypographyOverrides(wrapper, preservePubTypography);
       lastPreservePubTypography = preservePubTypography;

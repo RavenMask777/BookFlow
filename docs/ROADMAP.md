@@ -9,7 +9,7 @@ Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `15
 ## Guardrails
 
 1. **Zero network, zero background services:** No `INTERNET`, `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `POST_NOTIFICATIONS`, `READ_PHONE_STATE`, or `WAKE_LOCK` (`node scripts/check-android-security.mjs`).
-2. **Core JS ceiling (`64 KiB`):** Keep `android/reader/webview/src/main/assets/runtime/reader_runtime.js` `<= 65,536` bytes (`65,399` B today, `137` B free). Lazy chunks `reader_images.js` (`11,003` B) and `reader_extras.js` (`19,730` B) stay `<= 49,152` B each.
+2. **Core JS ceiling (`64 KiB`):** Keep `android/reader/webview/src/main/assets/runtime/reader_runtime.js` `<= 65,536` bytes (`65,088` B today, `448` B free). Lazy chunks `reader_images.js` (`11,003` B) and `reader_extras.js` (`19,730` B) stay `<= 49,152` B each.
 3. **Showcase lock during pre-releases:** Keep `package.json`, `android/app/build.gradle.kts`, `README.md`, `CHANGELOG.md`, `RELEASE_NOTES.md`, and `src/utils/releaseHelpers.ts` locked to stable `2.22.0 (22200)` until public promotion (`node scripts/check-version-sync.mjs --prerelease`).
 4. **Module & test hygiene:** Keep `org.json:json` in `testImplementation` only, avoid `material-icons-*`, preserve `OFL-1.1` / `Apache-2.0` (`<= v2.19.0`) notices, and run `node scripts/check-docs.mjs` after doc or module edits.
 
@@ -27,7 +27,7 @@ Reference device: `Xiaomi M2103K19I` (Android 13 / API 33, 4 GB RAM, WebView `15
 | GitHub Actions `uses:` pins | **22 / 22** SHA-pinned across 3 workflows | **22 / 22** SHA-pinned |
 | Kotlin unit test files | **38** | Growing with parity & TTS tests |
 | Runtime JS tests (`npm run runtime:test`) | **72 / 72** *(incl. `D.1` parity, `BUG-IMG-1`, `I-05..I-07`, `R-30..R-33`)* | Keep 100% green |
-| Runtime bundles (`reader_runtime` / `images` / `extras`) | **65,399 / 11,003 / 19,730 B** | Core `<= 65,536` B |
+| Runtime bundles (`reader_runtime` / `images` / `extras`) | **65,088 / 11,003 / 19,730 B** | Core `<= 65,536` B |
 
 ---
 
@@ -115,7 +115,7 @@ Formula from `.github/workflows/release-apk.yml`: `major*1_000_000 + minor*10_00
 | **2** | `v2.23.0-alpha.9` (`2230009`) | **Completed in code:** **`UI-IMG-1`**, **`BUG-IMG-3`**, **`BUG-TTS-1`**, **`UI-SHELF-1`**, **`R3-2`** (SAF backup mutex), **`R3-5`** (headless Chromium smoke suite), **`04-multi-font-roles.epub`**, **`baseline-prof.txt`** descriptor fixes, **`@Suppress` audit** (`33 -> 23` incl. `:migration`), **`UI-DESIGN-2`** sweep (`BorderStroke` `289 -> 90`, sub-`12sp` `fontSize` `288 -> 0`, `OutlinedButton` `24 -> 0`), touch-target pass, and `strings.xml` seed resources. | Clean `lintDebug`, `0` `!!` across `src/main`, ready for beta freeze. |
 | **3** | `v2.23.0-beta.1` (`2230031`) | **Completed:** SHA-pinned **22 / 22** GitHub Action `uses:`, EPUBCheck `5.4.0` + SHA-256, Gradle wrapper checksum, `UI-STYLE-2` (`AMOLED Float`, `GLASS` removed), `BUG-CURL-BG-1`, touch-target pass, `strings.xml` seed. | CI & device benchmarks recorded (`DEV_NEXT.md`). |
 | **4** | `v2.23.0-beta.4` (`2230034`) | **Completed:** UI contrast/shadow bleed fixes, `I-01`/`I-02`, `R-01`–`R-29`, `N-01` Back handling, `I-04`–`I-07` (`Condense != 100%` panel images), `R-30`–`R-33` (spoilers, inline SVGs, `<ruby>`). | Verified locally in headless Chromium + `72/72` JS tests. |
-| **5** | `v2.23.0-beta.5` (`2230035`) | **Active — final hardening beta:** `R8-01` (`MigrationPhase` keep rule), `S-01`–`S-05`, `M-01`, `N-02`, `R-34`/`R-35`/`P-01`, follow-up fixes `B5-01`/`B5-02`/`B5-03`/`B5-11` (cover centering, right/left overlay anchor pinning, wrapped card clamping without table-cell collapse) and `UI-01`/`UI-02` (3-column phone bookshelf + bottom progress row), 50-cycle soak test & round-trip script. | Green CI (unit tests, Lint, EPUBCheck `5.4.0`, signed R8 APK) + physical-device soak sign-off. |
+| **5** | `v2.23.0-beta.5` (`2230035`) | **Active — final hardening beta:** `R8-01` (`MigrationPhase` keep rule), `S-01`–`S-05`, `M-01`, `N-02`, `R-34`/`R-35`/`P-01`, text-only Condense (`buildTextOnlyCondenseCss`, zero image/SVG/table/card scaling) + `B5-01` cover detection and `UI-01`/`UI-02` (3-column phone bookshelf + bottom progress row), 50-cycle soak test & round-trip script. | Green CI (unit tests, Lint, EPUBCheck `5.4.0`, signed R8 APK) + physical-device soak sign-off. |
 | **6** | `v2.23.0-rc.1` (`2230061`) | Clean in-place upgrade dry run over `v2.22.0 (22200)`, `apksigner`/permission check, staged `README.md`/screenshots (`rc.2` `2230062` only if blocker found). | Upgrade preserves all data/migrations; zero open blockers. |
 | **7** | **`v2.23.0` (`2230099`)** | Sync all stable version sources (`check-version-sync.mjs`), update `docs/ROADMAP.md` baseline to `2.23.0`, tag `v2.23.0` (`make_latest: true`), deploy Pages, reset `DEV_NEXT.md` for `v2.24.0-alpha.1`. | Live APK checksum verified, fresh + upgrade install tested. |
 

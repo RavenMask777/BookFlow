@@ -409,7 +409,7 @@ test('computeCondenseLayoutSpec widens layout box, preserves visual margins, cla
   assert.equal(computeCondenseLayoutSpec({ condensePercent: 88, marginLeftPx: 24, marginRightPx: 24, columnWidthPx: 352, columnGapPx: 48, isColumnPaged: false }).condensePercent, 90);
 });
 
-test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves author transforms when scale is supported', () => {
+test('buildCondenseCounterScaleCss emits text-only Condense CSS without touching images, SVGs, or wrapper', () => {
   const neutral = computeCondenseLayoutSpec({
     condensePercent: 100,
     viewportWidthPx: 360,
@@ -422,7 +422,7 @@ test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves aut
   assert.equal(buildCondenseCounterScaleCss(neutral, true), '');
 
   const condensed = computeCondenseLayoutSpec({
-    condensePercent: 95,
+    condensePercent: 80,
     viewportWidthPx: 360,
     marginLeftPx: 20,
     marginRightPx: 20,
@@ -430,37 +430,18 @@ test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves aut
     columnGapPx: 40,
     isColumnPaged: true,
   });
-  const cssScale = buildCondenseCounterScaleCss(condensed, true);
-  assert.ok(!cssScale.includes('min-width:0'), 'must never emit min-width:0!important');
-  assert.ok(cssScale.includes('scale:1.0526 1!important'), 'prefers individual scale property');
-  assert.ok(!cssScale.includes('transform:scaleX('), 'does not clobber author transform when scale is supported');
-  assert.ok(cssScale.includes('max-width:95.0000%!important'), 'clamps condensed media');
-  assert.ok(
-    cssScale.includes('#bf-reader-content#bf-reader-content>:is(img,svg,picture)'),
-    'doubles specificity for block media so it beats clampMedia'
-  );
-  assert.ok(
-    cssScale.includes('#bf-reader-content#bf-reader-content.bf-is-cover :is(img,svg)'),
-    'doubles specificity for cover img/svg centering'
-  );
-  assert.ok(
-    cssScale.includes('#bf-reader-content#bf-reader-content [data-bf-r-anc]{transform-origin:right center!important}'),
-    'pins right-anchored overlays to their right edge'
-  );
-  assert.ok(
-    cssScale.includes('#bf-reader-content#bf-reader-content [data-bf-l-anc]{transform-origin:left center!important}'),
-    'pins left-anchored overlays to their left edge'
-  );
-  assert.ok(
-    cssScale.includes('td,th,[style*="table-cell"]') && !cssScale.includes('.sys,.card'),
-    'excludes table-cell columns from max-width collapse while clamping wrapped card/sys/flex/grid media (B5-11)'
-  );
-
-  const cssFallback = buildCondenseCounterScaleCss(condensed, false);
-  assert.ok(cssFallback.includes('transform:scaleX(1.0526)!important'), 'falls back to transform:scaleX on older WebViews');
+  const css = buildCondenseCounterScaleCss(condensed, true);
+  assert.ok(css.includes('#bf-reader-content [data-bf-tc]{'), 'targets leaf text blocks only');
+  assert.ok(css.includes('transform:scaleX(0.8000)!important'), 'applies condense scaleX directly to text blocks');
+  assert.ok(css.includes('transform-origin:left top!important'), 'scales from left top to keep margins exact');
+  assert.ok(css.includes('width:calc((100% - var(--bf-mx,0px)) * 1.2500)!important'), 'widens text block pre-scale width');
+  assert.ok(css.includes('margin-right:calc(var(--bf-mr,0px) - (100% - var(--bf-mx,0px)) * 0.2500)!important'), 'compensates right margin so layout width stays 100%');
+  for (const forbidden of ['img', 'svg', 'picture', 'table', 'min-width:0', 'bf-is-cover', 'data-bf-r-anc', 'data-bf-l-anc']) {
+    assert.ok(!css.includes(forbidden), `text-only condense CSS must not touch ${forbidden}`);
+  }
 
   const expanded = computeCondenseLayoutSpec({
-    condensePercent: 105,
+    condensePercent: 125,
     viewportWidthPx: 360,
     marginLeftPx: 20,
     marginRightPx: 20,
@@ -469,12 +450,9 @@ test('buildCondenseCounterScaleCss avoids min-width:0 collapse and preserves aut
     isColumnPaged: true,
   });
   const cssExp = buildCondenseCounterScaleCss(expanded, true);
-  assert.ok(!cssExp.includes('min-width:0'), 'expanded condense must not emit min-width:0!important');
-  assert.ok(!cssExp.includes('max-width:'), 'expanded condense does not clamp media width');
-  assert.ok(
-    cssExp.includes('#bf-reader-content#bf-reader-content [data-bf-r-anc]{transform-origin:right center!important}'),
-    'expanded condense still pins right-anchored overlays'
-  );
+  assert.ok(cssExp.includes('transform:scaleX(1.2500)!important'), 'expands leaf text blocks cleanly');
+  assert.ok(cssExp.includes('width:calc((100% - var(--bf-mx,0px)) * 0.8000)!important'), 'narrows pre-scale width for expansion');
+  assert.ok(cssExp.includes('-0.2000'), 'compensates positive right margin for expansion');
 });
 
 test('computeScaledColumnScrollWidth keeps paged column count exact under condense scaling', () => {
