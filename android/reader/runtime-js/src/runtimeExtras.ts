@@ -50,6 +50,8 @@ export interface TtsHighlightPayload {
   wordStart?: number;
   wordEnd?: number;
   followScroll?: boolean;
+  chunkOffsetHint?: number;
+  isSubChunk?: boolean;
 }
 
 export interface TtsHighlightState {
@@ -544,7 +546,132 @@ function wrapRangeText(node: Text, from: number, to: number, kind: 'l' | 'r'): H
   }
 }
 
-function paintTtsProgressInBlock(block: Element, text: string, wordStart: number, wordEnd: number): Element | null {
+interface TtsPaintResult {
+  focusEl: Element | null;
+  isPartial: boolean;
+}
+
+function buildNormalizedTextIndex(nodes: Array<{ node: Text; start: number; end: number }>): {
+  norm: string;
+  normToRaw: number[];
+} {
+  let norm = '';
+  const normToRaw: number[] = [];
+  let prevWs = true;
+  for (let i = 0; i < nodes.length; i++) {
+    const val = nodes[i].node.nodeValue || '';
+    const base = nodes[i].start;
+    for (let j = 0; j < val.length; j++) {
+      const ch = val[j];
+      if (/\s/.test(ch)) {
+        if (!prevWs) {
+          norm += ' ';
+          normToRaw.push(base + j);
+          prevWs = true;
+        }
+      } else {
+        norm += ch.toLowerCase();
+        normToRaw.push(base + j);
+        prevWs = false;
+      }
+    }
+  }
+  while (norm.endsWith(' ')) {
+    norm = norm.slice(0, -1);
+    normToRaw.pop();
+  }
+  return { norm, normToRaw };
+}
+
+function findChunkRangeInBlock(
+  nodes: Array<{ node: Text; start: number; end: number }>,
+  totalLen: number,
+  chunkText: string,
+  offsetHint: number,
+  forceSubChunk: boolean
+): { start: number; end: number; isPartial: boolean } {
+  const normChunk = chunkText.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!normChunk) return { start: 0, end: totalLen, isPartial: false };
+  const { norm, normToRaw } = buildNormalizedTextIndex(nodes);
+  if (!norm) return { start: 0, end: totalLen, isPartial: false };
+  if (!forceSubChunk && normChunk.length >= norm.length - 8) {
+    return { start: 0, end: totalLen, isPartial: false };
+  }
+  if (norm.length <= normChunk.length + 2) {
+    return { start: 0, end: totalLen, isPartial: false };
+  }
+
+  // Try full match first, then leading probe + optional tail refinement for minor inline differences.
+  const pickClosest = (needle: string): number => {
+    if (!needle) return -1;
+    let best = -1;
+    let bestDist = Infinity;
+    let pos = 0;
+    while (pos <= norm.length - needle.length) {
+      const hit = norm.indexOf(needle, pos);
+      if (hit < 0) break;
+      if (offsetHint < 0) return hit;
+      const dist = Math.abs(hit - offsetHint);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = hit;
+      }
+      pos = hit + 1;
+    }
+    return best;
+  };
+
+  let matchStart = pickClosest(normChunk);
+  let matchLen = normChunk.length;
+  if (matchStart < 0) {
+    const probeLen = Math.min(normChunk.length, 48);
+    const headProbe = normChunk.slice(0, probeLen);
+    matchStart = pickClosest(headProbe);
+    if (matchStart < 0 && probeLen > 18) {
+      const shortProbe = normChunk.slice(0, 18);
+      matchStart = pickClosest(shortProbe);
+    }
+    if (matchStart >= 0 && normChunk.length > 24) {
+      const tailProbe = normChunk.slice(-24);
+      const searchFrom = Math.min(norm.length, matchStart + Math.max(0, normChunk.length - 80));
+      const tailHit = norm.indexOf(tailProbe, searchFrom);
+      if (tailHit >= matchStart && tailHit - matchStart <= normChunk.length + 120) {
+        matchLen = tailHit + tailProbe.length - matchStart;
+      }
+    }
+  }
+
+  if (matchStart < 0) {
+    if (forceSubChunk && offsetHint >= 0 && norm.length > 0) {
+      const clampedStart = Math.max(0, Math.min(norm.length - 1, offsetHint));
+      const clampedEnd = Math.min(norm.length, clampedStart + normChunk.length);
+      const rStart = normToRaw[clampedStart] ?? 0;
+      const rEnd = clampedEnd < normToRaw.length ? normToRaw[clampedEnd] : totalLen;
+      return { start: rStart, end: Math.max(rStart, rEnd), isPartial: rStart > 0 || rEnd < totalLen };
+    }
+    return { start: 0, end: totalLen, isPartial: false };
+  }
+
+  const endNormIdx = Math.min(norm.length, matchStart + matchLen);
+  const rawStart = normToRaw[matchStart] ?? 0;
+  let rawEnd = endNormIdx < normToRaw.length ? normToRaw[endNormIdx] : totalLen;
+  if (endNormIdx < normToRaw.length && norm[endNormIdx - 1] === ' ') {
+    rawEnd = Math.max(rawStart, rawEnd - 1);
+  }
+  const safeStart = Math.max(0, Math.min(totalLen, rawStart));
+  const safeEnd = Math.max(safeStart, Math.min(totalLen, rawEnd));
+  const isPartial = safeStart > 2 || safeEnd < totalLen - 2;
+  return { start: safeStart, end: safeEnd, isPartial };
+}
+
+function paintTtsProgressInBlock(
+  block: Element,
+  text: string,
+  wordStart: number,
+  wordEnd: number,
+  chunkOffsetHint = -1,
+  isSubChunk = false
+): TtsPaintResult {
   const nodes: Array<{ node: Text; start: number; end: number }> = [];
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
   let cur = walker.nextNode() as Text | null;
@@ -558,9 +685,14 @@ function paintTtsProgressInBlock(block: Element, text: string, wordStart: number
     }
     cur = walker.nextNode() as Text | null;
   }
-  if (nodes.length === 0) return null;
+  if (nodes.length === 0) return { focusEl: null, isPartial: false };
 
-  let litEnd = 0;
+  const chunkRange = findChunkRangeInBlock(nodes, totalLen, text || '', chunkOffsetHint, isSubChunk);
+  const cStart = chunkRange.start;
+  const cEnd = chunkRange.end;
+  const chunkSpanLen = Math.max(1, cEnd - cStart);
+
+  let litEnd = cStart;
   if (text && wordStart >= 0 && wordEnd > wordStart) {
     const word = text.slice(wordStart, wordEnd).trim();
     let matchedEnd = -1;
@@ -576,12 +708,18 @@ function paintTtsProgressInBlock(block: Element, text: string, wordStart: number
       let seen = 0;
       let fallbackEnd = -1;
       for (let i = 0; i < nodes.length && matchedEnd < 0; i++) {
+        const nStart = nodes[i].start;
+        const nEnd = nodes[i].end;
+        if (nEnd <= cStart) continue;
+        if (nStart >= cEnd) break;
         const val = nodes[i].node.nodeValue || '';
-        let pos = 0;
-        while (pos < val.length) {
+        const localMin = Math.max(0, cStart - nStart);
+        const localMax = Math.min(val.length, cEnd - nStart);
+        let pos = localMin;
+        while (pos < localMax) {
           const hit = val.indexOf(word, pos);
-          if (hit < 0) break;
-          const absEnd = nodes[i].start + hit + word.length;
+          if (hit < 0 || hit + word.length > localMax) break;
+          const absEnd = nStart + hit + word.length;
           if (fallbackEnd < 0) fallbackEnd = absEnd;
           if (seen === occ) {
             matchedEnd = absEnd;
@@ -593,27 +731,51 @@ function paintTtsProgressInBlock(block: Element, text: string, wordStart: number
       }
       if (matchedEnd < 0) matchedEnd = fallbackEnd;
     }
-    litEnd = matchedEnd >= 0 ? matchedEnd : Math.round((wordEnd / Math.max(1, text.length)) * totalLen);
+    litEnd = matchedEnd >= 0
+      ? matchedEnd
+      : cStart + Math.round((wordEnd / Math.max(1, text.length)) * chunkSpanLen);
+    litEnd = Math.max(cStart, Math.min(cEnd, litEnd));
   }
 
-  let focusSpan: Element | null = null;
+  let focusLitSpan: Element | null = null;
+  let focusRemSpan: Element | null = null;
+  const hasWord = wordStart >= 0 && litEnd > cStart;
   for (let i = nodes.length - 1; i >= 0; i--) {
     const { node, start, end } = nodes[i];
     const len = end - start;
-    if (litEnd <= start) {
-      const s = wrapRangeText(node, 0, len, 'r');
-      if (litEnd <= 0 && !focusSpan && s) focusSpan = s;
-    } else if (litEnd >= end) {
-      const s = wrapRangeText(node, 0, len, 'l');
-      if (!focusSpan && s) focusSpan = s;
-    } else {
-      const cut = litEnd - start;
-      wrapRangeText(node, cut, len, 'r');
-      const lit = wrapRangeText(node, 0, cut, 'l');
-      if (lit) focusSpan = lit;
+    // Slice node in reverse order so earlier offsets inside the same Text node stay valid.
+    const pieces: Array<{ from: number; to: number; kind: 'd' | 'r' | 'l' }> = [];
+    if (chunkRange.isPartial && end > cEnd) {
+      const from = Math.max(0, cEnd - start);
+      pieces.push({ from, to: len, kind: 'd' });
+    }
+    const rFrom = Math.max(0, litEnd - start);
+    const rTo = Math.min(len, cEnd - start);
+    if (rTo > rFrom) {
+      pieces.push({ from: rFrom, to: rTo, kind: 'r' });
+    }
+    const lFrom = Math.max(0, cStart - start);
+    const lTo = Math.min(len, litEnd - start);
+    if (lTo > lFrom) {
+      pieces.push({ from: lFrom, to: lTo, kind: 'l' });
+    }
+    if (chunkRange.isPartial && start < cStart) {
+      const to = Math.min(len, cStart - start);
+      if (to > 0) pieces.push({ from: 0, to, kind: 'd' });
+    }
+    for (let p = 0; p < pieces.length; p++) {
+      const piece = pieces[p];
+      if (piece.to <= piece.from) continue;
+      const s = wrapRangeText(node, piece.from, piece.to, piece.kind as 'l' | 'r');
+      if (!s) continue;
+      if (piece.kind === 'l' && !focusLitSpan) focusLitSpan = s;
+      if (piece.kind === 'r') focusRemSpan = s;
     }
   }
-  return focusSpan;
+  return {
+    focusEl: hasWord ? (focusLitSpan || focusRemSpan) : (focusRemSpan || focusLitSpan),
+    isPartial: chunkRange.isPartial,
+  };
 }
 
 function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
@@ -654,16 +816,37 @@ function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
 
   const ws = Number(p.wordStart ?? -1);
   const we = Number(p.wordEnd ?? -1);
-  const focusEl = paintTtsProgressInBlock(targetEl, p.text || '', ws, we) || targetEl;
+  const offsetHint = typeof p.chunkOffsetHint === 'number' && Number.isFinite(p.chunkOffsetHint) ? p.chunkOffsetHint : -1;
+  const paintRes = paintTtsProgressInBlock(
+    targetEl,
+    p.text || '',
+    ws,
+    we,
+    offsetHint,
+    Boolean(p.isSubChunk)
+  );
+  const focusEl = paintRes.focusEl || targetEl;
   const { vw, vh } = ctx.getExactViewport();
-  const pickActiveLineRect = (el: Element): DOMRect => {
+  const pickActiveEndRect = (el: Element): DOMRect => {
     const rects = el.getClientRects();
     for (let i = rects.length - 1; i >= 0; i--) {
       if (rects[i].height > 0 && rects[i].width > 0) return rects[i];
     }
     return ctx.getStableElementRect(el);
   };
-  let rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : ctx.getStableElementRect(targetEl);
+  const pickActiveStartRect = (el: Element): DOMRect => {
+    const rects = el.getClientRects();
+    for (let i = 0; i < rects.length; i++) {
+      if (rects[i].height > 0 && rects[i].width > 0) return rects[i];
+    }
+    return ctx.getStableElementRect(el);
+  };
+  const computeFocusRect = (): DOMRect => {
+    if (ws >= 0 && focusEl !== targetEl) return pickActiveEndRect(focusEl);
+    if (paintRes.isPartial && focusEl !== targetEl) return pickActiveStartRect(focusEl);
+    return ctx.getStableElementRect(targetEl);
+  };
+  let rect = computeFocusRect();
   if (p.followScroll !== false && vh > 0 && vw > 0) {
     if (ctx.getMode() === 'VERTICAL_SCROLL') {
       const targetCenter = vh * 0.42;
@@ -690,7 +873,7 @@ function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
       const targetPage = ctx.clampPageIndex(Math.floor((absLeft + 4) / vw), ctx.getPageCount());
       if (targetPage !== ctx.getCurrentPage()) {
         ctx.goToPage(targetPage);
-        rect = ws >= 0 && focusEl !== targetEl ? pickActiveLineRect(focusEl) : ctx.getStableElementRect(targetEl);
+        rect = computeFocusRect();
       }
     }
   }
@@ -820,6 +1003,7 @@ function buildFontRoleOverrideCssFromJson(
 }
 
 function clearTextCondenseTags(rootEl: HTMLElement): void {
+  const touchedParents = new Set<Node>();
   rootEl.querySelectorAll('[data-bf-tc]').forEach((n) => {
     n.removeAttribute('data-bf-tc');
     const h = n as HTMLElement;
@@ -827,6 +1011,103 @@ function clearTextCondenseTags(rootEl: HTMLElement): void {
     h.style.removeProperty('--bf-mx');
     h.style.removeProperty('--bf-mr');
   });
+  rootEl.querySelectorAll('[data-bf-tc-br]').forEach((n) => {
+    const h = n as HTMLElement;
+    const prevDisp = h.getAttribute('data-bf-tc-br-d') || '';
+    const prevPri = h.getAttribute('data-bf-tc-br-p') || '';
+    if (prevDisp) h.style.setProperty('display', prevDisp, prevPri);
+    else h.style.removeProperty('display');
+    h.removeAttribute('data-bf-tc-br');
+    h.removeAttribute('data-bf-tc-br-d');
+    h.removeAttribute('data-bf-tc-br-p');
+  });
+  rootEl.querySelectorAll('[data-bf-tc-seg]').forEach((span) => {
+    const parent = span.parentNode;
+    if (!parent) return;
+    touchedParents.add(parent);
+    while (span.firstChild) {
+      parent.insertBefore(span.firstChild, span);
+    }
+    parent.removeChild(span);
+  });
+  touchedParents.forEach((p) => p.normalize());
+}
+
+function segmentBrBlockForPagedCondense(el: HTMLElement, minBrCount: number): HTMLElement[] {
+  const children = Array.from(el.childNodes);
+  const runs: Array<{ start: number; end: number; brNodes: HTMLElement[] }> = [];
+  let i = 0;
+  while (i < children.length) {
+    const node = children[i];
+    if (node.nodeType === Node.ELEMENT_NODE && (node as Element).tagName === 'BR') {
+      const brNodes: HTMLElement[] = [node as HTMLElement];
+      let j = i + 1;
+      while (j < children.length) {
+        const next = children[j];
+        if (next.nodeType === Node.TEXT_NODE && !(next.nodeValue || '').trim()) {
+          j++;
+          continue;
+        }
+        if (next.nodeType === Node.ELEMENT_NODE && (next as Element).tagName === 'BR') {
+          brNodes.push(next as HTMLElement);
+          j++;
+          continue;
+        }
+        break;
+      }
+      if (brNodes.length >= minBrCount) {
+        runs.push({ start: i, end: j, brNodes });
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  if (runs.length === 0) return [];
+
+  const created: HTMLElement[] = [];
+  const doc = el.ownerDocument;
+  const wrapSlice = (slice: Node[]) => {
+    const hasContent = slice.some((n) =>
+      n.nodeType === Node.TEXT_NODE ? Boolean((n.nodeValue || '').trim()) : Boolean((n.textContent || '').trim())
+    );
+    if (!hasContent) return;
+    const span = doc.createElement('span');
+    span.setAttribute('data-bf-tc-seg', '1');
+    span.style.display = 'block';
+    el.insertBefore(span, slice[0]);
+    for (let k = 0; k < slice.length; k++) span.appendChild(slice[k]);
+    created.push(span);
+  };
+
+  // Walk in forward order against the snapshotted childNodes array.
+  let cursor = 0;
+  for (let r = 0; r < runs.length; r++) {
+    const run = runs[r];
+    if (run.start > cursor) {
+      wrapSlice(children.slice(cursor, run.start));
+    }
+    // Hide the first <br> in each run because display:block already creates one line break.
+    const firstBr = run.brNodes[0];
+    if (!firstBr.hasAttribute('data-bf-tc-br')) {
+      firstBr.setAttribute('data-bf-tc-br', '1');
+      firstBr.setAttribute('data-bf-tc-br-d', firstBr.style.getPropertyValue('display'));
+      firstBr.setAttribute('data-bf-tc-br-p', firstBr.style.getPropertyPriority('display'));
+      firstBr.style.setProperty('display', 'none', 'important');
+    }
+    cursor = run.end;
+  }
+  if (cursor < children.length) {
+    wrapSlice(children.slice(cursor));
+  }
+  return created;
+}
+
+function measureTotalFragHeight(el: Element): number {
+  const rects = el.getClientRects();
+  let total = 0;
+  for (let r = 0; r < rects.length; r++) total += rects[r].height;
+  return total;
 }
 
 function syncTextCondenseTags(rootEl: HTMLElement, columnWidthPx = 0, columnHeightPx = 0): void {
@@ -911,11 +1192,8 @@ function syncTextCondenseTags(rootEl: HTMLElement, columnWidthPx = 0, columnHeig
       (cs.backgroundColor && !/^(transparent|rgba\([^)]*,\s*0\))$/i.test(cs.backgroundColor))
     ) continue;
     const elRects = el.getClientRects();
-    if (columnWidthPx > 0 && columnHeightPx > 0 && elRects.length > 1) {
-      let totalFragH = 0;
-      for (let r = 0; r < elRects.length; r++) totalFragH += elRects[r].height;
-      if (totalFragH > columnHeightPx - 4) continue;
-    }
+    const isOversizedPaged =
+      columnWidthPx > 0 && columnHeightPx > 0 && elRects.length > 1 && measureTotalFragHeight(el) > columnHeightPx - 4;
     const elW = columnWidthPx > 0 && elRects.length > 0
       ? elRects[0].width
       : (el.getBoundingClientRect().width || (elRects[0]?.width ?? 0));
@@ -941,6 +1219,26 @@ function syncTextCondenseTags(rootEl: HTMLElement, columnWidthPx = 0, columnHeig
         }
       }
       if (pIn > 0 && Math.abs(elW + mL + mR - pIn) > 3) continue;
+    }
+    if (isOversizedPaged) {
+      // Split giant <br><br>-delimited prose blocks into single-column block spans so Blink never
+      // shifts column-2 fragments left when applying transform: scaleX().
+      let segs = segmentBrBlockForPagedCondense(el, 2);
+      if (segs.length === 0) segs = segmentBrBlockForPagedCondense(el, 1);
+      for (let k = 0; k < segs.length; k++) {
+        const seg = segs[k];
+        if (measureTotalFragHeight(seg) <= columnHeightPx - 4) {
+          pending.push({ el: seg, mL: 0, mR: 0 });
+        } else {
+          const innerSegs = segmentBrBlockForPagedCondense(seg, 1);
+          for (let j = 0; j < innerSegs.length; j++) {
+            if (measureTotalFragHeight(innerSegs[j]) <= columnHeightPx - 4) {
+              pending.push({ el: innerSegs[j], mL: 0, mR: 0 });
+            }
+          }
+        }
+      }
+      continue;
     }
     pending.push({ el, mL, mR });
   }

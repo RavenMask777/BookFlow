@@ -319,7 +319,9 @@ class ReaderWebViewOwner(
         text: String,
         wordStart: Int,
         wordEnd: Int,
-        followScroll: Boolean = true
+        followScroll: Boolean = true,
+        chunkOffsetHint: Int = -1,
+        isSubChunk: Boolean = false
     ) {
         val payload = JSONObject().apply {
             put("active", true)
@@ -329,6 +331,8 @@ class ReaderWebViewOwner(
             put("wordStart", wordStart)
             put("wordEnd", wordEnd)
             put("followScroll", followScroll)
+            if (chunkOffsetHint >= 0) put("chunkOffsetHint", chunkOffsetHint)
+            if (isSubChunk) put("isSubChunk", true)
         }
         sendCommand("ttsHighlight", payload)
     }

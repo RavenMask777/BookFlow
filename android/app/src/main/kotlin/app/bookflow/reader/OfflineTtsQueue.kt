@@ -73,7 +73,9 @@ object OfflineTtsQueue {
         val elementId: String?,
         val structuralPath: String,
         val spokenText: String? = null,
-        val pronunciationSegments: List<SpokenSegmentMapping> = emptyList()
+        val pronunciationSegments: List<SpokenSegmentMapping> = emptyList(),
+        val chunkOffsetHint: Int = -1,
+        val isSubChunk: Boolean = false
     )
 
     data class SpokenChapterResult(
@@ -91,6 +93,10 @@ object OfflineTtsQueue {
     )
 
     private val MULTI_WS_REGEX = Regex("[\\s\\u00A0]+")
+    private val BR_PARA_BREAK_REGEX = Regex(
+        "(?:<br\\s*/?>\\s*(?:&nbsp;|\\u00A0|\\s)*){2,}",
+        setOf(RegexOption.IGNORE_CASE)
+    )
 
     private fun normalizeAnchorText(text: String): String =
         text.replace(MULTI_WS_REGEX, " ").trim().lowercase(Locale.ROOT)
@@ -131,45 +137,73 @@ object OfflineTtsQueue {
         val metaOut = mutableListOf<SpokenUtteranceMeta>()
         val anchors = mutableListOf<EmittedBlockAnchor>()
         val applicablePronunciation = TtsPronunciationEngine.filterApplicable(pronunciationRules, bookSha256)
-        for (block in editedDoc.extractSpokenParagraphs()) {
-            val cleaned = block.text.trim()
+        for (editedBlock in editedDoc.blocks) {
+            val block = editedBlock.block
+            if (block.isFootnoteContainer) continue
+            val cleaned = editedBlock.effectiveSpokenText.trim()
             if (cleaned.isEmpty()) continue
-            val firstChunkIndex = out.size
-            val sourceBlock = editedDoc.source.findBlockById(block.blockId)
-            val baseMeta = SpokenUtteranceMeta(
-                elementId = sourceBlock?.elementId,
-                structuralPath = block.structuralPath
-            )
-            anchors.add(
-                EmittedBlockAnchor(
-                    elementId = baseMeta.elementId,
-                    structuralPath = baseMeta.structuralPath,
-                    normalizedText = normalizeAnchorText(cleaned),
-                    firstChunkIndex = firstChunkIndex
+            val subParagraphs = if (!editedBlock.wasParagraphEdited && BR_PARA_BREAK_REGEX.containsMatchIn(block.rawHtml)) {
+                splitBrDelimitedBlockForSpeech(
+                    rawHtml = block.rawHtml,
+                    chapterHref = chapterHref,
+                    defaultLanguage = block.language ?: defaultLanguage,
+                    termRules = termRules
                 )
-            )
-            val chunks = if (cleaned.length <= MAX_UTTERANCE_CHARS) {
-                listOf(cleaned)
             } else {
-                splitLongParagraph(cleaned, MAX_UTTERANCE_CHARS)
+                emptyList()
             }
-            for (chunk in chunks) {
-                out.add(chunk)
-                if (applicablePronunciation.isEmpty()) {
-                    metaOut.add(baseMeta)
+            val segments = if (subParagraphs.size >= 2) subParagraphs else listOf(cleaned)
+            val blockIsSplit = segments.size >= 2
+            var runningOffset = 0
+            for (segText in segments) {
+                val segClean = segText.trim()
+                if (segClean.isEmpty()) continue
+                val segOffsetInBlock = if (blockIsSplit) {
+                    val found = cleaned.indexOf(segClean, runningOffset.coerceAtMost(cleaned.length))
+                    if (found >= 0) found else runningOffset
                 } else {
-                    val transform = TtsPronunciationEngine.apply(chunk, applicablePronunciation, bookSha256)
-                    if (transform.segments.isEmpty()) {
+                    0
+                }
+                val firstChunkIndex = out.size
+                anchors.add(
+                    EmittedBlockAnchor(
+                        elementId = block.elementId,
+                        structuralPath = block.structuralPath,
+                        normalizedText = normalizeAnchorText(segClean),
+                        firstChunkIndex = firstChunkIndex
+                    )
+                )
+                val chunksWithOffsets = if (segClean.length <= MAX_UTTERANCE_CHARS) {
+                    listOf(segClean to segOffsetInBlock)
+                } else {
+                    splitLongParagraphWithOffsets(segClean, MAX_UTTERANCE_CHARS, segOffsetInBlock)
+                }
+                val isSub = blockIsSplit || chunksWithOffsets.size > 1
+                for ((chunk, offsetHint) in chunksWithOffsets) {
+                    val baseMeta = SpokenUtteranceMeta(
+                        elementId = block.elementId,
+                        structuralPath = block.structuralPath,
+                        chunkOffsetHint = if (isSub) offsetHint else -1,
+                        isSubChunk = isSub
+                    )
+                    out.add(chunk)
+                    if (applicablePronunciation.isEmpty()) {
                         metaOut.add(baseMeta)
                     } else {
-                        metaOut.add(
-                            baseMeta.copy(
-                                spokenText = transform.spokenText,
-                                pronunciationSegments = transform.segments
+                        val transform = TtsPronunciationEngine.apply(chunk, applicablePronunciation, bookSha256)
+                        if (transform.segments.isEmpty()) {
+                            metaOut.add(baseMeta)
+                        } else {
+                            metaOut.add(
+                                baseMeta.copy(
+                                    spokenText = transform.spokenText,
+                                    pronunciationSegments = transform.segments
+                                )
                             )
-                        )
+                        }
                     }
                 }
+                runningOffset = segOffsetInBlock + segClean.length
             }
         }
         val lang = editedDoc.source.language?.trim()?.takeIf { it.isNotEmpty() }
@@ -270,13 +304,48 @@ object OfflineTtsQueue {
         return 0
     }
 
-    internal fun splitLongParagraph(text: String, maxChars: Int): List<String> {
-        val result = mutableListOf<String>()
+    private fun splitBrDelimitedBlockForSpeech(
+        rawHtml: String,
+        chapterHref: String,
+        defaultLanguage: String?,
+        termRules: List<TermRule>
+    ): List<String> {
+        val rawParts = rawHtml.split(BR_PARA_BREAK_REGEX)
+        if (rawParts.size < 2) return emptyList()
+        val out = mutableListOf<String>()
+        for (part in rawParts) {
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) continue
+            val parsed = BookPipeline.run(
+                originalMarkup = "<body><p>$trimmed</p></body>",
+                chapterHref = chapterHref,
+                defaultLanguage = defaultLanguage,
+                termRules = termRules
+            )
+            val spoken = parsed.extractSpokenParagraphs()
+                .map { it.text.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+            if (spoken.isNotEmpty()) out.add(spoken)
+        }
+        return if (out.size >= 2) out else emptyList()
+    }
+
+    internal fun splitLongParagraph(text: String, maxChars: Int): List<String> =
+        splitLongParagraphWithOffsets(text, maxChars, baseOffset = 0).map { it.first }
+
+    private fun splitLongParagraphWithOffsets(
+        text: String,
+        maxChars: Int,
+        baseOffset: Int
+    ): List<Pair<String, Int>> {
+        val result = mutableListOf<Pair<String, Int>>()
         var start = 0
         while (start < text.length) {
             val end = (start + maxChars).coerceAtMost(text.length)
             if (end == text.length) {
-                result.add(text.substring(start).trim())
+                val tail = text.substring(start).trim()
+                if (tail.isNotEmpty()) result.add(tail to (baseOffset + start))
                 break
             }
             val window = text.substring(start, end)
@@ -291,7 +360,7 @@ object OfflineTtsQueue {
                 else -> window.lastIndexOf(' ').takeIf { it >= maxChars / 2 } ?: end - start
             }
             val chunk = text.substring(start, start + splitOffset).trim()
-            if (chunk.isNotEmpty()) result.add(chunk)
+            if (chunk.isNotEmpty()) result.add(chunk to (baseOffset + start))
             start += splitOffset
             while (start < text.length && text[start].isWhitespace()) start++
         }

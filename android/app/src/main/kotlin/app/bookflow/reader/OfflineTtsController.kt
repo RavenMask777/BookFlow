@@ -43,7 +43,9 @@ internal class OfflineTtsController(
         val structuralPath: String,
         val text: String,
         val wordStart: Int,
-        val wordEnd: Int
+        val wordEnd: Int,
+        val chunkOffsetHint: Int = -1,
+        val isSubChunk: Boolean = false
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -243,7 +245,7 @@ internal class OfflineTtsController(
         }
         currentParagraphIndex = next
         currentPreviewText = paragraphs[next].take(120)
-        if (!isPaused) speakCurrentParagraph()
+        if (!isPaused) speakCurrentParagraph() else emitHighlight(wordStart = -1, wordEnd = -1)
     }
 
     fun prevParagraph() {
@@ -251,7 +253,7 @@ internal class OfflineTtsController(
         val prev = OfflineTtsQueue.prevIndex(currentParagraphIndex, paragraphs.size)
         currentParagraphIndex = prev
         currentPreviewText = paragraphs[prev].take(120)
-        if (!isPaused) speakCurrentParagraph()
+        if (!isPaused) speakCurrentParagraph() else emitHighlight(wordStart = -1, wordEnd = -1)
     }
 
     fun adjustRate(delta: Float) {
@@ -471,7 +473,9 @@ internal class OfflineTtsController(
                 structuralPath = meta.structuralPath,
                 text = text,
                 wordStart = mappedStart,
-                wordEnd = mappedEnd
+                wordEnd = mappedEnd,
+                chunkOffsetHint = meta.chunkOffsetHint,
+                isSubChunk = meta.isSubChunk
             )
         )
     }

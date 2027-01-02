@@ -80,7 +80,9 @@ internal class ReaderTtsAndProfileDelegate(
                     text = update.text,
                     wordStart = update.wordStart,
                     wordEnd = update.wordEnd,
-                    followScroll = true
+                    followScroll = true,
+                    chunkOffsetHint = update.chunkOffsetHint,
+                    isSubChunk = update.isSubChunk
                 )
             }
         }

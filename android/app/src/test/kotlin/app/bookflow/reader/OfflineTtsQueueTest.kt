@@ -201,8 +201,45 @@ class OfflineTtsQueueTest {
         assertEquals("short-one", result.utteranceMeta.first().elementId)
         assertEquals("p[0]", result.utteranceMeta.first().structuralPath)
         assertEquals("long-two", result.utteranceMeta[1].elementId)
+        assertTrue(result.utteranceMeta[1].isSubChunk)
+        assertEquals(0, result.utteranceMeta[1].chunkOffsetHint)
         assertEquals("long-two", result.utteranceMeta[result.utteranceMeta.size - 2].elementId)
+        assertTrue(result.utteranceMeta[result.utteranceMeta.size - 2].isSubChunk)
+        assertTrue(result.utteranceMeta[result.utteranceMeta.size - 2].chunkOffsetHint > 0)
         assertNull(result.utteranceMeta.last().elementId)
+        assertFalse(result.utteranceMeta.last().isSubChunk)
         assertEquals("p[2]", result.utteranceMeta.last().structuralPath)
+    }
+
+    @Test
+    fun extractChapterForSpeechSplitsDoubleBrGiantBlockIntoSubParagraphs() {
+        val xhtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml">
+            <body>
+              <h1>Chapter 1: The Dragon Awakens</h1>
+              <p id="ch1p">First paragraph about the lake.<br/><br/>Second paragraph about silver and gold.<br/> <br/>Third paragraph about Doomwing resting.</p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val result = OfflineTtsQueue.extractChapterForSpeech(
+            xhtml = xhtml,
+            anchorElementPath = "root",
+            anchorQuoteExact = "silver and gold"
+        )
+        assertEquals(4, result.paragraphs.size)
+        assertEquals("Chapter 1: The Dragon Awakens", result.paragraphs[0])
+        assertEquals("First paragraph about the lake.", result.paragraphs[1])
+        assertEquals("Second paragraph about silver and gold.", result.paragraphs[2])
+        assertEquals("Third paragraph about Doomwing resting.", result.paragraphs[3])
+        assertEquals(2, result.startIndex)
+        assertFalse(result.utteranceMeta[0].isSubChunk)
+        assertTrue(result.utteranceMeta[1].isSubChunk)
+        assertTrue(result.utteranceMeta[2].isSubChunk)
+        assertTrue(result.utteranceMeta[3].isSubChunk)
+        assertEquals("ch1p", result.utteranceMeta[2].elementId)
+        assertEquals("p[1]", result.utteranceMeta[2].structuralPath)
+        assertTrue(result.utteranceMeta[2].chunkOffsetHint > result.utteranceMeta[1].chunkOffsetHint)
+        assertTrue(result.utteranceMeta[3].chunkOffsetHint > result.utteranceMeta[2].chunkOffsetHint)
     }
 }
