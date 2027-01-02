@@ -169,7 +169,12 @@ internal fun VisualSettingsTab(
 
             HorizontalDivider(color = palette.border)
             // Single canonical Font Weight control (removes duplicate Bold Text switch)
-            FontWeightControlRow(prefs = prefs, palette = palette, onUpdatePrefs = onUpdatePrefs)
+            FontWeightControlRow(
+                prefs = prefs,
+                detectedEpubCss = detectedEpubCss,
+                palette = palette,
+                onUpdatePrefs = onUpdatePrefs
+            )
 
             HorizontalDivider(color = palette.border)
             val snappedScale = snapScale5Pct(prefs.fontScale)
@@ -200,14 +205,18 @@ internal fun VisualSettingsTab(
             SwitchSettingRow(
                 title = "Italic Style",
                 checked = prefs.fontItalic,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(fontItalic = it), true, 0L) },
+                onCheckedChange = { next ->
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontItalic = next) }, true, 0L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
             SwitchSettingRow(
                 title = "Underline Text",
                 checked = prefs.fontUnderline,
-                onCheckedChange = { onUpdatePrefs(prefs.copy(fontUnderline = it), true, 0L) },
+                onCheckedChange = { next ->
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontUnderline = next) }, true, 0L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -302,7 +311,12 @@ internal fun VisualSettingsTab(
         }
     }
 
-    AlignmentAndSpacingSection(prefs = prefs, palette = palette, onUpdatePrefs = onUpdatePrefs)
+    AlignmentAndSpacingSection(
+        prefs = prefs,
+        detectedEpubCss = detectedEpubCss,
+        palette = palette,
+        onUpdatePrefs = onUpdatePrefs
+    )
 
     Button(
         onClick = {
@@ -473,9 +487,29 @@ private fun EpubCssSummaryBanner(
     }
 }
 
+private fun AppReaderPrefs.applyTypographyOverride(
+    detected: DetectedEpubCss?,
+    transform: (AppReaderPrefs) -> AppReaderPrefs
+): AppReaderPrefs {
+    val base = if (followEpubCss && detected != null && detected.hasProse) {
+        copy(
+            fontWeight = detected.fontWeight,
+            fontItalic = detected.fontItalic,
+            fontUnderline = detected.fontUnderline,
+            lineHeight = snapStep(detected.lineHeight, 0.05f, 1.1f, 2.6f),
+            paragraphSpacingEm = snapStep(detected.paragraphSpacingEm, 0.05f, 0f, 2.2f),
+            letterSpacingEm = snapStep(detected.letterSpacingEm, 0.01f, -0.04f, 0.24f)
+        )
+    } else {
+        this
+    }
+    return transform(base).copy(followEpubCss = false)
+}
+
 @Composable
 private fun FontWeightControlRow(
     prefs: AppReaderPrefs,
+    detectedEpubCss: DetectedEpubCss?,
     palette: ResolvedUiPalette,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
@@ -485,11 +519,17 @@ private fun FontWeightControlRow(
             valueText = "${prefs.fontWeight}",
             value = prefs.fontWeight.toFloat(),
             valueRange = 300f..800f,
-            onStepMinus = { onUpdatePrefs(prefs.copy(fontWeight = (prefs.fontWeight - 100).coerceIn(300, 800)), true, 0L) },
-            onStepPlus = { onUpdatePrefs(prefs.copy(fontWeight = (prefs.fontWeight + 100).coerceIn(300, 800)), true, 0L) },
+            onStepMinus = {
+                val next = (prefs.fontWeight - 100).coerceIn(300, 800)
+                onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontWeight = next) }, true, 0L)
+            },
+            onStepPlus = {
+                val next = (prefs.fontWeight + 100).coerceIn(300, 800)
+                onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontWeight = next) }, true, 0L)
+            },
             onSliderChange = {
                 val snapped = ((it.toInt() + 50) / 100 * 100).coerceIn(300, 800)
-                onUpdatePrefs(prefs.copy(fontWeight = snapped), true, 60L)
+                onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontWeight = snapped) }, true, 60L)
             },
             palette = palette
         )
@@ -502,7 +542,9 @@ private fun FontWeightControlRow(
             listOf(400 to "400 Reg", 500 to "500 Med", 700 to "700 Bold").forEach { (w, lbl) ->
                 val sel = prefs.fontWeight == w
                 Surface(
-                    onClick = { onUpdatePrefs(prefs.copy(fontWeight = w), true, 0L) },
+                    onClick = {
+                        onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(fontWeight = w) }, true, 0L)
+                    },
                     color = if (sel) palette.primarySoft else palette.surfaceInput,
                     shape = RoundedCornerShape(6.dp),
                     border = if (sel) BorderStroke(1.25.dp, palette.primaryBorder) else palette.controlBorder,
@@ -525,6 +567,7 @@ private fun FontWeightControlRow(
 @Composable
 private fun AlignmentAndSpacingSection(
     prefs: AppReaderPrefs,
+    detectedEpubCss: DetectedEpubCss?,
     palette: ResolvedUiPalette,
     onUpdatePrefs: (AppReaderPrefs, Boolean, Long) -> Unit
 ) {
@@ -565,9 +608,18 @@ private fun AlignmentAndSpacingSection(
                 valueText = String.format(Locale.US, "%.2f", prefs.lineHeight),
                 value = prefs.lineHeight,
                 valueRange = 1.1f..2.6f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight - 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(prefs.lineHeight + 0.05f, 0.05f, 1.1f, 2.6f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(lineHeight = snapStep(it, 0.05f, 1.1f, 2.6f)), true, 60L) },
+                onStepMinus = {
+                    val next = snapStep(prefs.lineHeight - 0.05f, 0.05f, 1.1f, 2.6f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(lineHeight = next) }, true, 0L)
+                },
+                onStepPlus = {
+                    val next = snapStep(prefs.lineHeight + 0.05f, 0.05f, 1.1f, 2.6f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(lineHeight = next) }, true, 0L)
+                },
+                onSliderChange = {
+                    val next = snapStep(it, 0.05f, 1.1f, 2.6f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { p -> p.copy(lineHeight = next) }, true, 60L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -576,9 +628,18 @@ private fun AlignmentAndSpacingSection(
                 valueText = String.format(Locale.US, "%.2f em", prefs.paragraphSpacingEm),
                 value = prefs.paragraphSpacingEm,
                 valueRange = 0f..2.2f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm - 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(prefs.paragraphSpacingEm + 0.1f, 0.05f, 0f, 2.2f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(paragraphSpacingEm = snapStep(it, 0.05f, 0f, 2.2f)), true, 60L) },
+                onStepMinus = {
+                    val next = snapStep(prefs.paragraphSpacingEm - 0.1f, 0.05f, 0f, 2.2f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(paragraphSpacingEm = next) }, true, 0L)
+                },
+                onStepPlus = {
+                    val next = snapStep(prefs.paragraphSpacingEm + 0.1f, 0.05f, 0f, 2.2f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(paragraphSpacingEm = next) }, true, 0L)
+                },
+                onSliderChange = {
+                    val next = snapStep(it, 0.05f, 0f, 2.2f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { p -> p.copy(paragraphSpacingEm = next) }, true, 60L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -587,9 +648,18 @@ private fun AlignmentAndSpacingSection(
                 valueText = String.format(Locale.US, "%.2f em", prefs.letterSpacingEm),
                 value = prefs.letterSpacingEm,
                 valueRange = -0.04f..0.24f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(letterSpacingEm = snapStep(it, 0.01f, -0.04f, 0.24f)), true, 60L) },
+                onStepMinus = {
+                    val next = snapStep(prefs.letterSpacingEm - 0.01f, 0.01f, -0.04f, 0.24f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(letterSpacingEm = next) }, true, 0L)
+                },
+                onStepPlus = {
+                    val next = snapStep(prefs.letterSpacingEm + 0.01f, 0.01f, -0.04f, 0.24f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(letterSpacingEm = next) }, true, 0L)
+                },
+                onSliderChange = {
+                    val next = snapStep(it, 0.01f, -0.04f, 0.24f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { p -> p.copy(letterSpacingEm = next) }, true, 60L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)
@@ -598,9 +668,18 @@ private fun AlignmentAndSpacingSection(
                 valueText = String.format(Locale.US, "%.2f em", prefs.wordSpacingEm),
                 value = prefs.wordSpacingEm,
                 valueRange = -0.05f..0.40f,
-                onStepMinus = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(prefs.wordSpacingEm - 0.02f, 0.02f, -0.05f, 0.40f)), true, 0L) },
-                onStepPlus = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(prefs.wordSpacingEm + 0.02f, 0.02f, -0.05f, 0.40f)), true, 0L) },
-                onSliderChange = { onUpdatePrefs(prefs.copy(wordSpacingEm = snapStep(it, 0.02f, -0.05f, 0.40f)), true, 60L) },
+                onStepMinus = {
+                    val next = snapStep(prefs.wordSpacingEm - 0.02f, 0.02f, -0.05f, 0.40f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(wordSpacingEm = next) }, true, 0L)
+                },
+                onStepPlus = {
+                    val next = snapStep(prefs.wordSpacingEm + 0.02f, 0.02f, -0.05f, 0.40f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { it.copy(wordSpacingEm = next) }, true, 0L)
+                },
+                onSliderChange = {
+                    val next = snapStep(it, 0.02f, -0.05f, 0.40f)
+                    onUpdatePrefs(prefs.applyTypographyOverride(detectedEpubCss) { p -> p.copy(wordSpacingEm = next) }, true, 60L)
+                },
                 palette = palette
             )
             HorizontalDivider(color = palette.border)

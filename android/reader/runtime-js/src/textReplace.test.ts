@@ -156,6 +156,8 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
   assert.ok(clampCss.includes('padding:0!important'));
   assert.ok(clampCss.includes('width:auto!important'));
   assert.ok(clampCss.includes('p[data-bf-dropcap="1"]{text-indent:0!important}'));
+  assert.ok(clampCss.includes('div[data-bf-dropcap="1"]{text-indent:0!important}'));
+  assert.ok(clampCss.includes('div[data-bf-dropcap="1"]::first-letter'));
   assert.ok(!clampCss.includes('#bf-reader-content .dropcap,'));
   assert.ok(!clampCss.includes('#bf-reader-content p::first-letter'));
   const offCss = buildDropCapCssRules('off');
@@ -163,6 +165,7 @@ test('drop-cap modes and hanging punctuation optical fallback behave cleanly', (
   assert.ok(offCss.includes('font-family:inherit!important'));
   assert.ok(offCss.includes('vertical-align:baseline!important'));
   assert.ok(offCss.includes('[data-bf-dc-span="1"]'));
+  assert.ok(offCss.includes('::first-letter'));
 
   assert.equal(isDropCapSpanCandidate('A', 'dropcap', 'none', 18, 18), true);
   assert.equal(isDropCapSpanCandidate('“A', '', 'left', 18, 18), true);
@@ -637,10 +640,14 @@ test('buildProseFontOverrideCss targets prose only and preserves headings when a
   assert.ok(css.includes('html body #bf-reader-content p'));
   assert.ok(css.includes('html body #bf-reader-content li'));
   assert.ok(css.includes('html body #bf-reader-content dd'));
+  assert.ok(css.includes('html body #bf-reader-content dt'));
+  assert.ok(css.includes('html body #bf-reader-content td'));
   assert.ok(css.includes('html body #bf-reader-content blockquote'));
+  assert.ok(css.includes(LEAF_PROSE_DIV_SELECTOR));
   assert.ok(css.includes('font-family: var(--bf-font-family) !important;'));
-  assert.ok(!css.includes('h1'));
-  assert.ok(!css.includes('h2'));
+  const withoutNegatedHas = css.replace(/:not\(:has\([^)]*\)\)/g, '');
+  assert.ok(!withoutNegatedHas.includes('h1'));
+  assert.ok(!withoutNegatedHas.includes('h2'));
 });
 
 test('buildHyphenationCssRules forces prose hyphenation with !important while protecting code and terminal classes', () => {

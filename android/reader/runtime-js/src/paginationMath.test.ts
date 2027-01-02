@@ -11,6 +11,7 @@ import {
   computeColumnLayoutSpec,
   computeColumnPageCount,
   buildCondenseCounterScaleCss,
+  buildTextOnlyCondenseCss,
   computeCondenseLayoutSpec,
   computeControlledPageBreaks,
   computeRestoredVerticalScrollY,
@@ -454,6 +455,10 @@ test('buildCondenseCounterScaleCss emits text-only Condense CSS without touching
   assert.ok(cssExp.includes('transform:scaleX(1.2500)!important'), 'expands leaf text blocks cleanly');
   assert.ok(cssExp.includes('width:calc((100% - var(--bf-mx,0px)) * 0.8000)!important'), 'narrows pre-scale width for expansion');
   assert.ok(cssExp.includes('-0.2000'), 'compensates positive right margin for expansion');
+  assert.ok(!cssExp.includes('break-inside:avoid'), 'vertical/default mode does not force break-inside:avoid');
+
+  const pagedCss = buildTextOnlyCondenseCss(condensed, true);
+  assert.ok(pagedCss.includes('break-inside:avoid;-webkit-column-break-inside:avoid;'), 'paged mode keeps condensed blocks intact to prevent Blink column-2 transform shift');
 });
 
 test('computeScaledColumnScrollWidth keeps paged column count exact under condense scaling', () => {

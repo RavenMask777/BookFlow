@@ -5,6 +5,7 @@ import {
   findMatchingParagraphEdit,
   isDropCapSpanCandidate,
   isFirstWordToken,
+  LEAF_PROSE_DIV_SELECTOR,
   normalizeDropCapMode,
   normalizeParagraphDraftText,
   normalizeParagraphMatchKey,
@@ -103,7 +104,7 @@ export interface BfExtrasApi {
     rawJson: string | undefined,
     isEpubDefaultFont: boolean
   ) => string;
-  syncTextCondenseTags: (rootEl: HTMLElement) => void;
+  syncTextCondenseTags: (rootEl: HTMLElement, columnWidthPx?: number, columnHeightPx?: number) => void;
   clearTextCondenseTags: (rootEl: HTMLElement) => void;
   syncPanelScale: (rootEl: HTMLElement, panelScalePercent: number, maxTableImgWidthPx: number, maxMediaHeightPx?: number) => void;
   clearPanelScale: (rootEl: HTMLElement) => void;
@@ -442,9 +443,9 @@ function applyReadingTransformations(
 ) {
   h.unwrapSpans(wrapper, 'data-bf-bionic');
   h.unwrapSpans(wrapper, 'data-bf-firstword');
-  if (!bionicReading && !highlightFirstWord) return;
+  if ((!bionicReading && !highlightFirstWord) || wrapper.classList.contains('bf-is-cover')) return;
 
-  const blocks = wrapper.querySelectorAll('p, li, blockquote, dd, td');
+  const blocks = wrapper.querySelectorAll('p, li, blockquote, dd, td, ' + LEAF_PROSE_DIV_SELECTOR);
   blocks.forEach((block) => {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
@@ -627,7 +628,7 @@ function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
   if (!targetEl && p.text) {
     const needle = p.text.replace(/\s+/g, ' ').trim().slice(0, 48).toLowerCase();
     if (needle.length >= 6) {
-      const blocks = ctx.wrapper.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th');
+      const blocks = ctx.wrapper.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,dd,dt,figcaption,td,th,' + LEAF_PROSE_DIV_SELECTOR);
       for (let i = 0; i < blocks.length; i++) {
         const t = (blocks[i].textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
         if (t.includes(needle)) {
@@ -701,11 +702,22 @@ function applyTtsHighlight(p: TtsHighlightPayload, ctx: TtsHighlightContext) {
   }
 }
 
+const savedDcSpanFs = new WeakMap<HTMLElement, [string, string]>();
+
 function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | undefined): string {
   const dropCapMode = normalizeDropCapMode(rawDropCapMode);
   const dropCapCss = buildDropCapCssRules(dropCapMode);
   wrapper.querySelectorAll('[data-bf-dropcap]').forEach((el) => el.removeAttribute('data-bf-dropcap'));
-  wrapper.querySelectorAll('[data-bf-dc-span]').forEach((el) => el.removeAttribute('data-bf-dc-span'));
+  wrapper.querySelectorAll('[data-bf-dc-span]').forEach((el) => {
+    const hEl = el as HTMLElement;
+    const saved = savedDcSpanFs.get(hEl);
+    if (saved) {
+      if (saved[0]) hEl.style.setProperty('font-size', saved[0], saved[1]);
+      else hEl.style.removeProperty('font-size');
+      savedDcSpanFs.delete(hEl);
+    }
+    hEl.removeAttribute('data-bf-dc-span');
+  });
   if (!dropCapCss) return '';
 
   const flSels: string[] = [];
@@ -735,16 +747,23 @@ function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | un
     }
   }
   if (flSels.length > 0) {
-    try {
-      wrapper.querySelectorAll(flSels.join(',')).forEach((el) => {
-        if (el.tagName === 'P') el.setAttribute('data-bf-dropcap', '1');
-      });
-    } catch {
-      // Malformed selector in publisher CSS: skip safely.
+    for (const sel of flSels) {
+      try {
+        document.querySelectorAll(sel).forEach((el) => {
+          if (
+            wrapper.contains(el) &&
+            (el.tagName === 'P' || (el.tagName === 'DIV' && el.matches(LEAF_PROSE_DIV_SELECTOR)))
+          ) {
+            el.setAttribute('data-bf-dropcap', '1');
+          }
+        });
+      } catch {
+        // Malformed selector in publisher CSS: skip only this selector.
+      }
     }
   }
   const dcInlineTags = new Set(['SPAN', 'B', 'STRONG', 'I', 'EM', 'FONT']);
-  wrapper.querySelectorAll('p').forEach((pEl) => {
+  wrapper.querySelectorAll('p,' + LEAF_PROSE_DIV_SELECTOR).forEach((pEl) => {
     if (/drop[-_]?cap|first[-_]?letter|initial[-_]?cap|lettrine/i.test(String(pEl.className || ''))) {
       pEl.setAttribute('data-bf-dropcap', '1');
     }
@@ -767,6 +786,14 @@ function applyDropCapOverrides(wrapper: HTMLElement, rawDropCapMode: string | un
       // ignore
     }
     if (isDropCapSpanCandidate(firstEl.textContent || '', String(firstEl.className || ''), fFloat, fPx, pPx)) {
+      if (!savedDcSpanFs.has(firstEl) && !firstEl.hasAttribute('data-bf-fs-shifted')) {
+        savedDcSpanFs.set(firstEl, [
+          firstEl.style.getPropertyValue('font-size'),
+          firstEl.style.getPropertyPriority('font-size'),
+        ]);
+      }
+      firstEl.style.removeProperty('font-size');
+      firstEl.removeAttribute('data-bf-fs-shifted');
       firstEl.setAttribute('data-bf-dc-span', '1');
       pEl.setAttribute('data-bf-dropcap', '1');
     }
@@ -802,7 +829,7 @@ function clearTextCondenseTags(rootEl: HTMLElement): void {
   });
 }
 
-function syncTextCondenseTags(rootEl: HTMLElement): void {
+function syncTextCondenseTags(rootEl: HTMLElement, columnWidthPx = 0, columnHeightPx = 0): void {
   clearTextCondenseTags(rootEl);
   const skipSels: string[] = [];
   const scanRules = (rules: CSSRuleList | null | undefined) => {
@@ -883,14 +910,37 @@ function syncTextCondenseTags(rootEl: HTMLElement): void {
       cs.boxShadow !== 'none' ||
       (cs.backgroundColor && !/^(transparent|rgba\([^)]*,\s*0\))$/i.test(cs.backgroundColor))
     ) continue;
+    const elRects = el.getClientRects();
+    if (columnWidthPx > 0 && columnHeightPx > 0 && elRects.length > 1) {
+      let totalFragH = 0;
+      for (let r = 0; r < elRects.length; r++) totalFragH += elRects[r].height;
+      if (totalFragH > columnHeightPx - 4) continue;
+    }
+    const elW = columnWidthPx > 0 && elRects.length > 0
+      ? elRects[0].width
+      : (el.getBoundingClientRect().width || (elRects[0]?.width ?? 0));
     const mL = parseFloat(cs.marginLeft) || 0;
     const mR = parseFloat(cs.marginRight) || 0;
     const pEl = el.parentElement;
     if (pEl) {
       const pcs = getComputedStyle(pEl);
       if (/flex|grid/.test(pcs.display)) continue;
-      const pIn = pEl.clientWidth - (parseFloat(pcs.paddingLeft) || 0) - (parseFloat(pcs.paddingRight) || 0);
-      if (pIn > 0 && Math.abs(el.getBoundingClientRect().width + mL + mR - pIn) > 3) continue;
+      let pIn = 0;
+      if (pEl === rootEl && columnWidthPx > 0) {
+        pIn = columnWidthPx;
+      } else {
+        const padX = (parseFloat(pcs.paddingLeft) || 0) + (parseFloat(pcs.paddingRight) || 0);
+        if (pEl.clientWidth > 0) {
+          pIn = pEl.clientWidth - padX;
+        } else {
+          const pRects = pEl.getClientRects();
+          if (pRects.length > 0) {
+            const bdrX = (parseFloat(pcs.borderLeftWidth) || 0) + (parseFloat(pcs.borderRightWidth) || 0);
+            pIn = pRects[0].width - padX - bdrX;
+          }
+        }
+      }
+      if (pIn > 0 && Math.abs(elW + mL + mR - pIn) > 3) continue;
     }
     pending.push({ el, mL, mR });
   }

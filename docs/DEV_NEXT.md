@@ -6,12 +6,35 @@ This document tracks experimental work landing on `main` ahead of the next stabl
 
 - **Zero-network, zero-service core:** No `INTERNET` permission, cloud sync, telemetry, or background media services.
 - **UI polish without feature sprawl:** Simplified chrome, sentence-case headings, and tonal surfaces without removing existing tools.
-- **JS byte budget respected:** Core `reader_runtime.js` is **`65,489 / 65,536` bytes** (`47` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`11,003 / 49,152` bytes) and `reader_extras.js` (`28,476 / 49,152` bytes).
+- **JS byte budget respected:** Core `reader_runtime.js` is **`64,949 / 65,536` bytes** (`587` bytes headroom under `64 KiB`), with optional lazy CSP-nonce chunks `reader_images.js` (`11,003 / 49,152` bytes) and `reader_extras.js` (`29,791 / 49,152` bytes).
 - **Clean-room Kotlin:** All new classes and JUnit tests are original code.
 
 ## Release Pipeline Fix
 
 - **Pre-release notes isolation (`release-apk.yml`):** Pre-release builds now attach `docs/DEV_NEXT.md` instead of the full historical stable `RELEASE_NOTES.md` (so pre-releases no longer dump old `v2.22.0`–`v2.4.2` entries inside the release card).
+
+## Landed in `v2.23.0-beta.6` (`Settings, Toggle & Rendering Audit`)
+
+- **Typography overrides active under `Keep the book's layout` (`SettingsVisualTab.kt`):** Added `AppReaderPrefs.applyTypographyOverride(detectedEpubCss)` and routed all 7 affected controls (`Font Weight`, `Italic Style`, `Underline Text`, `Line Spacing`, `Paragraph Gap`, `Letter Spacing`, and `Word Spacing`) through it. Previously, because `followEpubCss` defaults to `true`, those controls silently did nothing (except partial `fontWeight !== 400`). Adjusting any of them now seeds untouched sibling fields from `detectedEpubCss` (when prose is detected), applies the change from the current UI value, and switches `followEpubCss = false`. `AppReaderPrefs` defaults and `resetTypographyToEpubOriginal` remain unchanged.
+- **Leaf `<div>` prose, `dt`, and `td` parity (`textReplace.ts`, `readerRuntime.ts`, `runtimeExtras.ts`, `textReplace.test.ts`):**
+  - Extended `buildProseFontOverrideCss` to include `dt`, `td`, and `LEAF_PROSE_DIV_SELECTOR` while keeping headings excluded.
+  - Extended `weightOverrideCss` to include `dt` when `fontWeight !== 400`.
+  - Extended `indentFirstLineEm` tagging and CSS rules to cover `LEAF_PROSE_DIV_SELECTOR` (skipping `.bf-is-cover` wrappers).
+  - Extended `applyReadingTransformations` (`bionicReading`, `highlightFirstWord`) in `runtimeExtras.ts` to cover `LEAF_PROSE_DIV_SELECTOR` (skipping `.bf-is-cover` wrappers).
+  - Compacted template-literal CSS whitespace in `readerRuntime.ts` and `buildProseFontOverrideCss`, shrinking `reader_runtime.js` from `65,489` to **`64,344` bytes** (`1,192` bytes headroom).
+- **Text alignment & drop-cap fixes (`readerRuntime.ts`, `textReplace.ts`, `runtimeExtras.ts`, `textReplace.test.ts`):**
+  - Passed `inspected.textAlign` into `captureOriginalElementFontSizes`, tagged both `left` and `justify` prose blocks while keeping `center`, `right`, and headings untouched (fixing books where `body` is `left` and `p` is `justify`, or mixed prose), and raised `alignOverrideCss` specificity with `html body`.
+  - Extended `DC_FL_SEL`, `buildDropCapCssRules`, and `applyDropCapOverrides` to cover leaf `<div>` drop caps alongside `<p>`.
+  - Applied stylesheet `::first-letter` selectors individually against `document` filtered by `wrapper.contains(el)` so `body`/`html`-prefixed selectors match and one unsupported selector cannot break the batch.
+  - Cleared inline `font-size` / `data-bf-fs-shifted` on `[data-bf-dc-span="1"]` during `clamp`/`off` (restoring saved inline `font-size` on reset) and skipped `[data-bf-dc-span]` inside `applyElementFontDelta` so inline `!important` scaling no longer overrides drop-cap `clamp` or `off`.
+- **Paged-mode Condense, `goToEnd` & leaf-`<div>` TTS parity (`paginationMath.ts`, `runtimeExtras.ts`, `readerRuntime.ts`, `paginationMath.test.ts`):**
+  - Fixed Paged mode silently dropping `data-bf-tc="1"` (`Condense`) on paragraphs that straddle a CSS multi-column break during uncondensed measurement or live directly under `#bf-reader-content` / multi-column wrappers: `syncTextCondenseTags` now uses `columnWidthPx` for `#bf-reader-content` and single-column `getClientRects()[0].width` instead of union `getBoundingClientRect().width` (with `pEl.getClientRects()[0]` fallback when `clientWidth === 0`).
+  - Added `break-inside:avoid;-webkit-column-break-inside:avoid;` to `buildTextOnlyCondenseCss(spec, true)` in Paged mode (and skipped `data-bf-tc="1"` for rare blocks taller than one viewport column) to prevent Blink's multi-column `transform: scaleX()` bug from shifting fragment 2 left into the previous page (`colStride * (1 - scaleX)`, e.g. `78px` at `80%`). Added `columnWidthPx` and `columnHeight` to `condenseTagKey`.
+  - Fixed `goToEnd` in Paged mode scrolling vertically (`top: maxY, left: 0`) instead of horizontally (`left: currentPage * vw, top: 0`).
+  - Added `LEAF_PROSE_DIV_SELECTOR` to `ttsCss` dimming and `applyTtsHighlight` text-fallback matching for parity across `<div>`-only EPUBs in both modes.
+- **Preview WebView `fontLigatures` (`FontPreviewWebViewFactory.kt`):** Read `fontLigatures` independently of `fontSmoothing` so the font preview matches the reader engine.
+- **Local checks (`beta.6`):** `npm run runtime:build && npm run runtime:test` **77 / 77 passed** (`reader_runtime.js` `64,949` B, `reader_images.js` `11,003` B, `reader_extras.js` `29,791` B); `tsc --noEmit` on runtime TS sources passed cleanly. Headless Chromium checks covering typography modes, `body.ch` left + `p` justify alignment, `::first-letter` / `<span class="bigcap">` drop caps (`original` -> `clamp` -> `off` -> `original`), Vertical vs Paged parity (`Condense` `80%`/`125%`/`100%`, `fontScale` `1.25x`, `panelScale` `80%`, `fontWeight`, `lineHeight`, `letterSpacing`, `wordSpacing`, `textAlign`, `indent`, `bionicReading`, `highlightFirstWord`, leaf-`div` `ttsHighlight`, `goToEnd` horizontal `scrollX`, giant `>1-page` paragraph safety), and `android/reader/runtime-js/smoke/run-smoke.sh` passed with **0 console errors**. Kotlin compilation, JUnit execution, and APK verification run in `.github/workflows/android-ci.yml`. Note: `AppStateModels.kt` keeps `scaleMarginsWithFont` migrating missing legacy JSON keys to `false` intentionally (`LibrarySafetyChainTest.kt`).
+- **`v2.23.0-beta.5` device benchmark (`Xiaomi M2103K19I`, `2.23.0-beta.5 (2230035)`, *The Novel's Extra*, `fontSizePx: 20`, `condensePercent: 80`, `panelScalePercent: 80`):** `VERTICAL_SCROLL` p50 `13.89 ms`, `INSTANT` `18.80 ms`, `CURL` `39.90 ms`, `COVER` `23.27 ms`, `FADE` `23.90 ms`, `SHIFT` `27.16 ms`, `SLIDE` `26.67 ms` (`pixelCopyCount = 0`, `softwareFallbackCount = 14`, `blockedRemoteRequests = 0`, `lastColdChapterPrepareMs = 20.14 ms`).
 
 ## Landed in `v2.23.0-beta.5` (`versionCode 2230035` — Final Hardening Beta)
 

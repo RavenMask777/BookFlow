@@ -238,14 +238,14 @@ export function isDropCapSpanCandidate(
 const DC_SPAN_SEL =
   '#bf-reader-content [data-bf-dc-span="1"],#bf-reader-content span.dropcap,#bf-reader-content span.drop-cap,#bf-reader-content span.drop_cap,#bf-reader-content span.first-letter,#bf-reader-content span.initial-cap,#bf-reader-content span.lettrine';
 const DC_FL_SEL =
-  '#bf-reader-content p[data-bf-dropcap="1"]::first-letter,#bf-reader-content p.dropcap::first-letter,#bf-reader-content p.drop-cap::first-letter,#bf-reader-content p.drop_cap::first-letter,#bf-reader-content p.first-letter::first-letter,#bf-reader-content p.initial-cap::first-letter,#bf-reader-content p.has-dropcap::first-letter,#bf-reader-content p.lettrine::first-letter';
+  '#bf-reader-content p[data-bf-dropcap="1"]::first-letter,#bf-reader-content div[data-bf-dropcap="1"]::first-letter,#bf-reader-content p.dropcap::first-letter,#bf-reader-content p.drop-cap::first-letter,#bf-reader-content p.drop_cap::first-letter,#bf-reader-content p.first-letter::first-letter,#bf-reader-content p.initial-cap::first-letter,#bf-reader-content p.has-dropcap::first-letter,#bf-reader-content p.lettrine::first-letter,#bf-reader-content div.dropcap::first-letter,#bf-reader-content div.drop-cap::first-letter,#bf-reader-content div.drop_cap::first-letter,#bf-reader-content div.first-letter::first-letter,#bf-reader-content div.initial-cap::first-letter,#bf-reader-content div.has-dropcap::first-letter,#bf-reader-content div.lettrine::first-letter';
 
 export function buildDropCapCssRules(mode: DropCapMode): string {
   if (mode === 'off') {
-    return `${DC_SPAN_SEL},${DC_FL_SEL},#bf-reader-content p::first-letter{float:none!important;display:inline!important;position:static!important;font-family:inherit!important;font-size:inherit!important;font-weight:inherit!important;font-style:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;text-indent:0!important;width:auto!important;min-width:0!important;height:auto!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:none!important;vertical-align:baseline!important}`;
+    return `${DC_SPAN_SEL},${DC_FL_SEL},#bf-reader-content p::first-letter,${LEAF_PROSE_DIV_SELECTOR}::first-letter{float:none!important;display:inline!important;position:static!important;font-family:inherit!important;font-size:inherit!important;font-weight:inherit!important;font-style:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;text-indent:0!important;width:auto!important;min-width:0!important;height:auto!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;background:none!important;vertical-align:baseline!important}`;
   }
   if (mode === 'clamp') {
-    return `#bf-reader-content p[data-bf-dropcap="1"]{text-indent:0!important}${DC_SPAN_SEL},${DC_FL_SEL}{float:left!important;font-size:clamp(1.8em,2.2em,44px)!important;line-height:0.86!important;max-height:2.4em!important;width:auto!important;min-width:0!important;height:auto!important;margin:0.04em 0.1em 0 0!important;padding:0!important;text-indent:0!important;letter-spacing:0!important;vertical-align:top!important}`;
+    return `#bf-reader-content p[data-bf-dropcap="1"]{text-indent:0!important}#bf-reader-content div[data-bf-dropcap="1"]{text-indent:0!important}${DC_SPAN_SEL},${DC_FL_SEL}{float:left!important;font-size:clamp(1.8em,2.2em,44px)!important;line-height:0.86!important;max-height:2.4em!important;width:auto!important;min-width:0!important;height:auto!important;margin:0.04em 0.1em 0 0!important;padding:0!important;text-indent:0!important;letter-spacing:0!important;vertical-align:top!important}`;
   }
   return '';
 }
@@ -398,13 +398,7 @@ export function shouldTagAlignBody(
 export function buildProseFontOverrideCss(isEpubDefaultFont: boolean): string {
   if (isEpubDefaultFont) return '';
   const excl = NON_HYPHENATED_PROSE_EXCLUDE;
-  return `
-      html body #bf-reader-content p${excl},
-      html body #bf-reader-content li${excl},
-      html body #bf-reader-content dd${excl},
-      html body #bf-reader-content blockquote${excl} {
-        font-family: var(--bf-font-family) !important;
-      }`;
+  return `html body #bf-reader-content p${excl},html body #bf-reader-content li${excl},html body #bf-reader-content dd${excl},html body #bf-reader-content dt${excl},html body #bf-reader-content td${excl},html body #bf-reader-content blockquote${excl},${LEAF_PROSE_DIV_SELECTOR}{font-family: var(--bf-font-family) !important;}`;
 }
 
 export type FontRoleMappingMode = 'keep' | 'body' | 'replace';

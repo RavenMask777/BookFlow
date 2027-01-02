@@ -249,16 +249,18 @@ export function computeCondenseLayoutSpec(params: {
  * Uses `width` + compensating `margin-right` so layout footprint stays exactly equal to the
  * parent box with zero overflow across CSS multi-column page breaks and Vertical Scroll.
  */
-export function buildTextOnlyCondenseCss(spec: CondenseLayoutSpec): string {
+export function buildTextOnlyCondenseCss(spec: CondenseLayoutSpec, isColumnPaged = false): string {
   if (!spec.active) return '';
   const s = spec.scale.toFixed(4);
   const inv = spec.invScale.toFixed(4);
   const extra = (spec.invScale - 1).toFixed(4);
+  const colBreak = isColumnPaged ? 'break-inside:avoid;-webkit-column-break-inside:avoid;' : '';
   return (
     `#bf-reader-content [data-bf-tc]{` +
     `width:calc((100% - var(--bf-mx,0px)) * ${inv})!important;` +
     `margin-left:var(--bf-ml,0px)!important;` +
     `margin-right:calc(var(--bf-mr,0px) - (100% - var(--bf-mx,0px)) * ${extra})!important;` +
+    colBreak +
     `transform:scaleX(${s})!important;` +
     `transform-origin:left top!important}`
   );

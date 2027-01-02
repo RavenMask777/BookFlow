@@ -159,10 +159,15 @@ object FontPreviewWebViewFactory {
         } else {
             "none"
         }
-        val smoothing = if (stylePayload.optBoolean("fontSmoothing", true)) {
-            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: common-ligatures contextual; font-optical-sizing: auto;"
+        val ligatures = if (stylePayload.optBoolean("fontLigatures", true)) {
+            "common-ligatures contextual"
         } else {
-            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: none; font-optical-sizing: none;"
+            "none"
+        }
+        val smoothing = if (stylePayload.optBoolean("fontSmoothing", true)) {
+            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: $ligatures; font-optical-sizing: auto;"
+        } else {
+            "text-rendering: auto; font-kerning: normal; font-variant-ligatures: $ligatures; font-optical-sizing: none;"
         }
         val letterSpacingEm = stylePayload.optDouble("letterSpacingEm", 0.0).coerceIn(-0.05, 0.5)
         val rawCondense = stylePayload.optInt("condensePercent", 100).coerceIn(75, 125)
