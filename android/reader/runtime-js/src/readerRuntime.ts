@@ -1290,6 +1290,9 @@ declare global {
       fontUnderline
     );
 
+    const weightOverrideCss = fontWeight !== 400
+      ? `#bf-reader-content :is(p,li,dd,td,blockquote),${LEAF_PROSE_DIV_SELECTOR}{font-weight:var(--bf-font-weight)!important}`
+      : '';
     const typographyCssBlock = preservePubTypography
       ? `
       html {
@@ -1308,6 +1311,7 @@ declare global {
       }
       ${unifiedInitialProseCss}
       ${proseFontOverrideCss}
+      ${weightOverrideCss}
       ${alignOverrideCss}
       ${hyphenationCss}
       #bf-reader-content h1, #bf-reader-content h2, #bf-reader-content h3,

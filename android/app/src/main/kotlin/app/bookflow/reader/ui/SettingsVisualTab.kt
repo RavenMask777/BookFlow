@@ -627,7 +627,7 @@ private fun AlignmentAndSpacingSection(
             )
             Text(
                 text = "Scales system panels, stat boxes, and framed cards separately from body text.",
-                color = palette.muted,
+                color = palette.textMuted,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
